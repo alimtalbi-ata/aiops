@@ -266,6 +266,62 @@ with sync_playwright() as pw:
         }""")
         expect(proof).to_be_hidden()
         menu.locator("summary").click()
+        # Chronology fixture: genuine renderer + source-provenance validator,
+        # no network traffic and no invented event order.
+        page.locator("#overview-timeline-open").click()
+        timeline = page.locator("#enterprise-timeline")
+        page.evaluate("""() => {
+            const a=(i,at,extra)=>({event_id:"FIXTURE-"+i,evidence_id:"EVD-FIXTURE-"+i,
+                payload_hash:"c".repeat(64),source:"fixture-source",resource:"NODE-CI-FIXTURE",
+                ...(at?{occurred_at:at}:{}),...extra});
+            renderSignalTimeline({run_id:"RUN-0000000000000000",root:"NODE-CI-FIXTURE",timeline:[
+                a(4,null,{message:"Observation synthétique sans horodatage source"}),
+                a(3,"2026-01-01T10:02:00Z",{scenario:{classification:"MODEL_GENERATED",scenario_id:"fixture",metric:"latency",unit:"ms",phase:"incident",tick:2,value:120}}),
+                a(1,"2026-01-01T10:00:00Z",{measurement:{classification:"MEASURED_SYNTHETIC_LAB"},message:"HTTP fixture"}),
+                a(2,"2026-01-01T10:01:00Z",{telemetry:{classification:"MEASURED_ISOLATED_WORKLOAD"},message:"Workload fixture"})
+            ]});
+            document.getElementById("timeline-state").textContent="FIXTURE VISUELLE · 4 signaux fictifs · aucun backend · DENY";
+        }""")
+        expect(timeline.locator(".gamma-timeline-summary strong")).to_have_text(["4","1","1","1","1"])
+        expect(timeline.locator("#timeline-signals li").first).to_contain_text("2026-01-01T10:00:00Z")
+        expect(timeline.locator("#timeline-signals li").last).to_contain_text("Time unspecified")
+        modeled=timeline.locator('.gamma-timeline-summary button[data-kind="MODELED SCENARIO"]')
+        modeled.click()
+        expect(modeled).to_have_attribute("aria-pressed","true")
+        expect(modeled).to_be_focused()
+        expect(timeline.locator("#timeline-signals li:visible")).to_have_count(1)
+        expect(timeline.locator("#timeline-signals li:visible")).to_contain_text("Modeled — not measured")
+        expect(timeline.locator(".gamma-timeline-summary strong")).to_have_text(["4","1","1","1","1"])
+        timeline.locator('.gamma-timeline-summary button[data-kind=""]').click()
+        expect(timeline.locator("#timeline-signals li:visible")).to_have_count(4)
+        assert page.locator("body").evaluate("(el) => el.scrollWidth <= window.innerWidth + 2"), "Horizontal overflow in timeline"
+        timeline.screenshot(path=str(out / f"gamma-timeline-fixture-{width}x{height}.png"))
+        page.evaluate("resetSignalTimeline()")
+        expect(timeline.locator(".gamma-timeline-summary")).to_be_hidden()
+        expect(timeline.locator("#timeline-signals li")).to_have_count(0)
+        menu.locator("summary").click()
+        # Presentation-only archived Learn case, explicitly labelled. Its
+        # measurement description uses the existing HTTP reference validator.
+        page.locator(".gamma-journey [data-ux='4']").click()
+        learn = page.locator(".gamma-learn-panel")
+        page.evaluate("""() => {
+            const run="RUN-0000000000000000",c={case_id:"LEARN-"+"d".repeat(64),source_run_id:run,
+            comparison_run_id:"RUN-0000000000000002",action:"RESET_LAB_HTTP_DELAY",scope:"NODE-CI-FIXTURE",
+            measurements:{within_baseline_tolerance:true,recovery_ms:11},original_evidence:[],comparison_evidence:[]};
+            const wrap=document.getElementById("overview-memory-cases");
+            wrap.replaceChildren(renderLearnReferenceCard({case:c,case_sha256:"e".repeat(64)},describeMeasuredMemory(c),run));
+            wrap.hidden=false;
+            document.getElementById("overview-memory-state").textContent="FIXTURE VISUELLE · référence fictive, aucun cas appris attesté · DENY";
+        }""")
+        expect(learn.locator(".gamma-learn-metric")).to_have_text("11.00 ms after action")
+        expect(learn.locator('.gamma-learn-runs [data-selected="true"]')).to_contain_text("RUN-0000000000000000")
+        expect(learn.locator(".gamma-learn-card details")).not_to_have_attribute("open","")
+        learn.locator(".gamma-learn-card summary").click()
+        expect(learn.locator(".gamma-learn-card pre")).to_contain_text("LEARN-"+"d"*64)
+        learn.locator(".gamma-learn-card summary").click()
+        learn.screenshot(path=str(out / f"gamma-learn-fixture-{width}x{height}.png"))
+        page.evaluate("""() => {const root=document.getElementById("overview-memory-cases");root.replaceChildren();root.hidden=true;}""")
+        expect(learn.locator(".gamma-learn-card")).to_have_count(0)
         # The presentation fixture has not set the real selectedDynamicRun.
         expect(page.locator("#e17-original")).to_have_value("")
         expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
