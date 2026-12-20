@@ -75,14 +75,9 @@ def main():
     require(not read_only or console_mode=="0","no companion replay during read-only witness")
     signed_console_images=None
     if cold_mode:
-        from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
-        from named_e17_current_gate import SOURCE as CURRENT_SOURCE, RUN as CURRENT_RUN, RECEIVER as CURRENT_RECEIVER
-        selected_profile = os.getenv("E17_SIGNED_PROFILE", "historical")
-        require(selected_profile in ("historical", "current"), "unknown signed profile")
-        if selected_profile == "current":
-            require(os.getenv("GITHUB_REF_NAME") == CURRENT_RECEIVER,
-                    "current profile requires dedicated receiver")
-            NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER = CURRENT_SOURCE, CURRENT_RUN, CURRENT_RECEIVER
+        from named_e17_current_gate import select_runtime_tuple
+        NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER = select_runtime_tuple(
+            os.getenv("E17_SIGNED_PROFILE", "historical"), os.getenv("GITHUB_REF_NAME"))
         require(os.getenv("GITHUB_REF_NAME")==NAMED_RECEIVER
                 and all(os.getenv(k,"0")=="0" for k in ("E17_NATIVE_OBSERVABILITY",
                     "E17_NATIVE_MEASURED","E17_NATIVE_GLPI","E17_NATIVE_N8N_HANDOFF")),
