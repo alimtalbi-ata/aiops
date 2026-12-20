@@ -44,6 +44,12 @@ def publish_lab(scenario_id, tick, core_port, evidence_port, token, *, publisher
     if not isinstance(token, str) or not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
         raise ValueError("invalid scoped Core token")
     batch = records(scenario_id, tick)
+    # Preflight the canonical validator before any publisher can perform a write.
+    # The standalone Demo addon intentionally ships no Enterprise source modules.
+    from pathlib import Path
+    vertical = Path(__file__).resolve().parents[2] / "vertical"
+    if not all((vertical / name).is_file() for name in ("ingestion_demo.py", "evidence_retrieval.py")):
+        raise ValueError("Enterprise canonical validators unavailable; publication refused before write")
     if publisher is None:
         # Reuse the pre-existing authenticated Core -> Evidence -> readback -> Policy path.
         from pathlib import Path
