@@ -63,3 +63,19 @@ Next acceptance steps, without retesting already qualified components:
    tied to the same run ID, without inventing a new endpoint.
 3. Qualify an independently signed Enterprise cold receiver and optional
    Demo OCI connection/removal before claiming OCI interoperability.
+
+
+### Native GAMMA modeled selection (LAB only)
+
+The existing `vertical/http_demo.py` POST `/api/v1/ingest/create` accepts exactly
+`campaign`, `scenario_id`, and `tick` for modeled selections. It regenerates
+signals using Enterprise's simulation clock, validates a single resource against
+Twin, then calls `create_and_persist`. The request requires JSON, matching
+loopback Origin and a body of 1–4096 bytes. Origin is not authentication.
+
+Demo's `prepare_selections` is offline only. Its source digest identifies the
+input campaign, not the regenerated Enterprise payload: simulation timestamps
+may differ. A future isolated integration test must independently read back
+the persisted run and Evidence and verify scenario, tick, resource and synthetic
+scope. No automatic retry of writes; no live service or production admission.
+Enterprise remains independent of Demo.
