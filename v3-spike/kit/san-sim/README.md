@@ -189,3 +189,10 @@ réplication et RPO. Un lien de réplication disponible avec retard
 ne vaut pas un rétablissement. Le scénario de réplication NAS sans type
 canonique concordant conserve un type candidat nul.
 Aucune publication Evidence ni activation dans le kit principal.
+
+
+## Catalogue multiconstructeur versionné pour GAMMA (métadonnées uniquement)
+
+`python3 multivendor_catalog.py` produit `aiops.demo.storage-catalog.v1` avec 24 scénarios bloc et 18 NAS, et référence trois profils SAN. Chaque entrée est `LOGICAL_MODEL` et les qualifications I/O réelle, Evidence Enterprise, Verify Enterprise et lecture GAMMA sont `false`. Aucune panne ni Evidence n'est exécutée ou publiée par ce générateur ; GAMMA ne le charge pas encore.
+
+Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendor_catalog.py`.
