@@ -1,0 +1,158 @@
+name: E17 current signed transport admission
+on:
+  push:
+    branches: ['lab/e17-current-pin-gate-20261220']
+    paths: ['.github/workflows/v3-e17-current-signed-transport.yml', 'v3-spike/kit/release-lab/named_e17_current_gate.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  cancel-in-progress: false
+jobs:
+  receiver-transport:
+    # Allow explicit retries after transient runner or checkout failures.
+    if: github.event_name == 'push' && github.ref_name == 'lab/e17-current-pin-gate-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test Full Enterprise campaign inventory admission and rejection
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_inventory.py -v
+      - name: Test signed recipe adaptation before downloading OCI
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
+      - name: Test receiver identity and synthetic signal scope
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_*845*.py' -v
+      - name: Validate exact producer metadata before any download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/qualified-gamma"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/50549280079 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50549280079/artifacts?per_page=100' > artifacts.json
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()))
+          assert result["stage"] == "METADATA_VERIFIED_ONLY"
+          assert result["production_authorized"] is False
+          print("Exact producer metadata admitted; no OCI import or runtime qualification")
+          PY
+      - name: Fetch and verify exact original ZIP bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          for name, row in pins["artifacts"].items():
+              print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
+          PY
+          while read -r name id size digest; do
+            test "$size" -gt 0
+            curl --fail --location --silent --show-error --retry 2 --retry-delay 5 \
+              --connect-timeout 20 --max-time 2400 --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              -o "$name.zip" "https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip"
+            test "$(stat -c %s "$name.zip")" = "$size"
+            test "sha256:$(sha256sum "$name.zip" | cut -d' ' -f1)" = "$digest"
+          done < expected.txt
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-e4e006c.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()),
+                                               zip_dir=pathlib.Path.cwd())
+          from named_e17_current_gate import verify
+          import os
+          result = verify(pins, json.loads(pathlib.Path("run.json").read_text()),
+                          json.loads(pathlib.Path("artifacts.json").read_text()),
+                          zip_dir=pathlib.Path.cwd(), receiver=os.environ["GITHUB_REF_NAME"])
+          assert result["stage"] == "ZIP_BYTES_VERIFIED"
+          assert result["runtime_authorized"] is False
+          assert result["signature_verified"] is False
+          print("Original ZIP bytes verified; signature and installed runtime NOT qualified")
+          PY
+      - name: Stage verified archives in a private receiver directory
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/qualified-gamma-receiver"
+          install -m 0700 -d "$root"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-e4e006c.json" \
+            run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("staged.json"))
+          assert r["stage"] == "ZIP_BYTES_VERIFIED"
+          assert r["production_authorized"] is False and r["signature_verified"] is False
+          print("Cold transport staged; no Docker import or business replay")
+          PY
+      - name: Verify signed enterprise manifest and support before Docker
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$GITHUB_WORKSPACE" "$RUNNER_TEMP/qualified-gamma-receiver" <<'PY'
+          import json, pathlib, sys
+          from types import SimpleNamespace
+          checkout, receiver = map(pathlib.Path, sys.argv[1:])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import read_json
+          from importlib.machinery import SourceFileLoader
+          from importlib.util import spec_from_loader, module_from_spec
+          path = checkout / "v3-spike/kit/release-lab/full-enterprise-cold-oci.py"
+          loader = SourceFileLoader("qualified_gamma_cold", str(path))
+          spec = spec_from_loader(loader.name, loader)
+          module = module_from_spec(spec)
+          loader.exec_module(module)
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-e4e006c.json")
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          # Signature, signed support, SBOM and 24-image BOM only. No Docker.
+          signed, support, bom, sbom = module.admit(receiver, args, source=pins["source_sha"])
+          assert len(bom["images"]) == 24
+          receipt = {"stage": "SIGNED_ENTERPRISE_SUPPORT_VERIFIED",
+                     "source_sha": pins["source_sha"], "producer_run": pins["producer_run"],
+                     "signature_verified": True, "support_verified": True,
+                     "sbom_verified": True, "images": 24,
+                     "oci_imported": False, "runtime_qualified": False,
+                     "production_authorized": False}
+          dest = pathlib.Path(__import__("os").environ["RUNNER_TEMP"]) / "qualified-gamma" / "signed-receipt.json"
+          dest.write_text(json.dumps(receipt, sort_keys=True) + "\n")
+          print("Signed enterprise manifest, support, BOM and SBOM verified; Docker NOT run")
+          PY
+      - name: Preserve admission receipts only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e17-current-signed-admission-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/qualified-gamma/staged.json
+            ${{ runner.temp }}/qualified-gamma/signed-receipt.json
+          if-no-files-found: warn
+          retention-days: 7
