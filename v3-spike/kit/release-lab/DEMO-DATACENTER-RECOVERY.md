@@ -29,3 +29,19 @@ Historical browser test expects eight distinct persisted runs, 32 distinct Evide
 3. Add optional Demo packaging and GAMMA discovery via versioned API; no Enterprise DB/socket access.
 4. Extend inventory to physical servers, power/cooling, DNS/LDAP/AD, Proxmox, Oracle RAC and other requested domains. Distinguish logical models, protocol emulation and measured runtime; no proprietary image redistribution without rights.
 5. Independently qualify on disposable CI, including negative compatibility and removal tests. No production authorization.
+
+## Physical NovaShop reuse and evidence boundary (2026-12-20)
+
+Source inspection on this branch:
+- `v3-spike/qa/novashop_redis_campaign.py` already contains an opt-in `--publish` path that obtains a fresh Redis dependency observation and calls `core_ingest.create_and_persist(fresh_records(...), core_port, token, evidence_port)`. Optional Twin, read-only preaction, model ledger, policy and native-authority gates are already present. **Do not implement a second Enterprise publisher in Demo.**
+- `v3-spike/qa/novashop_s3_campaign.py` runs a disposable physical S3 outage, observes HTTP 503 media, checks order/catalog continuity, recovers storage and verifies SHA256 persistence; its `correlation()` invokes local `ingestion_demo.ingest` only. **This is not evidence of Enterprise Core/Evidence publication.**
+- `demo_catalog.py --datacenter --tick 1` yields 8 modeled batches / 32 records. `demo_campaign_receipt.py` validates the signed package's source data, but its `enterprise_ingested=false` is intentional. Modeled Datacenter and physical NovaShop are separate evidence classes and must not be merged as one measured incident.
+
+### Minimal next end-to-end gate
+1. Run existing Redis `--publish` campaign only against disposable LAB services with independent Core/Evidence, fresh tenant-scoped observations and verified returned run ID; archive the existing physical receipt.
+2. Read back that exact run and its Evidence through the supported Enterprise API; assert matching run, tenant, timestamps, observation and incident identity. Do not equate local correlation with persisted Enterprise ingestion.
+3. Display that same run in GAMMA and capture read-only desktop evidence with source SHA, run ID and screenshot hashes.
+4. For S3, reuse the existing physical receipt first. Only qualify Enterprise ingestion when a source-supported publication path exists; never synthesize an Enterprise success receipt.
+5. Keep OCI Enterprise installable and operational with Demo absent. Demo removal must preserve Enterprise containers, volumes, networks and run history.
+
+Current status: **source capability inspected; physical-to-Enterprise-to-GAMMA runtime proof NOT QUALIFIED**. No production authorization follows from this inventory.
