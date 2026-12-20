@@ -387,6 +387,34 @@ test -z "$("${history[@]}" ps -aq gamma)"
 gamma=$("${history[@]}" ps -q gamma)
 test -n "$gamma"
 docker inspect "$gamma" | python3 -c 'import json,sys; g,=json.load(sys.stdin); expected=json.load(open(sys.argv[1]))["images"]["gamma"]; assert g["Image"]==expected["engine_image_id"] and g["Config"]["Image"]==expected["reference"] and g["Config"]["User"]=="1000:1000" and g["State"]["Health"]["Status"]=="healthy"; assert g["HostConfig"]["ReadonlyRootfs"] and not g["HostConfig"]["Privileged"]; assert g["HostConfig"]["PortBindings"]=={"18080/tcp":[{"HostIp":"127.0.0.1","HostPort":"18080"}]}; assert set(g["NetworkSettings"]["Networks"])=={"v3-enterprise-cold-runtime_backend","v3-enterprise-cold-runtime_edge"}; assert {(m["Type"],m["Destination"]) for m in g["Mounts"] if m["Type"]!="tmpfs"}=={("volume","/audit"),("volume","/state")}; assert any(m["Name"]=="enterprise-proxy-state" and m["Destination"]=="/state" for m in g["Mounts"]); assert not any(e.startswith(("V3_ENTERPRISE_PROXY_ACTIVITY_TOKEN=","V3_ENTERPRISE_PROXY_READBACK_TOKEN=")) for e in g["Config"]["Env"]); print(json.dumps({"image_id":g["Image"],"container_id":g["Id"],"source_mount":False,"loopback_only":True,"production_authorized":False}))' "$state/base-bom.json" > "$state/enterprise-gamma-installed-image.json"
+# Independent readback from the already installed, digest-checked GAMMA container.
+# Preserve the existing proof filename and final campaign hash closure.
+gamma_html_sha="$(docker exec "$gamma" python -c "import hashlib,pathlib;print(hashlib.sha256(pathlib.Path('/lab/vertical/operator.html').read_bytes()).hexdigest())")"
+python3 - "$state" "$V3_PRODUCT_SOURCE_SHA" "$gamma_html_sha" "${FULL_CAMPAIGN_BUNDLE:-}" <<'PY'
+import json,pathlib,re,sys
+state=pathlib.Path(sys.argv[1]); source,actual,bundle=sys.argv[2:]
+assert re.fullmatch(r"[a-f0-9]{64}",actual)
+receipt=state/"enterprise-gamma-installed-image.json"
+doc=json.loads(receipt.read_text())
+expected=json.loads((state/"base-bom.json").read_text())["images"]["gamma"]
+assert doc["image_id"]==expected["engine_image_id"]
+matched=None
+if bundle:
+    # The receiver has already admitted and verified the original producer ZIP.
+    # This additional receipt is not a standalone signature; its image identity
+    # must match the installed image from the signed BOM.
+    proof=pathlib.Path(bundle).parent/"proof"/"gamma-operator-image.json"
+    assert proof.is_file() and not proof.is_symlink() and proof.stat().st_size<=8192
+    staged=json.loads(proof.read_bytes())
+    assert staged["classification"]=="GAMMA_OPERATOR_IMAGE_SOURCE_READBACK" and staged["result"]=="PASS"
+    assert staged["source_sha"]==source and staged["production_authorized"] is False
+    assert staged["image_reference"]==expected["reference"] and staged["manifest_digest"]==expected["reference"].split("@")[1]
+    assert staged["engine_image_id"]==doc["image_id"] and staged["operator_html_sha256"]==actual
+    matched=True
+doc.update(source_sha=source,operator_html_sha256=actual,producer_html_sha256_matched=matched)
+receipt.write_text(json.dumps(doc,sort_keys=True)+"\n")
+print("Installed GAMMA operator HTML readback: PASS; producer match="+str(matched))
+PY
 python3 - "$state" "$V3_PRODUCT_SOURCE_SHA" <<'PY'
 import hashlib,json,os,pathlib,sys
 from http.client import HTTPConnection
