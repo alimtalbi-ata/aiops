@@ -460,7 +460,8 @@
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "description": "Prometheus target scrape result for the five existing V3 jobs: 1 means the scrape failed, not that the application is proven down. A target absent from Prometheus discovery has no time series here."
     },
     {
       "id": 14,
@@ -498,7 +499,8 @@
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "description": "Percentage of successful Prometheus scrapes per discovered V3 target over the preceding 15 minutes. This measures telemetry continuity, not service availability or SLO compliance."
     },
     {
       "id": 15,
@@ -536,7 +538,8 @@
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "description": "Direct value of the existing aiops_runs_blocked metric exposed by v3-core. No rate, incident impact or root-cause inference."
     },
     {
       "id": 16,
@@ -574,7 +577,8 @@
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "description": "Direct value of the existing aiops_runs_resolved metric exposed by v3-core. No resolution-rate or remediation-effectiveness inference."
     }
   ],
   "schemaVersion": 39,
