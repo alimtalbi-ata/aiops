@@ -109,8 +109,20 @@ class StorageIngestionTests(unittest.TestCase):
         from unittest.mock import patch
         key="storage.block.powermax.path-loss"
         with patch("pathlib.Path.is_file", return_value=False):
-            with self.assertRaisesRegex(ValueError, "Enterprise publisher unavailable"):
+            with self.assertRaisesRegex(ValueError, "Enterprise canonical validators unavailable"):
                 publish_lab(key,1,18110,18112,"x"*40)
+
+    def test_missing_canonical_validator_never_invokes_injected_publisher(self):
+        from unittest.mock import patch
+        calls=[]
+        def publisher(*args):
+            calls.append(args)
+            raise AssertionError("publication must not be attempted")
+        with patch("pathlib.Path.is_file", return_value=False):
+            with self.assertRaisesRegex(ValueError, "publication refused before write"):
+                publish_lab("storage.block.powermax.path-loss",1,18110,18112,
+                            "x"*40,publisher=publisher)
+        self.assertEqual(calls,[])
 
     def test_tick_identity_is_deterministic_and_distinct(self):
         key="storage.nas.ontap-nas.quota-saturated"
