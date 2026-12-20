@@ -272,6 +272,33 @@ class DemoControllerTests(unittest.TestCase):
         runner.assert_not_called()
 
     @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
+    def test_preflight_rejects_tampered_env_before_compose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "storage").mkdir()
+            (root / "external-key").write_text("fixture")
+            compose = root / "prepared" / "compose"
+            def render(*args, **kwargs):
+                compose.mkdir(parents=True)
+                raw = b'{"name":"aiops-demo-novashop"}'
+                (compose / "compose.json").write_bytes(raw)
+                (compose / ".env").write_text("TAMPERED=1")
+                (compose / "receipt.json").write_text(json.dumps({
+                    "project": "aiops-demo-novashop",
+                    "compose_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                    "env_sha256": "sha256:" + hashlib.sha256(b"").hexdigest()}))
+                return {}
+            runner = Mock()
+            with patch.object(democtl, "status", return_value={"containers": []}), \
+                 patch.object(democtl, "validate_storage_lifecycle_inputs"), \
+                 patch.object(democtl, "prepare_novashop", return_value={}), \
+                 patch.object(democtl, "render_novashop", side_effect=render):
+                with self.assertRaisesRegex(ValueError, "NovaShop preflight receipt mismatch"):
+                    democtl.preflight_all(root / "storage", root / "external-key",
+                                          root, root / "prepared", "source", "producer", "key", runner)
+            runner.assert_not_called()
+
+    @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
     def test_preflight_rejects_foreign_novashop_project_before_compose(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "storage").mkdir()
