@@ -1,0 +1,23 @@
+name: GAMMA installed 845 HD gallery integrity
+on:
+  push:
+    branches: ['qa/v3-a-gamma-845-hd-e4e006c-20261220']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gallery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read original Chromium archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/alimtalbi-ata/aiops/actions/artifacts/17344911603/zip > "$RUNNER_TEMP/receipt.zip"
+      - name: Check HD originals and installed scope
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I docs/gamma/845-50573774584/verify.py "$RUNNER_TEMP/receipt.zip"

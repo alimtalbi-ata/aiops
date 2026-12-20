@@ -1,0 +1,50 @@
+{
+  "result": "PASS",
+  "receiver_sha": "2872aa50c70ff0f7957167e192e3c88c6e84d890",
+  "source_sha": "e4e006cff5cd36828135a31c550b767aaad444d3",
+  "producer_run": 50549280079,
+  "run_id": "RUN-425FFEE7B7F3E569",
+  "incident_id": "INC-CI-INGEST-748eb90dfaeebece2b9a31daedfcd46a",
+  "counts_before": {
+    "aiops_runs_total": 1,
+    "aiops_runs_running": 0,
+    "aiops_runs_blocked": 0,
+    "aiops_runs_resolved": 0
+  },
+  "counts_after": {
+    "aiops_runs_total": 2,
+    "aiops_runs_running": 0,
+    "aiops_runs_blocked": 0,
+    "aiops_runs_resolved": 0
+  },
+  "raw": 4,
+  "incidents": 1,
+  "evidence": {
+    "EVD-88113310B1CD9CD5": "562d77fa350f4de74db2fc6c6fffb024a959c550a525fb5ed4ee571f60cc727d",
+    "EVD-5C2B51F8C5BD25D8": "16a5eab8604d6ae07cc454d2e56ac8131022e42a63730e452e81fac274d1c350",
+    "EVD-91824218E0CAEA9E": "e603a395e440144dd3d6dda5cc50d0d7e18e73dacbbdf92f8cb21abfe2430565",
+    "EVD-E817DE9C080F688F": "af92d8702e7e4b7990bdc93843da332a26b52d2313f846e0886a356a13f41353"
+  },
+  "screenshots": {
+    "01-queue": "f1bf2dfeb062a366d363ae9245b031b6471a834abf21331169760a41193ae66d",
+    "02-diagnosis": "f233faeabf73e813cb5114ef24fbb3e0bd7544a053097ab9502d3cac2fde3935",
+    "02-citations": "3e4d7520d7b12484606e2d48124fdd781a3c3741b7b69942c6b7e6eb87740236",
+    "03-policy": "dd9c55693b2e27e4352e58d92446db20aeacae981e287c9289515e18a17efd73",
+    "04-progress": "5ee0ebd6dfa09213373973d6d46c74fd67da80853533ceb3f38f38db7f63abb3",
+    "05-learn": "12c375bf48b309665af4271d43dbf8b2be9901d38b95356f14438c2f991bd9d7"
+  },
+  "affected_nodes": 2,
+  "hypothesis": "INCIDENT_OBSERVED",
+  "policy": "SIMULATE",
+  "operational_decision": "DENY",
+  "synthetic": true,
+  "production_authorized": false,
+  "new_inference": false,
+  "worker_requested": false,
+  "critic_supported": true,
+  "ai_runtime_enabled": false,
+  "dispatcher": "NO_LOCAL_DISPATCH",
+  "learned_cases": 0,
+  "measured_recovery": false,
+  "l4": "HOLD"
+}
