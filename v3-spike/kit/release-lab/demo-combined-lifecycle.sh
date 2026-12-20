@@ -61,6 +61,15 @@ def docker(*args):
     return subprocess.check_output(["docker",*args],text=True).splitlines()
 before = set((root/"enterprise-running-before.txt").read_text().splitlines())
 assert before and before <= set(docker("ps","-q","--no-trunc"))
+# Assert continuity at the installation boundary, not just after removal.
+started = json.loads((root/"enterprise-started-before.json").read_text())
+assert set(started) == before
+for cid, original in started.items():
+    row = json.loads(subprocess.check_output(["docker","inspect",cid],text=True))[0]
+    assert row["State"]["Running"] is True, "Enterprise stopped during Demo install: " + cid
+    assert row["State"]["StartedAt"] == original["started_at"], "Enterprise restarted during Demo install: " + cid
+    if original["health"] == "healthy":
+        assert row["State"].get("Health",{}).get("Status") == "healthy", "Enterprise unhealthy after Demo install: " + cid
 for project, expected in (("aiops-demo-lab",3),("aiops-demo-novashop",9)):
     ids = docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project="+project)
     assert len(ids) >= expected and not before.intersection(ids), project
