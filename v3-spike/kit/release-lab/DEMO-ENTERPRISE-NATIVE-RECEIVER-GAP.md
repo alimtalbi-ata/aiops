@@ -1,28 +1,21 @@
-# Enterprise + Demo — signed receiver compatibility gap (20 Dec 2026)
+# Enterprise + Demo — signed receiver qualification audit (20 Dec 2026)
 
-## Verified source-level mismatch (not a CI verdict)
+## Identity binding: corrected source-level finding
 
-The combined transport pins an older signed Enterprise cold receiver through `full-enterprise-cold-oci.py`:
+The reusable historical module `full-enterprise-cold-oci.py` defaults to source `b812ad4b...` and run `48168782921`. **Those defaults do not describe the actual signed OCI selected by the Demo transport.** The workflow `.github/workflows/v3-demo-enterprise-transport.yml` pins `.github/lab-pins/full-enterprise-7001b19.json`, verifies the signed support and OCI images, then explicitly sets `cold.SOURCE`, `cold.PRODUCER_RUN`, `cold.BRANCH`, and `combined.SOURCE` from the authenticated pin before calling `combined.main()`. It also passes `source=pins["source_sha"]` into `cold.readback()`.
 
-- `SOURCE = b812ad4b412b55571aadc262c4fdd3e6d490e252`
-- `PRODUCER_RUN = 48168782921`
+The native campaign `demo_native_evidence.py` independently requires source `7001b19b20faf8d466a1f1eeb09244a623874723`, run `50532633100`, hosted LAB branch and non-root process. **There is no established source mismatch in this workflow** if the verified pin has that tuple. The earlier mismatch assertion was based on module defaults without accounting for the workflow's explicit runtime override; it must not be used as a CI-failure diagnosis.
 
-However `demo_native_evidence.py` explicitly admits **only** `SOURCE = 7001b19b20faf8d466a1f1eeb09244a623874723` and producer run `50532633100`, plus the dedicated GitHub-hosted LAB branch. Its `scope()` rejects any other tuple before ingestion.
+## Still-unqualified installed behavior
 
-The current `full-enterprise-combined-startup.py` imports `publish_campaign` unconditionally in the Demo callback and passes `SOURCE` and `producer_run`. Therefore the installed native Evidence campaign cannot pass against the historical `b812ad4` source: it fails at the source identity gate, independently of runner queue state. Do **not** loosen the source pin or remove the scope check just to make CI green.
+The combined callback requires native `POST /api/v1/ingest/create`, `GET /api/v1/incident-context/dynamic`, and `GET /api/v1/enterprise-discovery` on the **installed signed GAMMA**. The first two are checked by `publish_campaign` and `readback_campaign`; discovery is read before and after the Demo install/remove callback. Their success is not established by reading the Python source. The controller and transport CI must execute and publish their receipts.
 
-A second compatibility risk exists: the same callback calls `GET /api/v1/enterprise-discovery` unconditionally, whereas the technical startup's own discovery qualification is gated to source revisions `19b752ae...` and `e4e006cf...`. Endpoint availability on the pinned signed receiver is **not yet proven**.
+## Admission and acceptance
 
-## Minimal corrective path
+1. Preserve exact signed source, producer run, receiver daemon, BOM, archive, and public-key identity; do not bypass the pin or the native campaign LAB guard.
+2. On the signed receiver, create eight modeled native Runs and 32 Evidence, and read back their identities and hashes before and after Demo install/remove.
+3. Independently assert unchanged Enterprise containers, start times, healthy states, SQL Run inventory, bounded Evidence hashes, discovery response and GAMMA availability.
+4. Publish separate native Evidence, Enterprise functional continuity and Demo resource-removal receipts; do not promote source-level inspection to a PASS.
+5. Keep `production_authorized=false` and physical recovery unqualified.
 
-1. Establish one authenticated tuple for the signed Enterprise OCI payload: source SHA, producer run, receiver daemon, BOM, archive, and public-key fingerprint. Reuse an existing signed producer artifact; do not silently substitute an unverified source checkout.
-2. Align the combined receiver's **actual imported OCI source** with the independently approved native campaign's source/producer tuple, or explicitly mark the native campaign `NOT_QUALIFIED_SOURCE_MISMATCH` and omit claims of native interop. Do not equate source checkout revision with the imported OCI source.
-3. Prove `/api/v1/enterprise-discovery`, `/api/v1/ingest/create` and `/api/v1/incident-context/dynamic` on the **installed signed GAMMA** before enabling native campaign qualification. Record bounded, identity-bound request/response receipts; no synthetic fixture substituted for installed readback.
-4. Only then run the Demo install/remove callback, checking unchanged Enterprise container IDs, start times, healthy state, Run counts, Evidence identity/hash and GAMMA availability. Report resource continuity and functional continuity separately.
-5. Keep `production_authorized=false`; no automatic remediation or production claim. Reuse previously successful Demo package and source POC tests without requalifying them.
-
-## Evidence status
-
-- Historical Demo addon package/receiver/isolation workflow `50683394506`: 5/5 PASS; **not** signed Enterprise + Demo functional coexistence.
-- Current combined receiver and controller workflows: pending/queued at the time of this audit; no native installed campaign PASS claim.
-- This document is a source-level blocker report only, not a runtime proof.
+Historical Demo workflow `50683394506` completed 5/5 PASS, but did not prove signed Enterprise + Demo functional coexistence.
