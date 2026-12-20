@@ -1,5 +1,7 @@
 """Opt-in loopback-only read-only Demo storage viewer; never contacts Enterprise."""
 import argparse
+import json
+from gamma_storage_catalog import SOURCE_BLOB, FAMILIES, FAULTS
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -13,6 +15,39 @@ def handler_for(directory):
         p = root / name
         if not p.is_file() or p.is_symlink() or p.stat().st_size > MAX_BYTES:
             raise ValueError(f"missing, symlinked or oversized asset: {name}")
+    doc = json.loads((root / "gamma-storage-view.json").read_text(encoding="utf-8"))
+    if not isinstance(doc, dict) or doc.get("schema") != "aiops.gamma.demo-storage-view.v1":
+        raise ValueError("invalid GAMMA storage view schema")
+    if doc.get("source_blob_sha") != SOURCE_BLOB or doc.get("source_schema") != "aiops.demo.storage-catalog.v1":
+        raise ValueError("unapproved storage catalog provenance")
+    for flag in ("connected_to_enterprise", "enterprise_evidence_qualified",
+                 "enterprise_verify_qualified", "real_io_qualified", "production_authorized"):
+        if doc.get(flag) is not False:
+            raise ValueError("unsupported Enterprise or physical qualification")
+    if doc.get("read_only") is not True or doc.get("classification") != "MODEL_GENERATED":
+        raise ValueError("invalid read-only classification")
+    rows = doc.get("scenarios")
+    expected = {f"storage.{family}.{profile}.{fault}" for family in FAMILIES
+                for profile in FAMILIES[family] for fault in FAULTS[family]}
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise ValueError("incomplete storage view")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("malformed storage scenario")
+        family, profile, fault = row.get("family"), row.get("profile"), row.get("scenario")
+        if family not in FAMILIES or profile not in FAMILIES[family] or fault not in FAULTS[family]:
+            raise ValueError("unsupported storage scenario")
+        identity = f"storage.{family}.{profile}.{fault}"
+        if row.get("id") != identity or identity in seen or row.get("simulation_level") != "LOGICAL_MODEL":
+            raise ValueError("invalid scenario identity")
+        if any(row.get(flag) is not False for flag in
+               ("real_io_qualified", "enterprise_evidence_qualified",
+                "enterprise_verify_qualified", "gamma_readback_qualified")):
+            raise ValueError("unsupported scenario qualification")
+        seen.add(identity)
+    if seen != expected:
+        raise ValueError("missing storage scenario")
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             entry = FILES.get(self.path)
