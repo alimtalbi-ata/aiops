@@ -107,6 +107,50 @@ class DemoControllerTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 democtl.verify_storage(bundle, public)
 
+    def test_storage_lifecycle_signed_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            key = root / "trusted.pem"
+            key.touch()
+            names = ("addonctl.sh", "compose.yml", "compose.mock.yml",
+                     "compose.observer.yml", "compose.offline.yml",
+                     "images.tar", "image-ids.txt")
+            lines = []
+            for name in names:
+                (bundle / name).write_bytes(name.encode())
+                lines.append(hashlib.sha256(name.encode()).hexdigest() + "  " + name)
+            (bundle / "SHA256SUMS").write_text("\n".join(lines) + "\n")
+            for action in ("install", "stop", "remove"):
+                runner = Mock()
+                result = democtl.storage_lifecycle(action, bundle, key, runner)
+                self.assertEqual(runner.call_count, 3)
+                self.assertEqual(runner.call_args.args[0],
+                                 ["bash", str(bundle / "addonctl.sh"), action])
+                self.assertEqual(runner.call_args.kwargs["env"],
+                                 {"PATH": "/usr/bin:/bin", "DEMO_TRUSTED_PUBLIC_KEY": str(key)})
+                self.assertFalse(result["production_authorized"])
+            (bundle / "addonctl.sh").write_text("tampered")
+            runner = Mock()
+            with self.assertRaises(ValueError):
+                democtl.storage_lifecycle("install", bundle, key, runner)
+            self.assertEqual(runner.call_count, 2)
+            (bundle / "SHA256SUMS").write_text("\n".join(lines[1:]) + "\n")
+            runner = Mock()
+            with self.assertRaises(ValueError):
+                democtl.storage_lifecycle("remove", bundle, key, runner)
+            self.assertEqual(runner.call_count, 2)
+
+    def test_storage_lifecycle_rejects_internal_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "key.pem"
+            key.touch()
+            runner = Mock()
+            with self.assertRaises(ValueError):
+                democtl.storage_lifecycle("install", tmp, key, runner)
+            runner.assert_not_called()
+
     def test_unknown_module_rejected_before_docker(self):
         runner = Mock()
         with self.assertRaises(KeyError):
