@@ -53,6 +53,8 @@ jobs:
           exit 1
       - name: Test current native companion profile admission
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_signed_companion.py -v
+      - name: Test measured companion bind permissions under private receiver umask
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_measured_bind_permissions.py -v
       - name: Validate exact producer metadata before any download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -377,6 +379,97 @@ jobs:
           (root/"named-current-multiconsole-result.json").write_text(json.dumps(unified,sort_keys=True)+"\n")
           print("Six native consoles bound to one recovered LAB incident; production and Learn NOT qualified")
           PY
+      - name: Validate independently completed native GAMMA and Temporal capture bytes
+        id: independent_ui_captures
+        if: always()
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$V3_ROOT" <<'PY'
+          import hashlib, json, os, pathlib, re, struct, sys
+          root = pathlib.Path(sys.argv[1])
+          signed_path = root / "named-signed-console-result.json"
+          # No complete signed UI receipt: publish diagnostics only, never raw PNGs.
+          if not signed_path.exists() and not signed_path.is_symlink():
+              print("Complete signed GAMMA/Temporal receipt absent; capture export skipped")
+              sys.exit(0)
+          def receipt(name):
+              path = root / name
+              assert not path.is_symlink() and path.is_file()
+              assert 0 < path.stat().st_size <= 1000000
+              return json.loads(path.read_bytes())
+          ui = receipt("named-signed-console-result.json")
+          raw = receipt("named-console-capture.json")
+          functional = receipt("named-signed-cold-functional.json")
+          cold = receipt("full-receiver-proof/receipt.json")
+          sealed = receipt("named-receiver-profile/receipt.json")
+          inventory = receipt("full-receiver-proof/cold-images.json")
+          assert ui["classification"] == "V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES"
+          assert raw["classification"] == "V3_E17_NATIVE_CONSOLE_CAPTURE"
+          assert functional["classification"] == "V3_E17_SIGNED_COLD_FUNCTIONAL_LAB"
+          assert cold["classification"] == "V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
+          assert sealed["classification"] == "V3_E17_SIGNED_NAMED_RENDER_ONLY"
+          assert all(r["result"] == "PASS" and r["production_authorized"] is False
+                     for r in (ui, raw, functional, cold, sealed))
+          assert functional["verification"] == "RECOVERED"
+          assert functional["receiver_sha"] == os.environ["GITHUB_SHA"]
+          assert functional["companion_consoles_replayed"] is False
+          assert cold["images"] == cold["restored_manifests"] == 24
+          assert cold["signature_verified"] is True and cold["support_verified"] is True
+          assert cold["receiver_daemon"] != cold["producer_daemon"]
+          for key in ("source_sha","receiver_sha","producer_run","receiver_daemon","bom_sha256","run_id"):
+              assert ui[key] == functional[key]
+          for key in ("source_sha","producer_run","receiver_daemon","bom_sha256"):
+              assert cold[key] == functional[key]
+          for key in ("source_sha","bom_sha256","profile_sha256"):
+              assert sealed[key] == functional[key]
+          assert raw["run_id"] == ui["run_id"] and raw["source_sha"] == ui["source_sha"]
+          assert type(raw["same_origin_write_attempts"]) is int and raw["same_origin_write_attempts"] == 0
+          assert raw["phase"] == "FINAL_READBACK" and raw["named_operator_browser_qualified"] is False
+          assert set(raw["console_results"]) == {"gamma","temporal"}
+          for name, count in (("gamma",3),("temporal",1)):
+              outcome = raw["console_results"][name]
+              assert outcome["result"] == "PASS" and outcome["phase"] == "FINAL_READBACK"
+              assert outcome["capture_count"] == count
+          images = {role:{k:inventory[role][k] for k in ("reference","engine_image_id")}
+                    for role in ("temporal-ui","enterprise-browser")}
+          assert ui["images"] == raw["signed_console_images"] == images
+          expected = {"gamma-context-1920x1080.png":[1920,1080],
+                      "gamma-verify-1920x1080.png":[1920,1080],
+                      "gamma-verify-1440x900.png":[1440,900],
+                      "temporal-history-1920x1080.png":[1920,1080]}
+          captures = ui["captures"]
+          assert captures == raw["captures"] and len(captures) == len(expected)
+          assert {c["file"]:c["viewport"] for c in captures} == expected
+          for c in captures:
+              assert c["run_id"] == ui["run_id"] and c["source_sha"] == ui["source_sha"]
+              assert re.fullmatch(r"[a-f0-9]{64}",c["sha256"])
+              path = root / c["file"]
+              assert not path.is_symlink() and path.is_file()
+              assert 24 < path.stat().st_size <= 2500000
+              png = path.read_bytes()
+              assert 24 < len(png) <= 2500000
+              assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR"
+              assert list(struct.unpack(">II",png[16:24])) == expected[c["file"]]
+              assert hashlib.sha256(png).hexdigest() == c["sha256"]
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              out.write("verified=true\n")
+          print("Four signed GAMMA/Temporal captures verified; not aggregate multiconsole qualification")
+          PY
+      - name: Preserve independently verified GAMMA and Temporal originals
+        if: always() && steps.independent_ui_captures.outputs.verified == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e17-current-gamma-temporal-captures-${{ github.sha }}
+          path: |
+            /tmp/aiops-v3-rootless-ci/named-signed-console-result.json
+            /tmp/aiops-v3-rootless-ci/named-console-capture.json
+            /tmp/aiops-v3-rootless-ci/gamma-context-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1440x900.png
+            /tmp/aiops-v3-rootless-ci/temporal-history-1920x1080.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Preserve allowlisted transport, functional and companion receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
