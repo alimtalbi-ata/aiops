@@ -292,3 +292,27 @@ jobs:
                       with z.open(i) as inp, target.open("xb") as out:
                           shutil.copyfileobj(inp,out,1024**2)
           PY
+      - name: Install optional Demo modules on the admitted Enterprise daemon
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+          test "$(docker info --format '{{.DockerRootDir}}')" = /tmp/aiops-v3-rootless-ci/docker-data
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          proof = json.loads(Path("/tmp/aiops-v3-rootless-ci/full-receiver-proof/receipt.json").read_text())
+          daemon = subprocess.check_output(["docker","info","--format","{{.ID}}"],text=True).strip()
+          assert proof["receiver_daemon"] == daemon and proof["result"] == "PASS"
+          PY
+          sudo timeout 240 apt-get install -y skopeo
+          storage="$RUNNER_TEMP/demo-storage-admission"
+          nova="$RUNNER_TEMP/demo-novashop-admission"
+          contract="$RUNNER_TEMP/demo-compatibility-fixture.json"
+          printf '%s\n' '{"product":"AIOps Enterprise","contract_major":1,"capabilities":{"synthetic_ingest":1,"evidence_read":1}}' > "$contract"
+          python3 v3-spike/kit/release-lab/democtl.py install-all \
+            "$storage/bundle" "$storage/trusted-storage.pem" "$nova/bundle" \
+            "$RUNNER_TEMP/demo-installed" 941d9e70cb5452013614420ff3b0d86e6d48c6e0 \
+            f5c8a4f0-e844-4a68-8e0e-aef6d6f4d520 \
+            sha256:930e3df2d44c7fd32698a282433cb14934012b00b8d493ac73eca4c361929df5 \
+            --enterprise-contract "$contract"
