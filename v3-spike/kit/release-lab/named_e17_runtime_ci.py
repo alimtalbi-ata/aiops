@@ -395,19 +395,36 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 "companion_consoles_replayed":False,"production_authorized":False})
             if signed_console_images is not None:
                 ui_images={k:signed_console_images[k] for k in ("temporal-ui","enterprise-browser")}
-                capture_consoles(docker,ROOT,NETWORK,emit,episode,report,expected_source,
-                                 gamma=check_identity("gamma"),signed_images=ui_images)
-                captures=json.loads((ROOT/"named-console-capture.json").read_text())
-                require(captures["result"]=="PASS" and captures["run_id"]==rid
-                        and captures["signed_console_images"]==ui_images,
-                        "signed console capture mismatch")
-                emit("named-signed-console-result.json",{
-                    "classification":"V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES",
-                    "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
-                    "producer_run":NAMED_RUN,"receiver_daemon":daemon,
-                    "bom_sha256":cold["bom_sha256"],"run_id":rid,
-                    "images":ui_images,"captures":captures["captures"],
-                    "result":"PASS","production_authorized":False})
+                from named_e17_console_capture import deferrable_navigation_failure
+                ui_failure=False
+                try:
+                    capture_consoles(docker,ROOT,NETWORK,emit,episode,report,expected_source,
+                                     gamma=check_identity("gamma"),signed_images=ui_images)
+                    captures=json.loads((ROOT/"named-console-capture.json").read_text())
+                    require(captures["result"]=="PASS" and captures["run_id"]==rid
+                            and captures["signed_console_images"]==ui_images,
+                            "signed console capture mismatch")
+                    emit("named-signed-console-result.json",{
+                        "classification":"V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES",
+                        "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                        "producer_run":NAMED_RUN,"receiver_daemon":daemon,
+                        "bom_sha256":cold["bom_sha256"],"run_id":rid,
+                        "images":ui_images,"captures":captures["captures"],
+                        "result":"PASS","production_authorized":False})
+                except ValueError as exc:
+                    try:
+                        captures=json.loads((ROOT/"named-console-capture.json").read_text())
+                    except (OSError,ValueError):
+                        raise exc from None
+                    if not deferrable_navigation_failure(captures,source=expected_source,
+                            run_id=rid,signed_images=ui_images,failure=exc):
+                        raise
+                    ui_failure=True
+                    emit("named-signed-console-deferred.json",{
+                        "classification":"V3_E17_SIGNED_CONSOLE_NAVIGATION_DEFERRED",
+                        "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
+                        "run_id":rid,"phase":captures["phase"],"result":"FAIL",
+                        "production_authorized":False})
                 measured_finish=observe(episode)
                 require(callable(measured_finish),"missing signed measured companion")
                 measured_finish(core_readback,report)
@@ -434,6 +451,7 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                     "receiver_daemon":daemon,"bom_sha256":cold["bom_sha256"],"run_id":rid,
                     "images":{k:signed_console_images[k] for k in ("glpi","glpi-db","n8n","enterprise-browser")},
                     "ticket_id":glpi["ticket_id"],"native_n8n_reads":1,"result":"PASS","production_authorized":False})
+                require(not ui_failure,"signed console navigation failed; independent companion receipts retained")
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
