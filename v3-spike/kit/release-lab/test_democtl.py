@@ -1,4 +1,5 @@
 import unittest
+import json
 import subprocess
 import hashlib
 import tempfile
@@ -150,6 +151,53 @@ class DemoControllerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 democtl.storage_lifecycle("install", tmp, key, runner)
             runner.assert_not_called()
+
+    @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
+    def test_novashop_lifecycle_preserves_volumes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compose = root / "compose"
+            compose.mkdir()
+            raw = b'{"name":"aiops-demo-novashop"}'
+            (compose / "compose.json").write_bytes(raw)
+            (compose / ".env").touch()
+            (compose / "receipt.json").write_text(json.dumps({
+                "project": "aiops-demo-novashop",
+                "compose_sha256": "sha256:" + hashlib.sha256(raw).hexdigest()}))
+            for action, expected in (("stop", "stop"), ("remove", "down")):
+                runner = Mock()
+                result = democtl.novashop_lifecycle(action, root, runner)
+                runner.assert_called_once()
+                command = runner.call_args.args[0]
+                self.assertEqual(command[:4], ["docker", "compose", "-p", "aiops-demo-novashop"])
+                self.assertEqual(command[-1], expected)
+                self.assertNotIn("-v", command)
+                self.assertNotIn("--volumes", command)
+                self.assertFalse(result["volumes_deleted"])
+            (compose / "compose.json").write_text("{}")
+            runner = Mock()
+            with self.assertRaises(ValueError):
+                democtl.novashop_lifecycle("remove", root, runner)
+            runner.assert_not_called()
+
+    @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "github-hosted"})
+    def test_novashop_install_refuses_existing_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Mock()
+            runner.return_value.stdout = '{"State":"running"}'
+            with self.assertRaisesRegex(ValueError, "Existing NovaShop"):
+                democtl.install_novashop(tmp, Path(tmp) / "new", "source", "producer", "key", runner)
+            runner.assert_called_once()
+            self.assertFalse((Path(tmp) / "new").exists())
+
+    @patch.dict("os.environ", {"RUNNER_ENVIRONMENT": "self-hosted"})
+    def test_novashop_mutations_refuse_non_lab(self):
+        runner = Mock()
+        with self.assertRaises(ValueError):
+            democtl.install_novashop("bundle", "new", "source", "producer", "key", runner)
+        with self.assertRaises(ValueError):
+            democtl.novashop_lifecycle("remove", "new", runner)
+        runner.assert_not_called()
 
     def test_unknown_module_rejected_before_docker(self):
         runner = Mock()
