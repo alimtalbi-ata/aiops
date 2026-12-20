@@ -108,6 +108,8 @@ jobs:
         run: |
           set -euo pipefail
           cd addon
+          export DEMO_TRUSTED_PUBLIC_KEY="$PWD/demo-lab-public.pem"
+          if env -u DEMO_TRUSTED_PUBLIC_KEY bash addonctl.sh verify; then exit 1; fi
           openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in SHA256SUMS -sigfile SHA256SUMS.sig
           cp SHA256SUMS "$RUNNER_TEMP/tampered-sums"
           printf "\\n" >> "$RUNNER_TEMP/tampered-sums"
