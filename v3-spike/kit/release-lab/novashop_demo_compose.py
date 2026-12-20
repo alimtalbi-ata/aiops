@@ -48,6 +48,7 @@ def model(bom, *, loopback=False):
                         "redis": {"condition": "service_healthy"}},
             deploy={"replicas": 2, "resources": {"limits": {"cpus": "1.0", "memory": "512M"}}}),
         "nginx": service("nginx", volumes=[config("nginx/default.conf")],
+            depends_on={"api": {"condition": "service_healthy"}},
             healthcheck={"test": ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/nginx-health || exit 1"],
                          "interval": "5s", "timeout": "2s", "retries": 3}),
         "postgres": service("postgres", environment={"POSTGRES_USER": "shop",
