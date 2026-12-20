@@ -8,6 +8,26 @@ from named_e17_observability import signed_assets
 from runtime_payload import sha
 
 class Tests(unittest.TestCase):
+
+    def test_command_center_source_panel_contract(self):
+        """Guard the exact source payload before a new signed bundle is assembled."""
+        dashboard=Path(__file__).resolve().parents[1]/"observability/grafana-dashboard.json"
+        doc=json.loads(dashboard.read_text())
+        self.assertEqual(doc["uid"],"aiops-v3-lab")
+        panels=doc["panels"]
+        self.assertEqual(len(panels),16)
+        self.assertEqual({p["id"] for p in panels},set(range(1,17)))
+        jobs='job=~"v3-(core|twin|evidence|policy|worker)"'
+        expected={
+            13:f'1 - up{{{jobs}}}',
+            14:f'100 * avg_over_time(up{{{jobs}}}[15m])',
+            15:f'scrape_duration_seconds{{{jobs}}}',
+            16:f'scrape_samples_scraped{{{jobs}}}',
+        }
+        for panel in panels:
+            if panel["id"] in expected:
+                self.assertEqual([t["expr"] for t in panel["targets"]],[expected[panel["id"]]])
+
     def test_exact_support_assets(self):
         names=("multiconsole/alert-prometheus.yml","observability/grafana-datasource.yml",
                "observability/grafana-provider.yml","observability/grafana-dashboard.json")
