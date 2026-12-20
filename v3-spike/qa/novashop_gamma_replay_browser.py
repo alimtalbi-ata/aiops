@@ -37,8 +37,14 @@ def run(archive,out,sha,terminal=None):
                 page.wait_for_load_state("networkidle")
                 requests=[]
                 page.on("request",lambda r:requests.append((r.method,r.url)))
+                # Follow the public operator navigation; hidden DOM is not a playable demo.
                 panel=page.locator("#nova-replay")
+                expect(panel).to_be_hidden()
+                page.locator("header details > summary").click()
+                page.locator('nav[aria-label="Accès techniques"] a[href="#nova-replay"]').click()
+                expect(panel).to_be_visible()
                 input_=page.locator("#nova-replay-file")
+                expect(input_).to_be_visible()
                 input_.set_input_files({"name":"retained-learn.json","mimeType":"application/json","buffer":raw})
                 expect(page.locator("#nova-replay-status")).to_contain_text("Archive exacte vérifiée")
                 expect(page.locator("#nova-replay-chain")).to_have_text("8/8")
@@ -63,7 +69,10 @@ def run(archive,out,sha,terminal=None):
                 if terminal is not None:
                     terminal_raw=terminal.read_bytes()
                     require(hashlib.sha256(terminal_raw).hexdigest()=="2592b6f2e1621b5881bebc4fd911eb08f2f0289c9c8a13ec020f9d2514dda8d5")
+                    page.locator('nav[aria-label="Accès techniques"] a[href="#nova-terminal"]').click()
+                    expect(page.locator("#nova-terminal")).to_be_visible()
                     inp=page.locator("#nova-terminal-file")
+                    expect(inp).to_be_visible()
                     inp.set_input_files({"name":"e34.json","mimeType":"application/json","buffer":terminal_raw})
                     expect(page.locator("#nova-terminal-status")).to_contain_text("Preuve terminale exacte vérifiée")
                     expect(page.locator("#nova-terminal-transition")).to_have_text("CREATED v1 → RUNNING → RESOLVED v3")
