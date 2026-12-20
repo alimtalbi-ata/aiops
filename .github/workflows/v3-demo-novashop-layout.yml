@@ -64,7 +64,8 @@ jobs:
               print(i["role"], i["manifest_digest"], i["native_manifest_digest"], i["candidate_local_tag"], sep="\t")
           PY
           while IFS=$'\t' read -r role original digest tag; do
-            [[ "$tag" =~ ^aiops-demo-lab/nova-[a-z]+:[a-f0-9]{64}$ ]] || exit 1
+            [[ "$tag" =~ ^aiops-demo-lab/nova-(api|blackbox|grafana|nginx|postgres|prometheus|redis|s3):[a-f0-9]{64}$ ]] || { echo "Rejected candidate tag for role $role" >&2; exit 1; }
+            [[ "$tag" == "aiops-demo-lab/$role:"* ]] || { echo "Role/tag mismatch: $role" >&2; exit 1; }
             if docker image inspect "$tag" >/dev/null 2>&1; then exit 1; fi
             test "sha256:$(sha256sum "$root/original-manifests/$role.json" | cut -d' ' -f1)" = "$original"
             cp "$root/original-manifests/$role.json" "$proof/$role.original.json"
