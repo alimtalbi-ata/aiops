@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir "$RUNNER_TEMP/receipts"
-          for id in 17334203676 17368465867 17368378127 17346567410 17358182218 17371613760 17371618680 17378026588 17382095859; do
+          for id in 17334203676 17368465867 17368378127 17346567410 17358182218 17371613760 17371618680 17378026588 17382095859 17383969343 17386954869; do
             gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip" > "$RUNNER_TEMP/receipts/$id.zip"
           done
       - name: Check signature, image bindings, independent episodes and refusals
@@ -31,4 +31,5 @@ jobs:
           path: |
             ${{ runner.temp }}/receipts/d-e17.xml
             ${{ runner.temp }}/receipts/d-bom-delta.json
+            ${{ runner.temp }}/receipts/d-lineage.json
           if-no-files-found: error

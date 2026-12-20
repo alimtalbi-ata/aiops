@@ -14,6 +14,20 @@ import zipfile
 SOURCE = "e4e006cff5cd36828135a31c550b767aaad444d3"
 PROFILE = "sha256:ff4cbc53183f5ca2c141def907fbd40dbfa59341a3f1ceac5134048b95b39d58"
 PINS = {
+    "cold": {
+        "run": 50671626678,
+        "job": 156357022196,
+        "sha": "75040216859fd9f5e346da6e737b83eae9c8e7c6",
+        "artifact": 17383969343,
+        "digest": "195695ee0dbeb5299cd5e865b0ecd45a8cc16fe0e580858ef7ba181518a3edfd"
+    },
+    "pr1140": {
+        "run": 50677159799,
+        "job": 156374306588,
+        "sha": "7b3b9c0b1d9d72a3209e8c60ccc960030e2e4c94",
+        "artifact": 17386954869,
+        "digest": "bbff0953dbb28d07a6dfd0f83a86a2848a3eff2c945a12303dac1b3b06bad194"
+    },
     "native": {
         "run": 50640330916,
         "job": 156258854818,
@@ -94,7 +108,7 @@ def read(root, key):
     path = root / (str(pin["artifact"]) + ".zip")
     check(digest(path.read_bytes()) == pin["digest"], key + " ZIP")
     with zipfile.ZipFile(path) as archive:
-        if key in ("producer", "successor"):
+        if key in ("producer", "successor", "pr1140"):
             return {name: archive.read("proof/" + name) for name in
                     ("auth/manifest.json", "auth/manifest.sig", "auth/public.der", "image-bom.json")}
         if key == "viewer":
@@ -309,6 +323,84 @@ def compare_producers(root, suite, signed, successor, files):
     (root / "d-bom-delta.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 
 
+def sbom(root, key, signed):
+    manifest, images, _ = signed
+    check(len(images) == 24, "BOM role count")
+    with zipfile.ZipFile(root / (str(PINS[key]["artifact"]) + ".zip")) as archive:
+        raw = archive.read("proof/sbom/index.json")
+        check("sha256:" + digest(raw) == manifest["sbom_index_sha256"], "signed SBOM index")
+        index = json.loads(raw)
+        check(index["source_sha"] == manifest["source_sha"] and
+              index["bom_sha256"] == manifest["bom_sha256"] and
+              index["images"].keys() == images.keys() and index["result"] == "PASS" and
+              index["production_authorized"] is False, "SBOM scope")
+        for role, row in index["images"].items():
+            report = archive.read("proof/sbom/" + role + ".spdx.json")
+            check("sha256:" + digest(report) == row["report_sha256"] and
+                  len(json.loads(report)["packages"]) == row["packages"] and
+                  all(row[k] == images[role][k] for k in
+                      ("manifest_digest", "config_digest", "engine_image_id", "reference")),
+                  "SPDX " + role)
+    return {"reports": len(images), "vulnerability_scan": index["vulnerability_scan"],
+            "bom_sha256": manifest["bom_sha256"], "source_sha": manifest["source_sha"]}
+
+
+def cold_only(receipt, inventory, signed):
+    manifest, images, _ = signed
+    check(receipt["source_sha"] == manifest["source_sha"] and
+          receipt["producer_run"] == PINS["successor"]["run"] and
+          all(receipt[k] == manifest[k] for k in ("bom_sha256", "archive_sha256")), "cold identity")
+    check(receipt["producer_daemon"] == manifest["producer_daemon_id"] and
+          receipt["receiver_daemon"] and receipt["receiver_daemon"] != receipt["producer_daemon"],
+          "cold daemon")
+    check(receipt["classification"] == "V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY" and
+          receipt["result"] == "PASS" and receipt["application_containers_started"] == 0 and
+          all(receipt[k] is True for k in ("support_verified", "signature_verified", "sbom_verified")) and
+          all(receipt[k] is False for k in ("cold_install_qualified", "runtime_qualified",
+                                           "production_authorized", "product_build")), "transport only")
+    check(receipt["images"] == receipt["restored_manifests"] == len(images) == 24 and
+          images.keys() == inventory.keys(), "cold inventory")
+    for role, row in inventory.items():
+        check(row == {k: images[role][k] for k in ("config_digest", "engine_image_id", "reference")},
+              "cold " + role)
+
+
+def audit_lineage(root, suite, original, successor, latest, files):
+    results = {}
+    for key, signed in (("producer", original), ("successor", successor), ("pr1140", latest)):
+        results[key] = sbom(root, key, signed)
+        ET.SubElement(suite, "testcase", name="signed_sbom_" + key)
+    receipt = files["full-receiver-proof/receipt.json"]
+    inventory = files["full-receiver-proof/cold-images.json"]
+    cold_only(receipt, inventory, successor)
+    ET.SubElement(suite, "testcase", name="cold_only_24_images")
+    old, new = successor[1], latest[1]
+    check(old.keys() == new.keys(), "changed roles")
+    changed = sorted(k for k in old if old[k]["manifest_digest"] != new[k]["manifest_digest"])
+    mixed = copy.deepcopy(inventory)
+    mixed["gamma"]["reference"] = new["gamma"]["reference"]
+    for name, row, roles, product, reason in (
+        ("wrong_product", receipt, inventory, latest, "cold identity"),
+        ("substituted_gamma", receipt, mixed, successor, "cold gamma"),
+        ("same_daemon", dict(receipt, receiver_daemon=receipt["producer_daemon"]), inventory,
+         successor, "cold daemon"),
+        ("runtime_claim", dict(receipt, runtime_qualified=True), inventory, successor, "transport only"),
+        ("missing_worker", receipt, {k: v for k, v in inventory.items() if k != "worker"},
+         successor, "cold inventory"),
+    ):
+        try:
+            cold_only(row, roles, product)
+        except ValueError as exc:
+            check(str(exc) == reason, "unexpected rejection " + name)
+        else:
+            raise AssertionError("accepted " + name)
+        ET.SubElement(suite, "testcase", name="reject_cold_" + name)
+    report = {"sbom": results, "cold_receiver": PINS["cold"], "readback": receipt,
+              "pr1140": PINS["pr1140"], "pr1140_runtime": "NOT_PROVEN",
+              "changed_roles_since_2c1eccc": changed, "l4": "HOLD", "production_authorized": False}
+    (root / "d-lineage.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+
+
 def verify(root):
     suite = ET.Element("testsuite", name="D845_E17")
     rows = {k: read(root, k) for k in PINS}
@@ -317,6 +409,8 @@ def verify(root):
     campaign(rows.pop("campaign"))
     ET.SubElement(suite, "testcase", name="incomplete_nas_vcenter_kept_on_hold")
     successor = authenticate(rows.pop("successor"), PINS["successor"]["sha"])
+    latest = authenticate(rows.pop("pr1140"), PINS["pr1140"]["sha"])
+    audit_lineage(root, suite, signed, successor, latest, rows.pop("cold"))
     compare_producers(root, suite, signed, successor, rows["native"])
     photos, viewer = rows.pop("captures"), rows.pop("viewer")
     screenshots(rows["native"], photos, viewer)
