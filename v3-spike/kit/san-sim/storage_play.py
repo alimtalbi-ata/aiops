@@ -182,7 +182,7 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
         if isinstance(exc, subprocess.CalledProcessError):
             cause += f"(exit={exc.returncode})"
             # The bundled controller emits a fixed status marker; never relay raw stderr.
-            match = re.search(r"controller rejected operation status=(\\d{3})", exc.stderr or "")
+            match = re.search(r"controller rejected operation status=(\d{3})", exc.stderr or "")
             if match:
                 cause += f"(http={match.group(1)})"
         raise PlayInterrupted(receipt(False), f"{current_operation}: {cause}") from None
