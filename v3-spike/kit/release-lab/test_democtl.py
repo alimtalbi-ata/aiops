@@ -9,6 +9,31 @@ import democtl
 
 
 class DemoControllerTests(unittest.TestCase):
+    def test_status_all_scoped_and_redacted(self):
+        runner = Mock()
+        runner.side_effect = [
+            Mock(stdout='{"State":"running","Names":"private"}\n'),
+            Mock(stdout='{"State":"exited"}\n{"State":"running"}\n'),
+        ]
+        result = democtl.status_all(runner)
+        self.assertEqual(result["modules"]["novashop"]["containers"], 1)
+        self.assertEqual(result["modules"]["storage"]["running"], 1)
+        self.assertEqual(result["modules"]["storage"]["containers"], 2)
+        self.assertNotIn("private", json.dumps(result))
+        self.assertFalse(result["production_authorized"])
+        self.assertFalse(result["runtime_qualified"])
+        self.assertEqual(runner.call_count, 2)
+        for call, module in zip(runner.call_args_list, sorted(democtl.MODULES)):
+            self.assertEqual(call.args[0][:3], ["docker", "ps", "-a"])
+            self.assertIn("label=com.docker.compose.project=" +
+                          democtl.MODULES[module]["project"], call.args[0])
+
+    def test_status_all_fails_closed(self):
+        runner = Mock(side_effect=subprocess.CalledProcessError(1, "docker"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            democtl.status_all(runner)
+        runner.assert_called_once()
+
     def test_rootless_environment(self):
         with patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/user/1001/docker.sock",
                 "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}, clear=True):
