@@ -4,12 +4,11 @@ import json
 import os
 import re
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from demo_campaign_receipt import SCENARIO_ROOTS
 
 SOURCE = "7001b19b20faf8d466a1f1eeb09244a623874723"
 BRANCH = "feat/v3-demo-lab-oci-addon-20261220"
-SCENARIOS = ("SAN_MULTIPATH_DEGRADED", "NAS_QUOTA_EXHAUSTION", "ESXI_HOST_DOWN",
-             "NOVA_COMPUTE_DOWN", "NEUTRON_NETWORK_FAILURE", "LB_SATURATION",
-             "FIREWALL_SESSION_FULL", "OBJECT_CAPACITY")
+SCENARIOS = tuple(SCENARIO_ROOTS)
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -88,7 +87,8 @@ def scenario_binding(data, receipt, scenario):
             binding.get("missing_phases") == [] and
             binding.get("run_id") == receipt["run_id"] == enterprise.get("run_id") and
             binding.get("incident_id") == receipt["incident_id"] == enterprise.get("incident_id") and
-            binding.get("root") == enterprise.get("root") and bool(binding.get("root")) and
+            binding.get("root") == enterprise.get("root") == SCENARIO_ROOTS.get(scenario) and
+            scenario in SCENARIO_ROOTS and
             all(binding.get(key) is False for key in
                 ("measurement_performed","observed_outage_established","causality_established",
                  "action_authorized","production_authorized")) and

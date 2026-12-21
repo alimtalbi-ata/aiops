@@ -1,16 +1,17 @@
 import unittest
-from demo_campaign_receipt import receipt
+from demo_campaign_receipt import receipt, SCENARIO_ROOTS
 
 def fixture():
     return {"classification":"MODEL_GENERATED","production_authorized":False,
             "batches":[[
-                {"id":f"dc-{i}-{j}","synthetic":True,"tenant":"synthetic-demo","kind":kind,
-                 "resource":f"asset-{i}","enterprise":{"asset_id":f"asset-{i}",
+                {"id":f"datacenter-v3-1-{scenario.lower()}-{('baseline','incident','log','event')[j]}",
+                 "source":"datacenter-enterprise-v3","synthetic":True,"tenant":"synthetic-demo","kind":kind,
+                 "resource":root,"enterprise":{"asset_id":root,
                  "scenario":{"classification":"MODEL_GENERATED","campaign":"ENTERPRISE_DATACENTER_V3",
-                             "scenario_id":f"DC_{i}","tick":1,
+                             "scenario_id":scenario,"tick":1,
                              "phase":("baseline","incident","log","event")[j]}}}
                 for j,kind in enumerate(("metric","metric","log","event"))]
-                for i in range(8)]}
+                for scenario,root in SCENARIO_ROOTS.items()]}
 
 class CampaignReceiptTests(unittest.TestCase):
     def test_exact_32_synthetic_signals(self):
@@ -40,6 +41,25 @@ class CampaignReceiptTests(unittest.TestCase):
         d=fixture();d["batches"][0][1]["enterprise"]["scenario"]["scenario_id"]="DC_7"
         with self.assertRaises(ValueError):receipt(d)
 
+    def test_rejects_whole_foreign_scenario(self):
+        d=fixture()
+        for row in d["batches"][0]:
+            row["enterprise"]["scenario"]["scenario_id"]="DC_FOREIGN"
+        with self.assertRaises(ValueError):receipt(d)
+
+    def test_rejects_whole_foreign_root(self):
+        d=fixture()
+        for row in d["batches"][0]:
+            row["resource"]=row["enterprise"]["asset_id"]="NODE-CI-ENT-NAS-LYO"
+        with self.assertRaisesRegex(ValueError,"scenario root"):receipt(d)
+
+    def test_rejects_foreign_source_or_event_id(self):
+        for key in ("source","id"):
+            d=fixture()
+            d["batches"][0][0][key]="foreign"
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,"source or record identity"):
+                receipt(d)
+
     def test_rejects_mixed_tick(self):
         d=fixture();d["batches"][0][1]["enterprise"]["scenario"]["tick"]=2
         with self.assertRaises(ValueError):receipt(d)
@@ -54,3 +74,4 @@ class CampaignReceiptTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

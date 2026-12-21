@@ -87,6 +87,11 @@ class NativeEvidenceTests(unittest.TestCase):
         self.assertEqual(m.scenario_binding(data,receipt,m.SCENARIOS[0]),digest)
         with self.assertRaisesRegex(ValueError,"provenance"):
             m.scenario_binding(data,receipt,m.SCENARIOS[1])
+        foreign_data,foreign_binding,seal=scenario_data(receipt,m.SCENARIOS[0])
+        foreign_data["enterprise_context"]["root"]=foreign_binding["root"]="NODE-CI-ENT-NAS-LYO"
+        seal()
+        with self.assertRaisesRegex(ValueError,"provenance"):
+            m.scenario_binding(foreign_data,receipt,m.SCENARIOS[0])
         for key,value in (("tick",2),("state","INCOMPLETE"),("measurement_performed",True),
                           ("incident_id","INC-foreign"),("worker_submission","foreign")):
             with self.subTest(key=key):
