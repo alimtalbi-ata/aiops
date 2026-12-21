@@ -121,7 +121,12 @@ def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
             ("unhealthy", "UNHEALTHY"),
         )
         matches = [label for marker, label in categories if marker in stderr]
-        loaded = "loaded image:" in stdout
+        # GNU diff emits normal-format change headers on stdout, not stderr.
+        # Report only the fixed category; never publish image IDs or raw output.
+        import re
+        if re.search(r"(?m)^\d+(?:,\d+)?[acd]\d+(?:,\d+)?$", stdout):
+            matches.append("IMAGE_READBACK_DIFF")
+        loaded = "loaded image:" in stdout"
         verified = "signature verified successfully" in stdout
         raise RuntimeError(
             f"Storage {action} failed: exit={exc.returncode}; "
