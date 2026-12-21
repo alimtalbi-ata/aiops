@@ -145,8 +145,10 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
     require(isinstance(run, str) and re.fullmatch(r"RUN-[A-F0-9]{16}", run), "invalid run")
     phases = []
     instance = None
+    current_operation = "not_started"
     def step(operation, phase, revision):
-        nonlocal instance
+        nonlocal instance, current_operation
+        current_operation = operation
         doc = execute(["exec", "-T", "san-sim", "node", "--input-type=module",
                        "-e", CONTROLLER, run, operation, str(revision - 1),
                        row["profile"], row["simulator_scenario"]], runner)
@@ -174,7 +176,12 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
                 step("converge", "RESTORED", 4)
     except Exception as exc:
         # Never retry/restore after an ambiguous command or receipt failure.
-        raise PlayInterrupted(receipt(False), type(exc).__name__) from None
+        # Only expose bounded operation/exit metadata; never leak subprocess stderr,
+        # command arguments, or secret-bearing controller responses into CI logs.
+        cause = type(exc).__name__
+        if isinstance(exc, subprocess.CalledProcessError):
+            cause += f"(exit={exc.returncode})"
+        raise PlayInterrupted(receipt(False), f"{current_operation}: {cause}") from None
     return receipt(True)
 
 
