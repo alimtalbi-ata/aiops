@@ -73,16 +73,21 @@ def readback(origin, source, producer, receipt):
             refs(data["copilot"]["sources"]), "Evidence identity/hash continuity")
     return True
 
-def publish_campaign(origin, source, producer):
-    records = {scenario:publish(origin,source,producer,scenario) for scenario in SCENARIOS}
+def validate_campaign(records):
+    require(set(records)==set(SCENARIOS), "complete campaign")
     require(len({r["run_id"] for r in records.values()})==8 and
             len({r["incident_id"] for r in records.values()})==8 and
+            all(len(r["evidence"])==4 for r in records.values()) and
             len({e for r in records.values() for e in r["evidence"]})==32,
             "distinct campaign identities")
+
+def publish_campaign(origin, source, producer):
+    records = {scenario:publish(origin,source,producer,scenario) for scenario in SCENARIOS}
+    validate_campaign(records)
     return records
 
 def readback_campaign(origin, source, producer, records):
-    require(set(records)==set(SCENARIOS), "complete campaign")
+    validate_campaign(records)
     for record in records.values():
         readback(origin,source,producer,record)
     return True

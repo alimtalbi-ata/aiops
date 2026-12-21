@@ -78,6 +78,26 @@ class CampaignTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.publish_campaign("unused",m.SOURCE,50532633100)
 
+    def test_readback_rejects_reused_campaign_identity_before_http(self):
+        for field in ("run_id", "incident_id", "evidence"):
+            with self.subTest(field=field):
+                records=self.records()
+                records[m.SCENARIOS[1]][field]=records[m.SCENARIOS[0]][field]
+                with patch.object(m,"readback") as readback:
+                    with self.assertRaisesRegex(ValueError,"distinct campaign identities"):
+                        m.readback_campaign("unused",m.SOURCE,50532633100,records)
+                    readback.assert_not_called()
+
+    def test_readback_rejects_unbalanced_evidence_counts(self):
+        records=self.records()
+        first, second=m.SCENARIOS[:2]
+        key=next(iter(records[first]["evidence"]))
+        records[second]["evidence"][key]=records[first]["evidence"].pop(key)
+        with patch.object(m,"readback") as readback:
+            with self.assertRaisesRegex(ValueError,"distinct campaign identities"):
+                m.readback_campaign("unused",m.SOURCE,50532633100,records)
+            readback.assert_not_called()
+
     def test_incomplete_campaign(self):
         records=self.records()
         records.pop(m.SCENARIOS[0])
