@@ -190,6 +190,24 @@ class DemoControllerTests(unittest.TestCase):
                 self.assertNotIn("secret-token", message)
                 runner.assert_called_once()
 
+    def test_storage_readback_diff_is_redacted(self):
+        for header, expected in (("1c1", "IMAGE_READBACK_DIFF"),
+                                 ("2,3d1", "IMAGE_READBACK_DIFF"),
+                                 ("0a1,2", "IMAGE_READBACK_DIFF"),
+                                 ("ordinary 1c1 text", "UNCLASSIFIED")):
+            with self.subTest(header=header), patch.object(
+                    democtl, "validate_storage_lifecycle_inputs",
+                    return_value=(Path("/bundle"), Path("/trusted.pem"))):
+                runner = Mock(side_effect=subprocess.CalledProcessError(
+                    1, "addonctl", output="Loaded image: private\n" + header +
+                    "\n< private-id\n> other-id\n", stderr=""))
+                with self.assertRaises(RuntimeError) as error:
+                    democtl.storage_lifecycle("install", "/bundle", "/trusted.pem", runner)
+                self.assertIn("diagnostics=" + expected + ";", str(error.exception))
+                self.assertNotIn("private", str(error.exception))
+                self.assertNotIn("other-id", str(error.exception))
+                runner.assert_called_once()
+
     def test_storage_lifecycle_rejects_internal_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             key = Path(tmp) / "key.pem"
