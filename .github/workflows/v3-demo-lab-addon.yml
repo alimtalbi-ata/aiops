@@ -1,7 +1,7 @@
 name: V3 Demo LAB offline addon
 on:
   push:
-    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221]
     paths: ['.github/workflows/v3-demo-lab-addon.yml', 'v3-spike/kit/san-sim/**', 'v3-spike/kit/release-lab/demo_campaign_receipt.py', 'v3-spike/kit/release-lab/demo_physical_receipt.py']
   workflow_dispatch:
 permissions:
@@ -82,6 +82,7 @@ jobs:
           path: ${{ runner.temp }}/demo-lab
           if-no-files-found: error
   storage-gamma-contract:
+    if: github.ref_name != 'qa/demo-storage-play-receiver-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -107,6 +108,7 @@ jobs:
           path: ${{ runner.temp }}/storage-fixtures
           if-no-files-found: error
   novashop-isolated:
+    if: github.ref_name != 'qa/demo-storage-play-receiver-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -373,6 +375,7 @@ jobs:
           if-no-files-found: warn
 
   storage-enterprise-core-evidence:
+    if: github.ref_name != 'qa/demo-storage-play-receiver-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
