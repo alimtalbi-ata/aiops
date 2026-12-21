@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: python3 -m unittest discover -s .github/scripts -p test_verify_v3_ci_checkout.py -v
@@ -118,6 +120,8 @@ jobs:
       V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: mkdir -p "$V3_ROOT/data/postgres"
@@ -466,6 +470,8 @@ jobs:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - name: Start isolated rootless daemon
@@ -1220,6 +1226,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
