@@ -44,6 +44,19 @@ def status(module, runner=subprocess.run):
             "production_authorized": False}
 
 
+def status_all(runner=subprocess.run):
+    # Reuse project-scoped read-only queries; expose counts, not raw metadata.
+    modules = {}
+    for module in sorted(MODULES):
+        observed = status(module, runner)
+        modules[module] = {"project": observed["project"],
+                           "containers": len(observed["containers"]),
+                           "running": sum(c.get("State") == "running"
+                                          for c in observed["containers"])}
+    return {"classification": "DEMO_STATUS_ONLY", "modules": modules,
+            "runtime_qualified": False, "production_authorized": False}
+
+
 def prepare_novashop(bundle, destination, source, producer, key_sha):
     # Reuse the authenticated archive and full OCI blob verifier.
     from novashop_demo_layout import prepare
@@ -333,6 +346,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inventory")
+    commands.add_parser("status-all")
     p = commands.add_parser("check-enterprise")
     p.add_argument("document", type=Path)
     p = commands.add_parser("status")
@@ -380,6 +394,8 @@ def main():
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
+    elif args.command == "status-all":
+        result = status_all()
     elif args.command == "check-enterprise":
         result = check_enterprise_contract(args.document)
     elif args.command == "status":
