@@ -20,6 +20,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd v3-spike/kit/san-sim
+          python3 -m unittest -q test_storage_image_identity.py
           mkdir -p "$RUNNER_TEMP/demo-lab"
           out="$RUNNER_TEMP/demo-lab"
           for pair in 'san-sim:Dockerfile' 'storage-mock-api:Dockerfile.mock' 'storage-observer:Dockerfile.observer'; do
@@ -34,7 +35,7 @@ jobs:
             skopeo copy "docker-daemon:aiops-demo-lab/$name:local" "oci:$out/oci/$name:local"
           done
           docker save -o "$out/images.tar" aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local
-          cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
+          cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
           mkdir -p "$out/tests"
           cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
           cp acme_san_catalog.py "$out/"
@@ -68,7 +69,7 @@ jobs:
               rows.append({"name":p.name,"manifest":desc["digest"],"config":manifest["config"]["digest"],"layers":[x["digest"] for x in manifest["layers"]]})
           pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
           PY
-          sha256sum storage_ingestion_adapter.py acme_san_catalog.py acme-san.json multivendor_catalog.py multivendor-catalog.json gamma_storage_catalog.py gamma-storage-view.json gamma-storage-catalog.html serve_storage_catalog.py demo-bom.json images.tar compose*.yml README.md addonctl.sh enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          sha256sum storage_ingestion_adapter.py acme_san_catalog.py acme-san.json multivendor_catalog.py multivendor-catalog.json gamma_storage_catalog.py gamma-storage-view.json gamma-storage-catalog.html serve_storage_catalog.py demo-bom.json images.tar compose*.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference oci tests -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem

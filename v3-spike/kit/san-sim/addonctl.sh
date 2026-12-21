@@ -14,14 +14,13 @@ case "${1:-}" in
     ;;
   install)
     verify_bundle
-    # Never overwrite an existing image tag with different content.
-    while read -r expected tag; do
-      [[ "$tag" == aiops-demo-lab/*:local ]] || exit 1
-      actual=$(docker image inspect --format '{{.Id}}' "$tag" 2>/dev/null || true)
-      [[ -z "$actual" || "$actual" == "$expected" ]] || { echo "Conflicting addon image: $tag" >&2; exit 1; }
-    done < image-ids.txt
+    # Require the identity checker itself to be covered by the signed manifest.
+    test -f storage_image_identity.py
+    test ! -L storage_image_identity.py
+    grep -Eq '^[0-9a-f]{64}  storage_image_identity\.py$' SHA256SUMS
+    python3 storage_image_identity.py before
     docker load -i images.tar
-    docker image inspect aiops-demo-lab/san-sim:local aiops-demo-lab/storage-mock-api:local aiops-demo-lab/storage-observer:local --format '{{.Id}} {{index .RepoTags 0}}' | diff - image-ids.txt
+    python3 storage_image_identity.py after
     umask 077
     mkdir -p .secrets
     chmod 0700 .secrets
