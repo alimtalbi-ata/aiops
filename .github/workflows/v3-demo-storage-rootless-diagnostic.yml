@@ -1,0 +1,199 @@
+name: V3 isolated Storage rootless diagnostic
+on:
+  push:
+    branches: [qa/demo-storage-rootless-readback-20261221]
+    paths: ['.github/workflows/v3-demo-storage-rootless-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  storage-rootless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify checkout and disposable scope
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/verify_v3_ci_checkout.py
+          test "$GITHUB_REF_NAME" = qa/demo-storage-rootless-readback-20261221
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m 700 /tmp/aiops-v3-rootless-ci
+      - name: Start isolated rootless Docker
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          apt_sources=/etc/apt/v3-demo-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3demo-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test ! -e /etc/apt/keyrings/v3-demo-docker.asc
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/v3-demo-docker.asc
+          sudo chmod a+r /etc/apt/keyrings/v3-demo-docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/v3-demo-docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-demo-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          mkdir -p "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"/tmp/aiops-v3-rootless-ci/docker-data"}\n' > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Admit exact Storage artifact and independent public key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/demo-storage-admission"
+          mkdir -m 700 "$root"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17389545689 > "$root/artifact.json"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
+          import sys
+          from pathlib import Path
+          from datetime import datetime, timezone
+          from full_enterprise_producer_pins import read_json, expiry, require
+          root = Path(sys.argv[1])
+          pins = read_json(Path(".github/lab-pins/demo-storage-902dd22.json"))
+          row = read_json(root / "artifact.json")
+          require(all(row.get(k) == v for k,v in pins["artifact"].items()), "Storage artifact mismatch")
+          require(row["expired"] is False and expiry(row["expires_at"]) > datetime.now(timezone.utc), "expired Storage artifact")
+          parent = row["workflow_run"]
+          require(parent["id"] == pins["producer_run"] and parent["head_sha"] == pins["source_sha"]
+              and parent["head_branch"] == pins["head_branch"]
+              and parent["repository_id"] == parent["head_repository_id"] == pins["repository_id"], "foreign Storage origin")
+          PY
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17389545689/zip > "$root/storage.zip"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
+          import sys, zipfile, stat, hashlib, subprocess
+          from pathlib import Path
+          from full_enterprise_producer_pins import read_json, check_zip, require
+          root = Path(sys.argv[1])
+          pins = read_json(Path(".github/lab-pins/demo-storage-902dd22.json"))
+          check_zip(root / "storage.zip", pins["artifact"])
+          with zipfile.ZipFile(root / "storage.zip") as z:
+              keys = [i for i in z.infolist() if i.filename == "demo-lab-public.pem"]
+              require(len(keys) == 1 and 0 < keys[0].file_size <= 8192
+                  and stat.S_IFMT(keys[0].external_attr >> 16) in (0, stat.S_IFREG), "invalid Storage key member")
+              key = root / "trusted-storage.pem"
+              with key.open("xb") as f:
+                  f.write(z.read(keys[0]))
+          der = subprocess.check_output(["openssl","pkey","-pubin","-in",str(key),"-outform","DER"])
+          require("sha256:" + hashlib.sha256(der).hexdigest() == pins["public_der_sha256"], "Storage key mismatch")
+          print("Storage ZIP bytes and pinned public key verified; installation NOT RUN")
+          PY
+      - name: Extract and verify admitted Storage bundle
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/demo-storage-admission"
+          PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
+          import sys, zipfile, stat, re, shutil
+          from pathlib import Path
+          from full_enterprise_producer_pins import require
+          root = Path(sys.argv[1])
+          dest = root / "bundle"
+          with zipfile.ZipFile(root / "storage.zip") as z:
+              members = z.infolist()
+              require(0 < len(members) <= 5000 and sum(i.file_size for i in members) <= 4*1024**3, "Storage ZIP limits")
+              names, files, entries = set(), set(), []
+              for i in members:
+                  bits = tuple(i.filename.rstrip("/").split("/"))
+                  require(all(p not in (".","..") and re.fullmatch(r"[A-Za-z0-9._-]{1,128}",p) for p in bits)
+                      and bits not in names and i.filename == i.orig_filename and not i.flag_bits & 1, "Storage ZIP path")
+                  require(stat.S_IFMT(i.external_attr >> 16) in (0, stat.S_IFDIR if i.is_dir() else stat.S_IFREG), "Storage ZIP special file")
+                  names.add(bits)
+                  if not i.is_dir(): files.add(bits)
+                  entries.append((i,bits))
+              require(all(not any(b[:n] in files for n in range(1,len(b))) for b in names), "Storage ZIP path collision")
+              require({("SHA256SUMS",),("SHA256SUMS.sig",),("images.tar",),("addonctl.sh",)} <= files, "incomplete Storage bundle")
+              dest.mkdir(mode=0o700)
+              for i,bits in entries:
+                  target = dest.joinpath(*bits)
+                  if i.is_dir():
+                      target.mkdir(parents=True,exist_ok=True)
+                  else:
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      with z.open(i) as inp, target.open("xb") as out:
+                          shutil.copyfileobj(inp,out,1024**2)
+          PY
+          python3 v3-spike/kit/release-lab/democtl.py verify-storage "$root/bundle" "$root/trusted-storage.pem"
+          test "$(cat "$root/bundle/source-sha.txt")" = 902dd2235fb15a5c56865d0d42cae77997a3d414
+      - name: One Storage installation attempt and read-only identity diagnosis
+        run: |
+          set -euo pipefail
+          PYTHONPATH=v3-spike/kit/release-lab python3 - <<'PY'
+          import json, os, re, subprocess, tarfile
+          from pathlib import Path
+          import democtl
+          root = Path(os.environ["RUNNER_TEMP"]) / "demo-storage-admission"
+          bundle = root / "bundle"
+          env = democtl.docker_environment()
+          info = subprocess.check_output(["docker","info","--format","{{json .SecurityOptions}}"], env=env, text=True)
+          assert "name=rootless" in info
+          expected = dict(line.split()[::-1] for line in (bundle/"image-ids.txt").read_text().splitlines())
+          assert len(expected) == 3 and all(re.fullmatch(r"aiops-demo-lab/[a-z-]+:local", tag) and re.fullmatch(r"sha256:[a-f0-9]{64}", digest) for tag,digest in expected.items())
+          with tarfile.open(bundle/"images.tar") as archive:
+              index = json.load(archive.extractfile("index.json"))
+              manifests = {x["annotations"]["io.containerd.image.name"].removeprefix("docker.io/"):x["digest"] for x in index["manifests"]}
+          assert set(manifests) == set(expected)
+          assert not democtl.status("storage")["containers"]
+          for tag in expected:
+              assert subprocess.run(["docker","image","inspect",tag],env=env,capture_output=True).returncode != 0
+          result = {"classification":"LAB_STORAGE_ROOTLESS_DIAGNOSTIC_ONLY","receiver_sha":os.environ["GITHUB_SHA"],"storage_source_sha":"902dd2235fb15a5c56865d0d42cae77997a3d414","storage_artifact":17389545689,"production_authorized":False,"enterprise_installed":False,"attempts":1}
+          diff_rows = []
+          def run(*args, **kwargs):
+              try:
+                  return subprocess.run(*args, **kwargs)
+              except subprocess.CalledProcessError as exc:
+                  # Only record fixed-format digest/tag rows from signed launcher's diff.
+                  for line in (exc.stdout or "").splitlines():
+                      match = re.fullmatch(r"([<>]) (sha256:[a-f0-9]{64}) (aiops-demo-lab/[a-z-]+:local)",line)
+                      if match and match[3] in expected:
+                          diff_rows.append(list(match.groups()))
+                  raise
+          try:
+              democtl.storage_lifecycle("install",bundle,root/"trusted-storage.pem",run)
+              result["install"]="PASS"
+          except Exception as exc:
+              result["install"]="FAIL"
+              result["error_type"]=type(exc).__name__
+          result["diff_rows"]=diff_rows
+          result["images"]=[]
+          for tag,config in expected.items():
+              p=subprocess.run(["docker","image","inspect","--format","{{.Id}}",tag],env=env,capture_output=True,text=True)
+              raw=p.stdout.strip()
+              actual=raw if p.returncode==0 and re.fullmatch(r"sha256:[a-f0-9]{64}",raw) else None
+              result["images"].append({"tag":tag,"signed_config":config,"signed_manifest":manifests[tag],"engine_id":actual,
+                  "matches_config":actual==config,"matches_manifest":actual==manifests[tag]})
+          result["demo_containers"]=len(democtl.status("storage")["containers"])
+          compose=["docker","compose","-p","aiops-demo-lab","-f","compose.yml","-f","compose.mock.yml","-f","compose.observer.yml","-f","compose.offline.yml"]
+          result["compose_version_exit"]=subprocess.run(["docker","compose","version"],env=env,capture_output=True).returncode
+          result["compose_config_exit"]=subprocess.run(compose+["config","--quiet"],cwd=bundle,env=env,capture_output=True).returncode
+          proof=Path(os.environ["RUNNER_TEMP"])/"storage-rootless-diagnostic.json"
+          proof.write_text(json.dumps(result,sort_keys=True))
+          print(json.dumps(result,sort_keys=True))
+          if result["install"]=="PASS":
+              democtl.storage_lifecycle("remove",bundle,root/"trusted-storage.pem")
+          else:
+              raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: storage-rootless-diagnostic
+          path: ${{ runner.temp }}/storage-rootless-diagnostic.json
+          if-no-files-found: warn
