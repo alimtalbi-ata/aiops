@@ -109,6 +109,17 @@ class StoragePlayTests(unittest.TestCase):
             play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
         runner.assert_called_once()
 
+    def test_controller_failure_reports_safe_operation_and_exit(self):
+        failure=subprocess.CalledProcessError(17, ["docker", "secret-argument"], stderr="private-token")
+        runner=Mock(side_effect=failure)
+        with self.assertRaises(PlayInterrupted) as error:
+            play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
+        self.assertIn("create: CalledProcessError(exit=17)",str(error.exception))
+        self.assertNotIn("private-token",str(error.exception))
+        self.assertNotIn("secret-argument",str(error.exception))
+        self.assertEqual(error.exception.receipt["phases"],[])
+        runner.assert_called_once()
+
     def test_unknown_scenario_before_commands(self):
         runner=Mock()
         with self.assertRaises(ValueError):
