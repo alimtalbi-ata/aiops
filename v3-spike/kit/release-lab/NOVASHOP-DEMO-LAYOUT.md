@@ -60,3 +60,31 @@ persisted volumes. No automatic installation or volume deletion is provided.
 - Run 50670372231: PASS; evidence artifact 17384415405; all 11 job steps succeeded, including offline startup and persistence.
 - Gateway waits for healthy API replicas; S3 latency proxy uses HTTP readiness on port 8333.
 - These receipts do not qualify a unified installer, Enterprise interoperability, fault campaigns or production.
+
+
+## Unified Demo controller candidate (PR #1145)
+
+Run from release-lab on the disposable GitHub-hosted LAB with the admitted
+historical bundles and external Storage trust key. Enterprise remains standalone.
+The compatibility document must be supplied to install-all; a LAB fixture is
+not proof of a production compatibility handshake.
+
+    python3 democtl.py preflight-all STORAGE_BUNDLE STORAGE_KEY NOVA_BUNDLE NEW_ROOT SOURCE PRODUCER KEY_SHA --enterprise-contract CONTRACT
+    python3 democtl.py install-all STORAGE_BUNDLE STORAGE_KEY NOVA_BUNDLE OTHER_NEW_ROOT SOURCE PRODUCER KEY_SHA --enterprise-contract CONTRACT
+    python3 democtl.py status-all
+    python3 democtl.py recover-plan OTHER_NEW_ROOT
+    python3 democtl.py stop-all STORAGE_BUNDLE STORAGE_KEY OTHER_NEW_ROOT
+    python3 democtl.py remove-all STORAGE_BUNDLE STORAGE_KEY OTHER_NEW_ROOT
+
+Preflight creates authenticated preparation files; use a different fresh
+destination for install-all, which performs its own preflight. Status counts
+are observations, not health certification. Recovery reads the install journal
+and never authorizes retry or deletes it. Stop/remove validate both modules
+before acting, operate NovaShop then Storage, and preserve volumes. They are
+not atomic: inspect manually after partial failure. Do not remove the journal
+to bypass the retry guard. No Enterprise lifecycle operation is intended.
+
+The existing combined transport workflow now exercises these commands and
+retains Enterprise continuity checks. The new unified lifecycle is pending
+CI and runtime qualification; earlier successful run 50791057297 applies to
+the previous receiver e71b5b4, not this candidate. No production authorization.
