@@ -53,6 +53,8 @@ jobs:
           done
           echo "Desktop predecessor still incomplete; stopping before OCI download"
           exit 1
+      - name: Test native n8n owner session fallback offline
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_n8n_owner_session.py -v
       - name: Test current native companion profile admission
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_signed_companion.py -v
       - name: Test measured companion bind permissions under private receiver umask

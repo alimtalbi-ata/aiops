@@ -40,10 +40,21 @@ with sync_playwright() as pw:
         phase("OWNER_SETUP_HTTP_"+str(response.status))
         raise RuntimeError("native owner setup rejected")
     phase("OWNER_SESSION")
-    # Require the native authenticated session. Do not retry credentials or
-    # use a bypass if bootstrap did not establish the normal owner cookie.
-    assert any(cookie["name"]=="n8n-auth" and cookie.get("value")
-               for cookie in ctx.cookies(origin)),"native owner session missing"
+    # Bootstrap may create the owner without establishing a browser session.
+    # In that case perform one normal native login, never inject a cookie.
+    def has_owner_cookie():
+        return any(cookie["name"]=="n8n-auth" and cookie.get("value")
+                   for cookie in ctx.cookies(origin))
+    if not has_owner_cookie():
+        phase("OWNER_LOGIN")
+        response=ctx.request.post(origin+"/rest/login",
+            data={"emailOrLdapLoginId":email,"password":password},
+            timeout=30000,max_redirects=0)
+        if not response.ok:
+            phase("OWNER_LOGIN_HTTP_"+str(response.status))
+            raise RuntimeError("native owner login rejected")
+        phase("OWNER_LOGIN_SESSION")
+    assert has_owner_cookie(),"native owner session missing"
     blocked=[]
     def fence(route):
         q=route.request;u=urlsplit(q.url)
@@ -108,7 +119,7 @@ def journey(docker, root, cid, browser, owner_env, receipt, workflow):
         require(b["Image"]==browser and b["HostConfig"]["NetworkMode"]=="container:"+cid
                 and b["HostConfig"]["ReadonlyRootfs"] and not b["HostConfig"]["Privileged"]
                 and not any(m["Type"]=="bind" for m in b["Mounts"]),"browser scope")
-        allowed={"PLAYWRIGHT","SETTINGS","OWNER_SETUP","OWNER_SESSION","PUSH_FENCE",
+        allowed={"PLAYWRIGHT","SETTINGS","OWNER_SETUP","OWNER_SESSION","OWNER_LOGIN","OWNER_LOGIN_SESSION","PUSH_FENCE",
                  "WORKFLOW_API","WORKFLOW_IDENTITY","NODE_INVENTORY","READ_NODE_CONTRACT",
                  "NAVIGATION","TRIGGER_VISIBLE","READER_VISIBLE","PAGE_IDENTITY","SCREENSHOT"}
         def stages(raw):
