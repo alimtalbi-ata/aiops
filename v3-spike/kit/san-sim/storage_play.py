@@ -32,7 +32,7 @@ const response=await fetch('http://127.0.0.1:8080/v1/runs/'+run+(create?'':'/'+o
  headers:{authorization:'Bearer '+key,'content-type':'application/json'},
  body:JSON.stringify(create?{profile,scenario}:{revision:Number(revision)})
 });
-if(response.status!==(create?201:200))throw Error('controller rejected operation');
+if(response.status!==(create?201:200))throw Error('controller rejected operation status='+response.status);
 console.log(JSON.stringify(await response.json()));
 """
 
@@ -181,6 +181,10 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
         cause = type(exc).__name__
         if isinstance(exc, subprocess.CalledProcessError):
             cause += f"(exit={exc.returncode})"
+            # The bundled controller emits a fixed status marker; never relay raw stderr.
+            match = re.search(r"controller rejected operation status=(\\d{3})", exc.stderr or "")
+            if match:
+                cause += f"(http={match.group(1)})"
         raise PlayInterrupted(receipt(False), f"{current_operation}: {cause}") from None
     return receipt(True)
 
