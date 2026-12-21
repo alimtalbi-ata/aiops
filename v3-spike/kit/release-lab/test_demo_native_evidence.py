@@ -1,6 +1,8 @@
 import unittest
 import hashlib
 import json
+from pathlib import Path
+import sys
 from unittest.mock import patch
 import demo_native_evidence as m
 
@@ -109,6 +111,45 @@ class NativeEvidenceTests(unittest.TestCase):
         seal()
         with self.assertRaisesRegex(ValueError,"hash mismatch"):
             m.scenario_binding(data,receipt,m.SCENARIOS[0])
+
+class PinnedProducerContractTests(unittest.TestCase):
+    def test_real_generator_crosswalk_rejects_all_wrong_scenario_assignments(self):
+        # The eight source modules were checked byte-for-byte by Git blob SHA
+        # against signed producer 7001b19 before introducing this test.
+        vertical = Path(__file__).resolve().parents[2] / "vertical"
+        with patch.object(sys, "path", [str(vertical), *sys.path]):
+            from enterprise_datacenter_scenarios import batch
+            from enterprise_scenario_crosswalk import bind_modeled_timeline
+            from enterprise_context import digest
+            rejected = 0
+            for i, scenario in enumerate(m.SCENARIOS):
+                rows = batch(scenario, 1, "2026-01-01T10:00:00Z")
+                rid = "RUN-%016X" % i
+                iid = "INC-CI-INGEST-%032x" % i
+                timeline = [{"source": r["kind"] + ":" + r["source"],
+                             "resource": r["resource"], "event_id": r["id"],
+                             "evidence_id": "EVD-%016X" % (i * 4 + j),
+                             "payload_hash": digest(r), **r["enterprise"]}
+                            for j, r in enumerate(rows)]
+                root = rows[0]["resource"]
+                bindings = bind_modeled_timeline(timeline, run_id=rid, incident_id=iid, root=root)
+                response = {"enterprise_context": {"run_id": rid, "incident_id": iid,
+                            "root": root, "scenario_bindings": bindings}}
+                receipt = {"run_id": rid, "incident_id": iid,
+                           "evidence": {r["evidence_id"]: r["payload_hash"] for r in timeline}}
+                with self.subTest(scenario=scenario):
+                    actual = m.scenario_binding(response, receipt, scenario)
+                    self.assertEqual(actual, bindings[0]["binding_sha256"])
+                    receipt["scenario_binding_sha256"] = actual
+                    self.assertEqual(m.scenario_binding(response, receipt, scenario), actual)
+                for other in m.SCENARIOS:
+                    if other != scenario:
+                        with self.subTest(scenario=scenario, incorrect=other):
+                            with self.assertRaisesRegex(ValueError, "provenance"):
+                                m.scenario_binding(response, receipt, other)
+                            rejected += 1
+            self.assertEqual(rejected, 56)
+
 
 class CampaignTests(unittest.TestCase):
     def records(self):
