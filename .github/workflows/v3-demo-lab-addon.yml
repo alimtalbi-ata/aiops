@@ -1,7 +1,7 @@
 name: V3 Demo LAB offline addon
 on:
   push:
-    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221]
+    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221, fix/demo-storage-play-failure-diagnostics-20261221]
     paths: ['.github/workflows/v3-demo-lab-addon.yml', 'v3-spike/kit/san-sim/**', 'v3-spike/kit/release-lab/demo_campaign_receipt.py', 'v3-spike/kit/release-lab/demo_physical_receipt.py']
   workflow_dispatch:
 permissions:
