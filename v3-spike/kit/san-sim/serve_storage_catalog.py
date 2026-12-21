@@ -2,6 +2,7 @@
 import argparse
 import json
 from gamma_storage_catalog import SOURCE_BLOB, FAMILIES, FAULTS
+from multivendor_catalog import simulator_scenario
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -45,6 +46,9 @@ def handler_for(directory):
                ("real_io_qualified", "enterprise_evidence_qualified",
                 "enterprise_verify_qualified", "gamma_readback_qualified")):
             raise ValueError("unsupported scenario qualification")
+        engine_key = simulator_scenario(family, fault)
+        if row.get("simulator_scenario", engine_key) != engine_key:
+            raise ValueError("invalid simulator scenario binding")
         seen.add(identity)
     if seen != expected:
         raise ValueError("missing storage scenario")

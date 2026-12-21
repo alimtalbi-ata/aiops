@@ -82,13 +82,15 @@ class ViewerTests(unittest.TestCase):
             root = Path(tmp)
             (root / "gamma-storage-catalog.html").write_text("<h1>Storage</h1>")
             original = view(catalog())
-            for mutation in ("source", "coverage", "authority"):
+            for mutation in ("source", "coverage", "authority", "engine-binding"):
                 with self.subTest(mutation=mutation):
                     doc = json.loads(json.dumps(original))
                     if mutation == "source":
                         doc["source_blob_sha"] = "0" * 40
                     elif mutation == "coverage":
                         doc["scenarios"].pop()
+                    elif mutation == "engine-binding":
+                        next(r for r in doc["scenarios"] if r["scenario"] == "quota-saturated")["simulator_scenario"] = "quota-saturated"
                     else:
                         doc["enterprise_evidence_qualified"] = True
                     (root / "gamma-storage-view.json").write_text(json.dumps(doc))
