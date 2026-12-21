@@ -172,6 +172,24 @@ class DemoControllerTests(unittest.TestCase):
                 democtl.storage_lifecycle("remove", bundle, key, runner)
             self.assertEqual(runner.call_count, 2)
 
+    def test_storage_lifecycle_reports_failure_without_raw_output_or_retry(self):
+        for stderr, label in (("no space left on device secret-token", "DISK_EXHAUSTED"),
+                              ("private unexpected detail", "UNCLASSIFIED")):
+            with self.subTest(label=label), \
+                 patch.object(democtl, "validate_storage_lifecycle_inputs",
+                              return_value=(Path("/bundle"), Path("/trusted.pem"))):
+                runner = Mock(side_effect=subprocess.CalledProcessError(
+                    1, "addonctl", output="Signature Verified Successfully\\nLoaded image: private",
+                    stderr=stderr))
+                with self.assertRaises(RuntimeError) as error:
+                    democtl.storage_lifecycle("install", "/bundle", "/trusted.pem", runner)
+                message = str(error.exception)
+                self.assertIn("diagnostics=" + label, message)
+                self.assertIn("signature_message=True; image_load_message=True", message)
+                self.assertNotIn("private", message)
+                self.assertNotIn("secret-token", message)
+                runner.assert_called_once()
+
     def test_storage_lifecycle_rejects_internal_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             key = Path(tmp) / "key.pem"

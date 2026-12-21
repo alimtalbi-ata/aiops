@@ -103,9 +103,31 @@ def storage_lifecycle(action, bundle, trusted_key, runner=subprocess.run):
         raise ValueError("Unsupported storage action")
     bundle, key = validate_storage_lifecycle_inputs(bundle, trusted_key, runner)
     # Use a minimal environment; do not inherit Compose project overrides.
-    runner(["bash", str(bundle / "addonctl.sh"), action], cwd=bundle,
-           env={**docker_environment(), "DEMO_TRUSTED_PUBLIC_KEY": str(key)},
-           check=True, capture_output=True, text=True)
+    try:
+        runner(["bash", str(bundle / "addonctl.sh"), action], cwd=bundle,
+               env={**docker_environment(), "DEMO_TRUSTED_PUBLIC_KEY": str(key)},
+               check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        # Publish only fixed diagnostic labels, never captured command output.
+        stderr = (exc.stderr or "").lower()
+        stdout = (exc.stdout or "").lower()
+        categories = (
+            ("conflicting addon image:", "IMAGE_TAG_CONFLICT"),
+            ("no space left on device", "DISK_EXHAUSTED"),
+            ("permission denied", "PERMISSION_DENIED"),
+            ("cannot connect to the docker daemon", "DOCKER_UNREACHABLE"),
+            ("is not a docker command", "DOCKER_COMMAND_UNAVAILABLE"),
+            ("address already in use", "ADDRESS_IN_USE"),
+            ("unhealthy", "UNHEALTHY"),
+        )
+        matches = [label for marker, label in categories if marker in stderr]
+        loaded = "loaded image:" in stdout
+        verified = "signature verified successfully" in stdout
+        raise RuntimeError(
+            f"Storage {action} failed: exit={exc.returncode}; "
+            f"diagnostics={','.join(matches) or 'UNCLASSIFIED'}; "
+            f"signature_message={verified}; image_load_message={loaded}"
+        ) from None
     return {"module": "storage", "action": action,
             "runtime_qualified": False, "production_authorized": False}
 
