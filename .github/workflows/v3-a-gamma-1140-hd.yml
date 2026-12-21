@@ -1,0 +1,43 @@
+name: GAMMA 1140 HD offline presentation
+on:
+  push:
+    branches: ['fix/gamma-desktop-learn-recipe-20261219']
+    paths: ['.github/workflows/v3-a-gamma-1140-hd.yml', 'docs/gamma/845-50697577840/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gallery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    defaults:
+      run:
+        working-directory: docs/gamma/845-50697577840
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch only the two frozen evidence archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for id in 17395425721 17395465679; do
+            gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$id.zip"
+          done
+      - name: Verify native receipts and assemble the offline presentation
+        run: python3 -I build.py "$RUNNER_TEMP/17395425721.zip" "$RUNNER_TEMP/17395465679.zip"
+      - name: Check HD navigation and byte identity in offline Chromium
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 test_viewer.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GAMMA-1140-HD-50697577840-${{ github.sha }}
+          path: |
+            docs/gamma/845-50697577840/GAMMA-1140.html
+            docs/gamma/845-50697577840/*.png
+            docs/gamma/845-50697577840/README.md
+          if-no-files-found: error
