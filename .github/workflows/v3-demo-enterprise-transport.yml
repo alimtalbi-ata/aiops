@@ -100,12 +100,28 @@ jobs:
               "production_authorized":False}, sort_keys=True))
           PY
       - name: Start isolated rootless Docker
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(id -u)" != 0
-          sudo timeout 240 apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          apt_sources=/etc/apt/v3-demo-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3demo-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test ! -e /etc/apt/keyrings/v3-demo-docker.asc
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/v3-demo-docker.asc
+          sudo chmod a+r /etc/apt/keyrings/v3-demo-docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/v3-demo-docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-demo-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           mkdir -p "$HOME/.config/docker"
