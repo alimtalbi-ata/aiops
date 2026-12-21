@@ -12,6 +12,7 @@ on:
       - 'v3-spike/kit/release-lab/test_demo_native_evidence.py'
       - 'v3-spike/kit/release-lab/demo-combined-lifecycle.sh'
       - 'v3-spike/kit/release-lab/novashop_demo_import.sh'
+      - 'v3-spike/kit/release-lab/test_novashop_demo_import.py'
       - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
       - 'v3-spike/kit/release-lab/demo_campaign_receipt.py'
       - 'v3-spike/kit/release-lab/test_demo_campaign_receipt.py'
@@ -64,6 +65,8 @@ jobs:
           bash -n v3-spike/kit/release-lab/novashop_demo_import.sh
           python3 -m py_compile v3-spike/kit/release-lab/democtl.py v3-spike/kit/release-lab/full-enterprise-combined-startup.py
           python3 v3-spike/kit/release-lab/democtl.py install-all --help
+      - name: Test actual NovaShop importer with isolated command stubs
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_novashop_demo_import.py -v
       - name: Test native Evidence adapter
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_demo_native_evidence.py -v
       - name: Test existing Enterprise admission and recipe contracts

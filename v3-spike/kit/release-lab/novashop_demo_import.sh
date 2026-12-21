@@ -6,9 +6,29 @@ proof="${2:?New proof directory required}"
 mkdir "$proof"
 cp "$root/receipt.json" "$proof/layout-receipt.json"
 python3 - "$root/receipt.json" <<'PY' > "$proof/inventory.tsv"
-import json,sys
-for i in json.load(open(sys.argv[1]))["images"]:
-    print(i["role"], i["manifest_digest"], i["native_manifest_digest"], i["candidate_local_tag"], sep="\t")
+import json,re,sys
+
+roles = set("nova-api nova-blackbox nova-grafana nova-nginx nova-postgres nova-prometheus nova-redis nova-s3".split())
+images = json.load(open(sys.argv[1]))["images"]
+if not isinstance(images, list) or len(images) != len(roles):
+    raise SystemExit("Rejected incomplete NovaShop image inventory")
+seen = set()
+inventory = []
+for image in images:
+    role = image["role"]
+    original = image["manifest_digest"]
+    native = image["native_manifest_digest"]
+    tag = image["candidate_local_tag"]
+    if (role not in roles or role in seen
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}", original)
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}", native)
+            or tag != "aiops-demo-lab/" + role + ":" + original[7:]):
+        raise SystemExit("Rejected NovaShop inventory identity")
+    seen.add(role)
+    inventory.append((role, original, native, tag))
+# Emit no rows until the entire inventory is validated, before Docker mutation.
+for row in inventory:
+    print(*row, sep="\t")
 PY
 while IFS=$'\t' read -r role original digest tag; do
   [[ "$tag" =~ ^aiops-demo-lab/nova-(api|blackbox|grafana|nginx|postgres|prometheus|redis|s3):[a-f0-9]{64}$ ]] || { echo "Rejected candidate tag for role $role" >&2; exit 1; }
@@ -49,3 +69,4 @@ for key in ("User","Entrypoint","Cmd","Env","WorkingDir"):
 PY
 done < "$proof/inventory.tsv"
 printf '%s\n' 'NOVASHOP_NATIVE_ROUNDTRIP_8_PASS; runtime not executed; production not authorized' > "$proof/result.txt"
+
