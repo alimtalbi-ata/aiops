@@ -1,5 +1,7 @@
 name: V3 Demo controller
 on:
+  pull_request:
+    branches: [feat/v3-demo-lab-oci-addon-20261220]
   push:
     branches: [feat/v3-demo-lab-oci-addon-20261220]
     paths:
