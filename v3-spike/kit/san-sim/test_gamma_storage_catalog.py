@@ -12,6 +12,15 @@ class GammaStorageCatalogTests(unittest.TestCase):
         self.assertFalse(result["connected_to_enterprise"])
         self.assertFalse(result["real_io_qualified"])
 
+    def test_legacy_catalog_derives_engine_key(self):
+        doc = catalog()
+        for row in doc["scenarios"]:
+            del row["simulator_scenario"]
+        rows = view(doc)["scenarios"]
+        aliases = [r for r in rows if r["scenario"] != r["simulator_scenario"]]
+        self.assertEqual(len(aliases), 3)
+        self.assertTrue(all(r["simulator_scenario"] == "quota-exhaustion" for r in aliases))
+
     def test_rejects_untrusted_catalogs(self):
         changes = (
             lambda d: d.update(schema="aiops.demo.storage-catalog.v2"),
@@ -21,6 +30,7 @@ class GammaStorageCatalogTests(unittest.TestCase):
             lambda d: d.update(source_blob_sha="0" * 40),
             lambda d: d["scenarios"].pop(),
             lambda d: d["scenarios"][0].update(id=d["scenarios"][1]["id"]),
+            lambda d: d["scenarios"][0].update(simulator_scenario="invalid"),
             lambda d: d["scenarios"][0].update(real_io_qualified=True),
             lambda d: d["scenarios"][0].update(gamma_readback_qualified=True),
             lambda d: d["scenarios"][0].update(profile="hitachi-vsp"),

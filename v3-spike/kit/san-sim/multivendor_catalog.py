@@ -15,6 +15,13 @@ NAS_FAULTS = ("nfs-unavailable", "smb-unavailable", "quota-saturated",
 SAN = ("brocade-fos", "cisco-mds", "iscsi")
 SOURCE_BLOB = "e67515adb6d0f4dfa9317d919e9ac17eb69b4018"
 
+def simulator_scenario(family, fault):
+    """Preserve the public catalog ID while targeting the existing engine key."""
+    if family == "nas" and fault == "quota-saturated":
+        return "quota-exhaustion"
+    return fault
+
+
 def catalog():
     scenarios = []
     for family, profiles, faults in (("block", BLOCK, BLOCK_FAULTS),
@@ -24,6 +31,7 @@ def catalog():
                 scenarios.append({
                     "id": f"storage.{family}.{profile}.{fault}",
                     "family": family, "profile": profile, "scenario": fault,
+                    "simulator_scenario": simulator_scenario(family, fault),
                     "simulation_level": "LOGICAL_MODEL",
                     "real_io_qualified": False,
                     "enterprise_evidence_qualified": False,

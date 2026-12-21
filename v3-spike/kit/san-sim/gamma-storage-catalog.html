@@ -24,7 +24,7 @@ th{color:#acc1d9;font-size:13px}tbody tr:hover{background:#1b3049}
 <section class="panel"><h2>Explorateur des scénarios</h2><div class="toolbar">
 <input id="search" type="search" placeholder="Rechercher un constructeur ou une panne" aria-label="Rechercher">
 <select id="family" aria-label="Famille"><option value="">Toutes les familles</option><option value="block">Baies bloc</option><option value="nas">NAS</option></select>
-</div><table><thead><tr><th>Famille</th><th>Profil</th><th>Incident simulé</th><th>Qualification</th></tr></thead><tbody id="rows"><tr><td colspan="4">Chargement du catalogue signé…</td></tr></tbody></table>
+</div><table><thead><tr><th>Famille</th><th>Profil</th><th>Incident simulé</th><th>Paramètre moteur</th><th>Qualification</th></tr></thead><tbody id="rows"><tr><td colspan="5">Chargement du catalogue signé…</td></tr></tbody></table>
 <p id="status" role="status" class="muted"></p></section>
 <p class="note">Ce panneau est une vue locale de l'OCI Demo, et non la console Enterprise GAMMA. Il ne pilote aucune panne et n'affiche aucune Evidence attestée. Les données sont chargées depuis un fichier JSON du paquet signé, sans appel réseau vers Enterprise.</p>
 <script>
@@ -33,25 +33,27 @@ const allowed={block:['powermax','powerstore','flasharray','ontap'],nas:['ontap-
 const faults={block:['capacity','path-loss','replication-link','replication-lag','snapshot-failure','snapshot-copy-lag'],nas:['nfs-unavailable','smb-unavailable','quota-saturated','snapshot-failure','replication-link','replication-lag']};
 const APPROVED_SOURCE_BLOB='e67515adb6d0f4dfa9317d919e9ac17eb69b4018';
 let records=[];
+function expectedEngineKey(r){return r.family==='nas'&&r.scenario==='quota-saturated'?'quota-exhaustion':r.scenario;}
 function validate(doc){
  if(!doc||doc.source_blob_sha!==APPROVED_SOURCE_BLOB||doc.schema!=='aiops.gamma.demo-storage-view.v1'||doc.source_schema!=='aiops.demo.storage-catalog.v1'||doc.read_only!==true||doc.connected_to_enterprise!==false||doc.production_authorized!==false||doc.enterprise_evidence_qualified!==false||doc.enterprise_verify_qualified!==false||doc.real_io_qualified!==false||doc.classification!=='MODEL_GENERATED'||!Array.isArray(doc.scenarios)||doc.scenarios.length!==42)throw Error('Contrat de catalogue incompatible');
  const seen=new Set();
  for(const r of doc.scenarios){
   if(!r||!Object.hasOwn(allowed,r.family)||!allowed[r.family].includes(r.profile)||!faults[r.family].includes(r.scenario)||r.id!==`storage.${r.family}.${r.profile}.${r.scenario}`||seen.has(r.id)||r.simulation_level!=='LOGICAL_MODEL'||r.real_io_qualified!==false||r.enterprise_evidence_qualified!==false||r.enterprise_verify_qualified!==false||r.gamma_readback_qualified!==false)throw Error('Scénario non fiable');
+  if(Object.hasOwn(r,'simulator_scenario')&&r.simulator_scenario!==expectedEngineKey(r))throw Error('Paramètre moteur non fiable');
   seen.add(r.id);
  }
  const expected=new Set();
  for(const family of Object.keys(allowed))for(const profile of allowed[family])for(const fault of faults[family])expected.add(`storage.${family}.${profile}.${fault}`);
  if(seen.size!==expected.size||[...expected].some(id=>!seen.has(id)))throw Error('Catalogue incomplet');
- return doc.scenarios;
+ return doc.scenarios.map(r=>({...r,simulator_scenario:expectedEngineKey(r)}));
 }
 function render(){
  const q=document.getElementById('search').value.toLowerCase(),family=document.getElementById('family').value;
- const subset=records.filter(r=>(!family||r.family===family)&&(`${r.profile} ${r.scenario}`.toLowerCase().includes(q)));
+ const subset=records.filter(r=>(!family||r.family===family)&&((`${r.profile} ${r.scenario}`.toLowerCase().includes(q)||`${r.profile} ${r.simulator_scenario}`.toLowerCase().includes(q))));
  const body=document.getElementById('rows');body.replaceChildren();
  for(const r of subset){
   const tr=document.createElement('tr');
-  for(const value of [r.family==='block'?'Baie bloc':'NAS',r.profile,r.scenario,'Modèle uniquement']){
+  for(const value of [r.family==='block'?'Baie bloc':'NAS',r.profile,r.scenario,r.simulator_scenario,'Modèle uniquement']){
    const td=document.createElement('td');td.textContent=value;tr.appendChild(td);
   }body.appendChild(tr);
  }
