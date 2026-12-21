@@ -400,7 +400,7 @@ class DemoControllerTests(unittest.TestCase):
                 storage.assert_not_called()
             self.assertEqual(journal.read_text(), "external-journal")
 
-    def test_install_all_refuses_existing_or_symlink_journal(self, compatibility):
+    def test_install_all_refuses_existing_or_symlink_journal(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "demo"
             root.mkdir()
