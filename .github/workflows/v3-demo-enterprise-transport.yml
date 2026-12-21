@@ -160,14 +160,14 @@ jobs:
           umask 077
           root="$RUNNER_TEMP/demo-storage-admission"
           mkdir -m 700 "$root"
-          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17389545689 > "$root/artifact.json"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17431702490 > "$root/artifact.json"
           PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
           import sys
           from pathlib import Path
           from datetime import datetime, timezone
           from full_enterprise_producer_pins import read_json, expiry, require
           root = Path(sys.argv[1])
-          pins = read_json(Path(".github/lab-pins/demo-storage-902dd22.json"))
+          pins = read_json(Path(".github/lab-pins/demo-storage-99a4cc1.json"))
           row = read_json(root / "artifact.json")
           require(all(row.get(k) == v for k,v in pins["artifact"].items()), "Storage artifact mismatch")
           require(row["expired"] is False and expiry(row["expires_at"]) > datetime.now(timezone.utc), "expired Storage artifact")
@@ -176,13 +176,13 @@ jobs:
               and parent["head_branch"] == pins["head_branch"]
               and parent["repository_id"] == parent["head_repository_id"] == pins["repository_id"], "foreign Storage origin")
           PY
-          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17389545689/zip > "$root/storage.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17431702490/zip > "$root/storage.zip"
           PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
           import sys, zipfile, stat, hashlib, subprocess
           from pathlib import Path
           from full_enterprise_producer_pins import read_json, check_zip, require
           root = Path(sys.argv[1])
-          pins = read_json(Path(".github/lab-pins/demo-storage-902dd22.json"))
+          pins = read_json(Path(".github/lab-pins/demo-storage-99a4cc1.json"))
           check_zip(root / "storage.zip", pins["artifact"])
           with zipfile.ZipFile(root / "storage.zip") as z:
               keys = [i for i in z.infolist() if i.filename == "demo-lab-public.pem"]
@@ -231,7 +231,7 @@ jobs:
                           shutil.copyfileobj(inp,out,1024**2)
           PY
           python3 v3-spike/kit/release-lab/democtl.py verify-storage "$root/bundle" "$root/trusted-storage.pem"
-          test "$(cat "$root/bundle/source-sha.txt")" = 902dd2235fb15a5c56865d0d42cae77997a3d414
+          test "$(cat "$root/bundle/source-sha.txt")" = 99a4cc114542e1494f7e8ed8d0dc03b97341d8cc
       - name: Admit exact NovaShop artifact
         env:
           GH_TOKEN: ${{ github.token }}
