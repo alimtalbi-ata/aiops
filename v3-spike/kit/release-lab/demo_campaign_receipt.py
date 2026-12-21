@@ -10,6 +10,18 @@ from pathlib import Path
 
 EXPECTED_KINDS = ("metric", "metric", "log", "event")
 TENANT = "synthetic-demo"
+# Signed producer 7001b19: exact Datacenter V3 scenario/asset pairs.
+# Keep this contract offline; do not import the Enterprise runtime.
+SCENARIO_ROOTS = {
+    "SAN_MULTIPATH_DEGRADED": "NODE-CI-ENT-SAN-PAR",
+    "NAS_QUOTA_EXHAUSTION": "NODE-CI-ENT-NAS-LYO",
+    "ESXI_HOST_DOWN": "NODE-CI-ENT-ESXI-PAR",
+    "NOVA_COMPUTE_DOWN": "NODE-CI-ENT-NOVA-LYO",
+    "NEUTRON_NETWORK_FAILURE": "NODE-CI-ENT-NEUTRON-LYO",
+    "LB_SATURATION": "NODE-CI-ENT-LB-PAR",
+    "FIREWALL_SESSION_FULL": "NODE-CI-ENT-FW-PAR",
+    "OBJECT_CAPACITY": "NODE-CI-ENT-OBJPOOL-LYO",
+}
 
 def receipt(document):
     if not isinstance(document, dict) or document.get("classification") != "MODEL_GENERATED":
@@ -37,8 +49,13 @@ def receipt(document):
                 raise ValueError("invalid scenario provenance or phase")
             scenario_id = metadata.get("scenario_id")
             tick = metadata.get("tick")
-            if not isinstance(scenario_id, str) or not scenario_id or type(tick) is not int or not 1 <= tick <= 10000:
+            if not isinstance(scenario_id, str) or scenario_id not in SCENARIO_ROOTS or type(tick) is not int or not 1 <= tick <= 10000:
                 raise ValueError("invalid scenario identity or tick")
+            if envelope.get("asset_id") != SCENARIO_ROOTS[scenario_id]:
+                raise ValueError("unexpected Datacenter scenario root")
+            if (record.get("source") != "datacenter-enterprise-v3" or
+                    record.get("id") != f"datacenter-v3-{tick}-{scenario_id.lower()}-{expected_phase}"):
+                raise ValueError("unexpected Datacenter source or record identity")
             if scenario is None:
                 scenario = (scenario_id, tick, envelope.get("asset_id"))
             if (scenario_id, tick, envelope.get("asset_id")) != scenario or record.get("resource") != envelope.get("asset_id"):
@@ -56,6 +73,8 @@ def receipt(document):
         if scenario[0] in scenario_ids:
             raise ValueError("duplicate scenario identity")
         scenario_ids.add(scenario[0])
+    if scenario_ids != set(SCENARIO_ROOTS):
+        raise ValueError("incomplete Datacenter catalogue")
     raw = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     return {"classification": "DEMO_SYNTHETIC_CAMPAIGN_RECEIPT",
             "scenarios": 8, "signals": len(identifiers),
@@ -71,3 +90,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

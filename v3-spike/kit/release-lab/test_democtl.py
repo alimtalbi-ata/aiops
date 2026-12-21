@@ -9,6 +9,90 @@ import democtl
 
 
 class DemoControllerTests(unittest.TestCase):
+    def test_status_all_scoped_and_redacted(self):
+        runner = Mock()
+        runner.side_effect = [
+            Mock(stdout='{"State":"running","Names":"private"}\n'),
+            Mock(stdout='{"State":"exited"}\n{"State":"running"}\n'),
+        ]
+        result = democtl.status_all(runner)
+        self.assertEqual(result["modules"]["novashop"]["containers"], 1)
+        self.assertEqual(result["modules"]["storage"]["running"], 1)
+        self.assertEqual(result["modules"]["storage"]["containers"], 2)
+        self.assertNotIn("private", json.dumps(result))
+        self.assertFalse(result["production_authorized"])
+        self.assertFalse(result["runtime_qualified"])
+        self.assertEqual(runner.call_count, 2)
+        for call, module in zip(runner.call_args_list, sorted(democtl.MODULES)):
+            self.assertEqual(call.args[0][:3], ["docker", "ps", "-a"])
+            self.assertIn("label=com.docker.compose.project=" +
+                          democtl.MODULES[module]["project"], call.args[0])
+
+    def test_status_all_fails_closed(self):
+        runner = Mock(side_effect=subprocess.CalledProcessError(1, "docker"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            democtl.status_all(runner)
+        runner.assert_called_once()
+
+    def test_recover_plan_preserves_partial_journal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "install-state.json"
+            original = json.dumps({"state": "partial-failure-inspect-before-retry",
+                                   "production_authorized": False})
+            journal.write_text(original)
+            runner = Mock()
+            runner.return_value.stdout = ""
+            result = democtl.recover_plan(tmp, runner)
+            self.assertEqual(result["journal_state"], "partial-failure-inspect-before-retry")
+            self.assertFalse(result["retry_authorized"])
+            self.assertFalse(result["docker_mutated"])
+            self.assertEqual(journal.read_text(), original)
+            self.assertEqual(runner.call_count, 2)
+
+    def test_recover_plan_rejects_unsafe_journal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "install-state.json"
+            runner = Mock()
+            for record in ({"state": "unknown", "production_authorized": False},
+                           {"state": "storage-starting", "production_authorized": True}):
+                journal.write_text(json.dumps(record))
+                with self.assertRaises(ValueError):
+                    democtl.recover_plan(tmp, runner)
+            journal.unlink()
+            journal.symlink_to(Path(tmp) / "missing")
+            with self.assertRaises(ValueError):
+                democtl.recover_plan(tmp, runner)
+            runner.assert_not_called()
+
+    def test_lifecycle_all_order(self):
+        for action in ("stop", "remove"):
+            with patch.multiple(democtl, validate_novashop_lifecycle_inputs=Mock(),
+                                validate_storage_lifecycle_inputs=Mock(),
+                                novashop_lifecycle=Mock(), storage_lifecycle=Mock(),
+                                status_all=Mock(return_value={"modules": {}})):
+                trace = Mock()
+                for name in ("validate_novashop_lifecycle_inputs",
+                             "validate_storage_lifecycle_inputs", "novashop_lifecycle",
+                             "storage_lifecycle", "status_all"):
+                    trace.attach_mock(getattr(democtl, name), name)
+                runner = Mock()
+                result = democtl.lifecycle_all(action, "bundle", "key", "dest", runner)
+                self.assertEqual([c[0] for c in trace.mock_calls],
+                    ["validate_novashop_lifecycle_inputs", "validate_storage_lifecycle_inputs",
+                     "novashop_lifecycle", "storage_lifecycle", "status_all"])
+                self.assertFalse(result["volumes_deleted"])
+                self.assertFalse(result["production_authorized"])
+
+    def test_lifecycle_all_preflight_failure_no_mutation(self):
+        with patch("democtl.validate_novashop_lifecycle_inputs"), \
+             patch("democtl.validate_storage_lifecycle_inputs", side_effect=ValueError("signature")), \
+             patch("democtl.novashop_lifecycle") as nova, \
+             patch("democtl.storage_lifecycle") as storage:
+            with self.assertRaises(ValueError):
+                democtl.lifecycle_all("remove", "bundle", "key", "dest", Mock())
+            nova.assert_not_called()
+            storage.assert_not_called()
+
     def test_rootless_environment(self):
         with patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/user/1001/docker.sock",
                 "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}, clear=True):

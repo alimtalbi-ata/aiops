@@ -44,6 +44,47 @@ def status(module, runner=subprocess.run):
             "production_authorized": False}
 
 
+def status_all(runner=subprocess.run):
+    # Reuse project-scoped read-only queries; expose counts, not raw metadata.
+    modules = {}
+    for module in sorted(MODULES):
+        observed = status(module, runner)
+        modules[module] = {"project": observed["project"],
+                           "containers": len(observed["containers"]),
+                           "running": sum(c.get("State") == "running"
+                                          for c in observed["containers"])}
+    return {"classification": "DEMO_STATUS_ONLY", "modules": modules,
+            "runtime_qualified": False, "production_authorized": False}
+
+
+def recover_plan(destination, runner=subprocess.run):
+    # Inspect only; never remove a journal or retry a partial installation.
+    root = Path(destination)
+    journal = root / "install-state.json"
+    states = {"preflight-complete", "storage-starting", "novashop-starting",
+              "partial-failure-inspect-before-retry", "both-start-commands-completed"}
+    state = "absent"
+    if journal.is_symlink():
+        raise ValueError("Invalid Demo install journal")
+    if journal.exists():
+        if not journal.is_file():
+            raise ValueError("Invalid Demo install journal")
+        with journal.open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("Oversized Demo install journal")
+        record = json.loads(raw)
+        if (not isinstance(record, dict) or record.get("state") not in states
+                or record.get("production_authorized") is not False):
+            raise ValueError("Invalid Demo install journal state")
+        state = record["state"]
+    observed = status_all(runner)
+    return {"classification": "DEMO_RECOVERY_PLAN_ONLY", "journal_state": state,
+            "modules": observed["modules"], "next_action": "MANUAL_INSPECTION",
+            "retry_authorized": False, "docker_mutated": False,
+            "production_authorized": False}
+
+
 def prepare_novashop(bundle, destination, source, producer, key_sha):
     # Reuse the authenticated archive and full OCI blob verifier.
     from novashop_demo_layout import prepare
@@ -195,12 +236,10 @@ def start_prepared_novashop(root, runner=subprocess.run):
             "production_authorized": False}
 
 
-def novashop_lifecycle(action, destination, runner=subprocess.run):
+def validate_novashop_lifecycle_inputs(destination):
     import os
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise ValueError("NovaShop lifecycle requires disposable GitHub-hosted LAB")
-    if action not in ("stop", "remove"):
-        raise ValueError("Unsupported NovaShop action")
     compose = Path(destination).resolve(strict=True) / "compose"
     for name in ("compose.json", ".env", "receipt.json"):
         path = compose / name
@@ -216,12 +255,34 @@ def novashop_lifecycle(action, destination, runner=subprocess.run):
     model = json.loads(raw)
     if model["name"] != MODULES["novashop"]["project"]:
         raise ValueError("Unexpected project")
+    return compose
+
+
+def novashop_lifecycle(action, destination, runner=subprocess.run):
+    if action not in ("stop", "remove"):
+        raise ValueError("Unsupported NovaShop action")
+    compose = validate_novashop_lifecycle_inputs(destination)
     command = ["docker", "compose", "-p", MODULES["novashop"]["project"],
                "-f", str(compose / "compose.json"), "--env-file", str(compose / ".env")]
     runner(command + ["stop" if action == "stop" else "down"],
            cwd=compose, env=docker_environment(), check=True)
     return {"module": "novashop", "action": action,
             "volumes_deleted": False, "production_authorized": False}
+
+
+def lifecycle_all(action, storage_bundle, storage_key, destination, runner=subprocess.run):
+    if action not in ("stop", "remove"):
+        raise ValueError("Unsupported combined lifecycle action")
+    # Validate both modules before the first mutation.
+    validate_novashop_lifecycle_inputs(destination)
+    validate_storage_lifecycle_inputs(storage_bundle, storage_key, runner)
+    novashop_lifecycle(action, destination, runner)
+    storage_lifecycle(action, storage_bundle, storage_key, runner)
+    observed = status_all(runner)
+    return {"classification": "DEMO_LIFECYCLE_COMMANDS_COMPLETED",
+            "action": action, "modules": observed["modules"],
+            "volumes_deleted": False, "runtime_qualified": False,
+            "production_authorized": False}
 
 
 def preflight_all(storage_bundle, storage_key, nova_bundle, destination,
@@ -333,6 +394,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inventory")
+    commands.add_parser("status-all")
+    p = commands.add_parser("recover-plan")
+    p.add_argument("destination", type=Path)
     p = commands.add_parser("check-enterprise")
     p.add_argument("document", type=Path)
     p = commands.add_parser("status")
@@ -367,6 +431,11 @@ def main():
     for action in ("stop-novashop", "remove-novashop"):
         p = commands.add_parser(action)
         p.add_argument("destination", type=Path)
+    for action in ("stop-all", "remove-all"):
+        p = commands.add_parser(action)
+        p.add_argument("storage_bundle", type=Path)
+        p.add_argument("storage_key", type=Path)
+        p.add_argument("destination", type=Path)
     for action in ("preflight-all", "install-all"):
         p = commands.add_parser(action)
         p.add_argument("storage_bundle", type=Path)
@@ -380,12 +449,19 @@ def main():
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
+    elif args.command == "recover-plan":
+        result = recover_plan(args.destination)
+    elif args.command == "status-all":
+        result = status_all()
     elif args.command == "check-enterprise":
         result = check_enterprise_contract(args.document)
     elif args.command == "status":
         result = status(args.module)
     elif args.command in ("stop-novashop", "remove-novashop"):
         result = novashop_lifecycle(args.command.split("-")[0], args.destination)
+    elif args.command in ("stop-all", "remove-all"):
+        result = lifecycle_all(args.command.split("-")[0], args.storage_bundle,
+                               args.storage_key, args.destination)
     elif args.command == "install-all":
         result = install_all(args.storage_bundle, args.storage_key, args.nova_bundle,
                              args.destination, args.source, args.producer, args.trusted_key_sha,

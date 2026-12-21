@@ -1,14 +1,14 @@
 """Native installed GAMMA LAB contract; no remediation or production authority."""
+import hashlib
 import json
 import os
 import re
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from demo_campaign_receipt import SCENARIO_ROOTS
 
 SOURCE = "7001b19b20faf8d466a1f1eeb09244a623874723"
 BRANCH = "feat/v3-demo-lab-oci-addon-20261220"
-SCENARIOS = ("SAN_MULTIPATH_DEGRADED", "NAS_QUOTA_EXHAUSTION", "ESXI_HOST_DOWN",
-             "NOVA_COMPUTE_DOWN", "NEUTRON_NETWORK_FAILURE", "LB_SATURATION",
-             "FIREWALL_SESSION_FULL", "OBJECT_CAPACITY")
+SCENARIOS = tuple(SCENARIO_ROOTS)
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -54,10 +54,10 @@ def publish(origin, source, producer, scenario="SAN_MULTIPATH_DEGRADED"):
             "synthetic authority")
     receipt = {"run_id":run["run_id"],"incident_id":run["incident_id"],
                "evidence":refs(data["stored_evidence"])}
-    readback(origin,source,producer,receipt)
+    receipt["scenario_binding_sha256"] = readback(origin,source,producer,receipt,scenario)
     return receipt
 
-def readback(origin, source, producer, receipt):
+def readback(origin, source, producer, receipt, scenario):
     scope(origin,source,producer)
     rid = receipt["run_id"]
     require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid), "run identity")
@@ -71,7 +71,40 @@ def readback(origin, source, producer, receipt):
             data["copilot"]["incident_id"]==receipt["incident_id"], "readback authority")
     require(refs(data["context"]["evidence"])==receipt["evidence"]==
             refs(data["copilot"]["sources"]), "Evidence identity/hash continuity")
-    return True
+    return scenario_binding(data, receipt, scenario)
+
+def scenario_binding(data, receipt, scenario):
+    """Match the signed GAMMA projection to the requested modeled scenario."""
+    enterprise = data.get("enterprise_context", {})
+    bindings = enterprise.get("scenario_bindings", [])
+    require(isinstance(bindings, list) and len(bindings) == 1, "one modeled scenario binding")
+    binding = bindings[0]
+    require(isinstance(binding, dict), "modeled scenario binding")
+    require(binding.get("scenario_id") == scenario and
+            binding.get("classification") == "MODEL_GENERATED_SCENARIO_READBACK" and
+            type(binding.get("tick")) is int and binding["tick"] == 1 and
+            binding.get("state") == "COMPLETE_MODELED_WINDOW" and
+            binding.get("missing_phases") == [] and
+            binding.get("run_id") == receipt["run_id"] == enterprise.get("run_id") and
+            binding.get("incident_id") == receipt["incident_id"] == enterprise.get("incident_id") and
+            binding.get("root") == enterprise.get("root") == SCENARIO_ROOTS.get(scenario) and
+            scenario in SCENARIO_ROOTS and
+            all(binding.get(key) is False for key in
+                ("measurement_performed","observed_outage_established","causality_established",
+                 "action_authorized","production_authorized")) and
+            binding.get("operational_decision") == "DENY" and
+            "worker_submission" in binding and binding["worker_submission"] is None,
+            "modeled scenario provenance or authority mismatch")
+    phases = binding.get("phases")
+    require(isinstance(phases,list) and all(isinstance(p,dict) for p in phases) and
+            tuple(p.get("phase") for p in phases) == ("baseline","incident","log","event") and
+            refs(phases) == receipt["evidence"], "modeled phase Evidence mismatch")
+    claimed = binding.get("binding_sha256")
+    body = {k:v for k,v in binding.items() if k != "binding_sha256"}
+    digest = hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    require(claimed == digest and receipt.get("scenario_binding_sha256",digest) == digest,
+            "modeled scenario binding hash mismatch")
+    return digest
 
 def validate_campaign(records):
     require(set(records)==set(SCENARIOS), "complete campaign")
@@ -80,6 +113,9 @@ def validate_campaign(records):
             all(len(r["evidence"])==4 for r in records.values()) and
             len({e for r in records.values() for e in r["evidence"]})==32,
             "distinct campaign identities")
+    require(all(re.fullmatch(r"[a-f0-9]{64}", r.get("scenario_binding_sha256", ""))
+                for r in records.values()) and len({r["scenario_binding_sha256"] for r in records.values()})==8,
+            "distinct scenario binding hashes")
 
 def publish_campaign(origin, source, producer):
     records = {scenario:publish(origin,source,producer,scenario) for scenario in SCENARIOS}
@@ -88,6 +124,7 @@ def publish_campaign(origin, source, producer):
 
 def readback_campaign(origin, source, producer, records):
     validate_campaign(records)
-    for record in records.values():
-        readback(origin,source,producer,record)
+    for scenario, record in records.items():
+        readback(origin,source,producer,record,scenario)
     return True
+
