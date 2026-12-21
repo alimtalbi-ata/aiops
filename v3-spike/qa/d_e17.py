@@ -14,6 +14,27 @@ import zipfile
 SOURCE = "e4e006cff5cd36828135a31c550b767aaad444d3"
 PROFILE = "sha256:ff4cbc53183f5ca2c141def907fbd40dbfa59341a3f1ceac5134048b95b39d58"
 PINS = {
+    "runtime1140": {
+        "run": 50697577840,
+        "job": 156438817967,
+        "sha": "94587778dbae3e2b3cf088bc2607ee0281f60030",
+        "artifact": 17395425721,
+        "digest": "1749a2cac58e874521080bb63f34bc79d9fbf18aac28bbb84698d0f6c234d150"
+    },
+    "photos1140": {
+        "run": 50697577840,
+        "job": 156438817967,
+        "sha": "94587778dbae3e2b3cf088bc2607ee0281f60030",
+        "artifact": 17395465679,
+        "digest": "267ea2bb5220f78af423b56d118a6999784400e1a7dd4e59c82a7f69f8ed69d5"
+    },
+    "gallery1140": {
+        "run": 50701676658,
+        "job": 156451768392,
+        "sha": "8b1d551b55efff482a631369f04cfa5dbf28d10a",
+        "artifact": 17396487608,
+        "digest": "44ad93081275ad56725d6bc08266f29f0b2d498d19e402090fe2cbd1c2eecc78"
+    },
     "cold": {
         "run": 50671626678,
         "job": 156357022196,
@@ -113,7 +134,7 @@ def read(root, key):
                     ("auth/manifest.json", "auth/manifest.sig", "auth/public.der", "image-bom.json")}
         if key == "viewer":
             return archive.read("GAMMA-six-consoles.html")
-        if key == "captures":
+        if key in ("captures", "photos1140", "gallery1140"):
             return {n: json.loads(archive.read(n)) if n.endswith(".json") else archive.read(n)
                     for n in archive.namelist()}
         if key == "payment":
@@ -135,7 +156,7 @@ def authenticate(raw, source=SOURCE):
     return m, json.loads(raw["image-bom.json"])["images"], "sha256:" + digest(raw["auth/manifest.json"])
 
 
-def episode(key, files, signed):
+def episode(key, files, signed, *, source=SOURCE, profile_hash=PROFILE, producer="producer"):
     manifest, images, statement = signed
     cold = files["full-receiver-proof/receipt.json"]
     inventory = files["full-receiver-proof/cold-images.json"]
@@ -144,17 +165,17 @@ def episode(key, files, signed):
     desktop = key == "desktop"
     result = files["named-current-desktop-result.json" if desktop else "named-signed-cold-functional.json"]
     for row in (cold, profile, ready, result):
-        check(row["source_sha"] == SOURCE and row["production_authorized"] is False, "scope")
+        check(row["source_sha"] == source and row["production_authorized"] is False, "scope")
     for row in (cold, profile, result):
         check(row["result"] == "PASS" and row["bom_sha256"] == manifest["bom_sha256"], "manifest BOM")
     check(cold["signature_verified"] and cold["sbom_verified"] and not cold["product_build"]
           and cold["archive_sha256"] == manifest["archive_sha256"]
           and cold["producer_daemon"] == manifest["producer_daemon_id"] != cold["receiver_daemon"], "cold")
     check(cold["receiver_daemon"] == result["receiver_daemon"] and
-          cold["producer_run"] == result["producer_run"] == PINS["producer"]["run"]
+          cold["producer_run"] == result["producer_run"] == PINS[producer]["run"]
           and result["receiver_sha"] == PINS[key]["sha"], "receiver")
     check(profile["statement_sha256"] == statement and
-          profile["profile_sha256"] == result["profile_sha256"] == PROFILE, "profile")
+          profile["profile_sha256"] == result["profile_sha256"] == profile_hash, "profile")
     check(len(images) == cold["restored_manifests"] == 24 and images.keys() == inventory.keys(), "roles")
     for role, record in inventory.items():
         check(record == {field: images[role][field] for field in
@@ -167,7 +188,7 @@ def episode(key, files, signed):
         access = files["named-signed-read-only.json"]
         check(access["result"] == "PASS" and access["read_migration_applied"] is True, "read migration")
         for row in (access, result):
-            check(row["run_id"] == run and row["source_sha"] == SOURCE
+            check(row["run_id"] == run and row["source_sha"] == source
                   and row["browser_image"] == images["enterprise-browser"]["reference"]
                   and row["production_authorized"] is False and row["authenticated_human_approval"] is False
                   and row["command_attempts"] == access["decision_grants"] == 0, "access")
@@ -184,7 +205,7 @@ def episode(key, files, signed):
               == [1920, 1080] and result["learn_qualified"] is False, "capture metadata")
     else:
         installed = files["named-installed-result.json"]
-        check(installed["run_id"] == run and installed["source_sha"] == SOURCE and
+        check(installed["run_id"] == run and installed["source_sha"] == source and
               installed["verification"] == result["verification"] == "RECOVERED"
               and installed["production_authorized"] is False and installed["learn_qualified"] is False
               and installed["target"] == images["e17-target"]["reference"]
@@ -201,6 +222,11 @@ def campaign(files):
     row = files["full-receiver-proof/campaign-failure/summary.json"]
     cases = {c["incident_type"]: c for c in row["cases"]}
     vc = cases["VCENTER_API_DOWN"]
+    admission = vc["admission_diagnostics"]
+    check(admission["analyst_verdict"] == "SELECT_CANDIDATE" and
+          admission["critic_verdict"] == "CHALLENGE_CANDIDATE" and
+          admission["validated_count"] == admission["invocation_count"] == 2 and
+          admission["lease_remaining"] is admission["expected_model_order"] is True, "vCenter votes")
     check(row["source_sha"] == SOURCE and row["production_authorized"] is False and
           row["completed"] == row["worker_receipts"] == row["temporal_histories"] == 1
           and row["runs"] == 2 and row["validated_model_calls"] == 4, "campaign")
@@ -284,7 +310,7 @@ def native(files, images):
           "capture binding")
 
 
-def screenshots(files, photos, viewer):
+def screenshots(files, photos, viewer, *, source=SOURCE, pair=("RUN-636A6156A9694FCB", "RUN-B635AD8C9FB0D5F6")):
     for name in ("named-console-capture.json", "named-signed-console-result.json"):
         check(photos[name] == files[name], "crossed screenshots")
     expected = {"gamma-context-1920x1080.png", "gamma-verify-1920x1080.png",
@@ -298,10 +324,10 @@ def screenshots(files, photos, viewer):
         check(raw.startswith(b"\x89PNG\r\n\x1a\n") and digest(raw) == c["sha256"]
               and list(struct.unpack(">II", raw[16:24])) == c["viewport"] == dims
               and c["run_id"] == files["named-signed-cold-functional.json"]["run_id"]
-              and c["source_sha"] == SOURCE, "native PNG")
+              and c["source_sha"] == source, "native PNG")
         check(viewer.count(base64.b64encode(raw)) == 1, "viewer PNG")
     check(viewer.count(b"data:image/png;base64,") == 4
-          and b"RUN-636A6156A9694FCB" in viewer and b"RUN-B635AD8C9FB0D5F6" in viewer, "viewer identity")
+          and all(v.encode() in viewer for v in pair), "viewer identity")
 
 
 def compare_producers(root, suite, signed, successor, files):
@@ -345,10 +371,10 @@ def sbom(root, key, signed):
             "bom_sha256": manifest["bom_sha256"], "source_sha": manifest["source_sha"]}
 
 
-def cold_only(receipt, inventory, signed):
+def cold_only(receipt, inventory, signed, producer="successor"):
     manifest, images, _ = signed
     check(receipt["source_sha"] == manifest["source_sha"] and
-          receipt["producer_run"] == PINS["successor"]["run"] and
+          receipt["producer_run"] == PINS[producer]["run"] and
           all(receipt[k] == manifest[k] for k in ("bom_sha256", "archive_sha256")), "cold identity")
     check(receipt["producer_daemon"] == manifest["producer_daemon_id"] and
           receipt["receiver_daemon"] and receipt["receiver_daemon"] != receipt["producer_daemon"],
@@ -365,7 +391,7 @@ def cold_only(receipt, inventory, signed):
               "cold " + role)
 
 
-def audit_lineage(root, suite, original, successor, latest, files):
+def audit_lineage(root, suite, original, successor, latest, files, runtime):
     results = {}
     for key, signed in (("producer", original), ("successor", successor), ("pr1140", latest)):
         results[key] = sbom(root, key, signed)
@@ -396,9 +422,131 @@ def audit_lineage(root, suite, original, successor, latest, files):
             raise AssertionError("accepted " + name)
         ET.SubElement(suite, "testcase", name="reject_cold_" + name)
     report = {"sbom": results, "cold_receiver": PINS["cold"], "readback": receipt,
-              "pr1140": PINS["pr1140"], "pr1140_runtime": "NOT_PROVEN",
+              "pr1140": PINS["pr1140"], "pr1140_runtime": runtime,
               "changed_roles_since_2c1eccc": changed, "l4": "HOLD", "production_authorized": False}
     (root / "d-lineage.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+
+
+PAIR = ("RUN-21CCEB0A51E95EA3", "RUN-C464880C2E2A9051")
+PROFILE_1140 = "sha256:6904acd1ed66a9174ef0f7abf440b51909c634ea2037036a9c75dbefbe621203"
+
+
+def installed_1140(signed, files, photos, gallery):
+    source = PINS["pr1140"]["sha"]
+    cold = files["full-receiver-proof/receipt.json"]
+    cold_only(cold, files["full-receiver-proof/cold-images.json"], signed, "pr1140")
+    rid, daemon = episode("runtime1140", files, signed, source=source,
+                          profile_hash=PROFILE_1140, producer="pr1140")
+    base = files["named-signed-cold-functional.json"]
+    installed = files["named-installed-result.json"]
+    check(installed["result"] == "PASS" and installed["browser_qualified"] is False
+          and base["application_images_from_signed_archive"] == 10 and base["product_build"] is False
+          and len(files["named-base-ready.json"]["services"]) == 9, "runtime scope")
+    diag = files["named-failure-diagnostic.json"]
+    check(diag["owner_state"] == "exited" and diag["exit_code"] == 0
+          and diag["production_authorized"] is False
+          and [e["phase"] for e in diag["events"]][-3:] == ["TEMPORAL_READBACK", "VERIFY", "RECONCILE"]
+          and "named-current-multiconsole-result.json" not in files, "partial owner scope")
+    ui, console = files["named-console-capture.json"], files["named-signed-console-result.json"]
+    check((rid, ui["comparison_run_id"]) == PAIR and ui["run_id"] == rid and ui["source_sha"] == source
+          and ui["same_origin_write_attempts"] == 0 and ui["named_operator_browser_qualified"] is False
+          and ui["phase"] == "FINAL_READBACK" and ui["production_authorized"] is False
+          and ui["result"] == console["result"] == "PASS" and console["production_authorized"] is False
+          and all(base[k] == console[k] for k in ("producer_run", "receiver_sha", "run_id", "source_sha",
+                                                   "bom_sha256", "receiver_daemon")), "browser binding")
+    check(ui["temporal_run_id"] == "01a295e7-fd07-7c44-a6ed-981295d0cdc9"
+          and ui["temporal_event_projection_sha256"] ==
+          "bb1741c6b9824bf7ee2c2f71ceabe0d616ef7151c1bb4ff0e1b678c958e52911"
+          and ui["action_receipt_sha256"] ==
+          "55d8e8f26a70a9ebd7b1f04370cd811bffa49af510b6f227cd79c3b1b4af9357", "Temporal pins")
+    check(console["images"] == ui["signed_console_images"] ==
+          {r: {k: signed[1][r][k] for k in ("engine_image_id", "reference")}
+           for r in ("enterprise-browser", "temporal-ui")}
+          and ui["browser_id"] == signed[1]["enterprise-browser"]["engine_image_id"]
+          and ui["temporal_ui"] == signed[1]["temporal-ui"]["reference"], "desktop images")
+    check(ui["captures"] == console["captures"] and
+          all(ui["console_results"][x]["result"] == "PASS" for x in ("gamma", "temporal")), "capture status")
+    screenshots(files, photos, gallery["GAMMA-1140.html"], source=source, pair=PAIR)
+    check(all(gallery[c["file"]] == photos[c["file"]] for c in ui["captures"]), "exported originals")
+    return {"run_id": rid, "comparison_run_id": PAIR[1], "receiver_daemon": daemon,
+            "profile": PROFILE_1140, "source_sha": source, "receiver": PINS["runtime1140"],
+            "captures": PINS["photos1140"], "presentation": PINS["gallery1140"],
+            "installed_lab": "RECOVERED", "job": "FAIL_GRAFANA_HISTORY_RANGE", "learn_qualified": False,
+            "runtime_replayed_by_D": False, "production_authorized": False, "l4": "HOLD"}
+
+
+def audit_1140(root, suite, signed, files, photos, gallery):
+    def passed(name):
+        ET.SubElement(suite, "testcase", name="pr1140_" + name)
+
+    result = installed_1140(signed, files, photos, gallery)
+    passed("installed_two_consoles_and_originals")
+    # Manual transcription from the native Verify PNG, never from gallery captions.
+    image = "gamma-verify-1920x1080.png"
+    check(digest(photos[image]) == "a9356228bfcc73daf95a7ed0afd6826b462d76ad3e4aa83da73e25675b7852c9",
+          "Verify transcription source")
+    before, during, after = 10507, 120890, 10548
+    check(during >= 2 * before and 2 * after <= 3 * before and after < during, "recovery tolerance")
+    result["measured_http_us"] = dict(source=image, transcription=True, baseline=before,
+                                      incident=during, recovery=after, reduction=during-after,
+                                      reduction_pct=round(100*(during-after)/during, 2),
+                                      causality_established=False)
+    passed("recompute_latency")
+    base = "named-signed-cold-functional.json"
+    ui = "named-console-capture.json"
+    for label, index, filename, field, value, reason in (
+        ("wrong_receiver", 0, base, "receiver_sha", PINS["gallery1140"]["sha"], "receiver"),
+        ("wrong_daemon", 0, base, "receiver_daemon", "foreign", "receiver"),
+        ("missing_worker", 0, "named-base-ready.json", "services",
+         [r for r in files["named-base-ready.json"]["services"] if r != "worker"], "base"),
+        ("learn_claim", 0, "named-installed-result.json", "learn_qualified", True, "functional"),
+        ("wrong_comparison", 0, ui, "comparison_run_id", PAIR[0], "browser binding"),
+        ("browser_write", 0, ui, "same_origin_write_attempts", 1, "browser binding"),
+        ("wrong_action", 0, ui, "action_receipt_sha256", "0"*64, "Temporal pins"),
+        ("mixed_shot", 1, image, None, photos["gamma-context-1920x1080.png"], "native PNG"),
+        ("gallery_swap", 2, image, None, b"other", "exported originals"),
+        ("false_final", 0, "named-current-multiconsole-result.json", None, {}, "partial owner scope"),
+    ):
+        args = copy.deepcopy([files, photos, gallery])
+        if field is None:
+            args[index][filename] = value
+        else:
+            args[index][filename][field] = value
+        try:
+            installed_1140(signed, *args)
+        except ValueError as exc:
+            check(str(exc) == reason, "unexpected rejection " + label)
+        else:
+            raise AssertionError("accepted " + label)
+        passed("reject_" + label)
+
+    # These are source tests on synthetic data. They cannot establish a live LLM verdict.
+    with zipfile.ZipFile(root / (str(PINS["pr1140"]["artifact"]) + ".zip")) as archive:
+        raw = archive.read("bundle/named-e17-context-report.json")
+    check("sha256:" + digest(raw) == files["named-receiver-profile/receipt.json"]["target_context_sha256"],
+          "target context")
+    vertical = Path(__file__).resolve().parents[1] / "vertical"
+    for name in ("analyst_critic.py", "evidence_retrieval.py", "rca_preview.py"):
+        check(digest((vertical / name).read_bytes()) == json.loads(raw)["files"]["vertical/" + name],
+              "source mismatch " + name)
+    sys.path.insert(0, str(vertical))
+    from analyst_critic import analyze, critique
+    from rca_preview import preview
+    ctx = dict(evidence=[], classification="SYNTHETIC_LAB_CONTEXT", production_authorized=False)
+    empty = analyze(ctx)
+    fake = dict(empty, hypothesis="INCIDENT_OBSERVED", evidence_ids=["EVD-FFFFFFFFFFFFFFFF"])
+    denied = critique(fake, ctx)
+    check(empty["hypothesis"] == empty["root_cause"] == "UNKNOWN" and not denied["evidence_supported"]
+          and denied["operational_decision"] == "DENY" and denied["causality_established"] is False,
+          "unsupported citation")
+    passed("source_reject_uncited_diagnosis")
+    obs = dict(metric="latency_ms", phase="incident", synthetic=True, value=120.890,
+               evidence_id="EVD-AAAAAAAAAAAAAAAA")
+    missing = preview([obs])
+    check(missing["hypothesis"] == "UNKNOWN" and missing["operational_decision"] == "DENY"
+          and missing["preview"] is None, "missing baseline")
+    passed("source_abstain_without_baseline")
+    return result
 
 
 def verify(root):
@@ -410,7 +558,9 @@ def verify(root):
     ET.SubElement(suite, "testcase", name="incomplete_nas_vcenter_kept_on_hold")
     successor = authenticate(rows.pop("successor"), PINS["successor"]["sha"])
     latest = authenticate(rows.pop("pr1140"), PINS["pr1140"]["sha"])
-    audit_lineage(root, suite, signed, successor, latest, rows.pop("cold"))
+    runtime = audit_1140(root, suite, latest, rows.pop("runtime1140"),
+                         rows.pop("photos1140"), rows.pop("gallery1140"))
+    audit_lineage(root, suite, signed, successor, latest, rows.pop("cold"), runtime)
     compare_producers(root, suite, signed, successor, rows["native"])
     photos, viewer = rows.pop("captures"), rows.pop("viewer")
     screenshots(rows["native"], photos, viewer)
@@ -423,7 +573,7 @@ def verify(root):
     else:
         raise AssertionError("truncated capture accepted")
     ET.SubElement(suite, "testcase", name="reject_truncated_native_png")
-    seen = {}
+    seen = {"runtime1140": (runtime["run_id"], runtime["receiver_daemon"])}
     for key, data in rows.items():
         run, daemon = episode(key, data, signed)
         check(all(run != r and daemon != d for r, d in seen.values()), "mixed episodes")
@@ -486,4 +636,18 @@ def verify(root):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    directory = Path(sys.argv[1])
+    if sys.argv[2:] == ["--check-jobs"]:
+        jobs = {}
+        for key, conclusion in (("pr1140", "success"), ("runtime1140", "failure"), ("gallery1140", "success")):
+            pin = PINS[key]
+            row = json.loads((directory / f'{pin["job"]}.json').read_text())
+            check(row["id"] == pin["job"] and row["run_id"] == pin["run"] and
+                  row["head_sha"] == pin["sha"] and row["conclusion"] == conclusion and
+                  row["started_at"].endswith("Z") and row["completed_at"].endswith("Z")
+                  and row["started_at"] <= row["completed_at"], "Actions provenance " + key)
+            jobs[key] = row
+        (directory / "d-jobs.json").write_text(json.dumps(jobs, indent=2, sort_keys=True) + "\n")
+    else:
+        check(len(sys.argv) == 2, "unexpected arguments")
+        verify(directory)
