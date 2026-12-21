@@ -26,3 +26,16 @@ The Studio is deliberately static: it does not load fixtures, call Core/GLPI/NOC
 | 00:55–01:15 | [Suivi de la vérification](https://github.com/alimtalbi-ata/aiops/blob/884d1cec06ea11ac1ba560885aeff18bc4b380da/docs/gamma/845-50577120353/04-progress.png) | Rien n’a été envoyé au Worker. Sans mesure indépendante de rétablissement, ce dossier ne peut pas être présenté comme résolu. |
 
 **Carton :** « Paiement lent · autre dossier LAB · RUN-91376C7ED0197A8C ». La [galerie hors ligne](https://github.com/alimtalbi-ata/aiops/blob/884d1cec06ea11ac1ba560885aeff18bc4b380da/docs/gamma/845-50577120353/README.md) comporte sept vues originales et a passé le [contrôle Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/50602677728/job/156140943997). Le [reçu distinct de redémarrage](https://github.com/alimtalbi-ata/aiops/blob/884d1cec06ea11ac1ba560885aeff18bc4b380da/docs/gamma/845-50577120353/d-restart.json) conserve les mêmes quatre références et empreintes sur ce Run. Une conservation après redémarrage n’est pas une restauration de sauvegarde : ne pas attribuer à ce dossier le résultat d’une autre recette. La première galerie, `RUN-425FFEE7B7F3E569`, reste archivée mais n’entre plus dans ce montage. Aucun changement de statut L4, aucune nouvelle voix ni vidéo créée par cette mise à jour.
+
+## Chapitre historique distinct : rétablissement E17 en LAB
+
+Le dossier `RUN-636A6156A9694FCB`, issu de la source signée `e4e006cff`, a obtenu le verdict `RECOVERED` dans la [recette LAB 50640330916](https://github.com/alimtalbi-ata/aiops/actions/runs/50640330916). Ce résultat ne s’applique ni au parcours paiement ni à une autre installation.
+
+| Capture native conservée | Ce qu’elle montre |
+| --- | --- |
+| GAMMA, contexte — 1920 × 1080 | Le dossier et le contexte d’investigation E17. |
+| GAMMA, Verify — 1920 × 1080 | Le verdict de rétablissement sur ce même Run. |
+| GAMMA, Verify — 1440 × 900 | Le même verdict à une autre résolution desktop. |
+| Temporal, historique — 1920 × 1080 | L’historique d’exécution associé au dossier E17. |
+
+Grafana, Prometheus, GLPI et n8n disposent de reçus concordants, pas de captures présentées ici. Cette recette ne démontre ni approbation par un véritable opérateur nommé, ni Learn, ni qualification L4. Aucun rejeu n’est nécessaire pour présenter cet historique.
