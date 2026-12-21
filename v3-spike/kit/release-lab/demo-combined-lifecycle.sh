@@ -85,8 +85,31 @@ PY
 # Remove only Demo and verify Enterprise continuity
 set -euo pipefail
 storage="$RUNNER_TEMP/demo-storage-admission"
-python3 v3-spike/kit/release-lab/democtl.py remove-novashop "$RUNNER_TEMP/demo-installed"
-python3 v3-spike/kit/release-lab/democtl.py remove storage "$storage/bundle" "$storage/trusted-storage.pem"
+controller=v3-spike/kit/release-lab/democtl.py
+python3 "$controller" status-all > "$RUNNER_TEMP/demo-status-before-stop.json"
+python3 "$controller" recover-plan "$RUNNER_TEMP/demo-installed" > "$RUNNER_TEMP/demo-recover-plan.json"
+python3 "$controller" stop-all "$storage/bundle" "$storage/trusted-storage.pem" "$RUNNER_TEMP/demo-installed" > "$RUNNER_TEMP/demo-stop-all.json"
+python3 "$controller" remove-all "$storage/bundle" "$storage/trusted-storage.pem" "$RUNNER_TEMP/demo-installed" > "$RUNNER_TEMP/demo-remove-all.json"
+python3 - <<'PY'
+import json, os
+from pathlib import Path
+root = Path(os.environ["RUNNER_TEMP"])
+def read(name):
+    return json.loads((root/name).read_text())
+before = read("demo-status-before-stop.json")
+plan = read("demo-recover-plan.json")
+stopped = read("demo-stop-all.json")
+removed = read("demo-remove-all.json")
+assert set(before["modules"]) == {"storage", "novashop"}
+assert all(m["running"] > 0 for m in before["modules"].values())
+assert plan["journal_state"] == "both-start-commands-completed"
+assert plan["retry_authorized"] is False and plan["docker_mutated"] is False
+assert stopped["action"] == "stop" and removed["action"] == "remove"
+assert all(m["running"] == 0 for m in stopped["modules"].values())
+assert all(m["containers"] == 0 for m in removed["modules"].values())
+for receipt in (before, plan, stopped, removed):
+    assert receipt["production_authorized"] is False
+PY
 python3 - <<'PY'
 import json, os, subprocess
 from pathlib import Path
