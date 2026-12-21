@@ -201,3 +201,28 @@ Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendo
 ### Ouvrir le catalogue Demo hors ligne
 
 Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
+
+
+### Jouer une sélection depuis le paquet Demo vérifié
+
+Sur une installation Demo Storage déjà démarrée, avec la clé publique
+indépendamment approuvée fournie dans `DEMO_TRUSTED_PUBLIC_KEY` :
+
+```bash
+bash addonctl.sh play --scenario storage.block.ontap.path-loss > ontap-path-loss.json
+bash addonctl.sh play --scenario storage.nas.ontap-nas.quota-saturated --stop-at-fault > ontap-quota-fault.json
+```
+
+La commande utilise le contrôleur existant dans le seul projet Compose
+`aiops-demo-lab`, puis le lecteur éphémère avec son secret de lecture
+distinct. Elle produit les brouillons Evidence des révisions BASELINE,
+DEGRADED, CATCHING_UP si nécessaire, RESTORED (ou s'arrête explicitement
+à DEGRADED). Le symptôme est vérifié indépendamment du libellé de phase.
+Pas de port hôte, pas de pull ni build de l'observateur. Ce reçu de
+simulation ne crée aucun Run Enterprise, ne confirme aucun type canonique
+et n'autorise aucune action Enterprise ni I/O réelle.
+
+Chaque exécution crée un Run distinct. L'instance conserve au plus 32 Run ;
+aucune suppression ou réinitialisation automatique. Après une erreur ou
+réponse ambiguë, noter le Run indiqué et inspecter l'état avant de
+rejouer ; aucune relance automatique et aucun rollback implicite.

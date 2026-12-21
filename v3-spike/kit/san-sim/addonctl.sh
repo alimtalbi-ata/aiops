@@ -32,8 +32,20 @@ case "${1:-}" in
     done
     "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 75
     ;;
+  play)
+    verify_bundle >&2
+    test ! -e .env && test ! -L .env
+    for name in storage_play.py multivendor_catalog.py storage_image_identity.py compose.yml compose.mock.yml compose.observer.yml compose.offline.yml; do
+      test -f "$name"
+      test ! -L "$name"
+      grep -Fqx "$(sha256sum "$name")" SHA256SUMS
+    done
+    python3 storage_image_identity.py after >&2
+    shift
+    python3 storage_play.py "$@"
+    ;;
   status) "${compose[@]}" ps ;;
   stop) "${compose[@]}" stop ;;
   remove) "${compose[@]}" down ;;
-  *) echo "Usage: bash addonctl.sh {verify|install|status|stop|remove}" >&2; exit 2 ;;
+  *) echo "Usage: bash addonctl.sh {verify|install|play|status|stop|remove}" >&2; exit 2 ;;
 esac
