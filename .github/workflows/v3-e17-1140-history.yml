@@ -1,0 +1,28 @@
+name: E17 Grafana history regression (offline)
+on:
+  push:
+    branches: ['lab/e17-1140-receiver-20261221']
+    paths:
+      - '.github/workflows/v3-e17-1140-history.yml'
+      - 'v3-spike/kit/release-lab/full-enterprise-retained-observability.py'
+      - 'v3-spike/kit/release-lab/named_e17_observability.py'
+      - 'v3-spike/qa/check_1140_grafana.py'
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch only the dashboard matching the reviewed signed support
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/alimtalbi-ata/aiops/contents/v3-spike/kit/observability/grafana-dashboard.json?ref=7b3b9c0b1d9d72a3209e8c60ccc960030e2e4c94' > "$RUNNER_TEMP/dashboard.json"
+      - name: Check both histories with simulated Prometheus responses
+        run: python3 -I v3-spike/qa/check_1140_grafana.py "$RUNNER_TEMP/dashboard.json"

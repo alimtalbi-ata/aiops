@@ -318,7 +318,10 @@ for i in range(60):
                  "production_authorized":False})
             # The retained journey checks Grafana's native proxy and visible values.
             capture=import_module("full-enterprise-retained-observability").capture
-            proof=capture(graf,images,env,root,rid,expected,source_sha=source,history_start=baseline_at)
+            dashboard = (json.loads(sealed_assets["observability/grafana-dashboard.json"])
+                         if sealed_assets is not None else None)
+            proof=capture(graf,images,env,root,rid,expected,source_sha=source,
+                          history_start=baseline_at,dashboard=dashboard)
             require(proof["metrics"]==expected and counts()==expected
                     and identity("prometheus")==prom and identity("grafana")==graf,
                     "live metric or companion changed")

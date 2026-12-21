@@ -6,11 +6,69 @@ image. No dashboard editing, new ingestion or replay.
 import base64,hashlib,json,re,struct,subprocess
 from oci_transport import require
 from importlib import import_module
+from inspect import getsource
 
 retained=import_module("full-enterprise-retained-dossier")
 
 
-def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None,history_start=None):
+def history_plan(dashboard):
+    """Use only the admitted dashboard. Keep the legacy four-panel contract."""
+    ids = {7, 8, 9, 10}
+    if dashboard is None:
+        return {str(i): None for i in ids}
+    require(dashboard["uid"] == "aiops-v3-lab", "foreign dashboard")
+    panels = dashboard["panels"]
+    if len(panels) == 16:
+        ids.update({13, 14, 15, 16})
+    else:
+        require(len(panels) == 12, "unknown dashboard layout")
+    plan = {}
+    for panel in panels:
+        if panel["type"] != "timeseries":
+            continue
+        key = str(panel["id"])
+        refs = {t["refId"]: t["expr"] for t in panel["targets"]}
+        expected = set("ABCD") if key in ("8", "9") else {"A"}
+        require(key not in plan and len(refs) == len(panel["targets"]) and
+                set(refs) == expected and all(refs.values()), "invalid sealed targets")
+        plan[key] = refs
+    require(set(plan) == {str(i) for i in ids}, "invalid sealed panel inventory")
+    return plan
+
+
+def read_history(document, plan, request, origin, start, end, phase):
+    """Sent unchanged to the browser. Do not rely on receiver imports here."""
+    phase("HISTORY_INVENTORY")
+    panels = [p for p in document["dashboard"]["panels"] if p["type"] == "timeseries"]
+    assert len(panels) == len(plan), "historical panel count"
+    history = {}
+    for panel in panels:
+        phase("HISTORY_INVENTORY")
+        key = str(panel["id"])
+        assert key in plan and key not in history, "historical panel identity"
+        targets = panel["targets"]
+        refs = {t["refId"]: t["expr"] for t in targets}
+        assert refs and len(refs) == len(targets), "duplicate or missing targets"
+        assert plan[key] is None or refs == plan[key], "foreign historical targets"
+        checks = []
+        for target in targets:
+            phase("HISTORY_QUERY")
+            response = request.get(origin + "/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query_range",
+                                   params={"query": target["expr"], "start": start, "end": end, "step": 10})
+            assert response.ok, "native range query"
+            doc = response.json()
+            assert doc["status"] == "success" and doc["data"]["resultType"] == "matrix"
+            phase("HISTORY_POINTS")
+            rows = doc["data"]["result"]
+            assert rows and all(len(row["values"]) >= 2 for row in rows), "empty native history"
+            checks.append({"refId": target["refId"], "series": len(rows),
+                           "minimum_points": min(len(row["values"]) for row in rows)})
+        history[key] = checks
+    assert set(history) == set(plan), "historical panel inventory"
+    return history
+
+
+def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None,history_start=None,dashboard=None):
     """Reuse the native dashboard journey for a same-source named LAB.
 
     Legacy signed receiver retains its existing browser reference. A named
@@ -36,11 +94,13 @@ def capture(grafana_cid,images,env,out,rid,expected,*,source_sha=None,history_st
     grafana=retained.inspect("container",grafana_cid)
     require(grafana["State"]["Running"] and grafana["Image"]==images["grafana"]["engine_image_id"],
             "foreign Grafana")
-    script=r"""import base64,json,os,re,sys,time
+    plan=history_plan(dashboard)
+    script=getsource(read_history)+r"""import base64,json,os,re,sys,time
 from urllib.parse import urlsplit,urlencode
 from playwright.sync_api import sync_playwright
 counts=json.loads(sys.argv[1])
 history_start=json.loads(sys.argv[2])
+plan=json.loads(sys.argv[3])
 origin="http://127.0.0.1:3000"
 password=os.environ["V3_GRAFANA_PASSWORD"]
 jobs={"aiops_runs_total":"v3-core","aiops_twin_nodes":"v3-twin","aiops_evidence_total":"v3-evidence"}
@@ -108,21 +168,7 @@ with sync_playwright() as p:
         phase("HISTORY_RANGE")
         end=int(time.time())
         assert 10<=end-history_start<=1800,"bounded live interval"
-        for panel in document["dashboard"]["panels"]:
-            if panel["type"]!="timeseries":continue
-            checks=[]
-            for target in panel["targets"]:
-                response=context.request.get(origin+"/api/datasources/proxy/uid/v3-lab-prometheus/api/v1/query_range",
-                    params={"query":target["expr"],"start":history_start,"end":end,"step":10})
-                assert response.ok,"native range query"
-                doc=response.json()
-                assert doc["status"]=="success" and doc["data"]["resultType"]=="matrix"
-                rows=doc["data"]["result"]
-                assert rows and all(len(row["values"])>=2 for row in rows),"empty native history"
-                checks.append({"refId":target["refId"],"series":len(rows),
-                               "minimum_points":min(len(row["values"]) for row in rows)})
-            history[str(panel["id"])]=checks
-        assert set(history)=={"7","8","9","10"},"historical panel inventory"
+        history=read_history(document,plan,context.request,origin,history_start,end,phase)
         window=urlencode({"orgId":1,"from":history_start*1000,"to":end*1000})
     phase("NAVIGATION")
     # Use the API-returned canonical URL. Avoid kiosk mode until the normal
@@ -163,7 +209,7 @@ with sync_playwright() as p:
     retained.cmd("create","--name",name,"--network","container:"+grafana_cid,*retained.SECURE,
                  "--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=512m",
                  "-e","HOME=/tmp","-e","V3_GRAFANA_PASSWORD","--entrypoint","python",
-                 browser_ref,"-c",script,json.dumps(expected,sort_keys=True),json.dumps(history_start),env=env)
+                 browser_ref,"-c",script,json.dumps(expected,sort_keys=True),json.dumps(history_start),json.dumps(plan),env=env)
     row=retained.inspect("container",name)
     require(row["Image"]==browser_id
             and row["HostConfig"]["NetworkMode"]=="container:"+grafana_cid
@@ -176,7 +222,7 @@ with sync_playwright() as p:
         raw_error=exc.stderr or b""
         allowed={"PLAYWRIGHT","HEALTH","LOGIN","DASHBOARD_API","DATASOURCE_PROXY","NAVIGATION",
                  "PAGE_IDENTITY","TITLE_RUNS","TITLE_TWIN","TITLE_EVIDENCE","TITLE_LIFECYCLE",
-                 "HISTORY_RANGE","HISTORY_DOM","PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
+                 "HISTORY_RANGE","HISTORY_INVENTORY","HISTORY_QUERY","HISTORY_POINTS","HISTORY_DOM","PANEL_TITLES","STAT_AIOPS_RUNS_TOTAL","STAT_AIOPS_TWIN_NODES",
                  "STAT_AIOPS_EVIDENCE_TOTAL","SCREENSHOT"}
         phases=[m.decode("ascii") for m in re.findall(rb"(?m)^GRAFANA_PHASE:([A-Z_]+)\r?$",raw_error)
                 if m.decode("ascii") in allowed]
@@ -188,7 +234,7 @@ with sync_playwright() as p:
     require(len(data)<=8*1024*1024,"bounded native screenshot")
     parsed=json.loads(data)
     require(set(parsed)=={"metrics","png","history"} and parsed["metrics"]==expected
-            and (history_start is None or set(parsed["history"])=={"7","8","9","10"}),"metric identity")
+            and (history_start is None or set(parsed["history"])==set(plan)),"metric identity")
     raw=base64.b64decode(parsed["png"],validate=True)
     require(len(raw)<=6*1024*1024 and raw[:8]==b"\x89PNG\r\n\x1a\n"
             and struct.unpack(">II",raw[16:24])==(1920,1080),"desktop PNG")

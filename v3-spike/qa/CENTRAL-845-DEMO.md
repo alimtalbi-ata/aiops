@@ -1,29 +1,33 @@
-# CENTRAL · File unique #845 · 20 décembre 2026
+# CENTRAL · File unique #845 · 21 décembre 2026
 
-**HOLD L4 · production DENY.** Scénario de référence inchangé, lenteur du paiement. Aucun replay NAS/vCenter ni reconstruction de l’image dans cette recette. Le récepteur dérive directement du [producteur 50549280079](https://github.com/alimtalbi-ata/aiops/actions/runs/50549280079), source `e4e006cff5cd36828135a31c550b767aaad444d3`. Le SHA de réception est fourni par GitHub et inscrit dans latency-845/report.json. Les [identités complètes](../../.github/lab-pins/full-enterprise-e4e006c.json) sont contrôlées avant le démarrage.
+**Démo LAB partielle · L4 HOLD · production DENY.** Le scénario reste la lenteur applicative contrôlée. L’épisode HTTP démontre une reprise mesurée sur cible synthétique. Le lien avec le paiement, les trois signaux et l’IA sur un même dossier reste à établir. Aucune fusion.
 
-## Provenance
+## Référence commune A/B/C/D
 
-- La [PR #1114](https://github.com/alimtalbi-ata/aiops/pull/1114) suit les diagnostics. Son HEAD `feb94069897c78aeaf8c524d3fb78136be8fd532` est distinct du producteur et du récepteur. La référence de base affichée par la PR vaut `e5f779f3813b9d0a6588f2a406b0d281e022504c`, la branche de base a avancé à `32e5bd9eff25c32b1cd4153f2a91286b11771a1b`.
-- Le [refus vCenter](https://github.com/alimtalbi-ata/aiops/actions/runs/50549706450/job/155975813263) est lié au producteur 50548557735, source 7efedfa. Dans le ZIP 17334782692, une seule invocation validée sur deux, aucun verdict Critic validé, NAS historique PASS. Ne pas transférer ces résultats à e4e006c.
-- #1097 `ee94c1b2a4595885ed1578f76ef18b17e5a2c91e` et #1099 `cff10019246ecf7c00b67fee1f1a0880aeb2a50a` sont les deux parents du commit `c7aaf427ff55370867acabec8a5579024b364eda`. La base historique de #1099 était `9d8b4f2afb3a79c0004f5926dd7311c53b302fb3`. [Démarrage précédent](https://github.com/alimtalbi-ata/aiops/actions/runs/50489812011) et [navigation #1100](https://github.com/alimtalbi-ata/aiops/actions/runs/50490150882) sur `c4485c7ed4769d5f7d030db975ecbf9b8fc2d1ef` concernent des versions antérieures.
-- La [recette précédente](https://github.com/alimtalbi-ata/aiops/actions/runs/50546070246) fournit les contrôles réutilisés. Ne pas réutiliser ses identifiants de Run ni ses captures. CENTRAL reste à `138bb53b75fbc7a50d7a7df72713743ea9f41c6f`.
+- [Produit #1140](https://github.com/alimtalbi-ata/aiops/actions/runs/50677159799/job/156374306588) `7b3b9c0b1d9d72a3209e8c60ccc960030e2e4c94`, [pin](https://github.com/alimtalbi-ata/aiops/blob/94587778dbae3e2b3cf088bc2607ee0281f60030/.github/lab-pins/full-enterprise-7b3b9c0b.json), BOM `sha256:8820abef0e60ab3e0c535a9d0185f7ccf60ffcd5d4da7e6d8bdc128191dc08d2`.
+- [Récepteur](https://github.com/alimtalbi-ata/aiops/actions/runs/50697577840/job/156438817967) `94587778dbae3e2b3cf088bc2607ee0281f60030`, parent `75040216859fd9f5e346da6e737b83eae9c8e7c6`. Job rouge à l’étape 20, étapes 21 et 23 vertes. Le code de correction postérieur n’a pas exécuté cette recette.
+- [Reçus](https://github.com/alimtalbi-ata/aiops/actions/runs/50697577840/artifacts/17395425721) `sha256:1749a2cac58e874521080bb63f34bc79d9fbf18aac28bbb84698d0f6c234d150`. [PNG et témoins de navigation](https://github.com/alimtalbi-ata/aiops/actions/runs/50697577840/artifacts/17395465679) `sha256:267ea2bb5220f78af423b56d118a6999784400e1a7dd4e59c82a7f69f8ed69d5`.
+- Dossier `RUN-21CCEB0A51E95EA3`, comparaison `RUN-C464880C2E2A9051`. Baseline 10,507 ms, incident 120,890 ms, comparaison 10,548 ms. Baisse de 91,3 % entre incident et comparaison, sans attribution causale. Réseau privé, aucune exposition applicative, LAB éphémère nettoyé.
 
-## Transmission du candidat à D
+## File de qualification sur ce couple produit et récepteur
 
-Dans la CI « CENTRAL 845 signed Enterprise e4e006c desktop », ouvrir l’artefact enterprise-845 du SHA exact. Contrôler chaque étape sur le même Run et la même archive. Un échec ou une absence de preuve reste bloquant.
+| Critère | Propriétaire | Preuve du job | Prochain contrôle |
+|---|---|---|---|
+| T1 | C | Démon rootless vierge distinct, 24 images relues et profil signé concordant. | Racine configurable, refus rootful et installation neuve hors du profil CI. |
+| T2 | C | Neuf services sains, deux migrations, cible E17, IdP externe à la BOM. | Lever le blocage Grafana avant GLPI et n8n. |
+| T3 | B | Mesure HTTP, quatre références, deux nœuds potentiellement touchés. | Relier métrique, log et événement au dossier et mesurer la déduplication. |
+| T4 | B | Évaluation à règles, cause UNKNOWN, critique SUPPORTED. | Analyst/Critic réels cités, abstention et escalade traçable sur désaccord. |
+| T5 | A | Quatre PNG vérifiés, dont trois 1920 × 1080. Policy DENY et historique Temporal visibles. | Publier la séquence de présentation de cet épisode et distinguer l’absence de Learn démontré. |
+| T6 | C et B | RESET_LAB_HTTP_DELAY et Verify RECOVERED. Aucun droit opérationnel déduit. | Relier la simulation autorisée au rejet de rejeu et au refus intertenant. |
+| T7 | C puis D | Arrêt et nettoyage. Reprise persistante NOT_RUN. | Vérifier le même dossier et Learn après redémarrage, puis restauration sur destination vierge. |
+| T8 | D | ZIP, SHA et job ci-dessus. | Vérifier indépendamment les deux archives originales et les refus. Ne pas reprendre le verdict de l’audit 50696231156 antérieur. |
 
-| Critère | Responsable | Preuve à relire et contrôle suivant |
-|---|---|---|
-| T1 | C | signed-receipt, receipt, restore, signature. Comparer les deux démons et les 24 images. Qualifier séparément Ubuntu vierge. |
-| T2 | C | combined-startup, containers, business-startup. Contrôler services et santé puis migrations. |
-| T3 | B | Comparer les compteurs SQL avant et après. Deux métriques prédéfinies 40 et 160 ms, un log et un événement, un seul incident et quatre preuves. Rejouer la déduplication hors installation. |
-| T4 | B | Vérifier les quatre références et la critique déterministe. Contrôler ai_runtime_enabled. L’inférence réelle multifamille et le cas sans preuves restent distincts. |
-| T5 | A | Six captures Chromium HD, file, diagnostic, citations, Policy, progression et Learn. Les deux derniers contrôles vérifient explicitement l’absence d’action et d’apprentissage. |
-| T6 | B et C | DENY opérationnel et lecture de simulation uniquement. Vérifier séparément HITL, anti-rejeu et ACL. |
-| T7 | C | Aucun redémarrage ni reprise applicative certifiés par ce test. Prouver la persistance du dossier, de Temporal et de Learn après restauration. |
-| T8 | D | Recalculer les SHA-256 des PNG du rapport, recouper avec les logs et la version de réception. Verdict indépendant requis avant toute intégration. |
+## Blocage immédiat
 
-## Présentation HD
+La [capture Grafana](https://github.com/alimtalbi-ata/aiops/blob/94587778dbae3e2b3cf088bc2607ee0281f60030/v3-spike/kit/release-lab/full-enterprise-retained-observability.py#L125) attendait exactement les identifiants 7 à 10. Le tableau signé comporte aussi les séries 13 à 16. Le contrôle historique échoue sur cet inventaire même si toutes les requêtes rendent deux points. Le marqueur HISTORY_RANGE ne prouve pas quelle assertion a échoué la première. Le contrôle hors ligne lit le tableau correspondant au support signé et utilise des réponses Prometheus simulées. Il garde le profil précédent à quatre séries temporelles et vérifie les huit panneaux et les quatorze requêtes du nouveau profil.
 
-Dans le LAB jetable uniquement, ouvrir la file, créer un seul exemple modélisé et lire Diagnostic. Déplier les identifiants de preuves. Dans Décision, consulter la simulation Policy sans approbation. Dans Vérification, lire le cycle et Learn ensemble, puis ouvrir Learn. Aucune comparaison indépendante ne doit être déduite des deux mesures initiales. Aucun Worker demandé, aucune notification ni action de production.
+C est seul responsable du prochain contrôle natif, sur cette même BOM avec le récepteur corrigé. Ne pas reconstruire le produit. A, B et D exploitent les archives existantes. Aucun verdict six consoles avant les reçus correspondants.
+
+## Historique et périmètre
+
+[Campagne paiement antérieure](https://github.com/alimtalbi-ata/aiops/blob/94587778dbae3e2b3cf088bc2607ee0281f60030/v3-spike/qa/CENTRAL-845-DEMO.md) et [ancien suivi #1114](https://github.com/alimtalbi-ata/aiops/blob/0e7d374cbd0ae1e9c88006d46db3364910fc18b6/v3-spike/qa/CENTRAL-845-DEMO.md) sur e4e006c, [campagne NAS/vCenter](https://github.com/alimtalbi-ata/aiops/actions/runs/50578186834) 1/2. Les bases de #1097 et #1099 divergent de 14 et 30 commits depuis `19b752ae6429ca9b847b78ce6b30865d3e87e235`. La CI source [#1100](https://github.com/alimtalbi-ata/aiops/actions/runs/50490150882) ne qualifie pas #1140. CENTRAL `138bb53b75fbc7a50d7a7df72713743ea9f41c6f` reste distinct du produit et du récepteur.
