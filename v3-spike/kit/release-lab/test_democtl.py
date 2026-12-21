@@ -34,6 +34,36 @@ class DemoControllerTests(unittest.TestCase):
             democtl.status_all(runner)
         runner.assert_called_once()
 
+    def test_recover_plan_preserves_partial_journal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "install-state.json"
+            original = json.dumps({"state": "partial-failure-inspect-before-retry",
+                                   "production_authorized": False})
+            journal.write_text(original)
+            runner = Mock()
+            runner.return_value.stdout = ""
+            result = democtl.recover_plan(tmp, runner)
+            self.assertEqual(result["journal_state"], "partial-failure-inspect-before-retry")
+            self.assertFalse(result["retry_authorized"])
+            self.assertFalse(result["docker_mutated"])
+            self.assertEqual(journal.read_text(), original)
+            self.assertEqual(runner.call_count, 2)
+
+    def test_recover_plan_rejects_unsafe_journal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "install-state.json"
+            runner = Mock()
+            for record in ({"state": "unknown", "production_authorized": False},
+                           {"state": "storage-starting", "production_authorized": True}):
+                journal.write_text(json.dumps(record))
+                with self.assertRaises(ValueError):
+                    democtl.recover_plan(tmp, runner)
+            journal.unlink()
+            journal.symlink_to(Path(tmp) / "missing")
+            with self.assertRaises(ValueError):
+                democtl.recover_plan(tmp, runner)
+            runner.assert_not_called()
+
     def test_rootless_environment(self):
         with patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/user/1001/docker.sock",
                 "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}, clear=True):
