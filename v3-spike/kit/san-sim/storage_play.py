@@ -25,13 +25,16 @@ const [run,operation,revision,profile,scenario]=process.argv.slice(1);
 if(!/^RUN-[A-F0-9]{16}$/.test(run))throw Error('invalid run');
 const create=operation==='create';
 if(!create&&!['fault','restore','converge'].includes(operation))throw Error('invalid operation');
-const key=readFileSync('/run/secrets/sim_controller','utf8').trim();
+let key;
+try { key=readFileSync('/run/secrets/sim_controller','utf8').trim(); }
+catch { throw Error('controller_stage=secret_read'); }
 if(!/^[a-f0-9]{64}$/.test(key))throw Error('invalid controller secret');
-const response=await fetch('http://127.0.0.1:8080/v1/runs/'+run+(create?'':'/'+operation),{
+let response;
+try { response=await fetch('http://127.0.0.1:8080/v1/runs/'+run+(create?'':'/'+operation),{
  method:create?'PUT':'POST', redirect:'error', signal:AbortSignal.timeout(3000),
  headers:{authorization:'Bearer '+key,'content-type':'application/json'},
  body:JSON.stringify(create?{profile,scenario}:{revision:Number(revision)})
-});
+}); } catch { throw Error('controller_stage=fetch'); }
 if(response.status!==(create?201:200))throw Error('controller rejected operation status='+response.status);
 console.log(JSON.stringify(await response.json()));
 """
@@ -185,6 +188,9 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
             match = re.search(r"controller rejected operation status=(\d{3})", exc.stderr or "")
             if match:
                 cause += f"(http={match.group(1)})"
+            stage = re.search(r"controller_stage=(secret_read|fetch)", exc.stderr or "")
+            if stage:
+                cause += f"(stage={stage.group(1)})"
         raise PlayInterrupted(receipt(False), f"{current_operation}: {cause}") from None
     return receipt(True)
 
