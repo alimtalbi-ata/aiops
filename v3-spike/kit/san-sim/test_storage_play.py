@@ -120,6 +120,18 @@ class StoragePlayTests(unittest.TestCase):
         self.assertEqual(error.exception.receipt["phases"],[])
         runner.assert_called_once()
 
+    def test_controller_http_status_is_bounded_and_redacted(self):
+        failure=subprocess.CalledProcessError(
+            1, ["docker", "private-arg"],
+            stderr="Error: controller rejected operation status=400\\nsecret=never-print")
+        runner=Mock(side_effect=failure)
+        with self.assertRaises(PlayInterrupted) as error:
+            play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
+        self.assertIn("create: CalledProcessError(exit=1)(http=400)",str(error.exception))
+        self.assertNotIn("never-print",str(error.exception))
+        self.assertNotIn("private-arg",str(error.exception))
+        runner.assert_called_once()
+
     def test_unknown_scenario_before_commands(self):
         runner=Mock()
         with self.assertRaises(ValueError):
