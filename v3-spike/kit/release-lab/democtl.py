@@ -284,22 +284,36 @@ def install_all(storage_bundle, storage_key, nova_bundle, destination,
     # Exclusive creation closes the race between the initial check and preflight.
     # Existing or symlinked journals must never be truncated.
     with journal.open("x") as stream:
-        stream.write(json.dumps({"state": "preflight-complete", "production_authorized": False}))
-    def record(state):
-        if journal.is_symlink():
-            raise ValueError("Demo install journal changed to symlink")
-        journal.write_text(json.dumps({"state": state, "production_authorized": False}))
-    try:
-        if status("storage", runner)["containers"]:
-            raise ValueError("Existing Storage project")
-        record("storage-starting")
-        storage_lifecycle("install", storage_bundle, storage_key, runner)
-        record("novashop-starting")
-        start_prepared_novashop(root, runner)
-    except Exception:
-        record("partial-failure-inspect-before-retry")
-        raise
-    record("both-start-commands-completed")
+        # Keep the original file open; never reopen a replaceable pathname
+        # for writes after external lifecycle commands have run.
+        original = os.fstat(stream.fileno())
+        def check_identity():
+            try:
+                current = journal.lstat()
+            except FileNotFoundError:
+                raise ValueError("Demo install journal identity changed") from None
+            if (current.st_dev, current.st_ino) != (original.st_dev, original.st_ino):
+                raise ValueError("Demo install journal identity changed")
+        def record(state):
+            check_identity()
+            stream.seek(0)
+            stream.write(json.dumps({"state": state, "production_authorized": False}))
+            stream.truncate()
+            stream.flush()
+            os.fsync(stream.fileno())
+            check_identity()
+        record("preflight-complete")
+        try:
+            if status("storage", runner)["containers"]:
+                raise ValueError("Existing Storage project")
+            record("storage-starting")
+            storage_lifecycle("install", storage_bundle, storage_key, runner)
+            record("novashop-starting")
+            start_prepared_novashop(root, runner)
+        except Exception:
+            record("partial-failure-inspect-before-retry")
+            raise
+        record("both-start-commands-completed")
     return {"modules": sorted(MODULES), "compatibility": compatibility, "runtime_qualified": False,
             "enterprise_interop_qualified": False, "production_authorized": False}
 

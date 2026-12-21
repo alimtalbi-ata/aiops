@@ -53,9 +53,10 @@ python3 v3-spike/kit/release-lab/democtl.py install-all \
 
 # Verify Demo coexistence without replacing Enterprise
 set -euo pipefail
-python3 - <<'PY'
+PYTHONPATH=v3-spike/kit/release-lab python3 - <<'PY'
 import json, os, subprocess
 from pathlib import Path
+from demo_project_inventory import EXPECTED, verify_project
 root = Path(os.environ["RUNNER_TEMP"])
 def docker(*args):
     return subprocess.check_output(["docker",*args],text=True).splitlines()
@@ -70,11 +71,13 @@ for cid, original in started.items():
     assert row["State"]["StartedAt"] == original["started_at"], "Enterprise restarted during Demo install: " + cid
     if original["health"] == "healthy":
         assert row["State"].get("Health",{}).get("Status") == "healthy", "Enterprise unhealthy after Demo install: " + cid
-for project, expected in (("aiops-demo-lab",3),("aiops-demo-novashop",9)):
+counts = {}
+for project in EXPECTED:
     ids = docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project="+project)
-    assert len(ids) >= expected and not before.intersection(ids), project
+    rows = [json.loads(subprocess.check_output(["docker","inspect",cid],text=True))[0] for cid in ids]
+    counts[project] = verify_project(project, rows, before)
 print(json.dumps({"enterprise_original_containers_running":len(before),
-    "demo_projects_running":2,"classification":"LAB_CONTAINER_COEXISTENCE_ONLY",
+    "demo_projects_running":2,"demo_running_services":counts,"classification":"LAB_CONTAINER_COEXISTENCE_ONLY",
     "functional_qualified":False,"production_authorized":False}))
 PY
 

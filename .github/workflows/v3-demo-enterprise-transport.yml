@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/v3-demo-enterprise-transport.yml'
       - 'v3-spike/kit/release-lab/demo-combined-lifecycle.sh'
+      - 'v3-spike/kit/release-lab/novashop_demo_import.sh'
+      - 'v3-spike/kit/release-lab/demo_project_inventory.py'
+      - 'v3-spike/kit/release-lab/test_demo_project_inventory.py'
       - 'v3-spike/kit/release-lab/democtl.py'
       - 'v3-spike/kit/release-lab/test_democtl.py'
       - 'v3-spike/kit/release-lab/full-enterprise-combined-startup.py'
@@ -36,6 +39,7 @@ jobs:
           python3 -m py_compile democtl.py full-enterprise-combined-startup.py
           python3 -m unittest -q test_democtl.py
           python3 -m unittest -q test_demo_native_evidence.py
+          python3 -m unittest -q test_demo_project_inventory.py
           python3 democtl.py install-all --help
       - name: Admit and download exact original ZIPs
         env:

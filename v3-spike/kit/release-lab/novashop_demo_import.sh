@@ -26,7 +26,11 @@ assert (a["config"]["digest"],a["config"]["size"])==(b["config"]["digest"],b["co
 assert [(x["digest"],x["size"]) for x in a["layers"]]==[(x["digest"],x["size"]) for x in b["layers"]]
 PY
   skopeo inspect --config "oci:$root/oci:$role" > "$proof/$role.config.json"
-  skopeo copy "oci:$root/oci:$role" "docker-daemon:$tag"
+  daemon_args=()
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    daemon_args+=(--dest-daemon-host "$DOCKER_HOST")
+  fi
+  skopeo copy "${daemon_args[@]}" "oci:$root/oci:$role" "docker-daemon:$tag"
   docker image inspect "$tag" > "$proof/$role.engine.json"
   python3 - "$proof/$role.config.json" "$proof/$role.engine.json" <<'PY'
 import json,sys

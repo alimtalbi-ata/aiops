@@ -436,6 +436,34 @@ class DemoControllerTests(unittest.TestCase):
                 storage.assert_not_called()
             self.assertEqual(journal.read_text(), "external-journal")
 
+    @patch.object(democtl, "check_enterprise_contract", return_value={"compatible": True})
+    def test_install_all_refuses_replaced_journal_before_novashop(self, compatibility):
+        for kind in ("file", "symlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "demo"
+                journal = root / "install-state.json"
+                foreign = Path(tmp) / "foreign"
+                foreign.write_text("external-data")
+                def preflight(*args):
+                    root.mkdir()
+                def storage(*args):
+                    journal.rename(root / "original-journal")
+                    if kind == "file":
+                        journal.write_text("external-data")
+                    else:
+                        journal.symlink_to(foreign)
+                with patch.object(democtl, "preflight_all", side_effect=preflight), \
+                     patch.object(democtl, "status", return_value={"containers": []}), \
+                     patch.object(democtl, "storage_lifecycle", side_effect=storage), \
+                     patch.object(democtl, "start_prepared_novashop") as nova:
+                    with self.assertRaisesRegex(ValueError, "Demo install journal identity changed"):
+                        democtl.install_all("storage", "key", "nova", root,
+                                            "source", "producer", "sha",
+                                            enterprise_contract="contract.json")
+                    nova.assert_not_called()
+                self.assertEqual(journal.read_text(), "external-data")
+                self.assertEqual(foreign.read_text(), "external-data")
+
     def test_install_all_refuses_existing_or_symlink_journal(self):
         with tempfile.TemporaryDirectory() as tmp:
             doc = Path(tmp) / "contract.json"
