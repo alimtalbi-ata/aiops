@@ -57,6 +57,34 @@ def status_all(runner=subprocess.run):
             "runtime_qualified": False, "production_authorized": False}
 
 
+def recover_plan(destination, runner=subprocess.run):
+    # Inspect only; never remove a journal or retry a partial installation.
+    root = Path(destination)
+    journal = root / "install-state.json"
+    states = {"preflight-complete", "storage-starting", "novashop-starting",
+              "partial-failure-inspect-before-retry", "both-start-commands-completed"}
+    state = "absent"
+    if journal.is_symlink():
+        raise ValueError("Invalid Demo install journal")
+    if journal.exists():
+        if not journal.is_file():
+            raise ValueError("Invalid Demo install journal")
+        with journal.open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("Oversized Demo install journal")
+        record = json.loads(raw)
+        if (not isinstance(record, dict) or record.get("state") not in states
+                or record.get("production_authorized") is not False):
+            raise ValueError("Invalid Demo install journal state")
+        state = record["state"]
+    observed = status_all(runner)
+    return {"classification": "DEMO_RECOVERY_PLAN_ONLY", "journal_state": state,
+            "modules": observed["modules"], "next_action": "MANUAL_INSPECTION",
+            "retry_authorized": False, "docker_mutated": False,
+            "production_authorized": False}
+
+
 def prepare_novashop(bundle, destination, source, producer, key_sha):
     # Reuse the authenticated archive and full OCI blob verifier.
     from novashop_demo_layout import prepare
@@ -347,6 +375,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inventory")
     commands.add_parser("status-all")
+    p = commands.add_parser("recover-plan")
+    p.add_argument("destination", type=Path)
     p = commands.add_parser("check-enterprise")
     p.add_argument("document", type=Path)
     p = commands.add_parser("status")
@@ -394,6 +424,8 @@ def main():
     args = parser.parse_args()
     if args.command == "inventory":
         result = inventory()
+    elif args.command == "recover-plan":
+        result = recover_plan(args.destination)
     elif args.command == "status-all":
         result = status_all()
     elif args.command == "check-enterprise":
