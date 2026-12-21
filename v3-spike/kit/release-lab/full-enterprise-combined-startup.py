@@ -223,13 +223,21 @@ def main(args, *, demo_lab_callback=None):
             require(n in ("temporal-ui","prometheus","grafana","alertmanager") or health=="healthy","base health")
             ids[n]={"container_id":row["Id"],"image_id":row["Image"],"health":health}
         write(out/"containers.json",ids)
+        def endpoint(n,p):
+            addr=run("port",n,str(p)).decode().strip()
+            require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
+            return "http://"+addr
         retained=os.getenv("V3_FULL_RETAINED_DOSSIER","0")
         require(retained in ("0","1"),"explicit retained diagnosis mode")
         if retained=="1":
             require(SOURCE=="b812ad4b412b55571aadc262c4fdd3e6d490e252"
                     and os.getenv("V3_FULL_INSTALLED_N8N_INTAKE")=="1"
                     and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET")=="1","exact retained candidate")
-        seeds=("poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql") if retained=="1" else ("poc-seed.sql",)
+        # Extra topology is exclusive to the explicitly scoped historical Demo receiver.
+        if demo_lab_callback is not None:
+            from demo_native_evidence import scope as require_demo_scope
+            require_demo_scope(endpoint("gamma",18080),SOURCE,producer_run)
+        seeds=("poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql") if retained=="1" or demo_lab_callback is not None else ("poc-seed.sql",)
         for name in seeds:
             p=bundle/"sql"/name
             require(digest(p)[7:]==actual["sql/"+name],"signed seed identity")
@@ -238,10 +246,6 @@ def main(args, *, demo_lab_callback=None):
             return json.loads(run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",query))
         def counts():
             return sql("select json_build_object('aiops_runs_total',count(*),'aiops_runs_running',count(*) filter(where status='RUNNING'),'aiops_runs_blocked',count(*) filter(where status='BLOCKED'),'aiops_runs_resolved',count(*) filter(where status='RESOLVED')) from aiops.runs")
-        def endpoint(n,p):
-            addr=run("port",n,str(p)).decode().strip()
-            require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
-            return "http://"+addr
         expected=counts()
         dashboard_path=bundle/"observability/grafana-dashboard.json"
         expected_dashboard=dashboard_contract(json.loads(dashboard_path.read_text()))
