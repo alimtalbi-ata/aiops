@@ -64,6 +64,35 @@ class DemoControllerTests(unittest.TestCase):
                 democtl.recover_plan(tmp, runner)
             runner.assert_not_called()
 
+    def test_lifecycle_all_order(self):
+        for action in ("stop", "remove"):
+            with patch.multiple(democtl, validate_novashop_lifecycle_inputs=Mock(),
+                                validate_storage_lifecycle_inputs=Mock(),
+                                novashop_lifecycle=Mock(), storage_lifecycle=Mock(),
+                                status_all=Mock(return_value={"modules": {}})):
+                trace = Mock()
+                for name in ("validate_novashop_lifecycle_inputs",
+                             "validate_storage_lifecycle_inputs", "novashop_lifecycle",
+                             "storage_lifecycle", "status_all"):
+                    trace.attach_mock(getattr(democtl, name), name)
+                runner = Mock()
+                result = democtl.lifecycle_all(action, "bundle", "key", "dest", runner)
+                self.assertEqual([c[0] for c in trace.mock_calls],
+                    ["validate_novashop_lifecycle_inputs", "validate_storage_lifecycle_inputs",
+                     "novashop_lifecycle", "storage_lifecycle", "status_all"])
+                self.assertFalse(result["volumes_deleted"])
+                self.assertFalse(result["production_authorized"])
+
+    def test_lifecycle_all_preflight_failure_no_mutation(self):
+        with patch("democtl.validate_novashop_lifecycle_inputs"), \
+             patch("democtl.validate_storage_lifecycle_inputs", side_effect=ValueError("signature")), \
+             patch("democtl.novashop_lifecycle") as nova, \
+             patch("democtl.storage_lifecycle") as storage:
+            with self.assertRaises(ValueError):
+                democtl.lifecycle_all("remove", "bundle", "key", "dest", Mock())
+            nova.assert_not_called()
+            storage.assert_not_called()
+
     def test_rootless_environment(self):
         with patch.dict("os.environ", {"DOCKER_HOST": "unix:///run/user/1001/docker.sock",
                 "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}, clear=True):
