@@ -341,7 +341,8 @@ WHERE run_id='{rid}' AND incident_id='{iid}' AND subject='{account["subject"]}' 
                  "witnesses":{"before":denied,"with_grant":allowed,"revoked":revoked},
                  "production_authorized":False})
             return
-        emit("named-denial-proof.json",client("deny",rid))
+        denial=client("deny",rid)
+        emit("named-denial-proof.json",denial)
         # Explicit qualification fixture: no grant writer in the deployed owner.
         # All interpolated values above are validated against bounded alphabets.
         require(sql("SELECT count(*) FROM aiops.e17_lab_decision_grants;")=="0","unexpected grant")
@@ -384,7 +385,14 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
             from named_e17_postgres_console import capture as capture_postgres
             capture_postgres(run,ROOT,bom["source_sha"],episode,report,native,
                              check_identity("postgres")["Image"],emit)
+            # Keep only verified synthetic identifiers before any downstream console failure.
+            incident_fields={}
+            if signed_console_images is not None and os.getenv("E17_SIGNED_PROFILE")=="current":
+                from named_e17_incident_proof import project
+                incident_fields["incident_845"]=project(sql,native,report["verification"]["verification"],
+                                                       core_readback,temporal,denial,submitted)
             emit("named-signed-cold-functional.json",{
+                **incident_fields,
                 "classification":"V3_E17_SIGNED_COLD_FUNCTIONAL_LAB",
                 "source_sha":expected_source,"receiver_sha":os.environ["GITHUB_SHA"],
                 "producer_run":NAMED_RUN,"receiver_daemon":daemon,

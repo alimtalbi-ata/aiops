@@ -1,0 +1,40 @@
+name: 'E17 #845 incident readback (synthetic)'
+on:
+  push:
+    branches: ['lab/e17-1140-receiver-20261221']
+    paths:
+      - '.github/workflows/v3-b-1140-incident.yml'
+      - 'v3-spike/kit/release-lab/named_e17_incident_proof.py'
+      - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - 'v3-spike/qa/check_1140_incident.py'
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check synthetic incident binding and negative controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m py_compile v3-spike/kit/release-lab/named_e17_runtime_ci.py
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p test_installed_latency_845.py -v
+          python3 -I v3-spike/qa/check_1140_incident.py -v
+      - name: Validate SQL on disposable UNIX-only PostgreSQL
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          bin="$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1)"
+          test -x "$bin"
+          export PATH="$(dirname "$bin"):$PATH"
+          tmp="$(mktemp -d "$RUNNER_TEMP/incident.XXXXXX")"
+          export PGHOST="$tmp"
+          initdb -D "$tmp/db" --no-locale -E UTF8 --auth-local=peer --auth-host=reject >/dev/null
+          pg_ctl -D "$tmp/db" -l "$tmp/log" -o "-h '' -k $tmp -p 26481" -w start
+          trap 'pg_ctl -D "$tmp/db" -m fast -w stop' EXIT
+          python3 -I v3-spike/qa/check_1140_incident.py --postgres
