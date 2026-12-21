@@ -31,6 +31,8 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_*845*.py' -v
+      - name: Check HTTP episode, denial and evidence bindings offline
+        run: python3 -I v3-spike/qa/check_1140_incident.py -v
       - name: Test current E17 signed gate before any download
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_current_gate.py -v
       - name: Require completed successful desktop predecessor before OCI download
@@ -333,6 +335,20 @@ jobs:
           assert functional["companion_consoles_replayed"] is False
           assert installed["learn_qualified"] is installed["browser_qualified"] is False
           assert functional["production_authorized"] is installed["production_authorized"] is False
+          episode = functional["incident_845"]
+          assert episode["classification"] == "E17_845_SYNTHETIC_HTTP_READBACK"
+          assert episode["run_id"] == functional["run_id"] != episode["comparison_run_id"]
+          assert episode["incident_id"] != episode["comparison_incident_id"]
+          assert episode["unique"] == 4 and episode["correlated_incidents"] == 1
+          assert {k:v["kind"] for k,v in episode["signals"].items()} == {
+              "baseline":"metric", "fault":"event", "incident":"metric", "http-log":"log"}
+          assert len({v["evidence_id"] for v in episode["signals"].values()}) == 4
+          assert episode["policy"] == "SIMULATE" and episode["lab_approval"] == "SIMULATE_ONLY"
+          assert episode["anonymous_refused"] is episode["without_grant_refused"] is episode["explicit_refusal"] is True
+          assert episode["operational_decision"] == episode["offline_empty_control"]["decision"] == "DENY"
+          assert episode["offline_empty_control"]["hypothesis"] == "UNKNOWN"
+          assert episode["verification"] == "RECOVERED" and episode["learn"] == "PENDING"
+          assert episode["new_inference"] is episode["causality_established"] is episode["production_authorized"] is False
           print("Signed E17 functional LAB recovered; Learn/browser/production NOT qualified")
           PY
       - name: Bind all native console receipts to one recovered incident
@@ -361,6 +377,23 @@ jobs:
                   assert row[key] == functional[key]
               assert row["images"] == {role:{k:inventory[role][k] for k in ("reference","engine_image_id")} for role in roles}
               rows[name] = row
+          episode = functional["incident_845"]
+          browser = receipt("named-console-capture.json")
+          for key in ("run_id", "comparison_run_id", "temporal_run_id", "action_receipt_sha256"):
+              assert episode[key] == browser[key], key
+          prom = receipt("named-e17-measured-prometheus.json")
+          graf = receipt("named-e17-measured-grafana.json")
+          assert prom["classification"] == "V3_E17_MEASURED_NATIVE_PROMETHEUS"
+          assert graf["classification"] == "V3_E17_MEASURED_NATIVE_GRAFANA"
+          expected_ms = {k:episode["measurements"][k + "_ms"] for k in ("baseline","incident","recovery")}
+          for row in (graf, prom):
+              assert row["source_sha"] == functional["source_sha"] and row["run_id"] == episode["run_id"]
+              assert row["snapshot_only"] is True and row["historical_samples"] is False
+              assert row["production_authorized"] is False and row["result"] == "PASS"
+              assert row["median_ms"] == expected_ms, "Verify and native console medians differ"
+          assert graf["metrics_sha256"] == prom["metrics_sha256"]
+          assert graf["grafana_image_id"] == inventory["grafana"]["engine_image_id"]
+          assert graf["browser_image_id"] == inventory["enterprise-browser"]["engine_image_id"]
           ui = rows["named-signed-console-result.json"]
           expected = {"gamma-context-1920x1080.png":[1920,1080],
                       "gamma-verify-1920x1080.png":[1920,1080],
@@ -493,6 +526,9 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
             /tmp/aiops-v3-rootless-ci/named-signed-console-result.json
             /tmp/aiops-v3-rootless-ci/named-signed-observability-result.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-prometheus.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-grafana.json
+            /tmp/aiops-v3-rootless-ci/named-observability-result.json
             /tmp/aiops-v3-rootless-ci/named-observability-companion-exit.json
             /tmp/aiops-v3-rootless-ci/named-signed-console-deferred.json
             /tmp/aiops-v3-rootless-ci/named-signed-business-consoles.json
