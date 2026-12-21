@@ -402,6 +402,10 @@ class DemoControllerTests(unittest.TestCase):
 
     def test_install_all_refuses_existing_or_symlink_journal(self):
         with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "contract.json"
+            valid = {"product": "AIOps Enterprise", "contract_major": 1,
+                     "capabilities": {"synthetic_ingest": 1, "evidence_read": 1}}
+            doc.write_text(json.dumps(valid))
             root = Path(tmp) / "demo"
             root.mkdir()
             journal = root / "install-state.json"
@@ -411,7 +415,7 @@ class DemoControllerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Existing Demo install journal"):
                     democtl.install_all("storage", "key", "nova", root,
                                         "source", "producer", "sha",
-                                        enterprise_contract="contract.json")
+                                        enterprise_contract=doc)
                 preflight.assert_not_called()
                 storage.assert_not_called()
             self.assertIn("partial-failure", journal.read_text())
@@ -421,7 +425,7 @@ class DemoControllerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Existing Demo install journal"):
                     democtl.install_all("storage", "key", "nova", root,
                                         "source", "producer", "sha",
-                                        enterprise_contract="contract.json")
+                                        enterprise_contract=doc)
                 preflight.assert_not_called()
 
     def test_enterprise_document_gate(self):
