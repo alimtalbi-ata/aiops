@@ -219,6 +219,20 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
                 ("no configuration file provided", "compose_configuration"),
                 ("Cannot connect to the Docker daemon", "docker_unavailable"),
                 ("Error response from daemon", "docker_daemon_error"),
+                ("unknown flag:", "compose_unknown_flag"),
+                ("unknown shorthand flag:", "compose_unknown_flag"),
+                ("unknown command", "compose_unknown_command"),
+                ("invalid option", "invalid_option"),
+                ("not found", "not_found"),
+                ("No such container", "container_missing"),
+                ("No such service", "compose_service"),
+                ("Error: ", "generic_error"),
+                ("Error:", "generic_error"),
+                ("error:", "generic_error"),
+                ("failed", "generic_failure"),
+                ("permission", "permission"),
+                ("docker:", "docker_cli"),
+
 
             ):
                 if marker in stderr:
