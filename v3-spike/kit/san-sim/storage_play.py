@@ -202,6 +202,19 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
                 ("no such service", "compose_service"),
                 ("is not running", "compose_not_running"),
                 ("executable file not found", "exec_missing"),
+                ("invalid run", "invalid_run_argument"),
+                ("invalid operation", "invalid_operation_argument"),
+                ("invalid controller secret", "invalid_controller_secret"),
+                ("ERR_INVALID_ARG_TYPE", "node_argument_type"),
+                ("unknown option", "node_option"),
+                ("bad option", "node_option"),
+                ("Cannot find module", "node_module"),
+                ("permission denied", "permission_denied"),
+                ("Permission denied", "permission_denied"),
+                ("no configuration file provided", "compose_configuration"),
+                ("Cannot connect to the Docker daemon", "docker_unavailable"),
+                ("Error response from daemon", "docker_daemon_error"),
+
             ):
                 if marker in stderr:
                     cause += f"(category={category})"
