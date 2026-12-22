@@ -155,7 +155,8 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
     def step(operation, phase, revision):
         nonlocal instance, current_operation
         current_operation = operation
-        doc = execute(["exec", "-T", "san-sim", "node", "--input-type=module",
+        # Explicit option terminator prevents Compose from parsing Node -e flags.
+        doc = execute(["exec", "-T", "--", "san-sim", "node", "--input-type=module",
                        "-e", CONTROLLER, run, operation, str(revision - 1),
                        row["profile"], row["simulator_scenario"]], runner)
         instance = view_identity(doc, run, row, phase, revision, instance)
