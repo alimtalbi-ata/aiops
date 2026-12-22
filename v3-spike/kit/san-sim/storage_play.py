@@ -191,6 +191,21 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
             stage = re.search(r"controller_stage=(secret_read|fetch)", exc.stderr or "")
             if stage:
                 cause += f"(stage={stage.group(1)})"
+            # Whitelist error classes only; never publish stderr or runtime paths.
+            stderr = exc.stderr or ""
+            for marker, category in (
+                ("SyntaxError:", "node_syntax"),
+                ("ReferenceError:", "node_reference"),
+                ("TypeError:", "node_type"),
+                ("ERR_MODULE_NOT_FOUND", "node_module"),
+                ("ERR_INVALID_ARG_VALUE", "node_argument"),
+                ("no such service", "compose_service"),
+                ("is not running", "compose_not_running"),
+                ("executable file not found", "exec_missing"),
+            ):
+                if marker in stderr:
+                    cause += f"(category={category})"
+                    break
         raise PlayInterrupted(receipt(False), f"{current_operation}: {cause}") from None
     return receipt(True)
 
