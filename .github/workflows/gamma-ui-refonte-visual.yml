@@ -1,0 +1,36 @@
+name: GAMMA UI refonte visual smoke
+on:
+  push:
+    branches: [lab/gamma-enterprise-convergence-20261221]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/kit/gamma-ui-refonte-browser.py'
+      - '.github/workflows/gamma-ui-refonte-visual.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop-readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Chromium test dependency
+        run: |
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps chromium
+      - name: Read-only desktop screenshots
+        env:
+          GAMMA_CAPTURE_DIR: /tmp/gamma-ui-refonte
+        run: python v3-spike/kit/gamma-ui-refonte-browser.py
+      - name: Upload screenshots with source SHA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamma-ui-refonte-${{ github.sha }}
+          path: /tmp/gamma-ui-refonte/*.png
+          if-no-files-found: warn
+          retention-days: 7
