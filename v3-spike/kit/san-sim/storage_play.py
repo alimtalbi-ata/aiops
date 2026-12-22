@@ -196,6 +196,8 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
                 cause += f"(stage={stage[-1]})"
             # Whitelist error classes only; never publish stderr or runtime paths.
             stderr = exc.stderr or ""
+            # Report only channel lengths; never reveal captured subprocess output.
+            cause += f"(stderr_chars={len(stderr)},stdout_chars={len(exc.stdout or '')})"
             for marker, category in (
                 ("SyntaxError:", "node_syntax"),
                 ("ReferenceError:", "node_reference"),
