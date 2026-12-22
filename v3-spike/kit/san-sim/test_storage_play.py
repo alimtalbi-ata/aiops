@@ -58,8 +58,9 @@ class StoragePlayTests(unittest.TestCase):
                 self.assertEqual(args[-2:],list(row))
             else:
                 self.assertEqual(args[-6:],["storage-observer",row[0],RUN,INSTANCE,str(i//2+1),"--prepare-evidence"])
-                self.assertIn("--no-build",args)
-                self.assertIn("--pull",args)
+                self.assertEqual(args[len(COMPOSE):-6], ["--profile", "collect", "run", "--rm", "--no-deps", "-T", "--pull", "never"])
+                self.assertNotIn("--build", args)
+                self.assertNotIn("--no-build", args)
             self.assertNotIn("--volumes",args)
         self.assertFalse(report["canonical_incident_admitted"])
         self.assertFalse(report["enterprise_ingested"])

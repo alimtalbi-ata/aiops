@@ -70,7 +70,7 @@ def view_identity(doc, run, row, phase, revision, instance=None):
 
 
 def observe(row, run, instance, revision, runner):
-    doc = execute(["--profile", "collect", "run", "--rm", "--no-deps", "-T", "--no-build", "--pull", "never",
+    doc = execute(["--profile", "collect", "run", "--rm", "--no-deps", "-T", "--pull", "never",
                    "storage-observer", row["profile"], run, instance,
                    str(revision), "--prepare-evidence"], runner)
     require(doc.get("result") == "STORAGE_EVIDENCE_DRAFT_ONLY"
