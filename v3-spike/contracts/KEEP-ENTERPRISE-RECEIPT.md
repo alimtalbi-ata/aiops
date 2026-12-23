@@ -37,3 +37,15 @@ The signed OCI candidate cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3 predates these
 ## Connector configuration persistence
 
 Exact source d466908087f79f469bcb8ec504b37ee76349f17e: contract run 51372493805 and real PostgreSQL run 51372493942 both SUCCESS. Dedicated LAB table, tenant-scoped replacement and reads, redacted public catalogue, foreign tenant rejection and database secret-reference constraint exercised. API and GAMMA local preview are subsequent source changes and are not covered by this receipt. No LIVE activation, browser tenant authority or new signed OCI qualification.
+
+
+## Keep private operator catalogue — 2026-12-23
+
+Verified successful GitHub Actions campaigns:
+- Transactional writer f920ef0: real services 51377087917, contract 51377090959.
+- Browser PUT with real PostgreSQL grants 938bc02: real services 51377364488, contract 51377364680.
+- Dedicated HTTPS ASGI boundary 792b822: real services 51378235730, contract 51378235735.
+- Chromium 1920x1080 private UI 285d23e: real services 51378996536, contract 51378996615. Synthetic session and mocked catalogue for this exact revision.
+- Actual loopback gateway c391b66: runtime 51379406799 PASS; real services 51379406795 in progress at observation, contract 51379406872 queued.
+
+The browser PUT uses a PostgreSQL grant row lock and transaction rollback on session loss. The session itself is external to the database transaction. The dedicated ASGI composition is opt-in, not deployed. The UI remains read-only with local drafts; no browser secret resolver or activation. No LIVE ingestion. The signed OCI candidate predates these changes. Chromium screenshots have not been independently inspected.
