@@ -113,4 +113,25 @@ jobs:
           assert len(incident["evidence"]) == 3
           assert incident["policy"] == "DENY"
           assert incident["production_authorized"] is False
+          from keep_replay import normalize_native_delivery
+          import copy
+          native = {"alerts":[{"status":"firing","labels":{"alertname":"DiskPressure","severity":"critical"},"fingerprint":"abc123"}]}
+          scope = dict(tenant="lab",instance="prometheus",ci="disk1",domain="storage",delivery_id="stable1",at="2026-12-23T12:00:00Z")
+          first = PrometheusProvider._format_alert(copy.deepcopy(native))[0].dict()
+          second = PrometheusProvider._format_alert(copy.deepcopy(native))[0].dict()
+          second["lastReceived"] = "2026-12-23T12:01:00Z"
+          second["id"] = "different-generated-id"
+          a, raw_a = normalize_native_delivery(native, first, **scope)
+          b, raw_b = normalize_native_delivery(native, second, **scope)
+          assert (a,raw_a) == (b,raw_b)
+          changed = copy.deepcopy(native)
+          changed["alerts"][0]["labels"]["extra"] = "changed"
+          c, _ = normalize_native_delivery(changed, second, **scope)
+          assert c["digest"] != a["digest"]
+          with tempfile.TemporaryDirectory() as tmp:
+              path = str(Path(tmp) / "events.sqlite")
+              initialize(path)
+              assert admit(path,a,tenant="lab",instance="prometheus",now=now) == "ACCEPT"
+              assert admit(path,b,tenant="lab",instance="prometheus",now=now) == "DUPLICATE"
+              assert admit(path,c,tenant="lab",instance="prometheus",now=now) == "CONFLICT"
           PY
