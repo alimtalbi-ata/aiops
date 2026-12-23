@@ -4,6 +4,10 @@ This does NOT publish the observed evidence drafts: the existing publisher only
 accepts a model-generated four-alert batch. Keep both proof classes separate.
 """
 
+import hashlib
+import json
+import re
+
 from storage_play_binding import bind_play_receipt
 
 
@@ -34,7 +38,12 @@ def publish_bound_model(receipt, scenario_id, tick, core_port, evidence_port,
             or publication.get("verify_qualified") is not False
             or publication.get("core_evidence_readback_reported") is not True
             or type(publication.get("evidence_count")) is not int
-            or publication["evidence_count"] != 4):
+            or publication["evidence_count"] != 4
+            or not isinstance(publication.get("run_id"), str)
+            or not re.fullmatch(r"RUN-[A-F0-9]{16}", publication["run_id"])
+            or publication["run_id"] == manifest["sim_run_id"]
+            or not isinstance(publication.get("incident_id"), str)
+            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", publication["incident_id"])):
         raise ValueError("unexpected synthetic publication classification")
     return {
         "schema": "aiops.demo.storage-play-publication-link.v1",
@@ -72,8 +81,10 @@ def observed_evidence_manifest(receipt, scenario_id):
             "scope": provenance["scope"],
             "synthetic": True,
         })
+    canonical = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     return {
         "schema": "aiops.demo.storage-observed-evidence-manifest.v1",
+        "observations_sha256": hashlib.sha256(canonical).hexdigest(),
         "scenario_id": scenario_id,
         "sim_run_id": binding["sim_run_id"],
         "play_receipt_sha256": binding["play_receipt_sha256"],
