@@ -90,7 +90,10 @@ def observe(row, run, instance, revision, runner):
             and provenance.get("synthetic") is True and provenance.get("scope") == "LAB"
             and "run_id" not in provenance and payload.get("scenario") == row["simulator_scenario"],
             "foreign observation identity")
-    raw = base64.b64decode(payload["source_packet_base64"], validate=True)
+    encoded = payload.get("source_packet_base64")
+    require(isinstance(encoded, str) and 0 < len(encoded) <= 87384,
+            "missing or oversized source packet")
+    raw = base64.b64decode(encoded, validate=True)
     require(0 < len(raw) <= 65536, "invalid source packet")
     digest = hashlib.sha256(raw).hexdigest()
     packet = json.loads(raw)
