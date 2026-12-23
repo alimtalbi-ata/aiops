@@ -76,8 +76,8 @@ def bind_play_receipt(receipt, scenario_id):
                     'sim_run_id', 'simulator_instance', 'revision', 'profile'))):
             raise ValueError('invalid observed provenance')
         encoded = payload.get('source_packet_base64')
-        if not isinstance(encoded, str):
-            raise ValueError('missing source packet')
+        if not isinstance(encoded, str) or not 0 < len(encoded) <= 87384:
+            raise ValueError('missing or oversized source packet')
         try:
             raw = base64.b64decode(encoded, validate=True)
             packet = json.loads(raw)
