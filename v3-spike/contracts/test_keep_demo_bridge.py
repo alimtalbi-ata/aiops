@@ -90,3 +90,34 @@ class ResolutionTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],0)
                 import json
                 self.assertEqual(json.loads(db.execute("SELECT body FROM events").fetchone()[0]),env)
+
+class LifecycleTests(unittest.TestCase):
+    def test_order_replay_ambiguity_and_scope(self):
+        from keep_demo_bridge import lifecycle_snapshot
+        from keep_replay import normalize_native_delivery,lifecycle_identity
+        scope=dict(tenant="lab",instance="prometheus",ci="disk1")
+        key=lifecycle_identity(**scope,provider_fingerprint="native123")
+        def make(event,status,at,**patch):
+            return normalize_native_delivery({"fingerprint":"native123","status":status},
+                {"name":"DiskPressure","status":status,"severity":"critical"},
+                **dict(scope,**patch),domain="storage",delivery_id=event,at=at,
+                provider_fingerprint="native123")
+        a=make("a","firing","2026-12-23T12:00:00Z")
+        b=make("b","resolved","2026-12-23T12:01:00Z")
+        def snapshot(items):
+            return lifecycle_snapshot(items,**scope,lifecycle_id=key)
+        expected=snapshot([a,b])
+        self.assertEqual(expected,snapshot([b,a,b]))
+        self.assertEqual(expected["state"],"SOURCE_RESOLVED")
+        self.assertEqual(expected["observations"],2)
+        self.assertFalse(expected["incident_closure_authorized"])
+        c=make("c","firing","2026-12-23T12:01:00Z")
+        self.assertEqual(snapshot([c,b,a])["state"],"AMBIGUOUS")
+        d=make("d","firing","2026-12-23T12:02:00Z")
+        self.assertEqual(snapshot([d,b,a])["state"],"SOURCE_FIRING")
+        with self.assertRaises(PermissionError):
+            snapshot([a,make("e","resolved","2026-12-23T12:01:00Z",tenant="other")])
+        with self.assertRaises(ValueError):
+            snapshot([a,(b[0],b[1]+b" ")])
+        with self.assertRaisesRegex(ValueError,"identity conflict"):
+            snapshot([a,make("a","resolved","2026-12-23T12:00:00Z")])
