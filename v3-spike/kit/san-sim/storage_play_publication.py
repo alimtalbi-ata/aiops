@@ -3,9 +3,6 @@
 This does NOT publish the observed evidence drafts: the existing publisher only
 accepts a model-generated four-alert batch. Keep both proof classes separate.
 """
-import hashlib
-import json
-import re
 
 from storage_play_binding import bind_play_receipt
 
@@ -18,7 +15,7 @@ def publish_bound_model(receipt, scenario_id, tick, core_port, evidence_port,
     Never retry here. The returned receipt never claims observed drafts were
     persisted or that GAMMA readback was qualified.
     """
-    binding = bind_play_receipt(receipt, scenario_id)
+    manifest = observed_evidence_manifest(receipt, scenario_id)
     if publisher is None or not callable(publisher):
         raise ValueError("explicit trusted publisher required")
     if type(tick) is not int or not 1 <= tick <= 10000:
@@ -35,8 +32,9 @@ def publish_bound_model(receipt, scenario_id, tick, core_port, evidence_port,
         "schema": "aiops.demo.storage-play-publication-link.v1",
         "classification": "OBSERVED_PLAY_WITH_MODEL_GENERATED_CORE_BATCH",
         "scenario_id": scenario_id,
-        "sim_run_id": binding["sim_run_id"],
-        "play_receipt_sha256": binding["play_receipt_sha256"],
+        "sim_run_id": manifest["sim_run_id"],
+        "play_receipt_sha256": manifest["play_receipt_sha256"],
+        "observed_evidence_manifest": manifest,
         "core_run_id": publication["run_id"],
         "core_incident_id": publication["incident_id"],
         "core_evidence_count": publication["evidence_count"],
