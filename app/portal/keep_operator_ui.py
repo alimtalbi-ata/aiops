@@ -26,6 +26,9 @@ MARKUP = """
 <p>Consultation en lecture seule. Une résolution source ne clôture pas un incident.</p>
 <label>Instance <input id="keep-life-instance" maxlength="128"></label>
 <label>CI <input id="keep-life-ci" maxlength="128"></label>
+<button id="keep-life-list" type="button">Rechercher les cycles</button>
+<label>Cycles disponibles <select id="keep-life-choice" disabled></select></label>
+<p id="keep-life-list-status" role="status"></p>
 <label>Identité du cycle <input id="keep-life-id" maxlength="64"></label>
 <button id="keep-life-read" type="button">Consulter</button>
 <pre id="keep-life-output" role="status" aria-live="polite"></pre>
@@ -116,6 +119,35 @@ by("keep-save").addEventListener("click",async()=>{
   if(!response.ok)throw Error();
   by("keep-status").textContent="Enregistré — actualiser pour vérifier";
  }catch{by("keep-status").textContent="Enregistrement non confirmé — actualiser avant de réessayer";}finally{busy=false;revision=null;sync();}
+});
+const lifeScope=()=>["keep-life-instance","keep-life-ci"].map(id=>by(id).value);
+let lifeGeneration=0;
+for(const id of ["keep-life-instance","keep-life-ci"]){
+ by(id).addEventListener("input",()=>{
+  lifeGeneration++;by("keep-life-choice").replaceChildren();by("keep-life-choice").disabled=true;
+  by("keep-life-id").value="";by("keep-life-output").textContent="";by("keep-life-list-status").textContent="";
+ });
+}
+by("keep-life-choice").addEventListener("change",()=>{by("keep-life-id").value=by("keep-life-choice").value;by("keep-life-output").textContent="";});
+by("keep-life-list").addEventListener("click",async()=>{
+ const button=by("keep-life-list"),select=by("keep-life-choice"),status=by("keep-life-list-status"),values=lifeScope();
+ if(button.disabled)return;
+ select.replaceChildren();select.disabled=true;by("keep-life-id").value="";by("keep-life-output").textContent="";
+ if(!values.every(v=>/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v))){status.textContent="Instance ou CI invalide";return;}
+ const generation=++lifeGeneration;button.disabled=true;status.textContent="Recherche…";
+ try{
+  const response=await fetch("/api/portal/lab/keep/lifecycle/"+values.map(encodeURIComponent).join("/"),{credentials:"same-origin",cache:"no-store"});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  if(generation!==lifeGeneration)return;
+  if(data.production_authorized!==false||!Array.isArray(data.items)||data.items.length>100||data.items.some(x=>!/^[a-f0-9]{64}$/.test(x.lifecycle_id)||!["SOURCE_FIRING","SOURCE_RESOLVED","AMBIGUOUS","UNKNOWN"].includes(x.state)||x.incident_closure_authorized!==false))throw Error();
+  for(const item of data.items){
+   const option=document.createElement("option");option.value=item.lifecycle_id;option.textContent=item.state+" · "+item.lifecycle_id.slice(0,12);select.append(option);
+  }
+  select.disabled=!data.items.length;by("keep-life-id").value=select.value;
+  status.textContent=data.items.length+" cycle(s)"+(data.complete===true?"":" · Historique incomplet");
+ }catch{if(generation===lifeGeneration)status.textContent="Catalogue indisponible ou accès refusé";}
+ finally{button.disabled=false;}
 });
 by("keep-life-read").addEventListener("click",async()=>{
  const button=by("keep-life-read"),output=by("keep-life-output");
