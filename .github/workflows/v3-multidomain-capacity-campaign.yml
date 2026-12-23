@@ -2,6 +2,7 @@ name: V3 multidomain capacity component campaign
 on:
   push:
     branches:
+      - test/learn-qualification
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
@@ -61,6 +62,9 @@ on:
       - 'v3-spike/qa/audit_capacity_semantics.py'
       - 'v3-spike/qa/audit_learn_recurrence.py'
       - 'v3-spike/qa/test_audit_learn_recurrence.py'
+      - 'v3-spike/qa/run-learn-contracts.sh'
+      - 'v3-spike/qa/test_novashop_s3_learn.py'
+      - 'v3-spike/qa/novashop_s3_learn.py'
       - 'v3-spike/vertical/learned_rag_references.py'
       - 'v3-spike/vertical/test_learned_rag_references.py'
       - 'v3-spike/vertical/rag_model_advisory.py'
