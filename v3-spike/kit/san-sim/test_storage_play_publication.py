@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch, Mock
 
-from test_storage_play_binding import BindingTests
+import test_storage_play_binding as binding_fixtures
 from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
                                       prepare_observed_evidence_handoff,
                                       verify_observed_evidence_readback,
@@ -15,7 +15,7 @@ from storage_play_publication import (publish_bound_model, observed_evidence_man
 
 class PublicationLinkTests(unittest.TestCase):
     def test_readback_must_match_revalidated_original_play_not_forged_handoff(self):
-        fixture = BindingTests()
+        fixture = binding_fixtures.BindingTests()
         fixture.setUp()
         receipt = fixture.receipt
         scenario = receipt["scenario_id"]
@@ -33,7 +33,7 @@ class PublicationLinkTests(unittest.TestCase):
             verify_observed_readback_against_play(modified_source, scenario, expected)
 
     def test_real_ontap_receipt_integrates_binding_manifest_handoff_and_readback(self):
-        fixture = BindingTests()
+        fixture = binding_fixtures.BindingTests()
         fixture.setUp()
         receipt = fixture.receipt
         scenario = receipt["scenario_id"]
