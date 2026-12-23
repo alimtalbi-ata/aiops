@@ -196,7 +196,7 @@ try:
                 const original=window.fetch;
                 window.fetch=async (...args)=>{
                     const response=await original(...args);
-                    if(String(args[0]).split('/').length===8){
+                    if(/^\/api\/portal\/lab\/keep\/lifecycle\/[^/]+\/[^/]+\/[a-f0-9]{64}$/.test(String(args[0]))){
                         await new Promise(resolve=>{window.releaseKeepDetail=resolve;});
                     }
                     return response;
