@@ -21,3 +21,10 @@ and must not be relabelled as evidence for a new build.
 Source proof: commit 74d023d6063141499b7893e68f85b579fee7a621, run 51361267662.
 No raw wire evidence, authenticated network receiver, production authorization,
 or tenant-qualified GAMMA access is claimed. Keep remains optional.
+
+## Converged producer campaign
+Base GAMMA producer: 628ff586c1acfba02b197a5f92c9bfa1ce9cb930.
+Keep source convergence: d96c9405da1a4f0a25f4d679e22fda1961ea9bfa; contract 51362266791, runtime 51362266763, real services and Chromium 51362267014 all SUCCESS.
+Support assembly: 3511adb70b190c23d2357de479c070db450afbfd adds nine keep-lab files to the existing signed support inventory, not an installed service.
+Producer candidate: cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3; run 51362614485, exact checkout, preflight and rootless daemon SUCCESS; build pending final verdict.
+Receiver must use the exact candidate SHA and original artifact IDs/digests, verify keep-lab bytes against the signed support manifest, and independently exercise installed services. No prior signature or runtime PASS is transferable.
