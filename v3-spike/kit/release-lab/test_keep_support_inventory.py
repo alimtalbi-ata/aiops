@@ -72,5 +72,16 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_expanded(self.bundle,self.inventory)
 
+    def test_unreviewed_producer_identity(self):
+        from derive_keep_candidate_pins import candidate
+        for source,run in [("0"*40,51385399652),("20c2b526ed80b3a1b4c021e9b311b355f913dc30",51362614485),("cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3",51385399652)]:
+            with self.subTest(source=source,run=run), self.assertRaises(ValueError):
+                candidate(self.bundle/"absent.zip",{},source=source,run=run,branch="lab/keep-gamma-oci-convergence-20261223")
+
+    def test_unreviewed_branch(self):
+        from derive_keep_candidate_pins import candidate
+        with self.assertRaises(ValueError):
+            candidate(self.bundle/"absent.zip",{},source="20c2b526ed80b3a1b4c021e9b311b355f913dc30",run=51385399652,branch="main")
+
 if __name__=="__main__":
     unittest.main()
