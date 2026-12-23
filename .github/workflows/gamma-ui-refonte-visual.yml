@@ -6,6 +6,12 @@ on:
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/kit/gamma-ui-refonte-browser.py'
       - '.github/workflows/gamma-ui-refonte-visual.yml'
+  pull_request:
+    branches: [v3-spike/enterprise-grafana-gamma-convergence-20261220]
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/kit/gamma-ui-refonte-browser.py'
+      - '.github/workflows/gamma-ui-refonte-visual.yml'
   workflow_dispatch:
 permissions:
   contents: read
