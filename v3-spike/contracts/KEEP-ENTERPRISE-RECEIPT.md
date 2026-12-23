@@ -80,3 +80,8 @@ Actual mounted ZIP artifact 17687202664: sha256sum returned a2c8c2dee439f5b54f1e
 ### Authoritative expanded metadata receipt
 
 GitHub Actions run 51394645223, job 158797964968, completed successfully. Logs at 18:12:37 UTC show metadata.zip: OK and all four derived pins matching the committed manifest. Receipt artifact 17693085726. This supersedes earlier unsupported claims of local OpenSSL execution; no local execution is established. Full OCI payload byte verification and independent startup remain separate gates. Production authorization remains false.
+
+
+### Independent ChatGPT LAB metadata byte verification — 2026-12-23
+
+Local archive SHA-256 `a2c8c2dee439f5b54f1ee1a504756ffe8e1c1f3815b1dbadbc3fc2c83aef01bc` matched producer artifact 17687202664. Python zipfile/hashlib verified exact 28 Keep paths and all 28 SHA-256 values against bundle/console-distribution-manifest.json, its binding to proof/auth/manifest.json, and the support verifier hash. OpenSSL pkeyutl -verify -rawin with DER public key returned `Signature Verified Successfully`; public DER SHA-256 matched the reviewed pin. This is actual local metadata verification, not OCI payload restoration, runtime qualification, vulnerability assessment or production authorization. Source 20c2b526ed80b3a1b4c021e9b311b355f913dc30.
