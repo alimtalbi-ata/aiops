@@ -47,10 +47,30 @@ class PublicationLinkTests(unittest.TestCase):
             "sim_run_id": "RUN-1234567890ABCDEF",
             "observations_sha256": "a" * 64,
         }
+        observations = [
+            {"external_id": req["external_id"], "source": req["source"],
+             "input_sha256": req["payload"]["input_sha256"]}
+            for req in requests]
+        handoff["observations"] = observations
+        canonical = json.dumps(observations, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False).encode()
+        handoff["observations_sha256"] = hashlib.sha256(canonical).hexdigest()
         result = verify_observed_evidence_readback(handoff, list(reversed(requests)))
         self.assertEqual(result["matched_count"], 3)
         self.assertFalse(result["authenticated_server_readback_qualified"])
         import copy
+        forged = copy.deepcopy(handoff)
+        forged["observations_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            verify_observed_evidence_readback(forged, requests)
+        forged = copy.deepcopy(handoff)
+        forged["observations"][0]["input_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            verify_observed_evidence_readback(forged, requests)
+        forged = copy.deepcopy(handoff)
+        forged["evidence_requests"][0]["payload"]["input_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            verify_observed_evidence_readback(forged, requests)
         for rows in (requests[:2], [requests[0]] * 3,
                      [{**requests[0], "payload": {"input_sha256": "forged"}},
                       requests[1], requests[2]]):
