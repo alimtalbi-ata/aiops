@@ -16,11 +16,15 @@ CONVERGED_RUN = 51316178003
 CONVERGED_RECEIVER = "lab/e17-gamma-converged-receiver-20261223"
 
 
+RECOVERY_RECEIVER = "lab/e17-named-recovery-20261223"
+
+
 def select_runtime_tuple(profile, receiver):
     from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
     profiles = {"current": (SOURCE, RUN, RECEIVER),
                 "historical": (NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER),
-                "converged": (CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER)}
+                "converged": (CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_RECEIVER),
+                "recovery": (CONVERGED_SOURCE, CONVERGED_RUN, RECOVERY_RECEIVER)}
     require(profile in profiles, "unknown signed profile")
     selected = profiles[profile]
     require(receiver == selected[2], "foreign signed receiver")
@@ -29,7 +33,8 @@ def select_runtime_tuple(profile, receiver):
 
 def check_identity(pins, receiver):
     identities = {RECEIVER: (SOURCE, RUN),
-                  CONVERGED_RECEIVER: (CONVERGED_SOURCE, CONVERGED_RUN)}
+                  CONVERGED_RECEIVER: (CONVERGED_SOURCE, CONVERGED_RUN),
+                  RECOVERY_RECEIVER: (CONVERGED_SOURCE, CONVERGED_RUN)}
     require(receiver in identities, "foreign receiver")
     require((pins.get("source_sha"), pins.get("producer_run")) == identities[receiver],
             "foreign E17 producer")
@@ -42,7 +47,7 @@ def verify(pins, run, listing, *, zip_dir, receiver):
     result = verify_qualified_gamma_oci(pins, run, listing, zip_dir=zip_dir)
     require(result["stage"] == "ZIP_BYTES_VERIFIED" and
             result["production_authorized"] is False, "transport gate failed")
-    return dict(result, profile="E17_CONVERGED_LAB" if receiver == CONVERGED_RECEIVER else "E17_CURRENT_LAB",
+    return dict(result, profile="E17_CONVERGED_LAB" if receiver in (CONVERGED_RECEIVER, RECOVERY_RECEIVER) else "E17_CURRENT_LAB",
                 runtime_authorized=False)
 
 
