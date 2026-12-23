@@ -10,15 +10,22 @@ MARKUP = """
 <label>Instance <input id="keep-instance" maxlength="128"></label>
 <button id="keep-preview" type="button">Prévisualiser</button>
 <pre id="keep-draft" aria-live="polite"></pre>
-<p>Enregistrement depuis cet écran indisponible : résolution des références de secrets à qualifier.</p>
+<p>Le remplacement concerne tout le catalogue. Seules les références préautorisées sont acceptées.</p>
+<button id="keep-add" type="button" disabled>Ajouter au brouillon</button>
+<pre id="keep-plan" aria-live="polite"></pre>
+<label><input id="keep-confirm" type="checkbox"> Confirmer le remplacement du catalogue</label>
+<button id="keep-save" type="button" disabled>Enregistrer</button>
 </main><script src="/keep-ui.js" defer></script>
 """
 SCRIPT = """
 "use strict";
 const by=id=>document.getElementById(id);
+let plan=null;
+const sync=()=>{by("keep-add").disabled=plan===null;by("keep-save").disabled=plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
+sync();
 by("keep-refresh").addEventListener("click",async()=>{
  const status=by("keep-status"), rows=by("keep-items");
- rows.replaceChildren(); status.textContent="Chargement…";
+ plan=null;by("keep-confirm").checked=false;sync();rows.replaceChildren(); status.textContent="Chargement…";
  try {
   const response=await fetch("/api/portal/lab/keep",{credentials:"same-origin",cache:"no-store"});
   if(!response.ok)throw Error();
@@ -32,6 +39,7 @@ by("keep-refresh").addEventListener("click",async()=>{
    }
    rows.append(row);
   }
+  plan=data.items.map(({provider,instance})=>({provider,instance}));sync();
   status.textContent=data.items.length+" connecteur(s) désactivé(s)";
  }catch{rows.replaceChildren();status.textContent="Catalogue indisponible ou accès refusé";}
 });
@@ -39,6 +47,23 @@ by("keep-preview").addEventListener("click",()=>{
  const instance=by("keep-instance").value,provider=by("keep-provider").value;
  by("keep-draft").textContent=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(instance)&&["prometheus","grafana","zabbix"].includes(provider)
  ?JSON.stringify({instance,provider,enabled:false,state:"LOCAL_DRAFT",production_authorized:false},null,2):"Instance invalide";
+});
+by("keep-add").addEventListener("click",()=>{
+ if(plan===null)return;
+ const provider=by("keep-provider").value,instance=by("keep-instance").value;
+ if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(instance)||!["prometheus","grafana","zabbix"].includes(provider)||plan.some(x=>x.instance===instance)||plan.length>=100)return;
+ plan.push({provider,instance});by("keep-confirm").checked=false;sync();
+});
+by("keep-confirm").addEventListener("change",sync);
+by("keep-save").addEventListener("click",async()=>{
+ if(plan===null||!by("keep-confirm").checked)return;
+ const payload=JSON.stringify(plan);
+ plan=null;by("keep-confirm").checked=false;sync();
+ try{
+  const response=await fetch("/api/portal/lab/keep",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:payload});
+  if(!response.ok)throw Error();
+  by("keep-status").textContent="Enregistré — actualiser pour vérifier";
+ }catch{by("keep-status").textContent="Enregistrement non confirmé — actualiser avant de réessayer";}
 });
 """
 
