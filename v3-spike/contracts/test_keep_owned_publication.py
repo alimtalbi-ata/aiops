@@ -93,3 +93,25 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"outside synthetic freshness window"):
                     publish_admitted_keep_lab([first],**dict(kwargs,now=now+dt.timedelta(seconds=301)))
                 self.assertEqual(publisher.call_count,2)
+
+    def test_pending_recovery_after_failure(self):
+        import tempfile
+        from pathlib import Path
+        from keep_pending import initialize_pending, remember, resume
+        publisher=Mock(side_effect=[ConnectionError("outage"),{"production_authorized":False}])
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=Path(tmp)/"pending.sqlite"
+            initialize_pending(journal)
+            batch=remember(journal,[delivery()],tenant="lab")
+            self.assertEqual(remember(journal,[delivery()],tenant="lab"),batch)
+            kwargs=dict(tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+            with patch.dict(sys.modules,{"portal.e17_owned_ingestion":types.SimpleNamespace(publish_owned=publisher)}):
+                with self.assertRaises(ConnectionError):
+                    resume(journal,batch,**kwargs)
+                with self.assertRaisesRegex(ValueError,"unknown pending"):
+                    resume(journal,batch,**dict(kwargs,tenant="other"))
+                self.assertEqual(publisher.call_count,1)
+                self.assertEqual(resume(journal,batch,**kwargs),{"production_authorized":False})
+                with self.assertRaisesRegex(ValueError,"unknown pending"):
+                    resume(journal,batch,**kwargs)
+                self.assertEqual(publisher.call_count,2)
