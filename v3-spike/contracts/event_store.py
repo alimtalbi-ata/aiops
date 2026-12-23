@@ -52,7 +52,7 @@ def initialize(path):
         db.execute(EVENT_DDL)
         db.execute("PRAGMA user_version = 2")
 
-def admit(path, body, *, tenant, instance, now):
+def _prepare(body, *, tenant, instance, now):
     VALIDATOR.validate(body)
     if (body["tenant"], body["instance"]) != (tenant, instance):
         raise PermissionError("source scope mismatch")
@@ -65,16 +65,29 @@ def admit(path, body, *, tenant, instance, now):
     serialized = json.dumps(body, sort_keys=True, separators=(",", ":"))
     canonical = dict(body, at=dt.datetime.fromisoformat(body["at"].replace("Z", "+00:00")).isoformat(timespec="microseconds"))
     fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return key, fingerprint, serialized
+
+def _admit_prepared(db, prepared):
+    key, fingerprint, serialized = prepared
+    row = db.execute("SELECT fingerprint FROM events WHERE tenant=? AND instance=? AND event=?", key).fetchone()
+    if row:
+        if row[0] != fingerprint:
+            raise ValueError("identity conflict")
+        return "DUPLICATE"
+    db.execute("INSERT INTO events VALUES (?,?,?,?,?)", (*key, fingerprint, serialized))
+    return "ACCEPT"
+
+def admit_batch(path, bodies, *, tenant, now):
+    if type(bodies) is not list or not 1 <= len(bodies) <= 20:
+        raise ValueError("invalid admission batch size")
+    prepared = [_prepare(body, tenant=tenant, instance=instance, now=now) for body, instance in bodies]
     with closing(sqlite3.connect(f'file:{Path(path).resolve().as_posix()}?mode=rw', uri=True, timeout=10)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         require_version(db)
-        row = db.execute("SELECT fingerprint FROM events WHERE tenant=? AND instance=? AND event=?", key).fetchone()
-        if row:
-            if row[0] != fingerprint:
-                raise ValueError("identity conflict")
-            return "DUPLICATE"
-        db.execute("INSERT INTO events VALUES (?,?,?,?,?)", (*key, fingerprint, serialized))
-        return "ACCEPT"
+        return [_admit_prepared(db, item) for item in prepared]
+
+def admit(path, body, *, tenant, instance, now):
+    return admit_batch(path, [(body, instance)], tenant=tenant, now=now)[0]
 
 def read(path, *, tenant, instance, event):
     # Trusted scope required; no authentication implementation in this spike.
