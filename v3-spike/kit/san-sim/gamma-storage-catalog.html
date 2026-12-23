@@ -65,14 +65,26 @@ function render(){
  }
  document.getElementById('status').textContent=`${subset.length} scénario(s) affiché(s) sur ${records.length}`;
 }
-function inspectObserved(doc){
- if(!doc||doc.schema!=='aiops.demo.storage-observed-evidence-handoff.v1'||!Array.isArray(doc.evidence_requests)||doc.evidence_requests.length!==3)throw Error('Archive incompatible');
+async function inspectObserved(doc){
+ if(!doc||doc.schema!=='aiops.demo.storage-observed-evidence-handoff.v1'||doc.classification!=='SYNTHETIC_LAB_OBSERVED_DRAFTS'||doc.scenario_id!=='storage.block.ontap.path-loss'||!Array.isArray(doc.evidence_requests)||doc.evidence_requests.length!==3)throw Error('Archive incompatible');
  const phases=['BASELINE','DEGRADED','RESTORED'],counts=[2,1,2],rows=[];
- if(doc.enterprise_publication_performed!==false||doc.transport_contract_qualified!==false||doc.gamma_readback_qualified!==false)throw Error('Qualification non autorisée');
+ if(doc.enterprise_publication_performed!==false||doc.transport_contract_qualified!==false||doc.gamma_readback_qualified!==false||doc.production_authorized!==false)throw Error('Qualification non autorisée');
+ if(!globalThis.crypto||!crypto.subtle)throw Error('Vérification SHA-256 indisponible');
+ const seen=new Set();
  for(let i=0;i<3;i++){
-  const item=doc.evidence_requests[i],payload=item&&item.payload,signals=payload&&payload.signals;
-  if(!payload||!signals||signals.active_paths!==counts[i]||!payload.source_packet_base64||typeof payload.source_packet_base64!=='string')throw Error('Observation incomplète');
-  rows.push({phase:phases[i],paths:counts[i],source:'Paquet observé local',status:'Non publié'});
+  const item=doc.evidence_requests[i],payload=item&&item.payload,signals=payload&&payload.signals,provenance=item&&item.provenance;
+  if(!payload||!signals||!provenance||signals.active_paths!==counts[i]||typeof payload.source_packet_base64!=='string'||!payload.source_packet_base64||provenance.synthetic!==true||provenance.scope!=='LAB'||provenance.revision!==i+1||payload.revision!==i+1||payload.sim_run_id!==doc.sim_run_id||provenance.sim_run_id!==doc.sim_run_id||payload.scenario!=='path-loss'||payload.profile!=='ontap'||item.source!=='aiops-storage-sim-lab/v1')throw Error('Observation incomplète');
+  const encoded=payload.source_packet_base64;
+  if(encoded.length>131072||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('Paquet source invalide');
+  const binary=atob(encoded),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+  if(btoa(binary)!==encoded)throw Error('Encodage source non canonique');
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(hash!==payload.input_sha256||hash!==provenance.input_sha256)throw Error('Empreinte source incohérente');
+  const packet=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(packet.run_id!==doc.sim_run_id||packet.simulator_instance!==payload.simulator_instance||packet.revision!==i+1||packet.profile!=='ontap'||packet.scenario!=='path-loss'||packet.data?.paths?.active_paths!==counts[i]||packet.simulated!==true||packet.production_authorized!==false||packet.physical_io_verified!==false)throw Error('Paquet source incohérent');
+  if(item.external_id!==doc.sim_run_id+':'+payload.simulator_instance+':'+(i+1)||seen.has(item.external_id))throw Error('Identité dupliquée ou invalide');
+  seen.add(item.external_id);
+  rows.push({phase:phases[i],paths:counts[i],source:'SHA-256 vérifié',status:'Non publié'});
  }
  return rows;
 }
@@ -82,7 +94,7 @@ document.getElementById('observed-file').addEventListener('change',async event=>
  const file=event.target.files&&event.target.files[0];if(!file)return;
  if(file.size>393216){status.textContent='Archive trop volumineuse';return;}
  try{
-  const rows=inspectObserved(JSON.parse(await file.text()));
+  const rows=await inspectObserved(JSON.parse(await file.text()));
   for(const row of rows){const tr=document.createElement('tr');for(const value of [row.phase,String(row.paths),row.source,row.status]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}body.appendChild(tr);}
   status.textContent='3 observations locales · Aucun readback Enterprise ou GAMMA authentifié';
  }catch(_){status.textContent='Archive incompatible ou invalide · Aucune observation affichée';body.replaceChildren();}
