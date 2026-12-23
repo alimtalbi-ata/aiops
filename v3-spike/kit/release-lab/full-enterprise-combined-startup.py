@@ -384,11 +384,8 @@ def main(args, *, demo_lab_callback=None):
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
             if demo_lab_callback is not None:
-                require(os.environ.get("GITHUB_ACTIONS") == "true"
-                        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-                        and os.environ.get("GITHUB_REF_NAME") == "feat/v3-demo-lab-oci-addon-20261220",
-                        "Demo callback restricted to dedicated hosted LAB")
-                from demo_native_evidence import publish_campaign, readback_campaign
+                from demo_native_evidence import publish_campaign, readback_campaign, scope
+                scope(gamma, SOURCE, producer_run)
                 demo_evidence = publish_campaign(gamma, SOURCE, producer_run)
                 discovery_before = get(gamma, "/api/v1/enterprise-discovery")
                 counts_before = counts()
