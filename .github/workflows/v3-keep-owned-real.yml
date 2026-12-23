@@ -8,6 +8,8 @@ on:
       - 'v3-spike/vertical/tests/keep_gamma_browser.py'
       - 'app/portal/e17_owned_ingestion.py'
       - 'app/portal/keep_lab_api.py'
+      - 'app/portal/keep_lab_server.py'
+      - 'app/portal/keep_lab_gateway.py'
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/vertical/core_ingest.py'
       - 'app/portal/e17_core_permission_source.py'
