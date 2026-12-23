@@ -68,7 +68,7 @@ function render(){
 async function inspectObserved(doc){
  if(!doc||doc.schema!=='aiops.demo.storage-observed-evidence-handoff.v1'||doc.classification!=='SYNTHETIC_LAB_OBSERVED_DRAFTS'||doc.scenario_id!=='storage.block.ontap.path-loss'||!Array.isArray(doc.evidence_requests)||doc.evidence_requests.length!==3)throw Error('Archive incompatible');
  const phases=['BASELINE','DEGRADED','RESTORED'],counts=[2,1,2],rows=[];
- if(doc.enterprise_publication_performed!==false||doc.transport_contract_qualified!==false||doc.gamma_readback_qualified!==false||doc.production_authorized!==false)throw Error('Qualification non autorisée');
+ if(doc.enterprise_publication_performed!==false||doc.observed_drafts_persisted!==false||doc.transport_contract_qualified!==false||doc.gamma_readback_qualified!==false||doc.production_authorized!==false)throw Error('Qualification non autorisée');
  if(!globalThis.crypto||!crypto.subtle)throw Error('Vérification SHA-256 indisponible');
  const seen=new Set();
  for(let i=0;i<3;i++){
