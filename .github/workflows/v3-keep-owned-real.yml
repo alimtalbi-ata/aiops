@@ -13,6 +13,7 @@ on:
       - 'app/portal/keep_authorized_write.py'
       - 'app/portal/keep_named_operator_app.py'
       - 'app/portal/keep_operator_ui.py'
+      - 'app/portal/keep_secret_bindings.py'
       - 'app/portal/keep_lab_server.py'
       - 'app/portal/keep_lab_gateway.py'
       - 'v3-spike/vertical/operator.html'
