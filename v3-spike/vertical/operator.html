@@ -1039,6 +1039,8 @@ $("hitl-deny").addEventListener("click",()=>hitl("decide",false));
 let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null,selectedCatalogueIncident=null;
 function selectDynamicRun(run,catalogueIncident=null){
  selectedCatalogueIncident=catalogueIncident;resetSignalTimeline();
+ ++dynamicGeneration;++contextGeneration;
+ $("enterprise-result").textContent="UNKNOWN / DENY — selection changed";
  selectedDynamicRun=run;hybridVerifiedRun=null;
  resetOverview("UNKNOWN / DENY — selection changed");
  if(run&&/^RUN-[A-F0-9]{16}$/.test(run)){rememberOverviewRun(run,"Selected run");$("overview-run").value=run;}
