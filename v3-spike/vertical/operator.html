@@ -1040,6 +1040,7 @@ let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerif
 function selectDynamicRun(run,catalogueIncident=null){
  selectedCatalogueIncident=catalogueIncident;resetSignalTimeline();
  selectedDynamicRun=run;hybridVerifiedRun=null;
+ $("enterprise-result").textContent="UNKNOWN / DENY — selection changed";
  resetOverview("UNKNOWN / DENY — selection changed");
  if(run&&/^RUN-[A-F0-9]{16}$/.test(run)){rememberOverviewRun(run,"Selected run");$("overview-run").value=run;}
  else $("overview-run").value="";
@@ -1144,7 +1145,7 @@ async function loadEnterpriseContext(reason="context refresh"){
   try{renderSignalTimeline(d);}catch(_err){resetSignalTimeline("UNKNOWN / DENY — structured timeline unavailable or invalid");}
   hybridVerifiedRun=run;
   $("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;resetDynamicApproval();
- }catch(_err){if(generation===dynamicGeneration&&run===selectedDynamicRun){target.textContent="UNKNOWN / DENY — enterprise context unavailable";selectDynamicRun(null);resetDynamicApproval();$("load-enterprise").disabled=true;$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;}}
+ }catch(_err){if(generation===dynamicGeneration&&run===selectedDynamicRun){selectDynamicRun(null);target.textContent="UNKNOWN / DENY — enterprise context unavailable";resetDynamicApproval();$("load-enterprise").disabled=true;$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;}}
 }
 $("load-enterprise").addEventListener("click",()=>loadEnterpriseContext());
 let clockState=null,clockBusy=false;
