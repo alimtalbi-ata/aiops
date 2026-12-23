@@ -44,8 +44,19 @@ case "${1:-}" in
     shift
     python3 storage_play.py "$@"
     ;;
+  archive)
+    verify_bundle >&2
+    test ! -e .env && test ! -L .env
+    for name in storage_observed_archive.py storage_play_publication.py storage_play_binding.py; do
+      test -f "$name"
+      test ! -L "$name"
+      grep -Fqx "$(sha256sum "$name")" SHA256SUMS
+    done
+    shift
+    python3 storage_observed_archive.py "$@"
+    ;;
   status) "${compose[@]}" ps ;;
   stop) "${compose[@]}" stop ;;
   remove) "${compose[@]}" down ;;
-  *) echo "Usage: bash addonctl.sh {verify|install|play|status|stop|remove}" >&2; exit 2 ;;
+  *) echo "Usage: bash addonctl.sh {verify|install|play|archive|status|stop|remove}" >&2; exit 2 ;;
 esac
