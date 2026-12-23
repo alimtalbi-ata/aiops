@@ -107,6 +107,15 @@ def bind_play_receipt(receipt, scenario_id):
         active_paths = signals.get('active_paths')
         if type(active_paths) is not int:
             raise ValueError('invalid observed path count')
+        packet_data = packet.get('data')
+        packet_paths = packet_data.get('paths') if isinstance(packet_data, dict) else None
+        if (not isinstance(packet_paths, dict)
+                or type(packet_paths.get('active_paths')) is not int
+                or packet_paths['active_paths'] != active_paths
+                or type(packet_paths.get('path_a_available')) is not bool
+                or type(packet_paths.get('path_b_available')) is not bool
+                or active_paths != int(packet_paths['path_a_available']) + int(packet_paths['path_b_available'])):
+            raise ValueError('observed path signal differs from source packet')
         paths.append(active_paths)
     # The first integrated candidate is ONTAP block path loss. Other Storage
     # profiles require scenario-specific symptom validation before admission.
