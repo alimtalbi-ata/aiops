@@ -258,7 +258,19 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None, named_
     require(re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/postgres@sha256:[a-f0-9]{64}",ref), "wrong PostgreSQL image")
     # Stop writers after all E17 and browser proofs have completed. This is a
     # quiesced application DB check, not an atomic multi-store backup.
-    compose("stop", *WRITERS)
+    if named:
+        services = compose("config", "--services").decode().splitlines()
+        require("postgres" in services and set(WRITERS).issubset(services),
+                "incomplete named service inventory")
+        stopped = sorted(set(services) - {"postgres", "temporal", "temporal-postgres"})
+        compose("stop", *stopped)
+        for service in stopped:
+            for identity in compose("ps", "-a", "-q", service).decode().splitlines():
+                require(re.fullmatch(r"[a-f0-9]{12,64}", identity), "invalid writer identity")
+                require(json.loads(docker("inspect", "--type", "container", identity))[0]["State"]["Running"] is False,
+                        "named writer still running")
+    else:
+        compose("stop", *WRITERS)
     source = compose("ps","-q","postgres").decode().strip()
     require(re.fullmatch(r"[a-f0-9]{12,64}",source),"missing source database")
     psql_args = ("psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops")
@@ -365,7 +377,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None, named_
             try:
                 docker("exec",cid,"pg_isready","-h","127.0.0.1","-U","aiops","-d","aiops",timeout=5)
                 break
-            except ValueError:
+            except (ValueError, RuntimeError):
                 time.sleep(1)
         else:
             raise ValueError("destination database not ready")
