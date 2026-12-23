@@ -265,3 +265,39 @@ class KeepRealPublication(unittest.TestCase):
             response=client.get(url)
             self.assertEqual(response.status_code,503)
             self.assertNotIn("private detail",response.text)
+
+    def test_keep_authorized_write_real_postgres(self):
+        import time
+        from shared.db import db
+        from portal.keep_connector_permission import Scope
+        from portal.keep_authorized_write import replace_authorized
+        from keep_connector_repository import read_catalog, replace_catalog
+        tenant="KEEPWRITE"
+        scope=Scope("https://lab.invalid/oidc","lab","writer",tenant,"keep:configure")
+        config=dict(tenant=tenant,instance="prom01",provider="prometheus",
+                    secret_ref="secret://KEEPWRITE/prom01",enabled=False)
+        def grant(revoked=False):
+            with db() as c:
+                c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET revoked=EXCLUDED.revoked,expires_at=EXCLUDED.expires_at",
+                          (tenant,scope.issuer,scope.audience,scope.subject,scope.permission,int(time.time())+300,revoked))
+        try:
+            replace_catalog([],tenant=tenant)
+            with self.assertRaises(PermissionError):
+                replace_authorized([config],scope=scope,session_is_current=lambda:True)
+            grant()
+            result=replace_authorized([config],scope=scope,session_is_current=lambda:True)
+            self.assertEqual(read_catalog(tenant=tenant),result)
+            checks=iter([True,False])
+            with self.assertRaises(PermissionError):
+                replace_authorized([],scope=scope,session_is_current=lambda:next(checks))
+            self.assertEqual(read_catalog(tenant=tenant),result)
+            grant(True)
+            with self.assertRaises(PermissionError):
+                replace_authorized([],scope=scope,session_is_current=lambda:True)
+            self.assertEqual(read_catalog(tenant=tenant),result)
+            grant()
+            self.assertEqual(replace_authorized([],scope=scope,session_is_current=lambda:True)["items"],[])
+        finally:
+            replace_catalog([],tenant=tenant)
+            with db() as c:
+                c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",(tenant,))
