@@ -30,6 +30,8 @@ def public_view(config, *, tenant):
 
 def validate_catalog(configs, *, tenant):
     """Validate a bounded configuration snapshot before any persistence."""
+    if not isinstance(tenant,str) or not IDENTIFIER.fullmatch(tenant):
+        raise ValueError("invalid trusted tenant")
     if type(configs) is not list or len(configs)>100:
         raise ValueError("invalid connector catalog")
     checked=[]
