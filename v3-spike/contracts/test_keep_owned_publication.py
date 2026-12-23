@@ -115,3 +115,35 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"unknown pending"):
                     resume(journal,batch,**kwargs)
                 self.assertEqual(publisher.call_count,2)
+
+    def test_atomic_queue_conflict_and_recovery(self):
+        import datetime as dt
+        import tempfile
+        import sqlite3
+        from pathlib import Path
+        from keep_atomic_queue import initialize, enqueue
+        from keep_pending import resume
+        first=delivery()
+        envelope,evidence,instance=first
+        changed=delivery(severity="critical" if __import__("json").loads(evidence)["severity"]!="critical" else "warning")
+        fresh=(dict(envelope,event="fresh-atomic"),evidence,instance)
+        now=dt.datetime.fromisoformat(envelope["at"].replace("Z","+00:00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"atomic.sqlite"
+            initialize(path)
+            batch=enqueue(path,[first],tenant="lab",now=now)
+            self.assertEqual(enqueue(path,[first],tenant="lab",now=now),batch)
+            with self.assertRaisesRegex(ValueError,"identity conflict"):
+                enqueue(path,[fresh,changed],tenant="lab",now=now)
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0],1)
+                self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],1)
+            publisher=Mock(side_effect=[ConnectionError("outage"),{"production_authorized":False}])
+            with patch.dict(sys.modules,{"portal.e17_owned_ingestion":types.SimpleNamespace(publish_owned=publisher)}):
+                kwargs=dict(tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+                with self.assertRaises(ConnectionError):
+                    resume(path,batch,**kwargs)
+                self.assertEqual(resume(path,batch,**kwargs),{"production_authorized":False})
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0],1)
+                self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],0)
