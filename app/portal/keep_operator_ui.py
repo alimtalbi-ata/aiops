@@ -21,6 +21,15 @@ MARKUP = """
 <button id="keep-diagnose" type="button" disabled>Vérifier la configuration</button>
 <pre id="keep-diagnostic" aria-live="polite"></pre>
 <button id="keep-save" type="button" disabled>Enregistrer</button>
+<section aria-labelledby="keep-life-title">
+<h2 id="keep-life-title">Cycle de vie des alertes — LAB</h2>
+<p>Consultation en lecture seule. Une résolution source ne clôture pas un incident.</p>
+<label>Instance <input id="keep-life-instance" maxlength="128"></label>
+<label>CI <input id="keep-life-ci" maxlength="128"></label>
+<label>Identité du cycle <input id="keep-life-id" maxlength="64"></label>
+<button id="keep-life-read" type="button">Consulter</button>
+<pre id="keep-life-output" role="status" aria-live="polite"></pre>
+</section>
 </main><script src="/keep-ui.js" defer></script>
 """
 SCRIPT = """
@@ -107,6 +116,23 @@ by("keep-save").addEventListener("click",async()=>{
   if(!response.ok)throw Error();
   by("keep-status").textContent="Enregistré — actualiser pour vérifier";
  }catch{by("keep-status").textContent="Enregistrement non confirmé — actualiser avant de réessayer";}finally{busy=false;revision=null;sync();}
+});
+by("keep-life-read").addEventListener("click",async()=>{
+ const button=by("keep-life-read"),output=by("keep-life-output");
+ if(button.disabled)return;
+ const values=["keep-life-instance","keep-life-ci","keep-life-id"].map(id=>by(id).value);
+ if(!values.slice(0,2).every(v=>/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v))||!/^[a-f0-9]{64}$/.test(values[2])){
+  output.textContent="Identifiants invalides";return;
+ }
+ button.disabled=true;output.textContent="Consultation…";
+ try{
+  const response=await fetch("/api/portal/lab/keep/lifecycle/"+values.map(encodeURIComponent).join("/"),{credentials:"same-origin",cache:"no-store"});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  if(data.production_authorized!==false||data.incident_closure_authorized!==false||!["SOURCE_FIRING","SOURCE_RESOLVED","AMBIGUOUS","UNKNOWN"].includes(data.state))throw Error();
+  output.textContent=data.state+" — "+data.observations+" observation(s) · Incident : UNKNOWN · Clôture interdite";
+ }catch{output.textContent="Cycle indisponible ou accès refusé";}
+ finally{button.disabled=false;}
 });
 """
 
