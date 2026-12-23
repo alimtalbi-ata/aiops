@@ -24,6 +24,9 @@ MARKUP = """
 <section aria-labelledby="keep-life-title">
 <h2 id="keep-life-title">Cycle de vie des alertes — LAB</h2>
 <p>Consultation en lecture seule. Une résolution source ne clôture pas un incident.</p>
+<button id="keep-life-discover" type="button">Découvrir les instances et CI</button>
+<label>Instance / CI détectés <select id="keep-life-scope" disabled></select></label>
+<p id="keep-life-scope-status" role="status"></p>
 <label>Instance <input id="keep-life-instance" maxlength="128"></label>
 <label>CI <input id="keep-life-ci" maxlength="128"></label>
 <button id="keep-life-list" type="button">Rechercher les cycles</button>
@@ -119,6 +122,31 @@ by("keep-save").addEventListener("click",async()=>{
   if(!response.ok)throw Error();
   by("keep-status").textContent="Enregistré — actualiser pour vérifier";
  }catch{by("keep-status").textContent="Enregistrement non confirmé — actualiser avant de réessayer";}finally{busy=false;revision=null;sync();}
+});
+by("keep-life-scope").addEventListener("change",()=>{
+ const value=by("keep-life-scope").value;
+ if(!value)return;
+ const pair=JSON.parse(value);
+ for(const [id,v] of [["keep-life-instance",pair.instance],["keep-life-ci",pair.ci]]){
+  by(id).value=v;by(id).dispatchEvent(new Event("input"));
+ }
+});
+by("keep-life-discover").addEventListener("click",async()=>{
+ const button=by("keep-life-discover"),select=by("keep-life-scope"),status=by("keep-life-scope-status");
+ if(button.disabled)return;
+ button.disabled=true;select.replaceChildren();select.disabled=true;status.textContent="Recherche…";
+ try{
+  const response=await fetch("/api/portal/lab/keep/lifecycle",{credentials:"same-origin",cache:"no-store"});
+  if(!response.ok)throw Error();
+  const data=await response.json(),valid=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
+  if(data.production_authorized!==false||!Array.isArray(data.items)||data.items.length>100||data.items.some(x=>!valid(x.instance)||!valid(x.ci)))throw Error();
+  const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Sélectionner une instance et un CI";select.append(placeholder);
+  for(const item of data.items){
+   const option=document.createElement("option");option.value=JSON.stringify({instance:item.instance,ci:item.ci});option.textContent=item.instance+" · "+item.ci;select.append(option);
+  }
+  select.disabled=!data.items.length;status.textContent=data.items.length+" périmètre(s)"+(data.complete===true?"":" · Historique incomplet");
+ }catch{status.textContent="Découverte indisponible ou accès refusé";}
+ finally{button.disabled=false;}
 });
 const lifeScope=()=>["keep-life-instance","keep-life-ci"].map(id=>by(id).value);
 let lifeGeneration=0;
