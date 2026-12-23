@@ -13,6 +13,9 @@ MARKUP = """
 <p>Le remplacement concerne tout le catalogue. Seules les références préautorisées sont acceptées.</p>
 <button id="keep-add" type="button" disabled>Ajouter au brouillon</button>
 <pre id="keep-plan" aria-live="polite"></pre>
+<label>Instance à retirer <select id="keep-remove-instance"></select></label>
+<button id="keep-remove" type="button" disabled>Retirer du brouillon</button>
+<p>Le retrait concerne uniquement la configuration désactivée, pas les preuves historiques.</p>
 <label><input id="keep-confirm" type="checkbox"> Confirmer le remplacement du catalogue</label>
 <button id="keep-save" type="button" disabled>Enregistrer</button>
 </main><script src="/keep-ui.js" defer></script>
@@ -21,7 +24,7 @@ SCRIPT = """
 "use strict";
 const by=id=>document.getElementById(id);
 let plan=null,revision=null,busy=false;
-const sync=()=>{by("keep-refresh").disabled=busy;by("keep-add").disabled=busy||plan===null;by("keep-save").disabled=busy||plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
+const sync=()=>{const select=by("keep-remove-instance"),previous=select.value;select.replaceChildren();for(const item of plan||[]){const option=document.createElement("option");option.value=item.instance;option.textContent=item.instance;select.append(option);}if((plan||[]).some(x=>x.instance===previous))select.value=previous;select.disabled=busy||!plan?.length;by("keep-remove").disabled=busy||!plan?.length;by("keep-refresh").disabled=busy;by("keep-add").disabled=busy||plan===null;by("keep-save").disabled=busy||plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
 sync();
 by("keep-refresh").addEventListener("click",async()=>{
  const status=by("keep-status"), rows=by("keep-items");
@@ -55,6 +58,12 @@ by("keep-add").addEventListener("click",()=>{
  const provider=by("keep-provider").value,instance=by("keep-instance").value;
  if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(instance)||!["prometheus","grafana","zabbix"].includes(provider)||plan.some(x=>x.instance===instance)||plan.length>=100)return;
  plan.push({provider,instance});by("keep-confirm").checked=false;sync();
+});
+by("keep-remove").addEventListener("click",()=>{
+ if(busy||plan===null)return;
+ const instance=by("keep-remove-instance").value;
+ if(!plan.some(x=>x.instance===instance))return;
+ plan=plan.filter(x=>x.instance!==instance);by("keep-confirm").checked=false;sync();
 });
 by("keep-confirm").addEventListener("change",sync);
 by("keep-save").addEventListener("click",async()=>{
