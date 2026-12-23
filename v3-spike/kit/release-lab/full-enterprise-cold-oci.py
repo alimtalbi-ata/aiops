@@ -85,6 +85,16 @@ def admit(root,args,*,source=SOURCE,named_e17=False,expanded_keep=False):
     return signed,checked,bom,sbom
 
 def main(args):
+    integration=getattr(args,"integration_keep",None)
+    if integration is not None:
+        require(not (args.keep or args.named_e17 or args.expanded_keep),"exclusive integration Keep profile")
+        import re
+        source,run=integration
+        require(re.fullmatch(r"[a-f0-9]{40}",source) is not None and re.fullmatch(r"[1-9][0-9]{0,15}",run) is not None,"invalid reviewed integration identity")
+        require(source not in {"cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3","20c2b526ed80b3a1b4c021e9b311b355f913dc30"} and run not in {"51362614485","51385399652"},"historical producer rejected")
+        return readback(args,source=source,producer_run=int(run),
+                        branch="integration/v3-enterprise-keep-learn-20261223",
+                        named_e17=True,expanded_keep=True)
     expanded=getattr(args,"expanded_keep",None)
     if expanded is not None:
         require(not (args.keep or args.named_e17),"exclusive expanded Keep profile")
@@ -177,4 +187,5 @@ if __name__=="__main__":
     p.add_argument("--named-e17",action="store_true")
     p.add_argument("--keep",action="store_true")
     p.add_argument("--expanded-keep",nargs=2,metavar=("SOURCE","RUN"))
+    p.add_argument("--integration-keep",nargs=2,metavar=("SOURCE","RUN"))
     main(p.parse_args())
