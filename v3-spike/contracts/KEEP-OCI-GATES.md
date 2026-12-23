@@ -42,3 +42,8 @@ Receiver preflight at 96439f972656de90c986369901b80197aba8931c: run 51364291167 
 ## Cold readback completion
 - Run 51366141880 completed SUCCESS: exact signed producer, original ZIP bytes, independent rootless daemon, all 24 OCI images restored. No source rebuild. Technical startup and installed Keep replay are separate gates.
 - Source-only atomic admission rollback: contract CI 51367557189 SUCCESS at bac71f71bb9ce2b347f279bbf326fc8203af7411; not part of the signed candidate.
+
+## Technical startup completion
+- Run 51366802598 SUCCESS: cold restore and technical startup of exact signed Enterprise candidate completed; not a LIVE authorization or installed Keep worker qualification.
+- Atomic queue contract 51368882009 and Keep runtime 51368882083 SUCCESS at 7d6cb9dbf762d76196565d0612f9ccbb0f25bb6e. Source changes are not in the signed candidate.
+- Explicit bounded queue drain added at 70773fa45049d2a6b439d252f59052d9048f3d67; no scheduler or concurrent-worker claim.
