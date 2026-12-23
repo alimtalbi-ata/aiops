@@ -28,3 +28,9 @@ Neither physical restore is qualified by this implementation record. No atomic m
 ## Independent archive verification
 
 Run 51383394929, artifact 17686347288: local Python ZIP CRC clean, 15 entries, SHA256 `6e2f430756805e2d1f8335105eb36d527292e5392577ca539ca8a2dc00c782ff`. Named PG receipt PASS, 20 tables, 150 rows, 10 evidence refs, 2 runs, 52575 backup bytes. Original RUN-170F813879C15106; comparison RUN-09E95654657D501E. Overall workflow FAIL at step 23 (`KeyError: incident_845`); correction 83f96032 awaits CI validation. Temporal and destination API NOT_RUN; atomic recovery false; production false. Archive audit verifies receipt integrity, not an independent physical restore.
+
+## Dedicated persistence campaign
+
+Run [51384797869](https://github.com/alimtalbi-ata/aiops/actions/runs/51384797869) failed before restoration at native n8n owner login (HTTP 404). The dedicated recovery profile now returns after PostgreSQL and Temporal recovery, before optional console journeys (ef6632d4). Workflow 247c74c7 separates the multiconsole verdict; it does not qualify n8n. Physical campaign [51397086899](https://github.com/alimtalbi-ata/aiops/actions/runs/51397086899) was queued at last inspection.
+
+Temporal admission now rejects incomplete PostgreSQL receipts before Compose mutation (d993f735). Five negative subcases are covered by e0cd9242 and contract workflow 1e27115c; [51398557498](https://github.com/alimtalbi-ata/aiops/actions/runs/51398557498) was queued at last inspection. These are implementation claims, not successful execution evidence. Destination API, Learn, atomic multistore recovery and production authorization remain unqualified.
