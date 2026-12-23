@@ -1077,9 +1077,9 @@ $("load-dynamic-context").addEventListener("click",()=>{if(selectedDynamicRun)lo
 $("simulate-dynamic-context").addEventListener("click",()=>{if(selectedDynamicRun)loadContext(true,selectedDynamicRun);});
 async function createDynamic(enterprise=false,modeled=null,sourceButton=null){
  const button=sourceButton||$(enterprise?"create-enterprise":"create-dynamic"),target=$("dynamic-result");
- const generation=++dynamicGeneration;
  ++contextGeneration;$("context-result").textContent="UNKNOWN / DENY — not loaded";
- selectDynamicRun(null);resetDynamicApproval();$("load-enterprise").disabled=true;$("enterprise-result").textContent="UNKNOWN / DENY";$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;
+ selectDynamicRun(null);
+ const generation=dynamicGeneration;resetDynamicApproval();$("load-enterprise").disabled=true;$("enterprise-result").textContent="UNKNOWN / DENY";$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;
  button.disabled=true;target.textContent="Pending synthetic ingestion";
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("loopback required");
@@ -1146,7 +1146,7 @@ async function loadEnterpriseContext(reason="context refresh"){
   try{renderSignalTimeline(d);}catch(_err){resetSignalTimeline("UNKNOWN / DENY — structured timeline unavailable or invalid");}
   hybridVerifiedRun=run;
   $("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;resetDynamicApproval();
- }catch(_err){if(generation===dynamicGeneration&&run===selectedDynamicRun){target.textContent="UNKNOWN / DENY — enterprise context unavailable";selectDynamicRun(null);resetDynamicApproval();$("load-enterprise").disabled=true;$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;}}
+ }catch(_err){if(generation===dynamicGeneration&&run===selectedDynamicRun){selectDynamicRun(null);target.textContent="UNKNOWN / DENY — enterprise context unavailable";resetDynamicApproval();$("load-enterprise").disabled=true;$("load-dynamic-context").disabled=true;$("simulate-dynamic-context").disabled=true;}}
 }
 $("load-enterprise").addEventListener("click",()=>loadEnterpriseContext());
 let clockState=null,clockBusy=false;
