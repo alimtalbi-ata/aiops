@@ -14,6 +14,9 @@ def _layout(db):
     return db.execute("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY name").fetchall()
 
 def _require(db):
+    if db.execute("PRAGMA user_version").fetchone()[0]==2:
+        _require_v2(db)
+        return
     with closing(sqlite3.connect(":memory:")) as ref:
         ref.execute(EVENT_DDL)
         ref.execute(PENDING_DDL)
@@ -38,8 +41,9 @@ def enqueue(path, deliveries, *, tenant, now):
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw",uri=True,timeout=10)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         _require(db)
-        for item in prepared:
+        for item, (_, evidence, _) in zip(prepared, deliveries):
             _admit_prepared(db,item)
+            _persist_evidence_if_v2(db,item,evidence)
         db.execute("INSERT OR IGNORE INTO pending VALUES (?,?,?)",(tenant,batch,body))
         if db.execute("SELECT body FROM pending WHERE tenant=? AND batch=?",(tenant,batch)).fetchone()!=(body,):
             raise ValueError("pending identity conflict")
@@ -54,6 +58,7 @@ def admit_resolution(path, envelope, evidence, *, tenant, instance, now):
         db.execute("BEGIN IMMEDIATE")
         _require(db)
         admission = _admit_prepared(db, prepared)
+        _persist_evidence_if_v2(db,prepared,evidence)
     return dict(observation, admission=admission)
 
 EVIDENCE_DDL = """CREATE TABLE lifecycle_evidence (
@@ -80,3 +85,14 @@ def migrate_lifecycle(path):
         db.execute(EVIDENCE_DDL)
         db.execute("PRAGMA user_version=2")
         _require_v2(db)
+
+def _persist_evidence_if_v2(db, prepared, evidence):
+    if db.execute("PRAGMA user_version").fetchone()[0]!=2:
+        return
+    key, _, serialized = prepared
+    from keep_adapter import verify_evidence
+    if not verify_evidence(json.loads(serialized),evidence):
+        raise ValueError("invalid lifecycle evidence")
+    db.execute("INSERT OR IGNORE INTO lifecycle_evidence VALUES (?,?,?,?)",(*key,evidence))
+    if db.execute("SELECT evidence FROM lifecycle_evidence WHERE tenant=? AND instance=? AND event=?",key).fetchone()!=(evidence,):
+        raise ValueError("lifecycle evidence conflict")
