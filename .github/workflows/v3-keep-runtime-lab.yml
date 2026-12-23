@@ -133,7 +133,13 @@ jobs:
               initialize(path)
               assert admit(path,a,tenant="lab",instance="prometheus",now=now) == "ACCEPT"
               assert admit(path,b,tenant="lab",instance="prometheus",now=now) == "DUPLICATE"
-              assert admit(path,c,tenant="lab",instance="prometheus",now=now) == "CONFLICT"
+              try:
+                  admit(path,c,tenant="lab",instance="prometheus",now=now)
+              except ValueError as exc:
+                  assert str(exc) == "identity conflict"
+              else:
+                  raise AssertionError("conflicting delivery accepted")
+              assert read(path,tenant="lab",instance="prometheus",event="stable1") == a
           for instance, native, formatter in (
               ("grafana", {"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]}, lambda x: GrafanaProvider._format_alert(x)[0]),
               ("zabbix", {"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}, ZabbixProvider._format_alert),
@@ -154,5 +160,11 @@ jobs:
                   initialize(path)
                   assert admit(path,a,tenant="lab",instance=instance,now=now) == "ACCEPT"
                   assert admit(path,b,tenant="lab",instance=instance,now=now) == "DUPLICATE"
-                  assert admit(path,c,tenant="lab",instance=instance,now=now) == "CONFLICT"
+                  try:
+                      admit(path,c,tenant="lab",instance=instance,now=now)
+                  except ValueError as exc:
+                      assert str(exc) == "identity conflict"
+                  else:
+                      raise AssertionError("conflicting delivery accepted")
+                  assert read(path,tenant="lab",instance=instance,event="stable1") == a
           PY
