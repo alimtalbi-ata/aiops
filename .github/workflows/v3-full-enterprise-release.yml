@@ -80,6 +80,9 @@ jobs:
           print("PASS converged E34 producer and retained private bridge syntax")
           PY
           fi
+          if [[ "$GITHUB_REF_NAME" == lab/keep-gamma-oci-convergence-20261223 ]]; then
+            python3 -m unittest discover -s v3-spike/kit/release-lab -p test_keep_support_inventory.py -v
+          fi
           df -h "$RUNNER_TEMP" /tmp
       - name: Start isolated rootless daemon
         timeout-minutes: 12
@@ -128,6 +131,13 @@ jobs:
           assert r["source_sha"]==r["producer_checkout_sha"]==os.environ["GITHUB_SHA"]
           assert r["images"]==24 and r["result"]=="PASS" and r["runtime_qualified"] is False
           assert r["production_authorized"] is False
+          if os.environ["GITHUB_REF_NAME"]=="lab/keep-gamma-oci-convergence-20261223":
+              import sys
+              sys.path.insert(0,"v3-spike/kit/release-lab")
+              from keep_support_inventory import verify_expanded
+              bundle=p/"bundle"
+              inventory=json.loads((bundle/"console-distribution-manifest.json").read_text())["files"]
+              assert verify_expanded(bundle,inventory)["files"]==28
           if os.environ["V3_NAMED_E17_SCHEMA"]=="1":
               assert r["named_e17_schema"] is True and r["named_migrations_sealed"] is True
               assert r["named_target_context_sealed"] is True
