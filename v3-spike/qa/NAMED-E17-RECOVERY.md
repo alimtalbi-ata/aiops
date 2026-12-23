@@ -13,3 +13,14 @@ Acceptance gates (all NOT_RUN on this branch):
 - Reject wrong backup digest and nonempty destination; clean all owned resources before publishing PASS.
 
 The existing historical Temporal reader accepts a different report/probe interface. Do not fabricate historical receipts or bypass the application quiescence gate. No claim of atomic multi-store recovery, Learn recovery, destination API recovery or production authorization. L4 HOLD / production DENY.
+
+## Implementation and campaign tracking — 2026-12-23
+
+- PostgreSQL runtime hook: `4d755bf9`.
+- Native Temporal restore adapter: `f6fb2837`; runtime hook: `9067a8e2`.
+- Recovery console guard: `83f96032`.
+- Dual restore workflow: `b6d7f54d`.
+- PostgreSQL-only campaign: [51383394929](https://github.com/alimtalbi-ata/aiops/actions/runs/51383394929), previously queued.
+- Dual restore campaign: [51384797869](https://github.com/alimtalbi-ata/aiops/actions/runs/51384797869), pending at observation.
+
+Neither physical restore is qualified by this implementation record. No atomic multi-store recovery, destination API, Learn or production authorization is claimed.
