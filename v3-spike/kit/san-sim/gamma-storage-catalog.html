@@ -88,16 +88,19 @@ async function inspectObserved(doc){
  }
  return rows;
 }
+let observedSelectionVersion=0;
 document.getElementById('observed-file').addEventListener('change',async event=>{
+ const selectionVersion=++observedSelectionVersion;
  const body=document.getElementById('observed-rows'),status=document.getElementById('observed-status');
  body.replaceChildren();status.textContent='Archive non qualifiée';
  const file=event.target.files&&event.target.files[0];if(!file)return;
  if(file.size>393216){status.textContent='Archive trop volumineuse';return;}
  try{
   const rows=await inspectObserved(JSON.parse(await file.text()));
+  if(selectionVersion!==observedSelectionVersion)return;
   for(const row of rows){const tr=document.createElement('tr');for(const value of [row.phase,String(row.paths),row.source,row.status]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}body.appendChild(tr);}
   status.textContent='3 observations locales · Aucun readback Enterprise ou GAMMA authentifié';
- }catch(_){status.textContent='Archive incompatible ou invalide · Aucune observation affichée';body.replaceChildren();}
+ }catch(_){if(selectionVersion!==observedSelectionVersion)return;status.textContent='Archive incompatible ou invalide · Aucune observation affichée';body.replaceChildren();}
 });
 document.getElementById('search').addEventListener('input',render);
 document.getElementById('family').addEventListener('change',render);
