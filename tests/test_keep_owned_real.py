@@ -73,3 +73,31 @@ class KeepRealPublication(unittest.TestCase):
             publish(deliveries,**dict(kwargs,tenant="OTHER"))
 
         (Path(os.environ["RUNNER_TEMP"])/"keep-run-id").write_text(run["run_id"])
+
+    def test_connector_repository_real_postgres(self):
+        from keep_connector_repository import replace_catalog, read_catalog
+        from shared.db import db
+        self.assertEqual(os.getenv("DATABASE_URL"),"postgresql:///aiops_e17_grants")
+        a=dict(tenant="KEEPTESTA",instance="collector",provider="grafana",
+               secret_ref="secret://KEEPTESTA/key",enabled=False)
+        b=dict(a,tenant="KEEPTESTB",secret_ref="secret://KEEPTESTB/key",provider="zabbix")
+        try:
+            expected=replace_catalog([a],tenant="KEEPTESTA")
+            other=replace_catalog([b],tenant="KEEPTESTB")
+            self.assertEqual(read_catalog(tenant="KEEPTESTA"),expected)
+            self.assertEqual(read_catalog(tenant="KEEPTESTB"),other)
+            self.assertNotIn("secret_ref",str(expected))
+            with self.assertRaises(PermissionError):
+                replace_catalog([b],tenant="KEEPTESTA")
+            self.assertEqual(read_catalog(tenant="KEEPTESTA"),expected)
+            with self.assertRaises(Exception):
+                with db() as c:
+                    c.execute("INSERT INTO aiops.keep_connector_lab VALUES (%s,%s,%s,%s)",
+                              ("KEEPTESTA","invalid","grafana","secret://KEEPTESTB/key"))
+            self.assertEqual(read_catalog(tenant="KEEPTESTA"),expected)
+            replace_catalog([],tenant="KEEPTESTA")
+            self.assertEqual(read_catalog(tenant="KEEPTESTA")["items"],[])
+            self.assertEqual(read_catalog(tenant="KEEPTESTB"),other)
+        finally:
+            for tenant in ("KEEPTESTA","KEEPTESTB"):
+                replace_catalog([],tenant=tenant)
