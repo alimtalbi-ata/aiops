@@ -38,9 +38,25 @@ def main(run, out):
                 row=providers.locator("tbody tr").filter(has_text=name)
                 expect(row).to_contain_text("Non configuré")
             expect(providers.locator("input,button,form")).to_have_count(0)
+            preview=page.locator("#keep-config-preview")
+            # Open ancestor details if the ingestion workspace is collapsed.
+            preview.evaluate("(el)=>{for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}}")
+            expect(preview.locator("form")).to_be_visible()
+            requests=[]
+            page.on("request",lambda req: requests.append(req.url) if req.method in ("POST","PUT","PATCH","DELETE") else None)
+            for provider in ("prometheus","grafana","zabbix"):
+                page.locator("#keep-provider").select_option(provider)
+                page.locator("#keep-instance").fill(provider+"-01")
+                preview.locator("button[type=submit]").click()
+                result=json.loads(page.locator("#keep-config-result").inner_text())
+                assert result==dict(instance=provider+"-01",provider=provider,enabled=False,state="LOCAL_DRAFT",production_authorized=False)
+            page.locator("#keep-instance").fill("invalid instance")
+            preview.locator("button[type=submit]").click()
+            expect(page.locator("#keep-config-result")).to_have_text("Configuration invalide")
+            assert not requests, requests
             assert not errors, errors
             page.screenshot(path=str(out / "keep-gamma-desktop.png"))
-            (out / "browser.json").write_text(json.dumps({"run_id":run,"evidence_count":3,"keep_provider_catalog_count":3,"viewport":[1920,1080],"production_authorized":False,"result":"PASS"}))
+            (out / "browser.json").write_text(json.dumps({"run_id":run,"evidence_count":3,"keep_provider_catalog_count":3,"keep_local_preview_count":3,"keep_invalid_rejected":True,"viewport":[1920,1080],"production_authorized":False,"result":"PASS"}))
         finally:
             browser.close()
 
