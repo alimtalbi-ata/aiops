@@ -122,6 +122,7 @@ def prepare_observed_evidence_handoff(receipt, scenario_id):
         "sim_run_id": manifest["sim_run_id"],
         "play_receipt_sha256": manifest["play_receipt_sha256"],
         "observations_sha256": manifest["observations_sha256"],
+        "observations": json.loads(json.dumps(manifest["observations"])),
         "evidence_requests": drafts,
         "transport_contract_qualified": False,
         "enterprise_publication_performed": False,
@@ -148,6 +149,23 @@ def verify_observed_evidence_readback(handoff, items):
     if (not isinstance(drafts, list) or len(drafts) != 3
             or not isinstance(items, list) or len(items) != 3):
         raise ValueError("observed Evidence readback count mismatch")
+    observations = handoff.get("observations")
+    if not isinstance(observations, list) or len(observations) != 3:
+        raise ValueError("missing observed Evidence identity manifest")
+    try:
+        canonical = json.dumps(observations, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("invalid observed Evidence identity manifest") from exc
+    if hashlib.sha256(canonical).hexdigest() != handoff.get("observations_sha256"):
+        raise ValueError("observed Evidence identity digest mismatch")
+    for identity, draft in zip(observations, drafts):
+        if (not isinstance(identity, dict) or not isinstance(draft, dict)
+                or identity.get("external_id") != draft.get("external_id")
+                or identity.get("source") != draft.get("source")
+                or not isinstance(draft.get("payload"), dict)
+                or identity.get("input_sha256") != draft["payload"].get("input_sha256")):
+            raise ValueError("observed Evidence identity mismatch")
     expected = {}
     for draft in drafts:
         if not isinstance(draft, dict) or not isinstance(draft.get("payload"), dict):
