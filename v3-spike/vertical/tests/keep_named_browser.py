@@ -143,10 +143,22 @@ try:
             expect(page.locator("#keep-save")).to_be_disabled()
             assert read_catalog(tenant="KEEPUI")["items"]==[]
             assert client.get("/api/portal/lab/keep").status_code==200
+            with db() as c:
+                c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=false,expires_at=%s WHERE tenant_id=%s AND permission=%s",(int(time.time())+300,"KEEPUI","keep:configure"))
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-status")).to_contain_text("0 connecteur(s)")
+            expect(page.locator("#keep-confirm")).not_to_be_checked()
+            page.locator("#keep-provider").select_option("grafana")
+            page.locator("#keep-instance").fill("graf01")
+            page.locator("#keep-add").click()
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"errors":errors}))
             browser.close()
     
 finally:
