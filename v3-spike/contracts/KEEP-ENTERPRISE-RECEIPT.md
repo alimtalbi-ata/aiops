@@ -33,3 +33,7 @@ PR #1159 consolidates the LAB branch. Exact tested source: 96f947e164c1a7b176038
 Atomic admission and pending publication use a dedicated SQLite LAB store. Local cooperating drain workers use an advisory Linux lock; direct resume callers are not covered. No distributed lock or exactly-once claim. Connector configuration validates tenant, provider, instance and opaque tenant-scoped secret reference; activation is forbidden and public views omit the reference. GAMMA displays a read-only compatibility catalogue, not live connection status.
 
 The signed OCI candidate cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3 predates these changes. Do not claim installed worker or connector qualification. Before activation, inventory existing Enterprise configuration and secret facilities, implement authenticated ingress and tenant-bound persistence, qualify recovery and rebuild the signed candidate. Enterprise remains independent of optional Demo. Production remains DENY.
+
+## Connector configuration persistence
+
+Exact source d466908087f79f469bcb8ec504b37ee76349f17e: contract run 51372493805 and real PostgreSQL run 51372493942 both SUCCESS. Dedicated LAB table, tenant-scoped replacement and reads, redacted public catalogue, foreign tenant rejection and database secret-reference constraint exercised. API and GAMMA local preview are subsequent source changes and are not covered by this receipt. No LIVE activation, browser tenant authority or new signed OCI qualification.
