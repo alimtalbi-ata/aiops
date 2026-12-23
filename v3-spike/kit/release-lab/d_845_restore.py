@@ -9,7 +9,7 @@ import time
 from xml.etree import ElementTree as ET
 
 from e17_pg_restore import MAX_BYTES, WRITERS, require, sha, snapshot
-from installed_latency_845 import SOURCE
+from installed_latency_845 import CONVERGED_BRANCH, identity_allowed
 
 BRANCH = "qa/v3-d-e4e006c-845-pg-restore-20261220"
 PG = "127.0.0.1:15080/aiops-v3/postgres@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae"
@@ -48,7 +48,7 @@ def refuse(fn, expected):
 
 
 def prove_restore(run, ids, images, out):
-    require(os.getenv("GITHUB_REF_NAME") == BRANCH and os.getenv("GITHUB_ACTIONS") == "true"
+    require(os.getenv("GITHUB_REF_NAME") in (BRANCH, CONVERGED_BRANCH) and os.getenv("GITHUB_ACTIONS") == "true"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and os.getuid() != 0
             and os.getenv("DOCKER_HOST") == f"unix:///run/user/{os.getuid()}/docker.sock"
             and out.resolve() == Path("/tmp/aiops-v3-rootless-ci/full-receiver-proof"), "private CI only")
@@ -57,7 +57,7 @@ def prove_restore(run, ids, images, out):
     keys = ("source_sha", "receiver_sha", "producer_run", "run_id", "incident_id", "evidence", "production_authorized")
     result = {k: report[k] for k in keys}
     require(report["synthetic"] is True and report["production_authorized"] is False
-            and report["source_sha"] == SOURCE and report["producer_run"] == 50549280079
+            and identity_allowed(report["source_sha"], report["producer_run"], os.environ["GITHUB_REF_NAME"])
             and report["receiver_sha"] == os.environ["GITHUB_SHA"] and restart["result"] == "PASS"
             and all(result[k] == restart[k] for k in keys), "foreign restart")
     result.update(result="FAIL", scope="FRESH_POSTGRES_AIOPS_SCHEMA_ONLY", l4="HOLD",
