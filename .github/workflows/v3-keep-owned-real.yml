@@ -9,6 +9,7 @@ on:
       - 'v3-spike/vertical/tests/keep_named_browser.py'
       - 'app/portal/e17_owned_ingestion.py'
       - 'app/portal/keep_lab_api.py'
+      - 'app/portal/keep_ingress_lab.py'
       - 'app/portal/keep_browser_api.py'
       - 'app/portal/keep_authorized_write.py'
       - 'app/portal/keep_named_operator_app.py'
