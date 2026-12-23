@@ -18,10 +18,20 @@ jobs:
       - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - working-directory: v3-spike/kit/release-lab
         run: |
-          python3 -m py_compile derive_keep_candidate_pins.py full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py
+          python3 -m py_compile derive_keep_candidate_pins.py full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py full-enterprise-combined-startup.py
           python3 derive_keep_candidate_pins.py --help
           python3 - <<'PY'
-          from full_enterprise_producer_pins import verify_keep_producer
+          from full_enterprise_producer_pins import verify_keep_producer, verify_expanded_keep_producer
+          from derive_keep_candidate_pins import candidate
+          integration="integration/v3-enterprise-keep-learn-20261223"
+          historical="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+          for source,run,branch,reviewed in ((historical,51385399652,integration,True),("a"*40,123,integration,False),("a"*40,123,"foreign",True),("invalid",123,integration,True)):
+              try: candidate(None,{},source=source,run=run,branch=branch,reviewed_integration=reviewed)
+              except ValueError: pass
+              else: raise AssertionError("unreviewed integration identity accepted")
+          try: verify_expanded_keep_producer({}, {}, {}, reviewed_source=historical,reviewed_run=51385399652,reviewed_branch=integration)
+          except ValueError: pass
+          else: raise AssertionError("historical producer accepted as integration")
           from full_enterprise_receiver_stage import stage
           import tempfile
           from pathlib import Path
