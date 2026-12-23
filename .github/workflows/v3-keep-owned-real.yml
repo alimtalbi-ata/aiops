@@ -1,0 +1,110 @@
+name: V3 Keep owned ingestion real services
+on:
+  push:
+    branches: [lab/keep-enterprise-integration-20261223]
+    paths:
+      - 'v3-spike/contracts/**'
+      - 'tests/test_keep_owned_real.py'
+      - 'v3-spike/vertical/tests/keep_gamma_browser.py'
+      - 'app/portal/e17_owned_ingestion.py'
+      - 'v3-spike/vertical/core_ingest.py'
+      - 'app/portal/e17_core_permission_source.py'
+      - 'db/migrations/011_e17_lab_decision_grants.sql'
+      - 'tests/test_e17_owned_ingestion.py'
+      - '.github/workflows/v3-keep-owned-real.yml'
+permissions:
+  contents: read
+jobs:
+  native-permission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/contracts:tests
+      DATABASE_URL: postgresql:///aiops_e17_grants
+      AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+      AIOPS_ADMIN_TOKEN: synthetic-ci-admin-only-never-production
+      POLICY_URL: http://127.0.0.1:1813
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/checkout@v4
+        with:
+          repository: alimtalbi-ata/keep
+          ref: 3e975917cfee5a47e86a16aa8bde4c2a01c21c22
+          path: upstream-keep
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install poetry==1.8.5
+      - run: poetry install --only main --no-interaction
+        working-directory: upstream-keep
+      - name: Produce actual Keep DTO fixtures in isolated environment
+        working-directory: upstream-keep
+        run: |
+          poetry run python - <<'PY'
+          import json, os
+          from keep.providers.prometheus_provider.prometheus_provider import PrometheusProvider
+          from keep.providers.grafana_provider.grafana_provider import GrafanaProvider
+          from keep.providers.zabbix_provider.zabbix_provider import ZabbixProvider
+          import copy
+          fixtures = {
+              "prometheus": ({"alerts":[{"status":"firing","labels":{"alertname":"DiskPressure","severity":"critical"},"fingerprint":"abc123"}]}, lambda x: PrometheusProvider._format_alert(x)[0]),
+              "grafana": ({"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]}, lambda x: GrafanaProvider._format_alert(x)[0]),
+              "zabbix": ({"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}, ZabbixProvider._format_alert),
+          }
+          payloads = {}
+          for key, (native, formatter) in fixtures.items():
+              first = formatter(copy.deepcopy(native)).dict()
+              second = formatter(copy.deepcopy(native)).dict()
+              second["id"] = "replayed-id"
+              second["lastReceived"] = "2026-12-23T12:01:00Z"
+              payloads[key] = {"native":native,"first":first,"second":second}
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"keep-dtos.json"),"w") as f:
+              json.dump(payloads,f)
+          PY
+      - name: Prepare disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e17_grants
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql 011_e17_lab_decision_grants.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
+          done
+          python3 -m venv "$RUNNER_TEMP/e17-grants-venv"
+          "$RUNNER_TEMP/e17-grants-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt httpx==0.28.1 jsonschema==4.26.0 playwright==1.51.0
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f v3-spike/kit/poc-seed.sql
+          "$RUNNER_TEMP/e17-grants-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Real private HTTP services and owned ingestion
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/e17-grants-venv/bin/python"
+          "$py" -m uvicorn policy.main:app --host 127.0.0.1 --port 1813 >"$RUNNER_TEMP/e17-policy.log" 2>&1 &
+          policy=$!
+          "$py" -m uvicorn evidence.main:app --host 127.0.0.1 --port 1815 >"$RUNNER_TEMP/e17-evidence.log" 2>&1 &
+          evidence=$!
+          "$py" -m uvicorn core.main:app --host 127.0.0.1 --port 1810 >"$RUNNER_TEMP/e17-core.log" 2>&1 &
+          core=$!
+          "$py" -m uvicorn twin.main:app --host 127.0.0.1 --port 1812 >"$RUNNER_TEMP/e17-twin.log" 2>&1 &
+          twin=$!
+          trap 'kill "$core" "$evidence" "$policy" "$twin" ${gamma:-} 2>/dev/null || true' EXIT
+          for port in 1810 1812 1813 1815; do
+            curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
+          done
+          "$py" -B -m unittest discover -s tests -p test_e17_owned_ingestion.py -v
+          "$py" -B -m unittest discover -s tests -p test_keep_owned_real.py -v
+          run=$(cat "$RUNNER_TEMP/keep-run-id")
+          "$py" -c 'import os,sys; from http_demo import server; server(port=18080,core_config=(1810,os.environ["AIOPS_INTERNAL_TOKEN"],sys.argv[1]),context_config=(1812,1815,"NODE-CI-ROOT","INC-CI-CONTEXT"),policy_port=1813).serve_forever()' "$run" >"$RUNNER_TEMP/keep-gamma.log" 2>&1 &
+          gamma=$!
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/ >/dev/null
+          "$py" v3-spike/vertical/tests/keep_gamma_browser.py "$run" "$RUNNER_TEMP/keep-browser"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keep-gamma-hd
+          path: ${{ runner.temp }}/keep-browser/
+          if-no-files-found: warn
+      - run: '"$RUNNER_TEMP/e17-grants-venv/bin/python" -B -m unittest discover -s v3-spike/vertical -p test_ingestion_demo.py -v'
