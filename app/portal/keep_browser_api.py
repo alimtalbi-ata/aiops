@@ -1,6 +1,8 @@
 """Opt-in browser router; disabled connector catalogue only."""
 import hmac
 import json
+import re
+from portal.keep_authorized_write import catalogue_revision, CatalogueConflict
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import JSONResponse
 from portal.oidc_session import _config, _session_from_cookie
@@ -26,8 +28,10 @@ def build_router(*, tenant, token, bindings=None):
             raise HTTPException(403,"origin denied")
     def call(operation,configs=None):
         try:
-            return JSONResponse(request_catalog(tenant=tenant,token=token,operation=operation,configs=configs),
-                                headers={"Cache-Control":"no-store"})
+            result=request_catalog(tenant=tenant,token=token,operation=operation,configs=configs)
+            headers={"Cache-Control":"no-store"}
+            if operation=="read": headers["ETag"]='"'+catalogue_revision(result)+'"'
+            return JSONResponse(result,headers=headers)
         except Exception:
             raise HTTPException(503,"catalogue unavailable") from None
     @router.get("")
@@ -58,6 +62,10 @@ def build_router(*, tenant, token, bindings=None):
     async def replace(request: Request):
         origin(request)
         authorize(request,"replace")
+        revisions=request.headers.getlist("if-match")
+        if len(revisions)!=1 or re.fullmatch(r'"[0-9a-f]{64}"',revisions[0]) is None:
+            raise HTTPException(428,"catalogue revision required")
+        revision=revisions[0][1:-1]
         raw=bytearray()
         async for chunk in request.stream():
             if len(raw)+len(chunk)>65536:
@@ -79,7 +87,9 @@ def build_router(*, tenant, token, bindings=None):
                 raise HTTPException(403,"permission denied")
             try:
                 result=replace_authorized(configs,scope=scope,
-                    session_is_current=lambda:_session_from_cookie(request) is session)
+                    session_is_current=lambda:_session_from_cookie(request) is session,expected_revision=revision)
+            except CatalogueConflict:
+                raise HTTPException(409,"catalogue changed; refresh required") from None
             except PermissionError:
                 raise HTTPException(403,"permission denied") from None
             except Exception:
