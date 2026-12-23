@@ -39,8 +39,10 @@ def main(run, out):
                 expect(row).to_contain_text("Non configuré")
             expect(providers.locator("input,button,form")).to_have_count(0)
             preview=page.locator("#keep-config-preview")
-            # Open ancestor details if the ingestion workspace is collapsed.
-            preview.evaluate("(el)=>{for(let p=el;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;}}")
+            # Follow the real operator navigation, including the technical disclosure.
+            page.locator("header details > summary").click()
+            expect(page.locator("#dynamic-ingestion")).to_be_visible()
+            preview.locator("summary").click()
             expect(preview.locator("form")).to_be_visible()
             requests=[]
             page.on("request",lambda req: requests.append(req.url) if req.method in ("POST","PUT","PATCH","DELETE") else None)
@@ -57,6 +59,9 @@ def main(run, out):
             assert not errors, errors
             page.screenshot(path=str(out / "keep-gamma-desktop.png"))
             (out / "browser.json").write_text(json.dumps({"run_id":run,"evidence_count":3,"keep_provider_catalog_count":3,"keep_local_preview_count":3,"keep_invalid_rejected":True,"viewport":[1920,1080],"production_authorized":False,"result":"PASS"}))
+        except Exception:
+            page.screenshot(path=str(out / "keep-gamma-failure.png"),full_page=True)
+            raise
         finally:
             browser.close()
 
