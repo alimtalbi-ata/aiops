@@ -55,6 +55,14 @@ class BindingTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bind_play_receipt(doc, doc['scenario_id'])
 
+    def test_rejects_non_object_phases_with_value_error(self):
+        for invalid in (None, "DEGRADED", 7, ["DEGRADED"]):
+            with self.subTest(invalid=invalid):
+                doc = copy.deepcopy(self.receipt)
+                doc['phases'][1] = invalid
+                with self.assertRaisesRegex(ValueError, 'unexpected phase sequence'):
+                    bind_play_receipt(doc, doc['scenario_id'])
+
     def test_rejects_mismatches_and_incomplete_play(self):
         for field, value in [('complete', False), ('final_phase', 'DEGRADED'),
                              ('sim_run_id', 'RUN-FOREIGN'), ('enterprise_ingested', True),
