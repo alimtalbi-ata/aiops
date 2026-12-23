@@ -217,3 +217,39 @@ def list_lifecycles(path, *, tenant, instance, ci):
             result["items"].append(dict(snapshot,lifecycle_id=key))
         result["complete"]=complete
         return result
+
+def list_lifecycle_scopes(path, *, tenant):
+    """Discover verified instance/CI pairs without exposing raw evidence."""
+    from keep_adapter import _ID, verify_evidence
+    from event_store import VALIDATOR
+    if not isinstance(tenant,str) or not _ID.fullmatch(tenant):
+        raise ValueError("invalid tenant")
+    result=dict(items=[],complete=False,production_authorized=False)
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True,timeout=10)) as db:
+        db.execute("BEGIN")
+        _require(db)
+        if db.execute("PRAGMA user_version").fetchone()[0]!=2:
+            return result
+        rows=db.execute("""SELECT e.instance,e.event,e.body,l.evidence FROM events e
+            LEFT JOIN lifecycle_evidence l USING(tenant,instance,event)
+            WHERE e.tenant=? ORDER BY e.instance,e.event LIMIT 1001""",(tenant,)).fetchall()
+        if len(rows)>1000:
+            raise ValueError("scope scan limit exceeded")
+        scopes=set()
+        complete=True
+        for instance,event,body,raw in rows:
+            env=json.loads(body)
+            VALIDATOR.validate(env)
+            if (env["tenant"],env["instance"],env["event"])!=(tenant,instance,event):
+                raise ValueError("stored scope mismatch")
+            if raw is None:
+                complete=False
+                continue
+            if not verify_evidence(env,raw):
+                raise ValueError("stored evidence integrity failure")
+            scopes.add((instance,env["ci"]))
+        if len(scopes)>100:
+            raise ValueError("scope catalogue limit exceeded")
+        result["items"]=[dict(instance=i,ci=c) for i,c in sorted(scopes)]
+        result["complete"]=complete
+        return result
