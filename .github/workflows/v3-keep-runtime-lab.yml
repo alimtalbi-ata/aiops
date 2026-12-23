@@ -65,4 +65,18 @@ jobs:
                   initialize(path)
                   assert admit(path, envelope, tenant="lab", instance="grafana", now=now) == "ACCEPT"
                   assert read(path, tenant="lab", instance="grafana", event="grafana-"+status) == envelope
+          from keep.providers.zabbix_provider.zabbix_provider import ZabbixProvider
+          with tempfile.TemporaryDirectory() as tmp:
+              path = str(Path(tmp) / "events.sqlite")
+              initialize(path)
+              for native, expected in (("problem", "firing"), ("ok", "resolved")):
+                  fixture = {"id": "12345", "name": "DiskPressure", "fingerprint": "12345", "triggerId": "456", "hostName": "lab-host", "severity": 4, "status": native, "lastReceived": "2026.12.23 12:00:00", "tags": "[]"}
+                  dto = ZabbixProvider._format_alert(fixture)
+                  assert dto.status == expected
+                  assert dto.severity == "high"
+                  envelope, raw = normalize_with_evidence(dto.dict(), tenant="lab", instance="zabbix", ci="disk1", domain="storage", delivery_id="zabbix-"+native, at="2026-12-23T12:00:00Z")
+                  assert verify_evidence(envelope, raw)
+                  assert admit(path, envelope, tenant="lab", instance="zabbix", now=now) == "ACCEPT"
+                  assert admit(path, envelope, tenant="lab", instance="zabbix", now=now) == "DUPLICATE"
+                  assert read(path, tenant="lab", instance="zabbix", event="zabbix-"+native) == envelope
           PY
