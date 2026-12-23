@@ -455,6 +455,16 @@ jobs:
           name: demo-storage-play-receipt
           path: ${{ runner.temp }}/storage-play.json
           if-no-files-found: warn
+      - name: Preserve observed ONTAP local readback evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-storage-observed-local-archive
+          path: |
+            ${{ runner.temp }}/ontap-real-archive.json
+            ${{ runner.temp }}/observed-ontap-real/observed-*.json
+          if-no-files-found: warn
+          retention-days: 7
 
   storage-enterprise-core-evidence:
     if: github.ref_name != 'qa/demo-storage-play-receiver-20261221'
