@@ -33,7 +33,7 @@ jobs:
           fixture = {"alerts": [{"status": "firing", "labels": {"alertname": "DiskPressure", "severity": "error"}, "annotations": {"summary": "Synthetic"}, "fingerprint": "abc123"}]}
           alerts = PrometheusProvider._format_alert(fixture)
           assert len(alerts) == 1
-          assert alerts[0].severity.value == "high"
-          assert alerts[0].status.value == "firing"
+          assert alerts[0].severity == "high"
+          assert alerts[0].status == "firing"
           assert alerts[0].fingerprint == "abc123"
           PY
