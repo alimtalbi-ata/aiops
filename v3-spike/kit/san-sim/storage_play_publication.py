@@ -94,3 +94,38 @@ def observed_evidence_manifest(receipt, scenario_id):
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
+
+
+def prepare_observed_evidence_handoff(receipt, scenario_id):
+    """Prepare exact observed drafts for an authorized future Evidence transport.
+
+    No endpoint, credentials, I/O, automatic retry or Enterprise write. Consumers
+    must negotiate and validate the actual Evidence API before sending anything.
+    """
+    manifest = observed_evidence_manifest(receipt, scenario_id)
+    drafts = []
+    for phase, identity in zip(receipt["phases"], manifest["observations"]):
+        request = phase["draft"]["evidence_request"]
+        # Deep copy JSON data to prevent caller mutations changing the receipt.
+        copied = json.loads(json.dumps(request, sort_keys=True))
+        if (copied.get("external_id") != identity["external_id"]
+                or copied.get("source") != identity["source"]
+                or copied["payload"]["input_sha256"] != identity["input_sha256"]):
+            raise ValueError("observed Evidence identity changed")
+        drafts.append(copied)
+    if len(drafts) != 3:
+        raise ValueError("unexpected observed Evidence draft count")
+    return {
+        "schema": "aiops.demo.storage-observed-evidence-handoff.v1",
+        "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
+        "scenario_id": scenario_id,
+        "sim_run_id": manifest["sim_run_id"],
+        "play_receipt_sha256": manifest["play_receipt_sha256"],
+        "observations_sha256": manifest["observations_sha256"],
+        "evidence_requests": drafts,
+        "transport_contract_qualified": False,
+        "enterprise_publication_performed": False,
+        "observed_drafts_persisted": False,
+        "gamma_readback_qualified": False,
+        "production_authorized": False,
+    }
