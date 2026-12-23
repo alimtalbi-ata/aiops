@@ -175,13 +175,24 @@ class KeepRealPublication(unittest.TestCase):
             proc=start()
             with httpx.Client(timeout=5,trust_env=False) as client:
                 self.assertEqual(client.get(url).status_code,401)
+                from portal.keep_lab_gateway import request_catalog
+                checked=request_catalog(tenant=tenant,token=token,operation="validate",configs=[config])
+                self.assertEqual(checked["items"][0]["instance"],"prom01")
+                self.assertEqual(request_catalog(tenant=tenant,token=token)["items"],[])
+                persisted=request_catalog(tenant=tenant,token=token,operation="replace",configs=[config])
                 saved=client.put(url,headers=headers,json=[config])
+                self.assertEqual(saved.json(),persisted)
                 self.assertEqual(saved.status_code,200)
                 self.assertNotIn("secret_ref",saved.text)
                 stop(proc)
                 proc=None
                 proc=start()
                 self.assertEqual(client.get(url,headers=headers).json(),saved.json())
+                self.assertEqual(request_catalog(tenant=tenant,token=token),persisted)
+                with self.assertRaises(ValueError):
+                    request_catalog(tenant="OTHER",token=token)
+                with self.assertRaises(RuntimeError):
+                    request_catalog(tenant=tenant,token="x"*48)
                 self.assertEqual(client.get(url,headers={"Authorization":"Bearer "+"x"*48}).status_code,401)
         finally:
             if proc is not None:
