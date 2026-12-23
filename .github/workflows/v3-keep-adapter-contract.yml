@@ -1,0 +1,25 @@
+name: V3 Keep adapter contract
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/contracts/**'
+      - '.github/workflows/v3-keep-adapter-contract.yml'
+  push:
+    branches:
+      - 'lab/keep-enterprise-integration-20261223'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install jsonschema==4.26.0
+      - run: python -m unittest -v test_keep_adapter test_keep_admission test_keep_provider_fixtures test_keep_prometheus_native test_keep_demo_bridge test_keep_owned_publication
+        working-directory: v3-spike/contracts
+      - run: python event_store.py -v
+        working-directory: v3-spike/contracts
