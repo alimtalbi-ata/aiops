@@ -368,3 +368,22 @@ class KeepRealPublication(unittest.TestCase):
                 self.assertEqual(script.status_code,200)
                 self.assertIn("/api/portal/lab/keep",script.text)
                 self.assertNotIn("x"*48,script.text)
+
+    def test_keep_server_secret_bindings(self):
+        from portal.keep_secret_bindings import build_bindings, resolve_drafts
+        tenant="KEEPBIND"
+        config=dict(tenant=tenant,provider="grafana",instance="graf01",
+                    secret_ref="secret://KEEPBIND/graf01",enabled=False)
+        bindings=build_bindings([config],tenant=tenant)
+        draft=dict(provider="grafana",instance="graf01")
+        self.assertEqual(resolve_drafts([draft],tenant=tenant,bindings=bindings),[config])
+        with self.assertRaises(TypeError):
+            bindings[("grafana","graf01")]="secret://KEEPBIND/other"
+        for bad in ([dict(draft,secret_ref="secret://KEEPBIND/other")],
+                    [dict(draft,enabled=True)],[draft,draft], [draft]*101):
+            with self.assertRaises((ValueError,PermissionError)):
+                resolve_drafts(bad,tenant=tenant,bindings=bindings)
+        with self.assertRaises(PermissionError):
+            resolve_drafts([dict(draft,instance="unknown")],tenant=tenant,bindings=bindings)
+        with self.assertRaises((ValueError,PermissionError)):
+            resolve_drafts([draft],tenant="OTHER",bindings=bindings)
