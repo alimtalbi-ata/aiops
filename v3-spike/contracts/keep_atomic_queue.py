@@ -44,3 +44,14 @@ def enqueue(path, deliveries, *, tenant, now):
         if db.execute("SELECT body FROM pending WHERE tenant=? AND batch=?",(tenant,batch)).fetchone()!=(body,):
             raise ValueError("pending identity conflict")
     return batch
+
+def admit_resolution(path, envelope, evidence, *, tenant, instance, now):
+    """Persist only the verified envelope; never enqueue an incident publication."""
+    from keep_demo_bridge import observe_resolution
+    observation = observe_resolution(envelope, evidence, tenant=tenant, instance=instance)
+    prepared = _prepare(envelope, tenant=tenant, instance=instance, now=now)
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw",uri=True,timeout=10)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        _require(db)
+        admission = _admit_prepared(db, prepared)
+    return dict(observation, admission=admission)
