@@ -44,11 +44,18 @@ try:
             page=browser.new_page(viewport={"width":1920,"height":1080})
             errors=[]
             page.on("pageerror",lambda e:errors.append(str(e)))
+            fail_read=[False]
+            put_count=[0]
             def route(r):
                 path=r.request.url.removeprefix(origin)
                 if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep"):
                     r.abort()
                     return
+                if path=="/api/portal/lab/keep" and r.request.method=="GET" and fail_read[0]:
+                    r.abort("failed")
+                    return
+                if r.request.method=="PUT":
+                    put_count[0]+=1
                 response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method=="PUT" else {},content=r.request.post_data if r.request.method=="PUT" else None)
                 if r.request.method=="PUT" and response.status_code!=200:
                     print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
@@ -65,15 +72,24 @@ try:
             page.locator("#keep-add").click()
             expect(page.locator("#keep-save")).to_be_disabled()
             page.locator("#keep-confirm").check()
-            page.locator("#keep-save").click()
+            page.locator("#keep-save").evaluate("(el)=>{el.click();el.click();document.getElementById('keep-refresh').click();}")
             expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert put_count[0]==1,put_count
             assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01","zbx01"}
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("zbx01")
+            fail_read[0]=True
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-status")).to_contain_text("Catalogue indisponible")
+            expect(page.locator("#keep-save")).to_be_disabled()
+            expect(page.locator("#keep-add")).to_be_disabled()
+            fail_read[0]=False
             page.locator("#keep-refresh").click()
             expect(page.locator("#keep-items")).to_contain_text("zbx01")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"errors":errors}))
             browser.close()
     
 finally:
