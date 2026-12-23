@@ -223,3 +223,19 @@ class LifecycleMigrationTests(unittest.TestCase):
             self.assertFalse(read()["incident_closure_authorized"])
             self.assertEqual(read(tenant="other")["state"],"UNKNOWN")
             self.assertEqual(read()["observations"],2)
+
+class NativeFingerprintTests(unittest.TestCase):
+    def test_provider_bound_identity(self):
+        from keep_replay import native_fingerprint, lifecycle_identity
+        for provider in ("prometheus","grafana"):
+            self.assertEqual(native_fingerprint(provider,{"fingerprint":"abc"}),"abc")
+            self.assertIsNone(native_fingerprint(provider,{}))
+            with self.assertRaises(ValueError):
+                native_fingerprint(provider,{"fingerprint":"bad value"})
+        self.assertIsNone(native_fingerprint("zabbix",{"fingerprint":"abc"}))
+        with self.assertRaises(ValueError):
+            native_fingerprint("grafana",{"alerts":[]})
+        with self.assertRaises(ValueError):
+            native_fingerprint("unknown",{})
+        scope=dict(tenant="lab",instance="prometheus",ci="disk1",provider_fingerprint="abc")
+        self.assertNotEqual(lifecycle_identity(**scope),lifecycle_identity(**dict(scope,tenant="other")))
