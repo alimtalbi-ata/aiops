@@ -38,6 +38,6 @@ def admit_daemon(docker, cold):
         info["ID"] == cold["receiver_daemon"]
         and info["DockerRootDir"] == str(ROOT / "docker-data")
         and any("name=rootless" in option.split(",") for option in info["SecurityOptions"])
-        and os.getenv("DOCKER_HOST") == "unix://" + str(ROOT / "docker.sock")
+        and os.getenv("DOCKER_HOST") == f"unix:///run/user/{os.getuid()}/docker.sock"
     ):
         raise ValueError("named recovery daemon admission denied")
