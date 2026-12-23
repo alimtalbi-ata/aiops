@@ -11,6 +11,9 @@ from keep_connector_repository import replace_catalog, read_catalog
 from portal.keep_connector_permission import Scope
 from shared.db import db
 import time
+import os
+import subprocess
+import httpx
 
 out=Path(sys.argv[1])
 out.mkdir(parents=True,exist_ok=True)
@@ -20,35 +23,56 @@ session=SimpleNamespace(identity=actor)
 replace_catalog([dict(tenant="KEEPUI",instance="graf01",provider="grafana",secret_ref="secret://KEEPUI/graf01",enabled=False)],tenant="KEEPUI")
 with db() as c:
     c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET revoked=false,expires_at=EXCLUDED.expires_at",("KEEPUI",actor.issuer,actor.audience,actor.subject,"keep:read",int(time.time())+300,False))
-with patch("portal.keep_browser_api.request_catalog",side_effect=lambda **kw:read_catalog(tenant=kw["tenant"])), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
-    client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48),base_url=origin)
-    with sync_playwright() as p:
-        browser=p.chromium.launch()
-        page=browser.new_page(viewport={"width":1920,"height":1080})
-        errors=[]
-        page.on("pageerror",lambda e:errors.append(str(e)))
-        def route(r):
-            path=r.request.url.removeprefix(origin)
-            if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep"):
-                r.abort()
-                return
-            response=client.get(path)
-            r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
-        page.route("**/*",route)
-        page.goto(origin+"/")
-        page.locator("#keep-refresh").click()
-        expect(page.locator("#keep-items")).to_contain_text("graf01")
-        page.locator("#keep-provider").select_option("zabbix")
-        page.locator("#keep-instance").fill("zbx01")
-        page.locator("#keep-preview").click()
-        expect(page.locator("#keep-draft")).to_contain_text("LOCAL_DRAFT")
-        expect(page.locator("#keep-draft")).to_contain_text("zbx01")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert not errors,errors
-        page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-        (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":True,"production_authorized":False,"errors":errors}))
-        browser.close()
+process=subprocess.Popen([sys.executable,"-m","portal.keep_lab_server"],env={**os.environ,"AIOPS_KEEP_LAB_TENANT":"KEEPUI","AIOPS_KEEP_LAB_TOKEN":"x"*48})
+try:
+    for attempt in range(100):
+        if process.poll() is not None:
+            raise RuntimeError("Keep service exited")
+        try:
+            if httpx.get("http://127.0.0.1:1819/api/v1/lab/connectors/keep",timeout=1,trust_env=False).status_code==401:
+                break
+        except httpx.RequestError:
+            pass
+        time.sleep(.1)
+    else:
+        raise RuntimeError("Keep service not ready")
+    with patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
+        client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48),base_url=origin)
+        with sync_playwright() as p:
+            browser=p.chromium.launch()
+            page=browser.new_page(viewport={"width":1920,"height":1080})
+            errors=[]
+            page.on("pageerror",lambda e:errors.append(str(e)))
+            def route(r):
+                path=r.request.url.removeprefix(origin)
+                if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep"):
+                    r.abort()
+                    return
+                response=client.get(path)
+                r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
+            page.route("**/*",route)
+            page.goto(origin+"/")
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("graf01")
+            page.locator("#keep-provider").select_option("zabbix")
+            page.locator("#keep-instance").fill("zbx01")
+            page.locator("#keep-preview").click()
+            expect(page.locator("#keep-draft")).to_contain_text("LOCAL_DRAFT")
+            expect(page.locator("#keep-draft")).to_contain_text("zbx01")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert not errors,errors
+            page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"errors":errors}))
+            browser.close()
+    
+finally:
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
-replace_catalog([],tenant="KEEPUI")
-with db() as c:
-    c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",("KEEPUI",))
+    replace_catalog([],tenant="KEEPUI")
+    with db() as c:
+        c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",("KEEPUI",))
