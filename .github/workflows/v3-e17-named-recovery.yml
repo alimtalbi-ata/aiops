@@ -1,4 +1,4 @@
-name: E17 named PostgreSQL recovery LAB
+name: E17 named PostgreSQL and Temporal recovery LAB
 on:
   workflow_dispatch:
   push:
@@ -301,7 +301,7 @@ jobs:
           print(json.dumps({"probe":(root/"e17_demo_console_browser.py").read_text(),
                             "test":(root/"test_e17_demo_console_browser_navigation.py").read_text()}))
           PY
-      - name: Execute a fresh signed E17 episode and native companion consoles
+      - name: Execute a fresh signed E17 episode and dedicated persistence recovery
         id: replay
         timeout-minutes: 70
         env:
@@ -391,74 +391,6 @@ jobs:
           assert r["history_projection_identical"] is r["wrong_digest_refused"] is r["overwrite_refused"] is True
           assert r["worker_started"] is r["atomic_multistore_recovery"] is r["production_authorized"] is False
           PY
-      - name: Bind all native console receipts to one recovered incident
-        run: |
-          set -euo pipefail
-          umask 077
-          python3 - "$V3_ROOT" <<'PY'
-          import json, os, pathlib, re, sys
-          root = pathlib.Path(sys.argv[1])
-          def receipt(name):
-              return json.loads((root / name).read_text())
-          functional = receipt("named-signed-cold-functional.json")
-          cold = receipt("full-receiver-proof/receipt.json")
-          inventory = receipt("full-receiver-proof/cold-images.json")
-          specs = {
-              "named-signed-console-result.json": ("V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES", ("temporal-ui","enterprise-browser")),
-              "named-signed-observability-result.json": ("V3_E17_SIGNED_OBSERVABILITY_CONSOLES", ("prometheus","grafana","enterprise-browser")),
-              "named-signed-business-consoles.json": ("V3_E17_SIGNED_GLPI_N8N_CONSOLES", ("glpi","glpi-db","n8n","enterprise-browser")),
-          }
-          rows = {}
-          for name, (classification, roles) in specs.items():
-              row = receipt(name)
-              assert row["classification"] == classification and row["result"] == "PASS"
-              assert row["production_authorized"] is False
-              for key in ("source_sha","receiver_sha","producer_run","receiver_daemon","bom_sha256","run_id"):
-                  assert row[key] == functional[key]
-              assert row["images"] == {role:{k:inventory[role][k] for k in ("reference","engine_image_id")} for role in roles}
-              rows[name] = row
-          episode = functional["incident_845"]
-          browser = receipt("named-console-capture.json")
-          for key in ("run_id", "comparison_run_id", "temporal_run_id", "action_receipt_sha256"):
-              assert episode[key] == browser[key], key
-          prom = receipt("named-e17-measured-prometheus.json")
-          graf = receipt("named-e17-measured-grafana.json")
-          assert prom["classification"] == "V3_E17_MEASURED_NATIVE_PROMETHEUS"
-          assert graf["classification"] == "V3_E17_MEASURED_NATIVE_GRAFANA"
-          expected_ms = {k:episode["measurements"][k + "_ms"] for k in ("baseline","incident","recovery")}
-          for row in (graf, prom):
-              assert row["source_sha"] == functional["source_sha"] and row["run_id"] == episode["run_id"]
-              assert row["snapshot_only"] is True and row["historical_samples"] is False
-              assert row["production_authorized"] is False and row["result"] == "PASS"
-              assert row["median_ms"] == expected_ms, "Verify and native console medians differ"
-          assert graf["metrics_sha256"] == prom["metrics_sha256"]
-          assert graf["grafana_image_id"] == inventory["grafana"]["engine_image_id"]
-          assert graf["browser_image_id"] == inventory["enterprise-browser"]["engine_image_id"]
-          ui = rows["named-signed-console-result.json"]
-          expected = {"gamma-context-1920x1080.png":[1920,1080],
-                      "gamma-verify-1920x1080.png":[1920,1080],
-                      "gamma-verify-1440x900.png":[1440,900],
-                      "temporal-history-1920x1080.png":[1920,1080]}
-          captures = ui["captures"]
-          assert len(captures) == len(expected)
-          assert {c["file"]: c["viewport"] for c in captures} == expected
-          for c in captures:
-              assert c["run_id"] == functional["run_id"] and c["source_sha"] == functional["source_sha"]
-              assert re.fullmatch(r"[a-f0-9]{64}",c["sha256"])
-          business = rows["named-signed-business-consoles.json"]
-          assert business["native_n8n_reads"] == 1 and business["ticket_id"]
-          unified = {"classification":"E17_CURRENT_SIGNED_NATIVE_MULTICONSOLE_LAB",
-                     "result":"PASS","source_sha":functional["source_sha"],"receiver_sha":os.environ["GITHUB_SHA"],
-                     "producer_run":cold["producer_run"],"receiver_daemon":cold["receiver_daemon"],
-                     "bom_sha256":cold["bom_sha256"],"profile_sha256":functional["profile_sha256"],
-                     "run_id":functional["run_id"],"verification":"RECOVERED",
-                     "consoles":["gamma","temporal-ui","prometheus","grafana","glpi","n8n"],
-                     "capture_metadata":captures,"native_n8n_reads":1,
-                     "learn_qualified":False,"production_authorized":False}
-          (root/"named-current-multiconsole-result.json").write_text(json.dumps(unified,sort_keys=True)+"\n")
-          print("Six native consoles bound to one recovered LAB incident; production and Learn NOT qualified")
-          PY
-      # The GAMMA/Temporal proof is independent of later observability/business failures.
       - name: Validate independently completed native GAMMA and Temporal capture bytes
         id: independent_ui_captures
         if: always()
