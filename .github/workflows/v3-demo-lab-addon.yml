@@ -423,7 +423,10 @@ jobs:
           sys.path.insert(0,".")
           from storage_play_publication import prepare_observed_evidence_handoff
           expected=prepare_observed_evidence_handoff(play,"storage.block.ontap.path-loss")
-          observed=json.loads((root/"observed-ontap-real"/archive["file"]).read_text())
+          archived_bytes=(root/"observed-ontap-real"/archive["file"]).read_bytes()
+          import hashlib
+          assert hashlib.sha256(archived_bytes).hexdigest()==archive["archive_sha256"]
+          observed=json.loads(archived_bytes)
           assert observed==expected
           assert archive["play_receipt_sha256"]==expected["play_receipt_sha256"]
           assert archive["matched_count"]==3 and archive["local_readback_verified"] is True
