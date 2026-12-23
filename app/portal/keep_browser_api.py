@@ -16,6 +16,8 @@ def build_router(*, tenant, token):
             raise HTTPException(403,"permission denied",headers={"Cache-Control":"no-store"})
     def origin(request):
         try:
+            if len(request.headers.getlist("origin")) != 1:
+                raise ValueError("ambiguous origin")
             expected=_config().origin
             valid=hmac.compare_digest(request.headers.get("origin","").encode(),expected.encode())
         except Exception:
@@ -48,6 +50,8 @@ def build_router(*, tenant, token):
         except (ValueError,TypeError,PermissionError,RecursionError):
             raise HTTPException(400,"invalid catalogue") from None
         from starlette.concurrency import run_in_threadpool
-        authorize(request,"validate")
-        return await run_in_threadpool(call,"validate",configs)
+        def authorized_call():
+            authorize(request,"validate")
+            return call("validate",configs)
+        return await run_in_threadpool(authorized_call)
     return router
