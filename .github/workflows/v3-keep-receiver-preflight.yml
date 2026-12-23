@@ -41,7 +41,10 @@ jobs:
               else: raise AssertionError("invalid pins accepted")
           with tempfile.TemporaryDirectory() as tmp:
               root=Path(tmp)
-              for flags in (dict(keep=True,named_e17=True),dict(keep=True,qualified_gamma=True),dict(keep=True)):
+              for flags in (dict(keep=True,named_e17=True),dict(keep=True,qualified_gamma=True),dict(keep=True),
+                            dict(keep=True,expanded_keep_identity=("a"*40,123),expanded_keep_branch=integration),
+                            dict(expanded_keep_identity=(historical,51385399652),expanded_keep_branch=integration),
+                            dict(expanded_keep_identity=("a"*40,123),expanded_keep_branch=integration)):
                   try: stage({}, {}, {}, root, root, **flags)
                   except ValueError: pass
                   else: raise AssertionError("invalid profile or pins accepted")
