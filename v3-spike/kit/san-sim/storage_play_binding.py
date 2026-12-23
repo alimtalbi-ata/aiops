@@ -6,6 +6,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 import re
 
 
@@ -16,6 +17,13 @@ def _unique_pairs(pairs):
             raise ValueError("duplicate source packet JSON key")
         result[key] = value
     return result
+
+
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("nonfinite source packet JSON number")
+    return number
 
 
 def bind_play_receipt(receipt, scenario_id):
@@ -90,7 +98,7 @@ def bind_play_receipt(receipt, scenario_id):
         try:
             raw = base64.b64decode(encoded, validate=True)
             packet = json.loads(raw, object_pairs_hook=_unique_pairs,
-                                parse_constant=lambda value: (_ for _ in ()).throw(
+                                parse_float=_finite_float, parse_constant=lambda value: (_ for _ in ()).throw(
                                     ValueError("nonfinite source packet JSON")))
         except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
             raise ValueError('invalid source packet') from None
