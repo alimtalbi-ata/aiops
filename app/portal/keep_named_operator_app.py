@@ -6,7 +6,7 @@ from portal import oidc_session
 from portal.keep_browser_api import build_router
 from keep_connector_config import validate_catalog
 
-def compose_operator_app(*, tenant, token, reference_inventory=None):
+def compose_operator_app(*, tenant, token, reference_inventory=None, lifecycle_store=None):
     validate_catalog([],tenant=tenant)
     if type(token) is not str or not 32<=len(token)<=256 or not token.isascii() or not token.isalnum():
         raise ValueError("invalid dedicated LAB credential")
@@ -18,7 +18,7 @@ def compose_operator_app(*, tenant, token, reference_inventory=None):
     app.include_router(oidc_session.router)
     from portal.keep_secret_bindings import build_bindings
     bindings=None if reference_inventory is None else build_bindings(reference_inventory,tenant=tenant)
-    app.include_router(build_router(tenant=tenant,token=token,bindings=bindings))
+    app.include_router(build_router(tenant=tenant,token=token,bindings=bindings,lifecycle_store=lifecycle_store))
     @app.middleware("http")
     async def boundary(request,call_next):
         if (request.url.scheme!="https" or request.headers.getlist("host")!=[host]
