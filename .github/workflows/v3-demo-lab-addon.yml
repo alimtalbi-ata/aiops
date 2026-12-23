@@ -38,6 +38,7 @@ jobs:
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
           mkdir -p "$out/tests"
           cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
+          cp test_storage_play_binding.py "$out/tests/"
           cp acme_san_catalog.py "$out/"
           cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py "$out/"
           python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
@@ -197,7 +198,9 @@ jobs:
           # three-phase ONTAP fixture (no simulator or Enterprise write needed).
           mkdir -m 700 "$RUNNER_TEMP/observed-ontap"
           python3 - <<'PY' > "$RUNNER_TEMP/ontap-play.json"
-          import json, test_storage_play_binding as fixtures
+          import json,sys
+          sys.path.insert(0,"tests")
+          import test_storage_play_binding as fixtures
           fixture=fixtures.BindingTests()
           fixture.setUp()
           print(json.dumps(fixture.receipt))
