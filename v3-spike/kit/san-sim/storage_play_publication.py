@@ -24,9 +24,17 @@ def publish_bound_model(receipt, scenario_id, tick, core_port, evidence_port,
     from storage_ingestion_adapter import publish_lab
     publication = publish_lab(scenario_id, tick, core_port, evidence_port,
                               token, publisher=publisher)
-    if (publication.get("scenario_id") != scenario_id
+    if (not isinstance(publication, dict)
+            or publication.get("schema") != "aiops.demo.storage-publication-receipt.v1"
+            or publication.get("scenario_id") != scenario_id
+            or type(publication.get("tick")) is not int or publication["tick"] != tick
             or publication.get("classification") != "SYNTHETIC_LAB_PUBLICATION"
-            or publication.get("production_authorized") is not False):
+            or publication.get("production_authorized") is not False
+            or publication.get("gamma_readback_qualified") is not False
+            or publication.get("verify_qualified") is not False
+            or publication.get("core_evidence_readback_reported") is not True
+            or type(publication.get("evidence_count")) is not int
+            or publication["evidence_count"] != 4):
         raise ValueError("unexpected synthetic publication classification")
     return {
         "schema": "aiops.demo.storage-play-publication-link.v1",
