@@ -69,3 +69,27 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(read(store,tenant="lab",instance=instance,event=envelope["event"]),envelope)
                 publish_admitted_keep_lab([fresh],**kwargs)
                 self.assertEqual(publisher.call_count,2)
+
+    def test_retry_after_publisher_failure(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        from event_store import initialize, read
+        from keep_owned_publication import publish_admitted_keep_lab
+        first=delivery()
+        envelope,_,instance=first
+        publisher=Mock(side_effect=[ConnectionError("synthetic outage"),{"production_authorized":False}])
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Path(tmp)/"events.sqlite"
+            initialize(store)
+            now=dt.datetime.fromisoformat(envelope["at"].replace("Z","+00:00"))
+            kwargs=dict(store=store,now=now,tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+            with patch.dict(sys.modules,{"portal.e17_owned_ingestion":types.SimpleNamespace(publish_owned=publisher)}):
+                with self.assertRaises(ConnectionError):
+                    publish_admitted_keep_lab([first],**kwargs)
+                self.assertEqual(read(store,tenant="lab",instance=instance,event=envelope["event"]),envelope)
+                self.assertEqual(publish_admitted_keep_lab([first],**kwargs),{"production_authorized":False})
+                self.assertEqual(publisher.call_count,2)
+                with self.assertRaisesRegex(ValueError,"outside synthetic freshness window"):
+                    publish_admitted_keep_lab([first],**dict(kwargs,now=now+dt.timedelta(seconds=301)))
+                self.assertEqual(publisher.call_count,2)
