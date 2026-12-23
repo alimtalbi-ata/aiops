@@ -784,6 +784,16 @@ main{padding-top:1rem}
 <h3>Incident NovaShop persisté — lecture seule</h3><label for="novashop-run-id">Identifiant Run</label> <input id="novashop-run-id" type="text" maxlength="20" placeholder="RUN-…" autocomplete="off"> <button id="novashop-run-load" type="button">Consulter les preuves</button>
 <p id="novashop-run-status" role="status">Aucun Run chargé / DENY</p><dl id="novashop-run-details" hidden></dl><p>Observation historique ; aucune fraîcheur pré-action ni causalité attestée. Aucune exécution.</p></section>
 
+<section id="storage-demo" aria-labelledby="storage-demo-title" tabindex="-1">
+<h2 id="storage-demo-title">Simulation stockage SAN / NAS — comparaison de mesures</h2>
+<p>PowerMax, PowerStore, FlashArray, ONTAP, ONTAP NAS, FlashBlade et PowerScale : importer de 1 à 3 fichiers JSON produits par le collecteur LAB avec <code>--prepare-evidence</code>. Comparaison des révisions du même Run de simulateur, sans connexion au matériel.</p>
+<label for="storage-demo-files">Reçus du collecteur LAB</label> <input id="storage-demo-files" type="file" accept=".json,application/json" multiple> <button type="button" id="storage-demo-clear">Effacer</button>
+<p id="storage-demo-status" role="status" aria-live="polite">Aucune observation chargée / DENY.</p>
+<div id="storage-demo-results" hidden>
+<dl id="storage-demo-identity" style="overflow-wrap:anywhere;display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:6px 16px"></dl><div style="overflow-x:auto"><table style="table-layout:fixed;width:100%;overflow-wrap:anywhere"><thead id="storage-demo-head"></thead><tbody id="storage-demo-rows"></tbody></table></div>
+<p>Intégrité SHA-256 des octets inclus, non signature d'origine. Les fichiers restent dans le navigateur. Mesures du modèle uniquement : aucun Run Core, aucune Evidence publiée, aucun Verify canonique ni autorisation d’action. L’état du symptôme est déduit des signaux du scénario uniquement, pas d’une remédiation. Un lien remonté ne prouve pas une réplication dans le RPO.</p>
+</div></section>
+
 <section id="learn-desk" aria-labelledby="ld-title">
 <div class="ld-line"><div><p class="ld-cap">NovaShop · Historique LAB</p><h2 id="ld-title">Mémoire des incidents</h2></div><span class="ld-guard">Lecture seule · Production DENY</span></div>
 <p class="ld-muted">Deux résolutions archivées. Les mesures décrivent le LAB au moment des essais.</p>
@@ -3457,6 +3467,117 @@ function discoveryScenarioIndex(d){
 
 })();
 
+/* STORAGE_DEMO_READER: standalone codec for the existing --prepare-evidence draft.
+ * Integrity of enclosed bytes is checked; this is not a signature or source attestation. */
+async function decodeStorageDemoDraft(text, subtle=globalThis.crypto?.subtle){
+ const require=ok=>{if(!ok)throw Error("invalid storage draft");};
+ const isInt=x=>Number.isSafeInteger(x)&&x>=0;
+ const bool=x=>typeof x==="boolean";
+ const hex=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ const flags=x=>x&&x.action_authorized===false&&x.physical_io_verified===false&&x.production_authorized===false;
+ const d=JSON.parse(text), e=d.evidence_request, p=e?.payload, v=e?.provenance;
+ require(subtle&&d.result==="STORAGE_EVIDENCE_DRAFT_ONLY"&&d.submitted===false&&d.core_written===false&&d.evidence_written===false&&flags(d));
+ require(e?.source==="aiops-storage-sim-lab/v1"&&p?.schema==="aiops-storage-evidence-draft/v1"&&v?.synthetic===true&&v.scope==="LAB"&&v.source_contract==="aiops-storage-mock/v1"&&v.run_id===undefined&&p.physical_io_verified===false&&p.production_authorized===false);
+ require(typeof p.sim_run_id==="string"&&/^RUN-[A-F0-9]{16}$/.test(p.sim_run_id)&&typeof p.simulator_instance==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.simulator_instance)&&isInt(p.revision)&&p.revision>0);
+ const nas=["ontap-nas","flashblade","powerscale"].includes(p.profile);
+ require(nas||["powermax","powerstore","flasharray","ontap"].includes(p.profile));
+ require(p.target===(nas?"lab-nas-share-01":"lab-array-01"));
+ for(const k of ["sim_run_id","simulator_instance","revision","profile","target","input_sha256"])require(p[k]===v[k]);
+ require(e.external_id===[p.sim_run_id,p.simulator_instance,String(p.revision)].join(":")&&hex(p.input_sha256));
+ require(typeof e.observed_at==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(e.observed_at)&&Number.isFinite(Date.parse(e.observed_at)));
+ require(typeof p.source_packet_base64==="string"&&p.source_packet_base64.length>0&&p.source_packet_base64.length<=87384&&/^[A-Za-z0-9+/]+={0,2}$/.test(p.source_packet_base64));
+ const raw=Uint8Array.from(atob(p.source_packet_base64),x=>x.charCodeAt(0));
+ require(raw.length<=65536);
+ const digest=Array.from(new Uint8Array(await subtle.digest("SHA-256",raw)),x=>x.toString(16).padStart(2,"0")).join("");
+ require(digest===p.input_sha256);
+ const b=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+ require(b.api_version==="aiops-storage-mock/v1"&&b.resource==="bundle"&&b.simulated===true&&b.vendor_api_compatible===false&&b.physical_io_verified===false&&b.production_authorized===false&&b.run_id===p.sim_run_id);
+ for(const k of ["simulator_instance","revision","profile","target","scenario"])require(b[k]===p[k]);
+ const blockMap={"capacity":"SAN_CAPACITY","path-loss":"SAN_MULTIPATH_DEGRADED","replication-link":"SAN_REPLICATION_LAG","replication-lag":"SAN_REPLICATION_LAG","snapshot-failure":null,"snapshot-copy-lag":null};
+ const nasMap={"nfs-unavailable":"NAS_PROTOCOL_UNAVAILABLE","smb-unavailable":"NAS_PROTOCOL_UNAVAILABLE","quota-exhaustion":"NAS_QUOTA_EXHAUSTION","snapshot-failure":"NAS_SNAPSHOT_FAILURE","replication-link":null,"replication-lag":null};
+ const map=nas?nasMap:blockMap;
+ require(Object.hasOwn(map,b.scenario));
+ const mapped=p.profile==="ontap"?(b.scenario==="snapshot-failure"?"NAS_SNAPSHOT_FAILURE":null):map[b.scenario];
+ require(b.scenario_type===mapped&&p.candidate_incident_type===mapped);
+ const {snapshots:s,replication:r}=b.data;
+ const states=["SYNCED","PAUSED","LAGGING","CATCHING_UP"];
+ require(["READY","FAILED"].includes(s.local_state)&&isInt(s.last_success_age_seconds));
+ let signals;
+ if(nas){
+  const {protocols:n,quota:q}=b.data;
+  require([n.nfs_available,n.smb_available,r.link_up,r.within_rpo].every(bool)&&[q.limit_bytes,q.used_bytes,q.free_bytes,r.lag_seconds,r.rpo_seconds].every(isInt));
+  require(q.limit_bytes>0&&r.rpo_seconds>0&&q.limit_bytes-q.used_bytes===q.free_bytes&&states.includes(r.state));
+  const within=r.link_up&&r.state==="SYNCED"&&r.lag_seconds<=r.rpo_seconds;
+  require(r.within_rpo===within);
+  signals={nfs_available:n.nfs_available,smb_available:n.smb_available,quota_limit_bytes:q.limit_bytes,quota_used_bytes:q.used_bytes,quota_free_bytes:q.free_bytes,snapshot_job_state:s.local_state,snapshot_last_success_age_seconds:s.last_success_age_seconds,replication_link_up:r.link_up,replication_state:r.state,replication_lag_seconds:r.lag_seconds,replication_rpo_seconds:r.rpo_seconds,replication_within_rpo:within};
+ }else{
+  const {capacity:c,paths:a,copies:x}=b.data;
+  require([c.usable_bytes,c.used_bytes,c.free_bytes,c.min_free_bytes,a.active_paths,r.volume_lag_seconds,r.volume_rpo_seconds,x.lag_seconds,x.rpo_seconds].every(isInt));
+  require([c.below_threshold,a.path_a_available,a.path_b_available,r.volume_link_up,r.target_within_rpo].every(bool)&&states.includes(r.volume_state)&&["SYNCED","BLOCKED","LAGGING","CATCHING_UP"].includes(x.remote_state));
+  const within=r.volume_link_up&&r.volume_state==="SYNCED"&&r.volume_lag_seconds<=r.volume_rpo_seconds&&x.remote_state==="SYNCED"&&x.lag_seconds<=x.rpo_seconds;
+  require(c.usable_bytes-c.used_bytes===c.free_bytes&&c.below_threshold===(c.free_bytes<c.min_free_bytes)&&a.active_paths===Number(a.path_a_available)+Number(a.path_b_available)&&r.target_within_rpo===within);
+  signals={pool_free_bytes:c.free_bytes,pool_min_free_bytes:c.min_free_bytes,active_paths:a.active_paths,replication_link_up:r.volume_link_up,replication_lag_seconds:r.volume_lag_seconds,replication_rpo_seconds:r.volume_rpo_seconds,snapshot_job_state:s.local_state,snapshot_last_success_age_seconds:s.last_success_age_seconds,snapshot_copy_state:x.remote_state,snapshot_copy_lag_seconds:x.lag_seconds,snapshot_copy_rpo_seconds:x.rpo_seconds,target_within_rpo:within};
+ }
+ require(p.signals&&Object.keys(p.signals).length===Object.keys(signals).length&&Object.entries(signals).every(([k,val])=>p.signals[k]===val));
+ return {profile:p.profile,run:p.sim_run_id,instance:p.simulator_instance,revision:p.revision,target:p.target,scenario:p.scenario,candidate:mapped,observedAt:e.observed_at,digest,signals};
+}
+function storageDemoSeries(rows){
+ if(!rows.length||rows.length>3)throw Error("select 1–3 observations");
+ const sorted=[...rows].sort((a,b)=>a.revision-b.revision);
+ const first=sorted[0];
+ for(let i=0;i<sorted.length;i++){
+  const r=sorted[i],prev=sorted[i-1];
+  if(["profile","run","instance","target","scenario","candidate"].some(k=>r[k]!==first[k])||(prev&&(r.revision<=prev.revision||Date.parse(r.observedAt)<Date.parse(prev.observedAt))))throw Error("foreign or unordered receipts");
+ }
+ return sorted;
+}
+// Read only the signals already reconstructed by the draft codec.
+// These labels describe the modeled symptom, never Core/Worker/Verify outcomes.
+function storageDemoSymptom(row){
+ const s=row.signals;
+ switch(row.scenario){
+  case "capacity": return s.pool_free_bytes<s.pool_min_free_bytes?"Capacité sous le seuil":"Capacité au-dessus ou au seuil";
+  case "path-loss": return s.active_paths<2?"Multipath dégradé":"Deux chemins disponibles";
+  case "nfs-unavailable": return s.nfs_available?"NFS disponible":"NFS indisponible";
+  case "smb-unavailable": return s.smb_available?"SMB disponible":"SMB indisponible";
+  case "quota-exhaustion": return s.quota_free_bytes===0?"Quota épuisé":"Quota disponible";
+  case "snapshot-failure": return s.snapshot_job_state==="FAILED"?"Snapshot local en échec":"Snapshot local prêt";
+  case "snapshot-copy-lag":
+   return s.snapshot_copy_state==="SYNCED"&&s.snapshot_copy_lag_seconds<=s.snapshot_copy_rpo_seconds?"Copie distante dans le RPO":"Copie distante hors RPO";
+  case "replication-link": case "replication-lag":{
+   const within=s.replication_within_rpo??s.target_within_rpo;
+   if(!s.replication_link_up)return "Lien de réplication indisponible";
+   return within?"Lien disponible · dans le RPO":"Lien disponible · hors RPO";
+  }
+  default: throw Error("unknown storage symptom");
+ }
+}
+/* END_STORAGE_DEMO_READER */
+(()=>{
+ const by=id=>document.getElementById(id);
+ const file=by("storage-demo-files"), status=by("storage-demo-status"), results=by("storage-demo-results");
+ let generation=0;
+ const reset=message=>{results.hidden=true;for(const id of ["storage-demo-identity","storage-demo-head","storage-demo-rows"])by(id).replaceChildren();status.textContent=message;};
+ const el=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
+ const labels={pool_free_bytes:"Capacité libre (octets)",pool_min_free_bytes:"Seuil libre (octets)",active_paths:"Chemins actifs",nfs_available:"NFS disponible",smb_available:"SMB disponible",quota_limit_bytes:"Quota total (octets)",quota_used_bytes:"Quota utilisé (octets)",quota_free_bytes:"Quota libre (octets)",replication_link_up:"Lien réplication disponible",replication_state:"État réplication",replication_lag_seconds:"Retard réplication (s)",replication_rpo_seconds:"RPO (s)",snapshot_job_state:"Snapshot local",snapshot_last_success_age_seconds:"Âge du dernier snapshot (s)",snapshot_copy_state:"Copie distante",snapshot_copy_lag_seconds:"Retard copie (s)",snapshot_copy_rpo_seconds:"RPO copie (s)",target_within_rpo:"Cible dans le RPO",replication_within_rpo:"Réplication dans le RPO"};
+ const display=x=>typeof x==="boolean"?(x?"Oui":"Non"):typeof x==="number"?x.toLocaleString("fr-FR"):String(x);
+ file.addEventListener("change",async()=>{
+  const ticket=++generation;reset("Contrôle des reçus…");
+  try{
+   const files=[...file.files];if(!files.length||files.length>3||files.some(f=>!f.size||f.size>262144))throw Error("file size");
+   const rows=storageDemoSeries(await Promise.all(files.map(async f=>decodeStorageDemoDraft(await f.text()))));
+   if(ticket!==generation)return;
+   const first=rows[0];
+   for(const [k,v] of [["Profil",first.profile],["Run simulateur",first.run],["Instance",first.instance],["Cible",first.target],["Scénario",first.scenario],["Famille candidate",first.candidate??"Non mappée"]])by("storage-demo-identity").append(el("dt",k),el("dd",v));
+   const header=el("tr","");header.append(el("th","Observation"),...rows.map(r=>el("th","Révision "+r.revision)));by("storage-demo-head").append(header);
+   for(const [label,vals] of [["État du symptôme simulé",rows.map(storageDemoSymptom)],["Date UTC déclarée",rows.map(r=>r.observedAt)],["SHA-256 (paquet inclus)",rows.map(r=>r.digest)],...Object.keys(first.signals).map(k=>[labels[k]??k,rows.map(r=>display(r.signals[k]))])]){
+    const tr=el("tr","");tr.append(el("th",label),...vals.map(v=>el("td",v)));by("storage-demo-rows").append(tr);
+   }
+   results.hidden=false;status.textContent=rows.length+" observation(s) simulée(s), intégrité interne vérifiée / DENY.";
+  }catch(_err){if(ticket===generation)reset("UNKNOWN / DENY — fichier invalide, altéré, révision dupliquée ou Run/instance étrangers.");}
+ });
+ by("storage-demo-clear").addEventListener("click",()=>{++generation;file.value="";reset("Aucune observation chargée / DENY.");});
+})();
 </script>
 
 
