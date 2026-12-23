@@ -426,3 +426,32 @@ class KeepRealPublication(unittest.TestCase):
             self.assertEqual(client.post(url,content=b"x"*65537,headers=headers).status_code,413)
             with sqlite3.connect(store) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],1)
+
+    def test_ingress_with_actual_keep_fixtures(self):
+        import json, tempfile, sqlite3
+        from pathlib import Path
+        from datetime import datetime, timezone
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from keep_atomic_queue import initialize
+        from portal.keep_ingress_lab import build_router
+        fixtures=json.loads((Path(os.environ["RUNNER_TEMP"])/"keep-dtos.json").read_text())
+        self.assertEqual(set(fixtures),{"prometheus","grafana","zabbix"})
+        with tempfile.TemporaryDirectory() as directory:
+            store=Path(directory)/"queue.db"
+            initialize(store)
+            now=datetime(2026,12,23,12,0,tzinfo=timezone.utc)
+            for provider,fixture in fixtures.items():
+                with self.subTest(provider=provider):
+                    app=FastAPI()
+                    def formatter(native):
+                        self.assertEqual(native,fixture["native"])
+                        return fixture["first"]
+                    app.include_router(build_router(tenant="KEEPFIXTURE",instance=provider,domain="system",ci="node01",token="f"*48,store=store,clock=lambda:now,formatter=formatter))
+                    client=TestClient(app)
+                    body=dict(delivery_id="delivery01",at="2026-12-23T12:00:00Z",native=fixture["native"])
+                    response=client.post("/api/v1/lab/keep-ingress",json=body,headers={"Authorization":"Bearer "+"f"*48})
+                    self.assertEqual(response.status_code,202,response.text)
+                    self.assertFalse(response.json()["production_authorized"])
+            with sqlite3.connect(store) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],3)
