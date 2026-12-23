@@ -63,6 +63,12 @@ class BindingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'unexpected phase sequence'):
                     bind_play_receipt(doc, doc['scenario_id'])
 
+    def test_rejects_boolean_revision_spoofing(self):
+        doc = copy.deepcopy(self.receipt)
+        doc['phases'][0]['revision'] = True
+        with self.assertRaisesRegex(ValueError, 'unexpected revision sequence'):
+            bind_play_receipt(doc, doc['scenario_id'])
+
     def test_rejects_mismatches_and_incomplete_play(self):
         for field, value in [('complete', False), ('final_phase', 'DEGRADED'),
                              ('sim_run_id', 'RUN-FOREIGN'), ('enterprise_ingested', True),
