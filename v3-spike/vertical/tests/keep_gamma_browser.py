@@ -31,9 +31,16 @@ def main(run, out):
             expect(page.locator("#overview-identity")).to_contain_text(run)
             expect(page.locator("#overview-evidence-count")).to_have_text("3")
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
+            providers=page.locator("#keep-provider-catalog")
+            expect(providers).to_have_count(1)
+            expect(providers.locator("tbody tr")).to_have_count(3)
+            for name in ("Prometheus / Alertmanager","Grafana","Zabbix"):
+                row=providers.locator("tbody tr").filter(has_text=name)
+                expect(row).to_contain_text("Non configuré")
+            expect(providers.locator("input,button,form")).to_have_count(0)
             assert not errors, errors
             page.screenshot(path=str(out / "keep-gamma-desktop.png"))
-            (out / "browser.json").write_text(json.dumps({"run_id":run,"evidence_count":3,"viewport":[1920,1080],"production_authorized":False,"result":"PASS"}))
+            (out / "browser.json").write_text(json.dumps({"run_id":run,"evidence_count":3,"keep_provider_catalog_count":3,"viewport":[1920,1080],"production_authorized":False,"result":"PASS"}))
         finally:
             browser.close()
 
