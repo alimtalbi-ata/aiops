@@ -38,3 +38,7 @@ Receiver preflight at 96439f972656de90c986369901b80197aba8931c: run 51364291167 
 - Cold receiver 51366141880: original ZIP download and byte admission PASS, rootless daemon PASS, restore running.
 - Technical startup receiver 51366802598: pending under shared receiver concurrency; no business replay or production authorization.
 - Keep remains signed support code, not an installed webhook service. Installed Keep replay and GAMMA browser proof remain open.
+
+## Cold readback completion
+- Run 51366141880 completed SUCCESS: exact signed producer, original ZIP bytes, independent rootless daemon, all 24 OCI images restored. No source rebuild. Technical startup and installed Keep replay are separate gates.
+- Source-only atomic admission rollback: contract CI 51367557189 SUCCESS at bac71f71bb9ce2b347f279bbf326fc8203af7411; not part of the signed candidate.
