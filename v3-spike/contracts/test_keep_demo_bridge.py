@@ -194,3 +194,32 @@ class LifecycleMigrationTests(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],1)
                 self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='lifecycle_evidence'").fetchone())
             migrate_lifecycle(path)
+
+    def test_reconstruct_after_reopen(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        from keep_atomic_queue import initialize, migrate_lifecycle, enqueue, admit_resolution, reconstruct_lifecycle
+        from keep_replay import normalize_native_delivery, lifecycle_identity
+        scope=dict(tenant="lab",instance="prometheus",ci="disk1")
+        key=lifecycle_identity(**scope,provider_fingerprint="native123")
+        now=dt.datetime(2026,12,23,12,2,tzinfo=dt.timezone.utc)
+        def make(event,status,at):
+            return normalize_native_delivery({"fingerprint":"native123","status":status},
+                {"name":"DiskPressure","status":status,"severity":"critical"},
+                **scope,domain="storage",delivery_id=event,at=at,provider_fingerprint="native123")
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"queue.db"
+            initialize(path)
+            migrate_lifecycle(path)
+            a,raw=make("a","firing","2026-12-23T12:00:00Z")
+            enqueue(path,[(a,raw,"prometheus")],tenant="lab",now=now)
+            def read(**patch):
+                return reconstruct_lifecycle(path,**dict(scope,**patch),lifecycle_id=key)
+            self.assertEqual(read()["state"],"SOURCE_FIRING")
+            b,raw=make("b","resolved","2026-12-23T12:01:00Z")
+            admit_resolution(path,b,raw,tenant="lab",instance="prometheus",now=now)
+            self.assertEqual(read()["state"],"SOURCE_RESOLVED")
+            self.assertFalse(read()["incident_closure_authorized"])
+            self.assertEqual(read(tenant="other")["state"],"UNKNOWN")
+            self.assertEqual(read()["observations"],2)
