@@ -379,6 +379,14 @@ def main(args):
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
+            if os.environ.get("GITHUB_REF_NAME") == "lab/temporal-restore-converged-20261223":
+                require(intake_mode == retained == "0", "separate incident required")
+                from installed_latency_845 import exercise
+                from d_845_restart import qualify
+                from d_845_restore import prove_restore
+                exercise(gamma, counts, out, SOURCE, producer_run)
+                qualify(run, docker, ids, endpoint, counts, get, out)
+                prove_restore(run, ids, images, out)
     finally:
         run("stop",timeout=120)
 
