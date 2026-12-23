@@ -14,6 +14,12 @@ import time
 import os
 import subprocess
 import httpx
+import tempfile
+from keep_atomic_queue import initialize,migrate_lifecycle
+journal=tempfile.TemporaryDirectory()
+store=Path(journal.name)/"queue.db"
+initialize(store)
+migrate_lifecycle(store)
 
 out=Path(sys.argv[1])
 out.mkdir(parents=True,exist_ok=True)
@@ -38,7 +44,7 @@ try:
     else:
         raise RuntimeError("Keep service not ready")
     with patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
-        client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
+        client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,lifecycle_store=store,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
         with sync_playwright() as p:
             browser=p.chromium.launch()
             page=browser.new_page(viewport={"width":1920,"height":1080})
@@ -48,7 +54,7 @@ try:
             put_count=[0]
             def route(r):
                 path=r.request.url.removeprefix(origin)
-                if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep","/api/portal/lab/keep/diagnose"):
+                if not path.startswith("/api/portal/lab/keep/lifecycle/") and path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep","/api/portal/lab/keep/diagnose"):
                     r.abort()
                     return
                 if path=="/api/portal/lab/keep" and r.request.method=="GET" and fail_read[0]:
@@ -155,13 +161,29 @@ try:
             page.locator("#keep-save").click()
             expect(page.locator("#keep-status")).to_contain_text("Enregistré")
             assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            page.locator("#keep-life-read").click()
+            expect(page.locator("#keep-life-output")).to_contain_text("Identifiants invalides")
+            page.locator("#keep-life-instance").fill("graf01")
+            page.locator("#keep-life-ci").fill("node01")
+            page.locator("#keep-life-id").fill("a"*64)
+            page.locator("#keep-life-read").click()
+            expect(page.locator("#keep-life-output")).to_contain_text("UNKNOWN")
+            with db() as c:
+                c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=true WHERE tenant_id=%s AND permission=%s",("KEEPUI","keep:read"))
+            page.locator("#keep-life-read").click()
+            expect(page.locator("#keep-life-output")).to_contain_text("accès refusé")
+            with db() as c:
+                c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=false,expires_at=%s WHERE tenant_id=%s AND permission=%s",(int(time.time())+300,"KEEPUI","keep:read"))
+            page.locator("#keep-life-read").click()
+            expect(page.locator("#keep-life-output")).to_contain_text("UNKNOWN")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"lifecycle_read_revocation_recovery":True,"errors":errors}))
             browser.close()
     
 finally:
+    journal.cleanup()
     process.terminate()
     try:
         process.wait(timeout=10)
