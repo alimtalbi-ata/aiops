@@ -5,7 +5,7 @@ import time
 from urllib.error import HTTPError
 from xml.etree import ElementTree as ET
 
-from installed_latency_845 import SOURCE, check, refs
+from installed_latency_845 import CONVERGED_BRANCH, identity_allowed, check, refs
 
 ROLES = ("postgres", "evidence", "core", "gamma")
 PATH = "/api/v1/incident-context/dynamic?run_id="
@@ -34,9 +34,9 @@ def match(doc, report):
 
 def qualify(run, docker, ids, endpoint, counts, get, out):
     report = json.loads((out / "latency-845/report.json").read_text())
-    check(os.environ.get("GITHUB_REF_NAME") in ("qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220")
+    check(os.environ.get("GITHUB_REF_NAME") in ("qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220", CONVERGED_BRANCH)
           and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.getuid() != 0
-          and report["source_sha"] == SOURCE and report["producer_run"] == 50549280079
+          and identity_allowed(report["source_sha"], report["producer_run"], os.environ["GITHUB_REF_NAME"])
           and report["receiver_sha"] == os.environ["GITHUB_SHA"] and report["synthetic"] is True
           and report["production_authorized"] is False and report["result"] == "PASS", "receiver scope")
     rid = report["run_id"]
