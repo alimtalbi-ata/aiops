@@ -1,0 +1,19 @@
+name: Named E17 recovery contract LAB
+on:
+  push:
+    branches: [lab/e17-named-recovery-20261223]
+    paths:
+      - '.github/workflows/v3-named-recovery-contract.yml'
+      - 'v3-spike/kit/release-lab/*recovery_gate.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify exact checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Test fail-closed admission
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_recovery_gate.py -v
