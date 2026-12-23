@@ -29,21 +29,30 @@ def archive_play(receipt, scenario_id, directory):
     body = _bytes(handoff)
     if len(body) > 3 * 131072:
         raise ValueError("observed handoff exceeds archive bound")
-    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    # Keep incomplete writes for explicit reconciliation; never silently retry.
+    # Pin a private directory descriptor and reject symlink traversal.
+    directory_fd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+                           | getattr(os, "O_NOFOLLOW", 0))
     try:
+        if os.fstat(directory_fd).st_mode & 0o077:
+            raise ValueError("archive directory must not be group/world accessible")
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=directory_fd)
         with os.fdopen(fd, "wb") as stream:
             stream.write(body)
             stream.flush()
             os.fsync(stream.fileno())
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    # Read actual bytes back; do not rely on in-memory handoff echo.
-    persisted = target.read_bytes()
-    if persisted != body:
-        raise ValueError("archive readback mismatch")
-    result = verify_observed_readback_against_play(
-        receipt, scenario_id, json.loads(persisted)["evidence_requests"])
+        os.fsync(directory_fd)
+        read_fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                          dir_fd=directory_fd)
+        with os.fdopen(read_fd, "rb") as stream:
+            persisted = stream.read(len(body) + 1)
+        if persisted != body:
+            raise ValueError("archive readback mismatch")
+        result = verify_observed_readback_against_play(
+            receipt, scenario_id, json.loads(persisted)["evidence_requests"])
+    finally:
+        os.close(directory_fd)
     return {
         "schema": "aiops.demo.storage-observed-local-archive.v1",
         "classification": "SYNTHETIC_LAB_LOCAL_ARCHIVE_ONLY",
