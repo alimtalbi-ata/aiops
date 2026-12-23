@@ -9,6 +9,15 @@ import json
 import re
 
 
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate source packet JSON key")
+        result[key] = value
+    return result
+
+
 def bind_play_receipt(receipt, scenario_id):
     if not isinstance(receipt, dict) or receipt.get('schema') != 'aiops.demo.storage-play-receipt.v1':
         raise ValueError('unsupported Storage play receipt')
@@ -80,7 +89,9 @@ def bind_play_receipt(receipt, scenario_id):
             raise ValueError('missing or oversized source packet')
         try:
             raw = base64.b64decode(encoded, validate=True)
-            packet = json.loads(raw)
+            packet = json.loads(raw, object_pairs_hook=_unique_pairs,
+                                parse_constant=lambda value: (_ for _ in ()).throw(
+                                    ValueError("nonfinite source packet JSON")))
         except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
             raise ValueError('invalid source packet') from None
         if not isinstance(packet, dict) or not 0 < len(raw) <= 65536:
