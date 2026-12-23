@@ -22,6 +22,8 @@ on:
       - v3-spike/po-dependency-ai-review-20261202
       - v3-spike/po-e31-gamma-readback-20261202
       - v3-spike/po-e32-gamma-desktop-20261202
+    paths-ignore:
+      - 'v3-spike/qa/LEARN-CONTRACT-QUALIFICATION.md'
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
