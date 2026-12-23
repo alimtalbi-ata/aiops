@@ -124,3 +124,45 @@ def read_lifecycle_evidence(path, *, tenant, instance, event):
         if not verify_evidence(envelope,row[1]):
             raise ValueError("stored evidence integrity failure")
         return envelope,row[1]
+
+def reconstruct_lifecycle(path, *, tenant, instance, ci, lifecycle_id):
+    """Bounded, read-only LAB reconstruction; never infer incident closure."""
+    import re
+    from keep_adapter import _ID, verify_evidence
+    from event_store import VALIDATOR
+    from keep_demo_bridge import lifecycle_snapshot
+    if any(not isinstance(v,str) or not _ID.fullmatch(v) for v in (tenant,instance,ci)):
+        raise ValueError("invalid lifecycle scope")
+    if not isinstance(lifecycle_id,str) or not re.fullmatch(r"[0-9a-f]{64}",lifecycle_id):
+        raise ValueError("invalid lifecycle identity")
+    unknown = dict(state="UNKNOWN", observations=0, incident_state="UNKNOWN",
+                   production_authorized=False, incident_closure_authorized=False)
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True,timeout=10)) as db:
+        db.execute("BEGIN")
+        _require(db)
+        if db.execute("PRAGMA user_version").fetchone()[0]!=2:
+            return unknown
+        rows=db.execute("""SELECT e.body,l.evidence FROM events e
+            LEFT JOIN lifecycle_evidence l USING(tenant,instance,event)
+            WHERE e.tenant=? AND e.instance=? ORDER BY e.event LIMIT 1001""",
+            (tenant,instance)).fetchall()
+        if len(rows)>1000:
+            raise ValueError("lifecycle scan limit exceeded")
+        deliveries=[]
+        for body,raw in rows:
+            env=json.loads(body)
+            VALIDATOR.validate(env)
+            if (env["tenant"],env["instance"])!=(tenant,instance):
+                raise ValueError("stored lifecycle scope mismatch")
+            if env["ci"]!=ci:
+                continue
+            if raw is None:
+                return unknown
+            if not verify_evidence(env,raw):
+                raise ValueError("stored evidence integrity failure")
+            payload=json.loads(raw)
+            if payload.get("lifecycle_id")==lifecycle_id:
+                deliveries.append((env,raw))
+        if not deliveries:
+            return unknown
+        return lifecycle_snapshot(deliveries,tenant=tenant,instance=instance,ci=ci,lifecycle_id=lifecycle_id)
