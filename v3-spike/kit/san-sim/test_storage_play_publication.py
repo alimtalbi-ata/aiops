@@ -5,10 +5,31 @@ from unittest.mock import patch, Mock
 
 from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
                                       prepare_observed_evidence_handoff,
-                                      verify_observed_evidence_readback)
+                                      verify_observed_evidence_readback,
+                                      check_legacy_evidence_transport_bounds)
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_legacy_evidence_size_gate_never_truncates_source_packet(self):
+        requests = [{"external_id": f"obs-{i}", "payload": {
+            "source_packet_base64": "A" * 87384}} for i in range(3)]
+        handoff = {
+            "schema": "aiops.demo.storage-observed-evidence-handoff.v1",
+            "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
+            "enterprise_publication_performed": False,
+            "production_authorized": False,
+            "evidence_requests": requests,
+        }
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            check_legacy_evidence_transport_bounds(handoff)
+        self.assertEqual(len(requests[0]["payload"]["source_packet_base64"]), 87384)
+        small = {**handoff, "evidence_requests": [
+            {"external_id": f"obs-{i}", "payload": {
+                "source_packet_base64": "QUJD"}} for i in range(3)]}
+        result = check_legacy_evidence_transport_bounds(small)
+        self.assertTrue(result["size_preflight_passed"])
+        self.assertFalse(result["endpoint_contract_qualified"])
+
     def test_observed_readback_rejects_missing_duplicate_and_forged_payload(self):
         requests = [
             {"external_id": f"obs-{i}", "source": "aiops-storage-sim-lab/v1",
