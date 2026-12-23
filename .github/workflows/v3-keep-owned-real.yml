@@ -16,7 +16,7 @@ permissions:
 jobs:
   native-permission:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     env:
       PYTHONPATH: app:v3-spike/vertical:v3-spike/contracts:tests
       DATABASE_URL: postgresql:///aiops_e17_grants
@@ -27,6 +27,34 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - uses: actions/checkout@v4
+        with:
+          repository: alimtalbi-ata/keep
+          ref: 3e975917cfee5a47e86a16aa8bde4c2a01c21c22
+          path: upstream-keep
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install poetry==1.8.5
+      - run: poetry install --only main --no-interaction
+        working-directory: upstream-keep
+      - name: Produce actual Keep DTO fixtures in isolated environment
+        working-directory: upstream-keep
+        run: |
+          poetry run python - <<'PY'
+          import json, os
+          from keep.providers.prometheus_provider.prometheus_provider import PrometheusProvider
+          from keep.providers.grafana_provider.grafana_provider import GrafanaProvider
+          from keep.providers.zabbix_provider.zabbix_provider import ZabbixProvider
+          alerts = {
+              "prometheus": PrometheusProvider._format_alert({"alerts":[{"status":"firing","labels":{"alertname":"DiskPressure","severity":"critical"},"fingerprint":"abc123"}]})[0],
+              "grafana": GrafanaProvider._format_alert({"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]})[0],
+              "zabbix": ZabbixProvider._format_alert({"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}),
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"keep-dtos.json"),"w") as f:
+              json.dump({k:v.dict() for k,v in alerts.items()},f)
+          PY
       - name: Prepare disposable PostgreSQL
         run: |
           set -euo pipefail
