@@ -8,6 +8,10 @@ on:
       - '.github/workflows/v3-temporal-restore-contract.yml'
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/d_845_restore.py'
+      - 'v3-spike/kit/release-lab/test_d_845_restore.py'
+      - 'v3-spike/kit/release-lab/e17_pg_restore.py'
+      - 'v3-spike/kit/release-lab/installed_latency_845.py'
       - 'v3-spike/kit/test_poc_restore_temporal_reader.py'
   pull_request:
     branches:
@@ -16,6 +20,10 @@ on:
       - '.github/workflows/v3-temporal-restore-contract.yml'
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/d_845_restore.py'
+      - 'v3-spike/kit/release-lab/test_d_845_restore.py'
+      - 'v3-spike/kit/release-lab/e17_pg_restore.py'
+      - 'v3-spike/kit/release-lab/installed_latency_845.py'
       - 'v3-spike/kit/test_poc_restore_temporal_reader.py'
 permissions:
   contents: read
@@ -35,3 +43,6 @@ jobs:
         run: python -m unittest discover -s v3-spike/kit/release-lab -p test_e17_temporal_restore.py -v
       - name: Inject reader timeout and semantic failure with no Docker daemon
         run: python -m unittest discover -s v3-spike/kit -p test_poc_restore_temporal_reader.py -v
+
+      - name: Validate historical Enterprise PostgreSQL restore contracts
+        run: python -m unittest discover -s v3-spike/kit/release-lab -p test_d_845_restore.py -v
