@@ -411,6 +411,27 @@ jobs:
           assert binding["enterprise_readback_qualified"] is False
           print("STORAGE_PLAY_BINDING_PASS",binding["sim_run_id"],binding["play_receipt_sha256"])
           PY
+          # Real receiver E2E: archive the receipt from the running OCI
+          # simulator, not only the earlier synthetic unit-test fixture.
+          mkdir -m 700 "$RUNNER_TEMP/observed-ontap-real"
+          bash addonctl.sh archive --receipt-file "$RUNNER_TEMP/storage-play.json" --scenario storage.block.ontap.path-loss --private-directory "$RUNNER_TEMP/observed-ontap-real" > "$RUNNER_TEMP/ontap-real-archive.json"
+          python3 - <<'PY'
+          import json,os,pathlib,sys
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          play=json.loads((root/"storage-play.json").read_text())
+          archive=json.loads((root/"ontap-real-archive.json").read_text())
+          sys.path.insert(0,".")
+          from storage_play_publication import prepare_observed_evidence_handoff
+          expected=prepare_observed_evidence_handoff(play,"storage.block.ontap.path-loss")
+          observed=json.loads((root/"observed-ontap-real"/archive["file"]).read_text())
+          assert observed==expected
+          assert archive["play_receipt_sha256"]==expected["play_receipt_sha256"]
+          assert archive["matched_count"]==3 and archive["local_readback_verified"] is True
+          assert archive["enterprise_publication_performed"] is False
+          assert archive["gamma_readback_qualified"] is False
+          assert observed["production_authorized"] is False
+          print("STORAGE_REAL_PLAY_LOCAL_ARCHIVE_PASS",play["sim_run_id"])
+          PY
           bash addonctl.sh remove
           test "$(docker inspect --format '{{.Id}} {{.State.Running}}' enterprise-fixture)" = "$fixture_id true"
           test "$(docker exec enterprise-fixture cat /fixture/marker)" = preserve
