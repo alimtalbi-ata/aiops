@@ -8,17 +8,52 @@ class BindingTests(unittest.TestCase):
         self.receipt = {'schema': 'aiops.demo.storage-play-receipt.v1',
                         'scenario_id': 'storage.block.ontap.path-loss',
                         'sim_run_id': 'RUN-1234567890ABCDEF', 'complete': True,
+                        'simulator_instance': '1f278901-c463-4441-8e2f-7f9f53e4762d',
+                        'simulator_scenario': 'path-loss',
                         'final_phase': 'RESTORED',
                         'phases': [{'phase': phase, 'revision': revision}
                                    for revision, phase in enumerate(('BASELINE', 'DEGRADED', 'RESTORED'), 1)],
+
                         'enterprise_ingested': False, 'canonical_incident_admitted': False,
                         'production_authorized': False}
+        for revision, phase in enumerate(self.receipt['phases'], 1):
+            phase['draft'] = {
+                'result': 'STORAGE_EVIDENCE_DRAFT_ONLY',
+                'submitted': False, 'core_written': False, 'evidence_written': False,
+                'action_authorized': False, 'physical_io_verified': False,
+                'production_authorized': False,
+                'evidence_request': {'payload': {
+                    'schema': 'aiops-storage-evidence-draft/v1',
+                    'sim_run_id': self.receipt['sim_run_id'],
+                    'simulator_instance': self.receipt['simulator_instance'],
+                    'scenario': 'path-loss', 'revision': revision,
+                    'production_authorized': False, 'physical_io_verified': False,
+                    'signals': {'active_paths': (2, 1, 2)[revision - 1]}}}}
 
     def test_valid_receipt_is_offline_binding_only(self):
         out = bind_play_receipt(self.receipt, self.receipt['scenario_id'])
         self.assertFalse(out['enterprise_publication_performed'])
         self.assertEqual(len(out['play_receipt_sha256']), 64)
         self.assertEqual(out, bind_play_receipt(self.receipt, self.receipt['scenario_id']))
+
+    def test_rejects_forged_observations(self):
+        for mutation in ('run', 'instance', 'revision', 'symptom', 'written'):
+            with self.subTest(mutation=mutation):
+                doc = copy.deepcopy(self.receipt)
+                draft = doc['phases'][1]['draft']
+                payload = draft['evidence_request']['payload']
+                if mutation == 'run':
+                    payload['sim_run_id'] = 'RUN-0000000000000000'
+                elif mutation == 'instance':
+                    payload['simulator_instance'] = '00000000-0000-0000-0000-000000000000'
+                elif mutation == 'revision':
+                    payload['revision'] = 1
+                elif mutation == 'symptom':
+                    payload['signals']['active_paths'] = 2
+                else:
+                    draft['evidence_written'] = True
+                with self.assertRaises(ValueError):
+                    bind_play_receipt(doc, doc['scenario_id'])
 
     def test_rejects_mismatches_and_incomplete_play(self):
         for field, value in [('complete', False), ('final_phase', 'DEGRADED'),
