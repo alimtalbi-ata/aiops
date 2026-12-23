@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'v3-spike/vertical/tests/gamma_oci_browser.py'
+      - 'v3-spike/vertical/tests/gamma_enterprise_navigation.py'
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/vertical/enterprise_status_portal.py'
       - 'v3-spike/vertical/test_enterprise_status_portal.py'
@@ -43,6 +44,10 @@ jobs:
           python3 -m venv "$V3_ROOT/browser-venv"
           "$V3_ROOT/browser-venv/bin/pip" install playwright==1.51.0
           PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/browsers" "$V3_ROOT/browser-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Verify isolated Enterprise navigation
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/browsers"
+          "$V3_ROOT/browser-venv/bin/python" v3-spike/vertical/tests/gamma_enterprise_navigation.py "$V3_ROOT/bom/navigation"
       - name: Build and verify nine immutable image references
         shell: bash
         run: |
@@ -147,6 +152,7 @@ jobs:
           name: v3-a-gamma-oci-browser
           path: |
             /tmp/aiops-v3-rootless-ci/bom/browser/
+            /tmp/aiops-v3-rootless-ci/bom/navigation/
             /tmp/aiops-v3-rootless-ci/bom/image-bom.json
             /tmp/aiops-v3-rootless-ci/bom/pinned-start.json
             /tmp/aiops-v3-rootless-ci/bom/boundary.json
