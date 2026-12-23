@@ -27,6 +27,10 @@ on:
       - 'app/portal/keep_connector_grant_source.py'
       - 'tests/test_e17_owned_ingestion.py'
       - '.github/workflows/v3-keep-owned-real.yml'
+      - '!v3-spike/contracts/*.md'
+concurrency:
+  group: keep-real-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
