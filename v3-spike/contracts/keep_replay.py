@@ -10,6 +10,12 @@ def normalize_native_delivery(native, dto, **scope):
     if len(encoded) > 65536:
         raise ValueError("native object too large")
     stable = {key: dto[key] for key in ("name", "status", "severity")}
+    # Only an explicitly supplied provider fingerprint may group deliveries.
+    # Never substitute the alert name or Keep's generated delivery UUID.
+    fingerprint = scope.pop("provider_fingerprint", None)
+    if fingerprint is not None:
+        stable["lifecycle_id"] = lifecycle_identity(tenant=scope["tenant"],
+            instance=scope["instance"], ci=scope["ci"], provider_fingerprint=fingerprint)
     stable["native_sha256"] = hashlib.sha256(encoded).hexdigest()
     return normalize_with_evidence(stable, **scope)
 
