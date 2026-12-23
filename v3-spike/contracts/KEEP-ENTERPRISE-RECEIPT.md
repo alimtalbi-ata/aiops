@@ -53,3 +53,12 @@ The browser PUT uses a PostgreSQL grant row lock and transaction rollback on ses
 ## Expanded support candidate — pending qualification
 
 Producer source `20c2b526ed80b3a1b4c021e9b311b355f913dc30`, run [51385399652](https://github.com/alimtalbi-ata/aiops/actions/runs/51385399652), queued when reviewed. Contract run 51385399659 also queued. Expected 24 images and 28 inactive LAB support files. No new signature, artifact digest, cold restore or runtime verdict is claimed. Historical nine-file candidate remains separate. Browser save correction run 51383570922 remains queued; prior run 51381796522 passed 12 backend tests but failed the browser save assertion. Expanded receiver identity must be independently reviewed after successful production.
+
+
+### Connector lifecycle and diagnostics (source LAB)
+
+- Desktop draft removal, replacement, confirmation and revision checks: 1d6ed2e, b227d19, 05d3e45.
+- Historical Core/Evidence retention test: 25b1a66 (qualification pending).
+- Configuration-only diagnostic: c8e44e8, 00e6c8e, 3eaa09b. No secret values, outbound requests, or activation. Browser and API qualification pending: https://github.com/alimtalbi-ata/aiops/actions/runs/51389799623.
+- Expanded OCI producer https://github.com/alimtalbi-ata/aiops/actions/runs/51385399652 targets 20c2b526, not these later changes.
+- Existing Enterprise secret resolver inventory remains unverified: default-branch code search for vault, credential resolver and secret provider returned no results. Do not infer absence or introduce a second vault. Before network diagnostics, identify the existing resolver, tenant authorization, endpoint allowlist, TLS and read-only provider permissions. No LIVE authorization.
