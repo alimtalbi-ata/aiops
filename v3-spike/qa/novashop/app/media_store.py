@@ -15,11 +15,11 @@ from domain import PRODUCTS
 BUCKET=os.environ.get("S3_BUCKET","novashop-media")
 MAX_BYTES=4*1024*1024
 TYPES={"png":"image/png","jpg":"image/jpeg","txt":"text/plain; charset=utf-8","mp4":"video/mp4"}
-def client():
+def client(*, read_timeout=2):
     return boto3.client("s3",endpoint_url=os.environ["S3_ENDPOINT"],
                         region_name="us-east-1",
                         config=Config(signature_version="s3v4",s3={"addressing_style":"path"},
-                                      connect_timeout=1,read_timeout=2,retries={"total_max_attempts":1},
+                                      connect_timeout=1,read_timeout=read_timeout,retries={"total_max_attempts":1},
                                       proxies={},request_checksum_calculation="when_required",
                                       response_checksum_validation="when_required"))
 
@@ -54,7 +54,9 @@ def validate(data,content_type):
 
 def put(key,data):
     mime=kind(key); validate(data,mime)
-    return client().put_object(Bucket=BUCKET,Key=key,Body=data,ContentType=mime)
+    # Explicit fixture writes may take longer after a disposable S3 restart.
+    # Keep one attempt: an ambiguous write must not be silently replayed.
+    return client(read_timeout=15).put_object(Bucket=BUCKET,Key=key,Body=data,ContentType=mime)
 
 def check():
     client().head_bucket(Bucket=BUCKET)
