@@ -58,6 +58,31 @@ def build_router(*, tenant, token, bindings=None):
             authorize(request,"validate")
             return call("validate",configs)
         return await run_in_threadpool(authorized_call)
+    @router.post("/diagnose")
+    async def diagnose(request: Request):
+        """Configuration-only check: no secret resolution or outbound connection."""
+        origin(request)
+        authorize(request,"validate")
+        raw=bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>65536:
+                raise HTTPException(413,"catalogue too large")
+            raw.extend(chunk)
+        if bindings is None:
+            raise HTTPException(403,"server reference inventory unavailable")
+        try:
+            from portal.keep_secret_bindings import resolve_drafts
+            configs=resolve_drafts(json.loads(raw),tenant=tenant,bindings=bindings)
+        except (ValueError,TypeError,PermissionError,RecursionError):
+            raise HTTPException(400,"invalid or unprovisioned catalogue") from None
+        from starlette.concurrency import run_in_threadpool
+        def checked():
+            authorize(request,"validate")
+            return JSONResponse({"items":[{"instance":c["instance"],"provider":c["provider"],
+                "configuration":"VALID","reference_binding":"PRESENT","secret_resolution":"NOT_TESTED",
+                "connectivity":"NOT_TESTED","enabled":False} for c in configs],
+                "production_authorized":False},headers={"Cache-Control":"no-store"})
+        return await run_in_threadpool(checked)
     @router.put("")
     async def replace(request: Request):
         origin(request)
