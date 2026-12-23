@@ -31,13 +31,16 @@ class PublicationLinkTests(unittest.TestCase):
     def test_explicit_one_attempt_keeps_observed_and_model_evidence_distinct(self):
         binding = {"sim_run_id": "RUN-1234567890ABCDEF",
                    "play_receipt_sha256": "a" * 64}
-        publication = {"scenario_id": "storage.block.ontap.path-loss",
+        publication = {"schema": "aiops.demo.storage-publication-receipt.v1",
+                       "scenario_id": "storage.block.ontap.path-loss", "tick": 1,
                        "classification": "SYNTHETIC_LAB_PUBLICATION",
                        "production_authorized": False,
                        "run_id": "RUN-ABCDEF0123456789",
                        "incident_id": "INC-CI-INGEST-" + "b" * 32,
                        "evidence_count": 4,
-                       "core_evidence_readback_reported": True}
+                       "core_evidence_readback_reported": True,
+                       "gamma_readback_qualified": False,
+                       "verify_qualified": False}
         publisher = Mock()
         with patch("storage_play_publication.observed_evidence_manifest", return_value=binding), \
              patch("storage_ingestion_adapter.publish_lab", return_value=publication) as send:
@@ -51,6 +54,35 @@ class PublicationLinkTests(unittest.TestCase):
         self.assertFalse(result["observed_drafts_persisted"])
         self.assertFalse(result["gamma_readback_qualified"])
         self.assertFalse(result["production_authorized"])
+
+    def test_rejects_forged_core_publication_receipt(self):
+        scenario = "storage.block.ontap.path-loss"
+        manifest = {"sim_run_id": "RUN-1234567890ABCDEF",
+                    "play_receipt_sha256": "a" * 64}
+        base = {"schema": "aiops.demo.storage-publication-receipt.v1",
+                "scenario_id": scenario, "tick": 1,
+                "classification": "SYNTHETIC_LAB_PUBLICATION",
+                "production_authorized": False,
+                "gamma_readback_qualified": False, "verify_qualified": False,
+                "core_evidence_readback_reported": True,
+                "evidence_count": 4,
+                "run_id": "RUN-ABCDEF0123456789",
+                "incident_id": "INC-CI-INGEST-" + "b" * 32}
+        for field, value in (("schema", "foreign"), ("tick", True),
+                             ("evidence_count", True),
+                             ("core_evidence_readback_reported", False),
+                             ("gamma_readback_qualified", True),
+                             ("production_authorized", True)):
+            with self.subTest(field=field):
+                forged = {**base, field: value}
+                with patch("storage_play_publication.observed_evidence_manifest",
+                           return_value=manifest), \
+                     patch("storage_ingestion_adapter.publish_lab",
+                           return_value=forged) as send:
+                    with self.assertRaisesRegex(ValueError, "classification"):
+                        publish_bound_model({}, scenario, 1, 18110, 18112,
+                                            "x" * 40, publisher=Mock())
+                    send.assert_called_once()
 
     def test_uncertain_publication_failure_is_not_retried(self):
         binding = {"sim_run_id": "RUN-1234567890ABCDEF",
