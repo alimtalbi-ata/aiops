@@ -15,3 +15,6 @@ Run locally from v3-spike/contracts:
 
 ## Remaining gates
 Identify the canonical Enterprise Evidence write API and authenticated ownership contract; retain original wire bytes separately where permitted, define retention and redaction, and test atomic publication/recovery. No parallel evidence database. Verify exact OCI source baseline before integration. No LIVE, new route, runtime dependency or OCI change is authorized by this prototype.
+
+## Lifecycle persistence acceptance criteria
+The current atomic queue stores envelope digests, not canonical alert bytes. Do not reconstruct source status from the digest alone. A versioned LAB migration must preserve existing events and pending publications, atomically bind verified canonical evidence to tenant/instance/event, and reject conflicting evidence. Historical rows without evidence remain UNKNOWN. Readback must verify the digest before lifecycle projection. Test restart, rollback, replay, cross-tenant access, out-of-order events and bounded history. No automatic incident closure or LIVE admission.
