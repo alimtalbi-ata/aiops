@@ -39,7 +39,7 @@ def snapshot(query, *, named_enterprise=False):
     result = {}
     total = 0
     for table in sorted(tables):
-        require(re.fullmatch(r"[a-z_]+", table), "invalid table identifier")
+        require(re.fullmatch(r"[a-z_][a-z0-9_]*", table), "invalid table identifier")
         raw = query('SELECT to_jsonb(t)::text FROM aiops.'+table+' t ORDER BY to_jsonb(t)::text COLLATE "C";')
         count = int(query("SELECT count(*) FROM aiops."+table+";"))
         total += len(raw)
