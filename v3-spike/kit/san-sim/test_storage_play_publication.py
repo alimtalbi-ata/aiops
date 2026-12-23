@@ -1,8 +1,10 @@
+import copy
 import hashlib
 import json
 import unittest
 from unittest.mock import patch, Mock
 
+from test_storage_play_binding import BindingTests
 from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
                                       prepare_observed_evidence_handoff,
                                       verify_observed_evidence_readback,
@@ -11,6 +13,30 @@ from storage_play_publication import (publish_bound_model, observed_evidence_man
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_real_ontap_receipt_integrates_binding_manifest_handoff_and_readback(self):
+        fixture = BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        manifest = observed_evidence_manifest(receipt, scenario)
+        self.assertEqual(handoff["observations_sha256"], manifest["observations_sha256"])
+        self.assertEqual(handoff["play_receipt_sha256"], manifest["play_receipt_sha256"])
+        self.assertEqual(len(handoff["evidence_requests"]), 3)
+        check_legacy_evidence_transport_bounds(handoff)
+        result = verify_observed_evidence_readback(
+            handoff, list(reversed(copy.deepcopy(handoff["evidence_requests"]))))
+        self.assertEqual(result["matched_count"], 3)
+        compact = prepare_compact_observed_evidence(receipt, scenario)
+        self.assertEqual(compact["observations_sha256"], manifest["observations_sha256"])
+        self.assertFalse(compact["enterprise_publication_performed"])
+        forged = copy.deepcopy(receipt)
+        forged["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaises(ValueError):
+            prepare_observed_evidence_handoff(forged, scenario)
+        with self.assertRaises(ValueError):
+            prepare_compact_observed_evidence(forged, scenario)
+
     def test_compact_preview_keeps_source_packet_only_in_original_handoff(self):
         requests = [{"source": "aiops-storage-sim-lab/v1",
                      "external_id": f"obs-{i}",
