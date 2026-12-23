@@ -69,6 +69,18 @@ class BindingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unexpected revision sequence'):
             bind_play_receipt(doc, doc['scenario_id'])
 
+    def test_rejects_boolean_observation_fields(self):
+        for field in ('revision', 'active_paths'):
+            with self.subTest(field=field):
+                doc = copy.deepcopy(self.receipt)
+                payload = doc['phases'][1]['draft']['evidence_request']['payload']
+                if field == 'revision':
+                    payload['revision'] = True
+                else:
+                    payload['signals']['active_paths'] = True
+                with self.assertRaises(ValueError):
+                    bind_play_receipt(doc, doc['scenario_id'])
+
     def test_rejects_mismatches_and_incomplete_play(self):
         for field, value in [('complete', False), ('final_phase', 'DEGRADED'),
                              ('sim_run_id', 'RUN-FOREIGN'), ('enterprise_ingested', True),
