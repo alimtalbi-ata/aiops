@@ -47,13 +47,21 @@ jobs:
           from keep.providers.prometheus_provider.prometheus_provider import PrometheusProvider
           from keep.providers.grafana_provider.grafana_provider import GrafanaProvider
           from keep.providers.zabbix_provider.zabbix_provider import ZabbixProvider
-          alerts = {
-              "prometheus": PrometheusProvider._format_alert({"alerts":[{"status":"firing","labels":{"alertname":"DiskPressure","severity":"critical"},"fingerprint":"abc123"}]})[0],
-              "grafana": GrafanaProvider._format_alert({"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]})[0],
-              "zabbix": ZabbixProvider._format_alert({"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}),
+          import copy
+          fixtures = {
+              "prometheus": ({"alerts":[{"status":"firing","labels":{"alertname":"DiskPressure","severity":"critical"},"fingerprint":"abc123"}]}, lambda x: PrometheusProvider._format_alert(x)[0]),
+              "grafana": ({"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]}, lambda x: GrafanaProvider._format_alert(x)[0]),
+              "zabbix": ({"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}, ZabbixProvider._format_alert),
           }
+          payloads = {}
+          for key, (native, formatter) in fixtures.items():
+              first = formatter(copy.deepcopy(native)).dict()
+              second = formatter(copy.deepcopy(native)).dict()
+              second["id"] = "replayed-id"
+              second["lastReceived"] = "2026-12-23T12:01:00Z"
+              payloads[key] = {"native":native,"first":first,"second":second}
           with open(os.path.join(os.environ["RUNNER_TEMP"],"keep-dtos.json"),"w") as f:
-              json.dump({k:v.dict() for k,v in alerts.items()},f)
+              json.dump(payloads,f)
           PY
       - name: Prepare disposable PostgreSQL
         run: |
