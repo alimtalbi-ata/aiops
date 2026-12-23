@@ -1,3 +1,5 @@
+import hashlib
+import json
 import unittest
 from unittest.mock import patch, Mock
 
@@ -23,6 +25,9 @@ class PublicationLinkTests(unittest.TestCase):
             manifest = observed_evidence_manifest(receipt, scenario)
             send.assert_not_called()
         self.assertEqual(len(manifest["observations"]), 3)
+        canonical = json.dumps(manifest["observations"], sort_keys=True,
+                               separators=(",", ":"), ensure_ascii=False).encode()
+        self.assertEqual(manifest["observations_sha256"], hashlib.sha256(canonical).hexdigest())
         self.assertEqual([x["input_sha256"] for x in manifest["observations"]],
                          [str(i) * 64 for i in (1, 2, 3)])
         self.assertFalse(manifest["observed_drafts_persisted"])
@@ -72,7 +77,10 @@ class PublicationLinkTests(unittest.TestCase):
                              ("evidence_count", True),
                              ("core_evidence_readback_reported", False),
                              ("gamma_readback_qualified", True),
-                             ("production_authorized", True)):
+                             ("production_authorized", True),
+                             ("run_id", "foreign"),
+                             ("run_id", manifest["sim_run_id"]),
+                             ("incident_id", "foreign")):
             with self.subTest(field=field):
                 forged = {**base, field: value}
                 with patch("storage_play_publication.observed_evidence_manifest",
