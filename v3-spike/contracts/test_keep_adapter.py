@@ -1,5 +1,5 @@
 import unittest
-from keep_adapter import normalize
+from keep_adapter import normalize, normalize_with_evidence, verify_evidence
 from event_store import VALIDATOR
 
 class KeepAdapterTests(unittest.TestCase):
@@ -21,6 +21,13 @@ class KeepAdapterTests(unittest.TestCase):
     def test_resolution_changes_digest(self):
         self.assertNotEqual(normalize(self.payload, **self.scope)["digest"],
                             normalize(dict(self.payload, status="resolved"), **self.scope)["digest"])
+
+    def test_evidence(self):
+        envelope, raw = normalize_with_evidence(self.payload, **self.scope)
+        self.assertTrue(verify_evidence(envelope, raw))
+        self.assertFalse(verify_evidence(envelope, raw + b" "))
+        self.assertFalse(verify_evidence(envelope, "not bytes"))
+        self.assertEqual(envelope, normalize(self.payload, **self.scope))
 
     def test_invalid(self):
         for payload in (dict(self.payload, status="unknown"), dict(self.payload, severity="unknown")):
