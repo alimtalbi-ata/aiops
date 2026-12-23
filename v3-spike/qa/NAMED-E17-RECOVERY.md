@@ -24,3 +24,7 @@ The existing historical Temporal reader accepts a different report/probe interfa
 - Dual restore campaign: [51384797869](https://github.com/alimtalbi-ata/aiops/actions/runs/51384797869), pending at observation.
 
 Neither physical restore is qualified by this implementation record. No atomic multi-store recovery, destination API, Learn or production authorization is claimed.
+
+## Independent archive verification
+
+Run 51383394929, artifact 17686347288: local Python ZIP CRC clean, 15 entries, SHA256 `6e2f430756805e2d1f8335105eb36d527292e5392577ca539ca8a2dc00c782ff`. Named PG receipt PASS, 20 tables, 150 rows, 10 evidence refs, 2 runs, 52575 backup bytes. Original RUN-170F813879C15106; comparison RUN-09E95654657D501E. Overall workflow FAIL at step 23 (`KeyError: incident_845`); correction 83f96032 awaits CI validation. Temporal and destination API NOT_RUN; atomic recovery false; production false. Archive audit verifies receipt integrity, not an independent physical restore.
