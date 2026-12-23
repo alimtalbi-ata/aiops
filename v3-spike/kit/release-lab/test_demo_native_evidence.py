@@ -54,6 +54,28 @@ class NativeEvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     m.scope("http://127.0.0.1:18080",source,producer)
 
+    def test_converged_scope_exact_identity(self):
+        source = "628ff586c1acfba02b197a5f92c9bfa1ce9cb930"
+        producer = 51316178003
+        branch = "lab/demo-enterprise-converged-20261223"
+        endpoint = "http://127.0.0.1:18080"
+        env = {"GITHUB_ACTIONS":"true","RUNNER_ENVIRONMENT":"github-hosted","GITHUB_REF_NAME":branch}
+        with patch.dict(m.os.environ,env,clear=True), patch.object(m.os,"getuid",return_value=1001):
+            m.scope(endpoint,source,producer)
+            for s,p,b in ((source,50532633100,branch),(m.SOURCE,producer,branch),
+                          (source,producer,m.BRANCH),(m.SOURCE,50532633100,branch)):
+                with self.subTest(source=s,producer=p,branch=b), patch.dict(m.os.environ,{"GITHUB_REF_NAME":b}):
+                    with self.assertRaisesRegex(ValueError,"LAB scope"):
+                        m.scope(endpoint,s,p)
+            for key,value in (("GITHUB_ACTIONS","false"),("RUNNER_ENVIRONMENT","self-hosted")):
+                with patch.dict(m.os.environ,{key:value}), self.assertRaisesRegex(ValueError,"LAB scope"):
+                    m.scope(endpoint,source,producer)
+            with patch.object(m.os,"getuid",return_value=0), self.assertRaisesRegex(ValueError,"LAB scope"):
+                m.scope(endpoint,source,producer)
+            for port in (7770,7777,7790):
+                with self.assertRaisesRegex(ValueError,"isolated endpoint"):
+                    m.scope("http://127.0.0.1:"+str(port),source,producer)
+
     def test_readback(self):
         items=rows()
         receipt={"run_id":"RUN-0123456789ABCDEF","incident_id":"INC-test","evidence":m.refs(items)}
