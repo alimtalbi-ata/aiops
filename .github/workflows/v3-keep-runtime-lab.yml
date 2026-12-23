@@ -53,4 +53,16 @@ jobs:
               assert admit(path, envelope, tenant="lab", instance="prometheus", now=now) == "ACCEPT"
               assert admit(path, envelope, tenant="lab", instance="prometheus", now=now) == "DUPLICATE"
               assert read(path, tenant="lab", instance="prometheus", event="delivery1") == envelope
+          from keep.providers.grafana_provider.grafana_provider import GrafanaProvider
+          for status in ("firing", "resolved"):
+              fixture = {"status": status, "title": "DiskPressure", "alerts": [{"status": status, "fingerprint": "abc123", "labels": {"alertname": "DiskPressure", "severity": "critical"}, "annotations": {"summary": "Synthetic"}}]}
+              dto, = GrafanaProvider._format_alert(fixture)
+              assert dto.status == status
+              envelope, raw = normalize_with_evidence(dto.dict(), tenant="lab", instance="grafana", ci="disk1", domain="storage", delivery_id="grafana-"+status, at="2026-12-23T12:00:00Z")
+              assert verify_evidence(envelope, raw)
+              with tempfile.TemporaryDirectory() as tmp:
+                  path = str(Path(tmp) / "events.sqlite")
+                  initialize(path)
+                  assert admit(path, envelope, tenant="lab", instance="grafana", now=now) == "ACCEPT"
+                  assert read(path, tenant="lab", instance="grafana", event="grafana-"+status) == envelope
           PY
