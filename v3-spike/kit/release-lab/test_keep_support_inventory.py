@@ -48,6 +48,25 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_expanded(self.bundle,self.inventory)
 
+    def test_manifest_extra(self):
+        self.inventory["keep-lab/unexpected"]="0"*64
+        with self.assertRaises(ValueError):
+            verify_expanded(self.bundle,self.inventory)
+
+    def test_directory_substitution(self):
+        p=self.root/"keep_adapter.py"
+        p.unlink()
+        p.mkdir()
+        with self.assertRaises(ValueError):
+            verify_expanded(self.bundle,self.inventory)
+
+    def test_root_symlink(self):
+        moved=self.bundle/"moved"
+        self.root.rename(moved)
+        self.root.symlink_to(moved,target_is_directory=True)
+        with self.assertRaises(ValueError):
+            verify_expanded(self.bundle,self.inventory)
+
     def test_oversize(self):
         (self.root/"keep_adapter.py").write_bytes(b"x"*(1024**2+1))
         with self.assertRaises(ValueError):
