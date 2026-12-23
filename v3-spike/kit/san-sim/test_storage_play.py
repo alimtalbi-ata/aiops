@@ -54,12 +54,13 @@ class StoragePlayTests(unittest.TestCase):
             args=call.args[0]
             self.assertEqual(args[:len(COMPOSE)],COMPOSE)
             if i%2==0:
-                self.assertEqual(args[len(COMPOSE):len(COMPOSE)+3],["exec","-T","san-sim"])
+                self.assertEqual(args[len(COMPOSE):len(COMPOSE)+4],["exec","-T","--","san-sim"])
                 self.assertEqual(args[-2:],list(row))
             else:
                 self.assertEqual(args[-6:],["storage-observer",row[0],RUN,INSTANCE,str(i//2+1),"--prepare-evidence"])
-                self.assertIn("--no-build",args)
-                self.assertIn("--pull",args)
+                self.assertEqual(args[len(COMPOSE):-6], ["--profile", "collect", "run", "--rm", "--no-deps", "-T", "--pull", "never"])
+                self.assertNotIn("--build", args)
+                self.assertNotIn("--no-build", args)
             self.assertNotIn("--volumes",args)
         self.assertFalse(report["canonical_incident_admitted"])
         self.assertFalse(report["enterprise_ingested"])
@@ -107,6 +108,29 @@ class StoragePlayTests(unittest.TestCase):
         runner=Mock(side_effect=subprocess.TimeoutExpired("docker",60))
         with self.assertRaisesRegex(RuntimeError,RUN):
             play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
+        runner.assert_called_once()
+
+    def test_controller_failure_reports_safe_operation_and_exit(self):
+        failure=subprocess.CalledProcessError(17, ["docker", "secret-argument"], stderr="private-token")
+        runner=Mock(side_effect=failure)
+        with self.assertRaises(PlayInterrupted) as error:
+            play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
+        self.assertIn("create: CalledProcessError(exit=17)",str(error.exception))
+        self.assertNotIn("private-token",str(error.exception))
+        self.assertNotIn("secret-argument",str(error.exception))
+        self.assertEqual(error.exception.receipt["phases"],[])
+        runner.assert_called_once()
+
+    def test_controller_http_status_is_bounded_and_redacted(self):
+        failure=subprocess.CalledProcessError(
+            1, ["docker", "private-arg"],
+            stderr="Error: controller rejected operation status=400\\nsecret=never-print")
+        runner=Mock(side_effect=failure)
+        with self.assertRaises(PlayInterrupted) as error:
+            play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
+        self.assertIn("create: CalledProcessError(exit=1)(http=400)",str(error.exception))
+        self.assertNotIn("never-print",str(error.exception))
+        self.assertNotIn("private-arg",str(error.exception))
         runner.assert_called_once()
 
     def test_unknown_scenario_before_commands(self):

@@ -21,18 +21,24 @@ COMPOSE = ["docker", "compose", "-p", "aiops-demo-lab",
 CATCHUP = {"replication-link", "replication-lag", "snapshot-copy-lag"}
 CONTROLLER = """
 import {readFileSync} from 'node:fs';
+console.error('controller_stage=entered');
 const [run,operation,revision,profile,scenario]=process.argv.slice(1);
 if(!/^RUN-[A-F0-9]{16}$/.test(run))throw Error('invalid run');
 const create=operation==='create';
 if(!create&&!['fault','restore','converge'].includes(operation))throw Error('invalid operation');
-const key=readFileSync('/run/secrets/sim_controller','utf8').trim();
+let key;
+try { key=readFileSync('/run/secrets/sim_controller','utf8').trim(); }
+catch { throw Error('controller_stage=secret_read'); }
 if(!/^[a-f0-9]{64}$/.test(key))throw Error('invalid controller secret');
-const response=await fetch('http://127.0.0.1:8080/v1/runs/'+run+(create?'':'/'+operation),{
+console.error('controller_stage=authenticated');
+let response;
+try { response=await fetch('http://127.0.0.1:8080/v1/runs/'+run+(create?'':'/'+operation),{
  method:create?'PUT':'POST', redirect:'error', signal:AbortSignal.timeout(3000),
  headers:{authorization:'Bearer '+key,'content-type':'application/json'},
  body:JSON.stringify(create?{profile,scenario}:{revision:Number(revision)})
-});
-if(response.status!==(create?201:200))throw Error('controller rejected operation');
+}); } catch { throw Error('controller_stage=fetch'); }
+console.error('controller_stage=response');
+if(response.status!==(create?201:200))throw Error('controller rejected operation status='+response.status);
 console.log(JSON.stringify(await response.json()));
 """
 
@@ -64,7 +70,7 @@ def view_identity(doc, run, row, phase, revision, instance=None):
 
 
 def observe(row, run, instance, revision, runner):
-    doc = execute(["--profile", "collect", "run", "--rm", "--no-deps", "-T", "--no-build", "--pull", "never",
+    doc = execute(["--profile", "collect", "run", "--rm", "--no-deps", "-T", "--pull", "never",
                    "storage-observer", row["profile"], run, instance,
                    str(revision), "--prepare-evidence"], runner)
     require(doc.get("result") == "STORAGE_EVIDENCE_DRAFT_ONLY"
@@ -145,9 +151,12 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
     require(isinstance(run, str) and re.fullmatch(r"RUN-[A-F0-9]{16}", run), "invalid run")
     phases = []
     instance = None
+    current_operation = "not_started"
     def step(operation, phase, revision):
-        nonlocal instance
-        doc = execute(["exec", "-T", "san-sim", "node", "--input-type=module",
+        nonlocal instance, current_operation
+        current_operation = operation
+        # Explicit option terminator prevents Compose from parsing Node -e flags.
+        doc = execute(["exec", "-T", "--", "san-sim", "node", "--input-type=module",
                        "-e", CONTROLLER, run, operation, str(revision - 1),
                        row["profile"], row["simulator_scenario"]], runner)
         instance = view_identity(doc, run, row, phase, revision, instance)
@@ -174,7 +183,63 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
                 step("converge", "RESTORED", 4)
     except Exception as exc:
         # Never retry/restore after an ambiguous command or receipt failure.
-        raise PlayInterrupted(receipt(False), type(exc).__name__) from None
+        # Only expose bounded operation/exit metadata; never leak subprocess stderr,
+        # command arguments, or secret-bearing controller responses into CI logs.
+        cause = type(exc).__name__
+        if isinstance(exc, subprocess.CalledProcessError):
+            cause += f"(exit={exc.returncode})"
+            # The bundled controller emits a fixed status marker; never relay raw stderr.
+            match = re.search(r"controller rejected operation status=(\d{3})", exc.stderr or "")
+            if match:
+                cause += f"(http={match.group(1)})"
+            stage = re.findall(r"controller_stage=(entered|authenticated|response|secret_read|fetch)", exc.stderr or "")
+            if stage:
+                cause += f"(stage={stage[-1]})"
+            # Whitelist error classes only; never publish stderr or runtime paths.
+            stderr = exc.stderr or ""
+            # Report only channel lengths; never reveal captured subprocess output.
+            cause += f"(stderr_chars={len(stderr)},stdout_chars={len(exc.stdout or '')})"
+            for marker, category in (
+                ("SyntaxError:", "node_syntax"),
+                ("ReferenceError:", "node_reference"),
+                ("TypeError:", "node_type"),
+                ("ERR_MODULE_NOT_FOUND", "node_module"),
+                ("ERR_INVALID_ARG_VALUE", "node_argument"),
+                ("no such service", "compose_service"),
+                ("is not running", "compose_not_running"),
+                ("executable file not found", "exec_missing"),
+                ("invalid run", "invalid_run_argument"),
+                ("invalid operation", "invalid_operation_argument"),
+                ("invalid controller secret", "invalid_controller_secret"),
+                ("ERR_INVALID_ARG_TYPE", "node_argument_type"),
+                ("unknown option", "node_option"),
+                ("bad option", "node_option"),
+                ("Cannot find module", "node_module"),
+                ("permission denied", "permission_denied"),
+                ("Permission denied", "permission_denied"),
+                ("no configuration file provided", "compose_configuration"),
+                ("Cannot connect to the Docker daemon", "docker_unavailable"),
+                ("Error response from daemon", "docker_daemon_error"),
+                ("unknown flag:", "compose_unknown_flag"),
+                ("unknown shorthand flag:", "compose_unknown_flag"),
+                ("unknown command", "compose_unknown_command"),
+                ("invalid option", "invalid_option"),
+                ("not found", "not_found"),
+                ("No such container", "container_missing"),
+                ("No such service", "compose_service"),
+                ("Error: ", "generic_error"),
+                ("Error:", "generic_error"),
+                ("error:", "generic_error"),
+                ("failed", "generic_failure"),
+                ("permission", "permission"),
+                ("docker:", "docker_cli"),
+
+
+            ):
+                if marker in stderr:
+                    cause += f"(category={category})"
+                    break
+        raise PlayInterrupted(receipt(False), f"{current_operation}: {cause}") from None
     return receipt(True)
 
 
