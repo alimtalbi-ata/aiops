@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'lab/keep-gamma-oci-convergence-20261223'
+      - 'integration/v3-enterprise-keep-learn-20261223'
     paths:
       - '.github/workflows/v3-keep-runtime-lab.yml'
       - 'v3-spike/contracts/**'
