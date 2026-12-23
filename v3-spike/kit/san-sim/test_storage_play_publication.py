@@ -3,10 +3,37 @@ import json
 import unittest
 from unittest.mock import patch, Mock
 
-from storage_play_publication import publish_bound_model, observed_evidence_manifest
+from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
+                                      prepare_observed_evidence_handoff)
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_handoff_copies_exact_drafts_without_publishing(self):
+        scenario = "storage.block.ontap.path-loss"
+        requests = [
+            {"external_id": f"obs-{i}", "source": "aiops-storage-sim-lab/v1",
+             "payload": {"input_sha256": str(i) * 64, "source_packet_base64": "QUJD"},
+             "provenance": {"synthetic": True, "scope": "LAB"}}
+            for i in (1, 2, 3)]
+        receipt = {"phases": [{"draft": {"evidence_request": request}}
+                              for request in requests]}
+        identities = [{"external_id": req["external_id"], "source": req["source"],
+                       "input_sha256": req["payload"]["input_sha256"]}
+                      for req in requests]
+        manifest = {"sim_run_id": "RUN-1234567890ABCDEF",
+                    "play_receipt_sha256": "a" * 64,
+                    "observations_sha256": "b" * 64, "observations": identities}
+        with patch("storage_play_publication.observed_evidence_manifest",
+                   return_value=manifest), \
+             patch("storage_ingestion_adapter.publish_lab") as send:
+            handoff = prepare_observed_evidence_handoff(receipt, scenario)
+            send.assert_not_called()
+        self.assertEqual(handoff["evidence_requests"], requests)
+        self.assertFalse(handoff["enterprise_publication_performed"])
+        self.assertFalse(handoff["transport_contract_qualified"])
+        requests[0]["payload"]["input_sha256"] = "tampered"
+        self.assertEqual(handoff["evidence_requests"][0]["payload"]["input_sha256"], "1" * 64)
+
     def test_observed_manifest_is_read_only_and_preserves_phase_digests(self):
         scenario = "storage.block.ontap.path-loss"
         receipt = {"phases": [
