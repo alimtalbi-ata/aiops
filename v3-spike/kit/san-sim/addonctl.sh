@@ -64,7 +64,15 @@ case "${1:-}" in
       grep -Fqx "$(sha256sum "$name")" SHA256SUMS
     done
     shift
-    exec python3 serve_storage_catalog.py "$@"
+    # The signed viewer must not serve caller-selected, unverified assets.
+    if [[ $# -eq 0 ]]; then
+      exec python3 serve_storage_catalog.py
+    elif [[ $# -eq 2 && "$1" == "--port" && "$2" =~ ^[0-9]{4,5}$ ]]; then
+      exec python3 serve_storage_catalog.py --port "$2"
+    else
+      echo "Usage: bash addonctl.sh view [--port 18083] (no --directory override)" >&2
+      exit 2
+    fi
     ;;
   status) "${compose[@]}" ps ;;
   stop) "${compose[@]}" stop ;;
