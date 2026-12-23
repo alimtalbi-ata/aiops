@@ -1,4 +1,7 @@
+import base64
 import copy
+import hashlib
+import json
 import unittest
 from storage_play_binding import bind_play_receipt
 
@@ -17,12 +20,31 @@ class BindingTests(unittest.TestCase):
                         'enterprise_ingested': False, 'canonical_incident_admitted': False,
                         'production_authorized': False, 'physical_io_verified': False}
         for revision, phase in enumerate(self.receipt['phases'], 1):
+            packet = {'run_id': self.receipt['sim_run_id'],
+                      'simulator_instance': self.receipt['simulator_instance'],
+                      'revision': revision, 'profile': 'ontap', 'scenario': 'path-loss',
+                      'api_version': 'aiops-storage-mock/v1', 'resource': 'bundle',
+                      'vendor_api_compatible': False, 'simulated': True,
+                      'physical_io_verified': False, 'production_authorized': False}
+            raw = json.dumps(packet, sort_keys=True).encode()
+            digest = hashlib.sha256(raw).hexdigest()
             phase['draft'] = {
                 'result': 'STORAGE_EVIDENCE_DRAFT_ONLY',
                 'submitted': False, 'core_written': False, 'evidence_written': False,
                 'action_authorized': False, 'physical_io_verified': False,
                 'production_authorized': False,
-                'evidence_request': {'payload': {
+                'evidence_request': {
+                    'source': 'aiops-storage-sim-lab/v1',
+                    'external_id': f"{self.receipt['sim_run_id']}:{self.receipt['simulator_instance']}:{revision}",
+                    'provenance': {'source_contract': 'aiops-storage-mock/v1',
+                                   'synthetic': True, 'scope': 'LAB',
+                                   'sim_run_id': self.receipt['sim_run_id'],
+                                   'simulator_instance': self.receipt['simulator_instance'],
+                                   'revision': revision, 'profile': 'ontap',
+                                   'input_sha256': digest},
+                    'payload': {
+                    'source_packet_base64': base64.b64encode(raw).decode(),
+                    'input_sha256': digest,
                     'schema': 'aiops-storage-evidence-draft/v1',
                     'sim_run_id': self.receipt['sim_run_id'],
                     'simulator_instance': self.receipt['simulator_instance'],
@@ -92,6 +114,24 @@ class BindingTests(unittest.TestCase):
                     doc['simulator_scenario'] = value
                     for phase in doc['phases']:
                         phase['draft']['evidence_request']['payload']['scenario'] = value
+                with self.assertRaises(ValueError):
+                    bind_play_receipt(doc, doc['scenario_id'])
+
+    def test_rejects_missing_or_tampered_packet_provenance(self):
+        for mutation in ('packet', 'digest', 'provenance', 'external_id', 'source'):
+            with self.subTest(mutation=mutation):
+                doc = copy.deepcopy(self.receipt)
+                request = doc['phases'][1]['draft']['evidence_request']
+                if mutation == 'packet':
+                    request['payload']['source_packet_base64'] = 'not-base64!'
+                elif mutation == 'digest':
+                    request['payload']['input_sha256'] = '0' * 64
+                elif mutation == 'provenance':
+                    request['provenance']['scope'] = 'PROD'
+                elif mutation == 'external_id':
+                    request['external_id'] = 'foreign'
+                else:
+                    request['source'] = 'foreign'
                 with self.assertRaises(ValueError):
                     bind_play_receipt(doc, doc['scenario_id'])
 
