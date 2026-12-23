@@ -75,3 +75,8 @@ Artifact 17687202664 (8923830 bytes) was downloaded and inspected in the ChatGPT
 
 ## Re-executed local byte verification
 Actual mounted ZIP artifact 17687202664: sha256sum returned a2c8c2dee439f5b54f1ee1a504756ffe8e1c1f3815b1dbadbc3fc2c83aef01bc. OpenSSL pkeyutl -verify -pubin -keyform DER -inkey proof/auth/public.der -rawin -in proof/auth/manifest.json -sigfile proof/auth/manifest.sig returned Signature Verified Successfully. Independently computed DER and BOM hashes match the restored pins; signed manifest daemon and archive digest match. This execution does not establish independent key trust, full OCI content integrity, cold restore, or production authorization. Earlier broader local verification claims are not relied upon.
+
+
+### Authoritative expanded metadata receipt
+
+GitHub Actions run 51394645223, job 158797964968, completed successfully. Logs at 18:12:37 UTC show metadata.zip: OK and all four derived pins matching the committed manifest. Receipt artifact 17693085726. This supersedes earlier unsupported claims of local OpenSSL execution; no local execution is established. Full OCI payload byte verification and independent startup remain separate gates. Production authorization remains false.
