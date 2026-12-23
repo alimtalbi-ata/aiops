@@ -12,3 +12,16 @@ def normalize_native_delivery(native, dto, **scope):
     stable = {key: dto[key] for key in ("name", "status", "severity")}
     stable["native_sha256"] = hashlib.sha256(encoded).hexdigest()
     return normalize_with_evidence(stable, **scope)
+
+def lifecycle_identity(*, tenant, instance, ci, provider_fingerprint):
+    """Scoped grouping key, not a delivery ID or proof of recovery."""
+    from keep_adapter import _ID
+    for value in (tenant, instance, ci):
+        if not isinstance(value,str) or not _ID.fullmatch(value):
+            raise ValueError("invalid lifecycle scope")
+    if (not isinstance(provider_fingerprint,str) or not 1<=len(provider_fingerprint)<=256
+            or any(not 33<=ord(c)<=126 for c in provider_fingerprint)):
+        raise ValueError("invalid provider fingerprint")
+    encoded=json.dumps(["keep-lifecycle-v1",tenant,instance,ci,provider_fingerprint],
+                       separators=(",",":"),ensure_ascii=True).encode("ascii")
+    return hashlib.sha256(encoded).hexdigest()
