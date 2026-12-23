@@ -2,6 +2,15 @@ name: LAB converged Enterprise T7 fresh PostgreSQL restore
 on:
   push:
     branches: ['lab/temporal-restore-converged-20261223']
+    paths:
+      - '.github/workflows/v3-d-845-pg-restore.yml'
+      - '.github/lab-pins/full-enterprise-628ff586.json'
+      - 'v3-spike/kit/release-lab/full-enterprise-*.py'
+      - 'v3-spike/kit/release-lab/full_enterprise_*.py'
+      - 'v3-spike/kit/release-lab/installed_latency_845.py'
+      - 'v3-spike/kit/release-lab/d_845_*.py'
+      - 'v3-spike/kit/release-lab/e17_pg_restore.py'
+
 permissions:
   contents: read
   actions: read
