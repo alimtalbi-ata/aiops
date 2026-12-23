@@ -1,4 +1,4 @@
-"""New dedicated LAB store; never migrate or modify an existing event store."""
+"""Dedicated LAB queue; explicit migration only for its owned schema."""
 import hashlib
 import json
 import sqlite3
@@ -42,8 +42,8 @@ def enqueue(path, deliveries, *, tenant, now):
         db.execute("BEGIN IMMEDIATE")
         _require(db)
         for item, (_, evidence, _) in zip(prepared, deliveries):
-            _admit_prepared(db,item)
-            _persist_evidence_if_v2(db,item,evidence)
+            admission = _admit_prepared(db,item)
+            _persist_evidence_if_v2(db,item,evidence,admission)
         db.execute("INSERT OR IGNORE INTO pending VALUES (?,?,?)",(tenant,batch,body))
         if db.execute("SELECT body FROM pending WHERE tenant=? AND batch=?",(tenant,batch)).fetchone()!=(body,):
             raise ValueError("pending identity conflict")
@@ -58,7 +58,7 @@ def admit_resolution(path, envelope, evidence, *, tenant, instance, now):
         db.execute("BEGIN IMMEDIATE")
         _require(db)
         admission = _admit_prepared(db, prepared)
-        _persist_evidence_if_v2(db,prepared,evidence)
+        _persist_evidence_if_v2(db,prepared,evidence,admission)
     return dict(observation, admission=admission)
 
 EVIDENCE_DDL = """CREATE TABLE lifecycle_evidence (
@@ -86,13 +86,16 @@ def migrate_lifecycle(path):
         db.execute("PRAGMA user_version=2")
         _require_v2(db)
 
-def _persist_evidence_if_v2(db, prepared, evidence):
+def _persist_evidence_if_v2(db, prepared, evidence, admission):
     if db.execute("PRAGMA user_version").fetchone()[0]!=2:
         return
     key, _, serialized = prepared
     from keep_adapter import verify_evidence
     if not verify_evidence(json.loads(serialized),evidence):
         raise ValueError("invalid lifecycle evidence")
+    existing = db.execute("SELECT evidence FROM lifecycle_evidence WHERE tenant=? AND instance=? AND event=?",key).fetchone()
+    if admission == "DUPLICATE" and existing is None:
+        return  # Historical v1 rows remain UNKNOWN; no implicit backfill.
     db.execute("INSERT OR IGNORE INTO lifecycle_evidence VALUES (?,?,?,?)",(*key,evidence))
     if db.execute("SELECT evidence FROM lifecycle_evidence WHERE tenant=? AND instance=? AND event=?",key).fetchone()!=(evidence,):
         raise ValueError("lifecycle evidence conflict")
