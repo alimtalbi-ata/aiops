@@ -64,6 +64,12 @@ def main(bundle,business_path,source):
         for name in names:
             addon.digest(keep/name)
             assets["keep-lab/"+name]=(keep/name).read_bytes()
+        # Additional source-only LAB support; not an installed or activated service.
+        for name in ("keep_pending.py","keep_atomic_queue.py","keep_queue_worker.py",
+                     "keep_connector_config.py","keep_connector_repository.py",
+                     "KEEP-ENTERPRISE-RECEIPT.md"):
+            addon.digest(keep/name)
+            assets["keep-lab/"+name]=(keep/name).read_bytes()
         (bundle/"keep-lab").mkdir(exist_ok=False)
     require(not set(assets)&set(original),"support collision")
     for name,data in assets.items():
