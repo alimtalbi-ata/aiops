@@ -15,7 +15,7 @@ class BindingTests(unittest.TestCase):
                                    for revision, phase in enumerate(('BASELINE', 'DEGRADED', 'RESTORED'), 1)],
 
                         'enterprise_ingested': False, 'canonical_incident_admitted': False,
-                        'production_authorized': False}
+                        'production_authorized': False, 'physical_io_verified': False}
         for revision, phase in enumerate(self.receipt['phases'], 1):
             phase['draft'] = {
                 'result': 'STORAGE_EVIDENCE_DRAFT_ONLY',
