@@ -61,3 +61,32 @@ class ResolutionTests(unittest.TestCase):
         altered=raw+b" "
         with self.assertRaises(ValueError):
             observe_resolution(dict(env,digest=hashlib.sha256(altered).hexdigest()),altered,tenant="lab",instance=instance)
+
+    def test_resolution_journal_replay_conflict_and_no_publication(self):
+        import datetime as dt
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        from keep_atomic_queue import initialize, admit_resolution
+        now=dt.datetime(2026,12,23,12,tzinfo=dt.timezone.utc)
+        env,raw,instance=delivery(status="resolved")
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"queue.db"
+            initialize(path)
+            def put(e=env,r=raw,tenant="lab",clock=now):
+                return admit_resolution(path,e,r,tenant=tenant,instance=instance,now=clock)
+            self.assertEqual(put()["admission"],"ACCEPT")
+            self.assertEqual(put()["admission"],"DUPLICATE")
+            changed,changed_raw,_=delivery(status="resolved",severity="warning")
+            with self.assertRaisesRegex(ValueError,"identity conflict"):
+                put(changed,changed_raw)
+            with self.assertRaises(PermissionError):
+                put(tenant="other")
+            with self.assertRaises(ValueError):
+                put(clock=now+dt.timedelta(seconds=301))
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0],1)
+                self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],0)
+                import json
+                self.assertEqual(json.loads(db.execute("SELECT body FROM events").fetchone()[0]),env)
