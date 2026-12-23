@@ -1,5 +1,6 @@
 name: V3 Keep expanded metadata receiver
 on:
+  workflow_dispatch:
   push:
     branches: ['lab/keep-gamma-oci-convergence-20261223']
     paths:
@@ -11,7 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -24,7 +25,12 @@ jobs:
           umask 077
           mkdir "$RUNNER_TEMP/keep-proof"
           cd "$RUNNER_TEMP/keep-proof"
-          gh api repos/alimtalbi-ata/aiops/actions/runs/51385399652 > run.json
+          for attempt in $(seq 1 60); do
+            gh api repos/alimtalbi-ata/aiops/actions/runs/51385399652 > run.json
+            if jq -e '.status == "completed"' run.json >/dev/null; then break; fi
+            sleep 25
+          done
+          jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "20c2b526ed80b3a1b4c021e9b311b355f913dc30"' run.json >/dev/null
           gh api repos/alimtalbi-ata/aiops/actions/runs/51385399652/artifacts > artifacts.json
           jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "20c2b526ed80b3a1b4c021e9b311b355f913dc30"' run.json >/dev/null
           metadata_name=$(PYTHONPATH="$GITHUB_WORKSPACE/v3-spike/kit/release-lab" python3 -c 'from full_enterprise_producer_pins import NAMES; print(NAMES[0])')
