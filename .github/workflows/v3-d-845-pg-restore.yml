@@ -1,0 +1,347 @@
+name: LAB converged Enterprise T7 fresh PostgreSQL restore
+on:
+  push:
+    branches: ['lab/temporal-restore-converged-20261223']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-qualified-gamma-cold-transport-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  cancel-in-progress: false
+jobs:
+  receiver-transport:
+    # Allow explicit retries after transient runner or checkout failures.
+    if: github.event_name == 'push' && github.ref_name == 'lab/temporal-restore-converged-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test Full Enterprise campaign inventory admission and rejection
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_inventory.py -v
+      - name: Test signed recipe adaptation before downloading OCI
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
+      - name: Test receiver identity and synthetic signal scope
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_*845*.py' -v
+      - name: Validate exact producer metadata before any download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/qualified-gamma"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/51316178003 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/51316178003/artifacts?per_page=100' > artifacts.json
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()))
+          assert result["stage"] == "METADATA_VERIFIED_ONLY"
+          assert result["production_authorized"] is False
+          print("Exact producer metadata admitted; no OCI import or runtime qualification")
+          PY
+      - name: Fetch and verify exact original ZIP bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          for name, row in pins["artifacts"].items():
+              print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
+          PY
+          while read -r name id size digest; do
+            test "$size" -gt 0
+            curl --fail --location --silent --show-error --retry 2 --retry-delay 5 \
+              --connect-timeout 20 --max-time 2400 --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              -o "$name.zip" "https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip"
+            test "$(stat -c %s "$name.zip")" = "$size"
+            test "sha256:$(sha256sum "$name.zip" | cut -d' ' -f1)" = "$digest"
+          done < expected.txt
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()),
+                                               zip_dir=pathlib.Path.cwd())
+          assert result["stage"] == "ZIP_BYTES_VERIFIED"
+          assert result["signature_verified"] is False
+          print("Original ZIP bytes verified; signature and installed runtime NOT qualified")
+          PY
+      - name: Stage verified archives in a private receiver directory
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/qualified-gamma-receiver"
+          install -m 0700 -d "$root"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-628ff586.json" \
+            run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("staged.json"))
+          assert r["stage"] == "ZIP_BYTES_VERIFIED"
+          assert r["production_authorized"] is False and r["signature_verified"] is False
+          print("Cold transport staged; no Docker import or business replay")
+          PY
+      - name: Verify signed enterprise manifest and support before Docker
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$GITHUB_WORKSPACE" "$RUNNER_TEMP/qualified-gamma-receiver" <<'PY'
+          import json, pathlib, sys
+          from types import SimpleNamespace
+          checkout, receiver = map(pathlib.Path, sys.argv[1:])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import read_json
+          from importlib.machinery import SourceFileLoader
+          from importlib.util import spec_from_loader, module_from_spec
+          path = checkout / "v3-spike/kit/release-lab/full-enterprise-cold-oci.py"
+          loader = SourceFileLoader("qualified_gamma_cold", str(path))
+          spec = spec_from_loader(loader.name, loader)
+          module = module_from_spec(spec)
+          loader.exec_module(module)
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-628ff586.json")
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          # Signature, signed support, SBOM and 24-image BOM only. No Docker.
+          signed, support, bom, sbom = module.admit(receiver, args, source=pins["source_sha"])
+          assert len(bom["images"]) == 24
+          receipt = {"stage": "SIGNED_ENTERPRISE_SUPPORT_VERIFIED",
+                     "source_sha": pins["source_sha"], "producer_run": pins["producer_run"],
+                     "signature_verified": True, "support_verified": True,
+                     "sbom_verified": True, "images": 24,
+                     "oci_imported": False, "runtime_qualified": False,
+                     "production_authorized": False}
+          dest = pathlib.Path(__import__("os").environ["RUNNER_TEMP"]) / "qualified-gamma" / "signed-receipt.json"
+          dest.write_text(json.dumps(receipt, sort_keys=True) + "\n")
+          print("Signed enterprise manifest, support, BOM and SBOM verified; Docker NOT run")
+          PY
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-gamma-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-gamma-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras libnss3-tools
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Import and independently read back 24 signed OCI images on cold rootless daemon
+        timeout-minutes: 65
+        run: |
+          set -euo pipefail
+          umask 077
+          cp -a "$RUNNER_TEMP/qualified-gamma-receiver/." "$V3_ROOT/"
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          from types import SimpleNamespace
+          from importlib.machinery import SourceFileLoader
+          from importlib.util import spec_from_loader, module_from_spec
+          checkout = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          path = checkout / "v3-spike/kit/release-lab/full-enterprise-cold-oci.py"
+          loader = SourceFileLoader("qualified_gamma_cold", str(path))
+          spec = spec_from_loader(loader.name, loader)
+          module = module_from_spec(spec)
+          loader.exec_module(module)
+          import os
+          receiver_branch = os.environ["GITHUB_REF_NAME"]
+          assert receiver_branch == "lab/temporal-restore-converged-20261223"
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          module.readback(args, source=pins["source_sha"],
+                          producer_run=pins["producer_run"],
+                          branch=receiver_branch,
+                          named_e17=True)
+          PY
+      - name: Prepare HD browser
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+      - name: Start installed Enterprise technical and business services
+        timeout-minutes: 120
+        env:
+          V3_FULL_CAMPAIGN_EXECUTE: '0'
+          V3_ENTERPRISE_CAMPAIGN_PROFILE: 'none'
+          V3_FULL_INSTALLED_N8N_INTAKE: '0'
+          V3_FULL_RETAINED_DOSSIER: '0'
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import importlib, json, pathlib, subprocess, sys
+          from types import SimpleNamespace
+          checkout = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          import os
+          receiver_branch = os.environ["GITHUB_REF_NAME"]
+          assert receiver_branch == "lab/temporal-restore-converged-20261223"
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          cold = importlib.import_module("full-enterprise-cold-oci")
+          # This receiver is explicitly pinned to the GAMMA producer, not the
+          # historical retained/E17 profile baked into the shared helper.
+          cold.SOURCE = pins["source_sha"]
+          cold.PRODUCER_RUN = pins["producer_run"]
+          cold.BRANCH = receiver_branch
+          # admit() captured the historical SOURCE as a Python default argument.
+          # Bind the qualified GAMMA source explicitly for combined and business startup.
+          original_admit = cold.admit
+          def gamma_admit(root, args, *, source=pins["source_sha"], named_e17=True):
+              return original_admit(root, args, source=source, named_e17=named_e17)
+          cold.admit = gamma_admit
+          combined = importlib.import_module("full-enterprise-combined-startup")
+          combined.SOURCE = pins["source_sha"]
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          if os.environ.get("V3_FULL_CAMPAIGN_EXECUTE") == "1":
+              raise ValueError("unrelated campaign forbidden in T7 receiver")
+              combined.main(args)
+              result = json.loads((cold.ROOT / "full-receiver-proof/appliance-campaign-status.json").read_text())
+              assert result["classification"] == "V3_FULL_ENTERPRISE_APPLIANCE_LAB" and result["result"] == "PASS"
+              assert result["production_authorized"] is False
+              sys.exit(0)
+          try:
+              combined.main(args)
+          except subprocess.CalledProcessError as exc:
+              print('Enterprise startup command failed:', exc.cmd, 'exit:', exc.returncode, file=sys.stderr)
+              print('Enterprise startup stderr:', (exc.stderr or b'').decode(errors='replace')[-12000:], file=sys.stderr)
+              print('Enterprise startup stdout:', (exc.stdout or b'').decode(errors='replace')[-6000:], file=sys.stderr)
+              failure = cold.ROOT / 'full-receiver-proof/startup-failure.json'
+              if failure.is_file():
+                  states = json.loads(failure.read_text()).get('services', {})
+                  print('Sanitized container states:', json.dumps(states, sort_keys=True), file=sys.stderr)
+              # The helper deliberately keeps credentials private. Read only
+              # PostgreSQL startup error categories, never raw container logs.
+              pg = subprocess.run(['docker', 'logs', '--tail', '120', 'v3-full-technical-ci-postgres-1'], capture_output=True, text=True, timeout=20, check=False)
+              import re
+              for line in (pg.stdout + '\\n' + pg.stderr).splitlines():
+                  if re.search(r'(?i)fatal|panic|error|permission denied|invalid permissions|database files|initdb', line):
+                      kind = next((k for k in ('permission denied', 'invalid permissions', 'database files', 'initdb', 'FATAL', 'PANIC', 'ERROR') if k.lower() in line.lower()), 'other')
+                      print('PostgreSQL startup diagnostic category:', kind, file=sys.stderr)
+                      if kind == 'permission denied':
+                          # Only report recognized initdb operation and fixed PGDATA
+                          # path class; never print arbitrary container log content.
+                          operation = next((op for op in ('chmod', 'chown', 'mkdir', 'open', 'initdb') if re.search(r'(?i)\\b'+op+r'\\b', line)), 'unknown')
+                          path_class = 'PGDATA' if '/var/lib/postgresql/data' in line else ('run-directory' if '/var/run/postgresql' in line else 'other')
+                          if operation == 'unknown':
+                              operation = next((name for pattern,name in (
+                                  (r'(?i)could not create directory|mkdir:', 'create-directory'),
+                                  (r'(?i)could not change permissions|chmod:', 'change-permissions'),
+                                  (r'(?i)could not change ownership|chown:', 'change-ownership'),
+                                  (r'(?i)could not open|could not write', 'open-or-write')) if re.search(pattern,line)), 'unknown')
+                          if path_class == 'other':
+                              path_class = next((name for fragment,name in (
+                                  ('/var/lib/postgresql', 'postgresql-parent'),
+                                  ('/docker-entrypoint-initdb.d', 'init-scripts'),
+                                  ('/tmp/', 'temporary-directory')) if fragment in line), 'other')
+                          print('PostgreSQL permission diagnostic:', json.dumps({'operation':operation,'path_class':path_class}), file=sys.stderr)
+              # Rootless identity/mount metadata only: no environment or log text.
+              try:
+                  info = json.loads(subprocess.check_output(['docker','inspect','v3-full-technical-ci-postgres-1'],timeout=15))[0]
+                  mounts = [{'type':m.get('Type'),'destination':m.get('Destination'),'rw':m.get('RW')}
+                            for m in info.get('Mounts',[]) if m.get('Destination','').startswith('/var/lib/postgresql')]
+                  print('PostgreSQL mount metadata:', json.dumps(mounts,sort_keys=True),file=sys.stderr)
+                  image = json.loads(subprocess.check_output(['docker','image','inspect',info['Image']],timeout=15))[0]
+                  print('PostgreSQL image user:', json.dumps(image.get('Config',{}).get('User','')),file=sys.stderr)
+              except (subprocess.CalledProcessError,ValueError,KeyError,IndexError) as err:
+                  print('PostgreSQL inspect diagnostic unavailable:',type(err).__name__,file=sys.stderr)
+              raise
+          receipt = json.loads((cold.ROOT / "full-receiver-proof/combined-startup.json").read_text())
+          assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
+          assert receipt["technical_services"] >= 9 and receipt["business_services"] == 6
+          assert receipt["production_authorized"] is False
+          discovery = json.loads((cold.ROOT / "full-receiver-proof/multidomain-discovery.json").read_text())
+          assert discovery["result"] == "PASS" and discovery["source_sha"] == pins["source_sha"]
+          assert discovery["reference_types"] == 72 and discovery["modeled_scenarios"] == 24
+          assert discovery["production_authorized"] is False and discovery["business_campaign_executed"] is False
+          admission = json.loads((cold.ROOT / "full-receiver-proof/appliance-admission.json").read_text())
+          assert admission["classification"] == "FULL_ENTERPRISE_APPLIANCE_ADMISSION_ONLY"
+          assert admission["result"] == "PASS" and admission["source_sha"] == pins["source_sha"]
+          assert admission["producer_run"] == pins["producer_run"] and admission["bom_sha256"] == pins["bom_sha256"]
+          assert admission["receiver_daemon"] == cold.docker("info", "--format", "{{.ID}}")
+          assert set(admission["appliances"]) == {"e17-target", "capacity-client", "enterprise-owner", "enterprise-browser"}
+          assert set(admission["recipes"]) == {"enterprise_oci_campaign.sh", "compose.enterprise-proxy-lab.yml", "compose.gamma-history-lab.yml"}
+          assert admission["production_authorized"] is False and admission["appliance_campaign_executed"] is False
+          inventory = json.loads((cold.ROOT / "full-receiver-proof/campaign-inventory.json").read_text())
+          assert inventory["classification"] == "FULL_ENTERPRISE_CAMPAIGN_INVENTORY_ONLY"
+          assert all(inventory[k] == admission[k] for k in ("source_sha", "producer_run", "receiver_daemon", "bom_sha256", "appliances"))
+          assert set(inventory["images"]) == set("postgres core twin evidence policy temporal-postgres temporal worker gamma temporal-ui prometheus grafana alertmanager".split())
+          assert all(row["engine_image_id"] == cold.docker("image", "inspect", "--format", "{{.Id}}", row["reference"]) for row in inventory["images"].values())
+          assert inventory["campaign_executed"] is False and inventory["production_authorized"] is False
+          demo = json.loads((cold.ROOT / "full-receiver-proof/latency-845/report.json").read_text())
+          assert demo["receiver_sha"] == os.environ["GITHUB_SHA"] and demo["source_sha"] == pins["source_sha"]
+          assert demo["result"] == "PASS" and demo["production_authorized"] is False
+          result = json.loads((cold.ROOT / "full-receiver-proof/d-restart.json").read_text())
+          assert result["run_id"] == demo["run_id"] and result["result"] == "PASS"
+          assert result["receiver_sha"] == os.environ["GITHUB_SHA"] and result["production_authorized"] is False
+          restored = json.loads((cold.ROOT / "full-receiver-proof/d-restore.json").read_text())
+          assert restored["result"] == "PASS" and restored["production_authorized"] is False
+          assert all(restored[k] == demo[k] for k in ("source_sha","receiver_sha","producer_run","run_id","incident_id","evidence"))
+          assert restored["wrong_digest_refused"] and restored["overwrite_refused"] and restored["tables"] == 20
+          print("Signed cold OCI installed services checked; production NOT qualified")
+          PY
+      - name: Preserve bounded transport receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: d-restore-845-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/qualified-gamma/staged.json
+            ${{ runner.temp }}/qualified-gamma/signed-receipt.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+          if-no-files-found: warn
+          retention-days: 7
