@@ -218,6 +218,29 @@ jobs:
           assert len(doc["evidence_requests"]) == 3
           assert doc["production_authorized"] is False
           PY
+          # Exercise the signed viewer entrypoint, not only its Python handler.
+          port=18383
+          bash addonctl.sh view --port "$port" > "$RUNNER_TEMP/storage-view.log" 2>&1 &
+          view_pid=$!
+          trap 'kill "$view_pid" 2>/dev/null || true; wait "$view_pid" 2>/dev/null || true' EXIT
+          python3 - "$port" <<'PY'
+          import json,sys,time,urllib.request
+          url=f"http://127.0.0.1:{sys.argv[1]}/gamma-storage-view.json"
+          for attempt in range(40):
+              try:
+                  with urllib.request.urlopen(url,timeout=1) as response:
+                      assert response.status==200
+                      doc=json.load(response)
+                      assert doc["read_only"] is True
+                      assert len(doc["scenarios"])==42
+                  break
+              except (OSError,TimeoutError):
+                  if attempt==39: raise
+                  time.sleep(.25)
+          PY
+          kill "$view_pid"
+          wait "$view_pid" 2>/dev/null || true
+          trap - EXIT
           python3 - <<'PY'
           from serve_storage_catalog import handler_for
           handler_for(".")
