@@ -37,7 +37,7 @@ try:
         time.sleep(.1)
     else:
         raise RuntimeError("Keep service not ready")
-    with patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
+    with patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
         client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
         with sync_playwright() as p:
             browser=p.chromium.launch()
@@ -50,6 +50,8 @@ try:
                     r.abort()
                     return
                 response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method=="PUT" else {},content=r.request.post_data if r.request.method=="PUT" else None)
+                if r.request.method=="PUT" and response.status_code!=200:
+                    print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
             page.route("**/*",route)
             page.goto(origin+"/")
