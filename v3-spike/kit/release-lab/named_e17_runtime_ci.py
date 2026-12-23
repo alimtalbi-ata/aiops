@@ -401,6 +401,22 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 "product_build":False,"application_images_from_signed_archive":len(images),
                 "external_idp_reference":IDP,"external_idp_in_signed_bom":False,
                 "companion_consoles_replayed":False,"production_authorized":False})
+            recovery_mode=os.getenv("E17_NAMED_RECOVERY","0")
+            require(recovery_mode in ("0","1"),"explicit named recovery mode")
+            if recovery_mode=="1":
+                from e17_pg_restore import prove as prove_pg
+                require(os.getenv("E17_SIGNED_PROFILE")=="recovery" and not read_only,
+                        "dedicated recovery profile required")
+                prove_pg(docker,run,ROOT,bom,PROJECT,named_context={
+                    "cold":cold,"episode":episode,"report":report,
+                    "native":native,"core_readback":core_readback})
+                if os.getenv("E17_NAMED_TEMPORAL_RECOVERY","0")=="1":
+                    from e17_temporal_restore import prove as prove_temporal
+                    prove_temporal(docker,run,ROOT,bom,PROJECT,b"",
+                        (Path(__file__).resolve().parent/"e17_native_temporal_probe.py").read_bytes(),
+                        json.dumps(temporal,sort_keys=True).encode(),
+                        named_context={"cold":cold,"episode":episode,"report":report})
+                return
             if signed_console_images is not None:
                 ui_images={k:signed_console_images[k] for k in ("temporal-ui","enterprise-browser")}
                 from named_e17_console_capture import deferrable_navigation_failure
@@ -460,21 +476,6 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                     "images":{k:signed_console_images[k] for k in ("glpi","glpi-db","n8n","enterprise-browser")},
                     "ticket_id":glpi["ticket_id"],"native_n8n_reads":1,"result":"PASS","production_authorized":False})
                 require(not ui_failure,"signed console navigation failed; independent companion receipts retained")
-            recovery_mode=os.getenv("E17_NAMED_RECOVERY","0")
-            require(recovery_mode in ("0","1"),"explicit named recovery mode")
-            if recovery_mode=="1":
-                from e17_pg_restore import prove as prove_pg
-                require(os.getenv("E17_SIGNED_PROFILE")=="recovery" and not read_only,
-                        "dedicated recovery profile required")
-                prove_pg(docker,run,ROOT,bom,PROJECT,named_context={
-                    "cold":cold,"episode":episode,"report":report,
-                    "native":native,"core_readback":core_readback})
-                if os.getenv("E17_NAMED_TEMPORAL_RECOVERY","0")=="1":
-                    from e17_temporal_restore import prove as prove_temporal
-                    prove_temporal(docker,run,ROOT,bom,PROJECT,b"",
-                        (Path(__file__).resolve().parent/"e17_native_temporal_probe.py").read_bytes(),
-                        json.dumps(temporal,sort_keys=True).encode(),
-                        named_context={"cold":cold,"episode":episode,"report":report})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
