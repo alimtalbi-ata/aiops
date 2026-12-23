@@ -111,5 +111,20 @@ class RuntimeProfileTests(unittest.TestCase):
             gate.select_runtime_tuple("current", None)
 
 
+class ConvergedProfileTests(unittest.TestCase):
+    def test_exact_converged_identity(self):
+        pins = gate.read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/full-enterprise-628ff586.json")
+        gate.check_identity(pins, gate.CONVERGED_RECEIVER)
+        self.assertEqual(gate.select_runtime_tuple("converged", gate.CONVERGED_RECEIVER),
+                         (gate.CONVERGED_SOURCE, gate.CONVERGED_RUN, gate.CONVERGED_RECEIVER))
+        for wrong in (dict(pins, producer_run=gate.RUN), dict(pins, source_sha=gate.SOURCE)):
+            with self.assertRaises(ValueError):
+                gate.check_identity(wrong, gate.CONVERGED_RECEIVER)
+        with self.assertRaises(ValueError):
+            gate.check_identity(pins, gate.RECEIVER)
+        with self.assertRaises(ValueError):
+            gate.select_runtime_tuple("current", gate.CONVERGED_RECEIVER)
+
+
 if __name__ == "__main__":
     unittest.main()
