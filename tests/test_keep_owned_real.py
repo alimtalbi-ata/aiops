@@ -301,3 +301,43 @@ class KeepRealPublication(unittest.TestCase):
             replace_catalog([],tenant=tenant)
             with db() as c:
                 c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",(tenant,))
+
+    def test_keep_browser_put_real_postgres(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from shared.db import db
+        from portal.keep_browser_api import build_router
+        from keep_connector_repository import read_catalog, replace_catalog
+        tenant="KEEPHTTP"
+        actor=SimpleNamespace(issuer="https://lab.invalid/oidc",audience="lab",
+                              subject="http-writer",tenant_id=tenant)
+        session=SimpleNamespace(identity=actor)
+        origin="https://portal.lab.invalid"
+        app=FastAPI()
+        app.include_router(build_router(tenant=tenant,token="x"*48))
+        client=TestClient(app)
+        url="/api/portal/lab/keep"
+        config=dict(tenant=tenant,instance="graf01",provider="grafana",
+                    secret_ref="secret://KEEPHTTP/graf01",enabled=False)
+        try:
+            replace_catalog([],tenant=tenant)
+            with patch("portal.keep_browser_api._config",return_value=SimpleNamespace(origin=origin)), patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session):
+                self.assertEqual(client.put(url,json=[config],headers={"Origin":origin}).status_code,403)
+                with db() as c:
+                    c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                              (tenant,actor.issuer,actor.audience,actor.subject,"keep:configure",int(time.time())+300,False))
+                response=client.put(url,json=[config],headers={"Origin":origin})
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertEqual(response.json(),read_catalog(tenant=tenant))
+                self.assertNotIn("secret_ref",response.text)
+                with db() as c:
+                    c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=true WHERE tenant_id=%s",(tenant,))
+                self.assertEqual(client.put(url,json=[],headers={"Origin":origin}).status_code,403)
+                self.assertEqual(read_catalog(tenant=tenant),response.json())
+        finally:
+            replace_catalog([],tenant=tenant)
+            with db() as c:
+                c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",(tenant,))
