@@ -14,7 +14,7 @@ import zipfile
 
 from full_enterprise_producer_pins import (
     ARTIFACT_FIELDS, NAMES, REPOSITORY_ID, check_zip, expiry, matches,
-    no_duplicates, positive, read_json, require,
+    no_duplicates, positive, read_json, require, verify_keep_producer,
 )
 from datetime import datetime, timezone
 
@@ -119,13 +119,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("metadata_zip", type=pathlib.Path)
     parser.add_argument("artifact_listing", type=pathlib.Path)
+    parser.add_argument("--run-record", required=True, type=pathlib.Path)
     parser.add_argument("--source", required=True)
     parser.add_argument("--run", required=True, type=int)
     parser.add_argument("--branch", required=True)
     args = parser.parse_args()
     try:
-        pins = candidate(args.metadata_zip, read_json(args.artifact_listing),
+        listing = read_json(args.artifact_listing)
+        pins = candidate(args.metadata_zip, listing,
                          source=args.source, run=args.run, branch=args.branch)
+        verify_keep_producer(pins, read_json(args.run_record), listing)
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.TimeoutExpired):
         raise SystemExit("V3_LAB_CANDIDATE_PINS_REJECTED") from None
     print(json.dumps(pins, indent=2))
