@@ -5,15 +5,18 @@ from named_e17_native_readback import (
 )
 
 def verify(sql, episode, report, native, core_readback):
+    def read(statement):
+        value = sql(statement)
+        return value.decode().strip() if isinstance(value, bytes) else value
     p = pins(episode, report)
     require(core_readback["classification"] == "V3_E17_CORE_NATIVE_RECONCILIATION_READBACK"
             and core_readback["run_id"] == p["run_id"]
             and core_readback["production_authorized"] is False
             and core_readback["native_sha256"] == digest(core_readback["native"]),
             "invalid source reconciliation readback")
-    restored = validate_sql(json.loads(sql(sql_query(p))), p)
+    restored = validate_sql(json.loads(read(sql_query(p))), p)
     require(restored == native, "named PostgreSQL native evidence differs")
-    reconciliation = reconciliation_snapshot(sql, p["run_id"])
+    reconciliation = reconciliation_snapshot(read, p["run_id"])
     require(reconciliation == core_readback["native"],
             "named PostgreSQL reconciliation differs")
     require(reconciliation["stage"] == "PASS" and reconciliation["learn"] == "PENDING"
