@@ -121,3 +121,36 @@ class LifecycleTests(unittest.TestCase):
             snapshot([a,(b[0],b[1]+b" ")])
         with self.assertRaisesRegex(ValueError,"identity conflict"):
             snapshot([a,make("a","resolved","2026-12-23T12:00:00Z")])
+
+class LifecycleMigrationTests(unittest.TestCase):
+    def test_migration_restart_and_integrity(self):
+        import datetime as dt
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        from keep_atomic_queue import initialize, enqueue, migrate_lifecycle, admit_resolution, read_lifecycle_evidence
+        now=dt.datetime(2026,12,23,12,tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"queue.db"
+            initialize(path)
+            active=delivery()
+            enqueue(path,[active],tenant="lab",now=now)
+            with closing(sqlite3.connect(path)) as db:
+                before=[db.execute("SELECT * FROM "+table).fetchall() for table in ("events","pending")]
+            migrate_lifecycle(path)
+            migrate_lifecycle(path)
+            initialize(path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],2)
+                self.assertEqual(before,[db.execute("SELECT * FROM "+table).fetchall() for table in ("events","pending")])
+            self.assertIsNone(read_lifecycle_evidence(path,tenant="lab",instance=active[2],event=active[0]["event"]))
+            env,raw,instance=delivery(instance="grafana",status="resolved")
+            self.assertEqual(admit_resolution(path,env,raw,tenant="lab",instance=instance,now=now)["admission"],"ACCEPT")
+            self.assertEqual(read_lifecycle_evidence(path,tenant="lab",instance=instance,event=env["event"]),(env,raw))
+            self.assertIsNone(read_lifecycle_evidence(path,tenant="other",instance=instance,event=env["event"]))
+            with closing(sqlite3.connect(path)) as db,db:
+                self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],1)
+                db.execute("UPDATE lifecycle_evidence SET evidence=?",(raw+b" ",))
+            with self.assertRaisesRegex(ValueError,"integrity failure"):
+                read_lifecycle_evidence(path,tenant="lab",instance=instance,event=env["event"])
