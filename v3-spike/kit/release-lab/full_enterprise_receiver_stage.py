@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from full_enterprise_producer_pins import NAMES, read_json, require, verify, verify_qualified_gamma_oci, verify_keep_producer
+from full_enterprise_producer_pins import NAMES, read_json, require, verify, verify_qualified_gamma_oci, verify_keep_producer, verify_expanded_keep_producer
 
 COMPONENT = re.compile(r"[A-Za-z0-9._-]{1,128}")
 META_LIMIT = 256 * 1024**2
@@ -66,14 +66,18 @@ def extract(source, dest, *, oci):
                     shutil.copyfileobj(inp, out, length=1024**2)
 
 
-def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False, qualified_gamma=False, keep=False):
+def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False, qualified_gamma=False, keep=False, expanded_keep_identity=None):
     root_stat = root.stat()
     require(root.resolve() == root and stat.S_ISDIR(root_stat.st_mode)
             and root_stat.st_uid == os.getuid() and stat.S_IMODE(root_stat.st_mode) == 0o700,
             "private absolute receiver root required")
     require(not qualified_gamma or not (named_e17 or retained or keep), "exclusive receiver profile")
     require(not keep or not (named_e17 or retained), "exclusive Keep profile")
-    if keep:
+    if expanded_keep_identity is not None:
+        require(not (keep or qualified_gamma or named_e17 or retained), "exclusive expanded Keep profile")
+        require(type(expanded_keep_identity) is tuple and len(expanded_keep_identity)==2, "reviewed identity")
+        result = verify_expanded_keep_producer(pins, run, listing, reviewed_source=expanded_keep_identity[0], reviewed_run=expanded_keep_identity[1], zip_dir=zip_dir)
+    elif keep:
         result = verify_keep_producer(pins, run, listing, zip_dir=zip_dir)
     elif qualified_gamma:
         result = verify_qualified_gamma_oci(pins, run, listing, zip_dir=zip_dir)
