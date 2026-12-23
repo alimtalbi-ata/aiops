@@ -5,7 +5,7 @@ import re
 from fastapi import APIRouter, Request, HTTPException
 from starlette.concurrency import run_in_threadpool
 from keep_replay import normalize_native_delivery
-from keep_atomic_queue import enqueue
+from keep_atomic_queue import enqueue, admit_resolution
 
 def build_router(*, tenant, instance, domain, ci, token, store, clock, formatter):
     if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9]{32,256}",token):
@@ -29,8 +29,12 @@ def build_router(*, tenant, instance, domain, ci, token, store, clock, formatter
                 import copy
                 dto=formatter(copy.deepcopy(body["native"]))
                 envelope,evidence=normalize_native_delivery(body["native"],dto,tenant=tenant,instance=instance,domain=domain,ci=ci,delivery_id=body["delivery_id"],at=body["at"])
-                return enqueue(store,[(envelope,evidence,instance)],tenant=tenant,now=clock())
-            batch=await run_in_threadpool(admit)
+                if dto["status"] == "resolved":
+                    observation=admit_resolution(store,envelope,evidence,tenant=tenant,instance=instance,now=clock())
+                    return {"observation":observation,"mode":"SYNTHETIC","production_authorized":False}
+                batch=enqueue(store,[(envelope,evidence,instance)],tenant=tenant,now=clock())
+                return {"batch":batch,"mode":"SYNTHETIC","production_authorized":False}
+            result=await run_in_threadpool(admit)
         except (ValueError,TypeError,KeyError,RecursionError):
             raise HTTPException(400,"delivery rejected") from None
         except Exception:
