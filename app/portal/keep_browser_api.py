@@ -1,0 +1,53 @@
+"""Opt-in browser router; writes deliberately unavailable pending atomic authorization."""
+import hmac
+import json
+from fastapi import APIRouter, Request, HTTPException
+from fastapi.responses import JSONResponse
+from portal.oidc_session import _config
+from portal.keep_connector_permission import check_permission
+from portal.keep_connector_grant_source import read_grant
+from portal.keep_lab_gateway import request_catalog
+
+def build_router(*, tenant, token):
+    router=APIRouter(prefix="/api/portal/lab/keep")
+    def authorize(request,operation):
+        scope=check_permission(request,operation=operation,read_grant=read_grant)
+        if scope is None or scope.tenant!=tenant:
+            raise HTTPException(403,"permission denied",headers={"Cache-Control":"no-store"})
+    def origin(request):
+        try:
+            expected=_config().origin
+            valid=hmac.compare_digest(request.headers.get("origin","").encode(),expected.encode())
+        except Exception:
+            valid=False
+        if not valid:
+            raise HTTPException(403,"origin denied")
+    def call(operation,configs=None):
+        try:
+            return JSONResponse(request_catalog(tenant=tenant,token=token,operation=operation,configs=configs),
+                                headers={"Cache-Control":"no-store"})
+        except Exception:
+            raise HTTPException(503,"catalogue unavailable") from None
+    @router.get("")
+    def read(request: Request):
+        authorize(request,"read")
+        return call("read")
+    @router.post("/validate")
+    async def validate(request: Request):
+        origin(request)
+        authorize(request,"validate")
+        raw=bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>65536:
+                raise HTTPException(413,"catalogue too large")
+            raw.extend(chunk)
+        try:
+            configs=json.loads(raw)
+            from keep_connector_config import validate_catalog
+            configs=validate_catalog(configs,tenant=tenant)
+        except (ValueError,TypeError,PermissionError,RecursionError):
+            raise HTTPException(400,"invalid catalogue") from None
+        from starlette.concurrency import run_in_threadpool
+        authorize(request,"validate")
+        return await run_in_threadpool(call,"validate",configs)
+    return router
