@@ -135,3 +135,55 @@ class KeepRealPublication(unittest.TestCase):
                 self.assertEqual(client.get(route,headers=headers).json(),saved.json())
         finally:
             replace_catalog([],tenant=tenant)
+
+    def test_keep_loopback_restart(self):
+        import subprocess,sys,time,httpx
+        from keep_connector_repository import replace_catalog
+        tenant="KEEPRESTART"
+        token="r"*48
+        env=dict(os.environ,AIOPS_KEEP_LAB_TENANT=tenant,AIOPS_KEEP_LAB_TOKEN=token)
+        url="http://127.0.0.1:1819/api/v1/lab/connectors/keep"
+        headers={"Authorization":"Bearer "+token}
+        config=dict(tenant=tenant,instance="prom01",provider="prometheus",
+                    secret_ref="secret://KEEPRESTART/key",enabled=False)
+        def start():
+            proc=subprocess.Popen([sys.executable,"-m","portal.keep_lab_server"],env=env)
+            try:
+                for _ in range(100):
+                    if proc.poll() is not None:
+                        raise RuntimeError("Keep LAB server exited")
+                    try:
+                        if httpx.get(url,timeout=1,trust_env=False).status_code==401:
+                            return proc
+                    except httpx.TransportError:
+                        pass
+                    time.sleep(.1)
+                raise RuntimeError("Keep LAB startup timeout")
+            except BaseException:
+                stop(proc)
+                raise
+        def stop(proc):
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        replace_catalog([],tenant=tenant)
+        proc=None
+        try:
+            proc=start()
+            with httpx.Client(timeout=5,trust_env=False) as client:
+                self.assertEqual(client.get(url).status_code,401)
+                saved=client.put(url,headers=headers,json=[config])
+                self.assertEqual(saved.status_code,200)
+                self.assertNotIn("secret_ref",saved.text)
+                stop(proc)
+                proc=None
+                proc=start()
+                self.assertEqual(client.get(url,headers=headers).json(),saved.json())
+                self.assertEqual(client.get(url,headers={"Authorization":"Bearer "+"x"*48}).status_code,401)
+        finally:
+            if proc is not None:
+                stop(proc)
+            replace_catalog([],tenant=tenant)
