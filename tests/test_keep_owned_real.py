@@ -395,3 +395,34 @@ class KeepRealPublication(unittest.TestCase):
             resolve_drafts([dict(draft,instance="unknown")],tenant=tenant,bindings=bindings)
         with self.assertRaises((ValueError,PermissionError)):
             resolve_drafts([draft],tenant="OTHER",bindings=bindings)
+
+    def test_authenticated_keep_ingress(self):
+        import tempfile, sqlite3
+        from pathlib import Path
+        from datetime import datetime, timezone
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from keep_atomic_queue import initialize
+        from portal.keep_ingress_lab import build_router
+        with tempfile.TemporaryDirectory() as directory:
+            store=Path(directory)/"queue.db"
+            initialize(store)
+            now=datetime(2026,12,23,10,0,tzinfo=timezone.utc)
+            token="i"*48
+            app=FastAPI()
+            app.include_router(build_router(tenant="KEEPINGRESS",instance="prom01",domain="system",ci="node01",token=token,store=store,clock=lambda:now,formatter=lambda native:dict(name=native["name"],status="firing",severity="critical")))
+            client=TestClient(app)
+            url="/api/v1/lab/keep-ingress"
+            headers={"Authorization":"Bearer "+token}
+            body=dict(delivery_id="delivery01",at="2026-12-23T10:00:00Z",native={"name":"CPU"})
+            self.assertEqual(client.post(url,json=body).status_code,401)
+            self.assertEqual(client.post(url,json=body,headers={"Authorization":"Bearer "+"x"*48}).status_code,401)
+            self.assertEqual(client.post(url,json=dict(body,tenant="OTHER"),headers=headers).status_code,400)
+            first=client.post(url,json=body,headers=headers)
+            self.assertEqual(first.status_code,202,first.text)
+            self.assertFalse(first.json()["production_authorized"])
+            self.assertEqual(client.post(url,json=body,headers=headers).json(),first.json())
+            self.assertEqual(client.post(url,json=dict(body,native={"name":"Different"}),headers=headers).status_code,400)
+            self.assertEqual(client.post(url,content=b"x"*65537,headers=headers).status_code,413)
+            with sqlite3.connect(store) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],1)
