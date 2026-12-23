@@ -21,3 +21,25 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 publish_keep_lab([delivery(tenant="other")],tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
         publisher.assert_not_called()
+
+    def test_durable_cross_batch_conflict(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        from event_store import initialize, read
+        from keep_owned_publication import publish_admitted_keep_lab
+        publisher=Mock(return_value={"production_authorized":False})
+        first=delivery()
+        changed=delivery(severity="critical" if __import__("json").loads(first[1])["severity"]!="critical" else "warning")
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Path(tmp)/"events.sqlite"
+            initialize(store)
+            now=dt.datetime.fromisoformat(first[0]["at"].replace("Z","+00:00"))
+            kwargs=dict(store=store,now=now,tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+            with patch.dict(sys.modules,{"portal.e17_owned_ingestion":types.SimpleNamespace(publish_owned=publisher)}):
+                publish_admitted_keep_lab([first],**kwargs)
+                publish_admitted_keep_lab([first],**kwargs)
+                with self.assertRaisesRegex(ValueError,"identity conflict"):
+                    publish_admitted_keep_lab([changed],**kwargs)
+            self.assertEqual(publisher.call_count,2)
+            self.assertEqual(read(store,tenant="lab",instance=first[2],event=first[0]["event"]),first[0])
