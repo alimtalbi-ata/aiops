@@ -30,3 +30,10 @@ Production authorization: DENY.
 
 Historical evidence is not current runtime attestation.
 No new inference or physical recovery was performed.
+
+## Current CI evidence (2026-12-23)
+
+- Run 51355820010, source `266d814f8a8b533d8bd37311ae6d1e70ba6d0eb1`: overall FAIL at E31 browser navigation; earlier Learn/RAG, real-model review, conditional Temporal execution, recurrence audit, full stack restart, independent readback and Learn Chromium steps succeeded.
+- Artifact 17672239981, ZIP SHA-256 `d0376c38952eb5f83f89207541ae6f081785fa1b89c3256a83a94cc4dc438764` (GitHub metadata; contents not independently audited).
+- E31 fix `b482a88c62077c069b713cf309cb61e46c7b8f8d` reuses the operator verification stage. Run 51360499127 pending at time of writing.
+- No production authorization or signed OCI qualification follows from these component campaigns.
