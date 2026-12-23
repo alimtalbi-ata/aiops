@@ -1,0 +1,33 @@
+"""Validate an observed Demo Storage play receipt before any Enterprise publication.
+
+Pure offline preflight: no network, no credentials and no mutation.
+"""
+import hashlib
+import json
+import re
+
+
+def bind_play_receipt(receipt, scenario_id):
+    if not isinstance(receipt, dict) or receipt.get('schema') != 'aiops.demo.storage-play-receipt.v1':
+        raise ValueError('unsupported Storage play receipt')
+    if receipt.get('scenario_id') != scenario_id or not isinstance(scenario_id, str):
+        raise ValueError('scenario mismatch')
+    run = receipt.get('sim_run_id')
+    if not isinstance(run, str) or not re.fullmatch(r'RUN-[A-F0-9]{16}', run):
+        raise ValueError('invalid simulator run')
+    if receipt.get('complete') is not True or receipt.get('final_phase') != 'RESTORED':
+        raise ValueError('incomplete or unrestored play')
+    phases = receipt.get('phases')
+    if not isinstance(phases, list) or [p.get('phase') for p in phases if isinstance(p, dict)] != ['BASELINE', 'DEGRADED', 'RESTORED'] or len(phases) != 3:
+        raise ValueError('unexpected phase sequence')
+    if [p.get('revision') for p in phases] != [1, 2, 3]:
+        raise ValueError('unexpected revision sequence')
+    if receipt.get('enterprise_ingested') is not False or receipt.get('canonical_incident_admitted') is not False:
+        raise ValueError('receipt already claims Enterprise ingestion')
+    if receipt.get('production_authorized') is not False:
+        raise ValueError('unsafe synthetic receipt classification')
+    canonical = json.dumps(receipt, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
+    return {'schema': 'aiops.demo.storage-play-binding.v1', 'scenario_id': scenario_id,
+            'sim_run_id': run, 'play_receipt_sha256': hashlib.sha256(canonical).hexdigest(),
+            'phases': ['BASELINE', 'DEGRADED', 'RESTORED'],
+            'enterprise_publication_performed': False, 'enterprise_readback_qualified': False}
