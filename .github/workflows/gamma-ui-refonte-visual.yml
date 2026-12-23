@@ -7,6 +7,9 @@ on:
       - 'v3-spike/kit/gamma-ui-refonte-browser.py'
       - '.github/workflows/gamma-ui-refonte-visual.yml'
       - 'v3-spike/kit/observability/grafana-dashboard.json'
+      - 'v3-spike/kit/observability/grafana-datasource.yml'
+      - 'v3-spike/kit/observability/grafana-provider.yml'
+      - 'v3-spike/kit/multiconsole/alert-prometheus.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +38,14 @@ jobs:
           assert len(panels) == 16 and len(set(ids)) == 16, "Expected 16 unique Enterprise panels"
           assert all(p.get("targets") for p in panels), "Panel without a metric target"
           assert all(p.get("datasource", {}).get("uid") == "v3-lab-prometheus" for p in panels), "Unexpected datasource"
-          print("PASS Enterprise Grafana source dashboard contract (16 panels, stable UID/datasource)")
+          datasource = Path("v3-spike/kit/observability/grafana-datasource.yml").read_text()
+          provider = Path("v3-spike/kit/observability/grafana-provider.yml").read_text()
+          prometheus = Path("v3-spike/kit/multiconsole/alert-prometheus.yml").read_text()
+          assert "uid: v3-lab-prometheus" in datasource and "url: http://prometheus:9090" in datasource
+          assert "path: /var/lib/grafana/dashboards" in provider and "allowUiUpdates: false" in provider
+          for job, target in (("v3-core", "core:810"), ("v3-twin", "twin:811"), ("v3-evidence", "evidence:812"), ("v3-policy", "policy:813"), ("v3-worker", "worker:815")):
+              assert f"job_name: {job}" in prometheus and f"'{target}'" in prometheus, f"Missing scrape job {job}"
+          print("PASS Enterprise Grafana source dashboard + provisioning + five scrape jobs contract")
           PY
       - name: Read-only desktop screenshots
         env:
