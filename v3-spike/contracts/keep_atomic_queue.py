@@ -161,7 +161,12 @@ def reconstruct_lifecycle(path, *, tenant, instance, ci, lifecycle_id):
             if not verify_evidence(env,raw):
                 raise ValueError("stored evidence integrity failure")
             payload=json.loads(raw)
-            if payload.get("lifecycle_id")==lifecycle_id:
+            key=payload.get("lifecycle_id")
+            if key is None:
+                return unknown  # Match catalogue: incomplete CI history cannot prove state.
+            if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{64}",key):
+                raise ValueError("invalid stored lifecycle identity")
+            if key==lifecycle_id:
                 deliveries.append((env,raw))
         if not deliveries:
             return unknown
