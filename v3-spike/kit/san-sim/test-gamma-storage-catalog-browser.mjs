@@ -88,6 +88,19 @@ async function inspectArchive(archive){
  await ui['observed-file'].listeners.change({target:{files:[{size:JSON.stringify(archive).length,text:async()=>JSON.stringify(archive)}]}});
  return ui;
 }
+// A slow earlier file must never overwrite a later successful selection.
+const raceUI=await run(view);
+let releaseOld;
+const oldRead=new Promise(resolve=>{releaseOld=resolve;});
+const change=raceUI['observed-file'].listeners.change;
+const stale=change({target:{files:[{size:JSON.stringify(sample).length,text:()=>oldRead}]}});
+const latest=change({target:{files:[{size:JSON.stringify(sample).length,text:async()=>JSON.stringify(sample)}]}});
+await latest;
+assert.equal(raceUI['observed-rows'].children.length,3);
+releaseOld(JSON.stringify({...sample,observed_drafts_persisted:true}));
+await stale;
+assert.equal(raceUI['observed-rows'].children.length,3);
+assert.match(raceUI['observed-status'].textContent,/3 observations locales/);
 const accepted=await inspectArchive(sample);
 assert.equal(accepted['observed-rows'].children.length,3);
 assert.match(accepted['observed-status'].textContent,/3 observations locales/);
