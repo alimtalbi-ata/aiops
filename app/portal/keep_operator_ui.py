@@ -18,6 +18,8 @@ MARKUP = """
 <button id="keep-edit" type="button" disabled>Remplacer par la configuration saisie</button>
 <p>Le retrait concerne uniquement la configuration désactivée, pas les preuves historiques.</p>
 <label><input id="keep-confirm" type="checkbox"> Confirmer le remplacement du catalogue</label>
+<button id="keep-diagnose" type="button" disabled>Vérifier la configuration</button>
+<pre id="keep-diagnostic" aria-live="polite"></pre>
 <button id="keep-save" type="button" disabled>Enregistrer</button>
 </main><script src="/keep-ui.js" defer></script>
 """
@@ -25,7 +27,7 @@ SCRIPT = """
 "use strict";
 const by=id=>document.getElementById(id);
 let plan=null,revision=null,busy=false;
-const sync=()=>{const select=by("keep-remove-instance"),previous=select.value;select.replaceChildren();for(const item of plan||[]){const option=document.createElement("option");option.value=item.instance;option.textContent=item.instance;select.append(option);}if((plan||[]).some(x=>x.instance===previous))select.value=previous;select.disabled=busy||!plan?.length;by("keep-remove").disabled=busy||!plan?.length;by("keep-edit").disabled=busy||!plan?.length;by("keep-refresh").disabled=busy;by("keep-add").disabled=busy||plan===null;by("keep-save").disabled=busy||plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
+const sync=()=>{by("keep-diagnose").disabled=busy||plan===null;const select=by("keep-remove-instance"),previous=select.value;select.replaceChildren();for(const item of plan||[]){const option=document.createElement("option");option.value=item.instance;option.textContent=item.instance;select.append(option);}if((plan||[]).some(x=>x.instance===previous))select.value=previous;select.disabled=busy||!plan?.length;by("keep-remove").disabled=busy||!plan?.length;by("keep-edit").disabled=busy||!plan?.length;by("keep-refresh").disabled=busy;by("keep-add").disabled=busy||plan===null;by("keep-save").disabled=busy||plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
 sync();
 by("keep-refresh").addEventListener("click",async()=>{
  const status=by("keep-status"), rows=by("keep-items");
@@ -75,6 +77,23 @@ by("keep-edit").addEventListener("click",()=>{
  plan=plan.map(x=>x.instance===old?{instance,provider}:x);
  by("keep-confirm").checked=false;sync();
  by("keep-status").textContent="Modification préparée — confirmation nécessaire";
+});
+for(const id of ["keep-refresh","keep-add","keep-remove","keep-edit","keep-save"]){
+ by(id).addEventListener("click",()=>{by("keep-diagnostic").textContent="";});
+}
+by("keep-diagnose").addEventListener("click",async()=>{
+ if(busy||plan===null)return;
+ busy=true;sync();
+ const output=by("keep-diagnostic");
+ output.textContent="Vérification de la configuration…";
+ try{
+  const response=await fetch("/api/portal/lab/keep/diagnose",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(plan)});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  if(data.production_authorized!==false||!Array.isArray(data.items)||data.items.length!==plan.length||data.items.some(x=>x.configuration!=="VALID"||x.reference_binding!=="PRESENT"||x.enabled!==false||x.connectivity!=="NOT_TESTED"||x.secret_resolution!=="NOT_TESTED"||!plan.some(p=>p.instance===x.instance&&p.provider===x.provider)))throw Error();
+  output.textContent=data.items.map(x=>x.instance+" — "+x.provider+" : configuration valide, référence présente").join("\\n")+"\\nConnectivité et résolution du secret : non testées";
+ }catch{output.textContent="Diagnostic indisponible ou configuration non autorisée";}
+ finally{busy=false;sync();}
 });
 by("keep-confirm").addEventListener("change",sync);
 by("keep-save").addEventListener("click",async()=>{
