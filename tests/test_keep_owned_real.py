@@ -455,3 +455,12 @@ class KeepRealPublication(unittest.TestCase):
                     self.assertFalse(response.json()["production_authorized"])
             with sqlite3.connect(store) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],3)
+            from keep_queue_worker import drain
+            results=drain(store,tenant="KEEPFIXTURE",core_port=1810,token=os.environ["AIOPS_INTERNAL_TOKEN"],evidence_port=1815,limit=3)
+            self.assertEqual(len(results),3)
+            for result in results:
+                run=result["core"]["run"]
+                self.assertEqual(read_tenant(run["incident_id"],run["run_id"]),"KEEPFIXTURE")
+                self.assertFalse(result["production_authorized"])
+                self.assertEqual(len(read_ingestion_evidence(1815,run,result["correlation"]["incidents"][0],result["stored_evidence"])),1)
+            self.assertEqual(drain(store,tenant="KEEPFIXTURE",core_port=1810,token=os.environ["AIOPS_INTERNAL_TOKEN"],evidence_port=1815),[])
