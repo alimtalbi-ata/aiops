@@ -547,3 +547,33 @@ class KeepRealPublication(unittest.TestCase):
                 snapshot=reconstruct_lifecycle(store,**scope,lifecycle_id=key)
                 self.assertEqual(snapshot["state"],expected)
                 self.assertFalse(snapshot["incident_closure_authorized"])
+
+    def test_lifecycle_browser_authorization(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from portal.keep_browser_api import build_router
+        from keep_atomic_queue import migrate_lifecycle
+        with tempfile.TemporaryDirectory() as directory:
+            store=Path(directory)/"queue.db"
+            initialize(store)
+            migrate_lifecycle(store)
+            app=FastAPI()
+            app.include_router(build_router(tenant="KEEPLIFE",token="x"*48,lifecycle_store=store))
+            client=TestClient(app)
+            url="/api/portal/lab/keep/lifecycle/prom01/node01/"+"a"*64
+            allowed=SimpleNamespace(tenant="KEEPLIFE")
+            with patch("portal.keep_browser_api.check_permission",return_value=None):
+                self.assertEqual(client.get(url).status_code,403)
+            with patch("portal.keep_browser_api.check_permission",return_value=SimpleNamespace(tenant="OTHER")):
+                self.assertEqual(client.get(url).status_code,403)
+            with patch("portal.keep_browser_api.check_permission",side_effect=[allowed,None]):
+                self.assertEqual(client.get(url).status_code,403)
+            with patch("portal.keep_browser_api.check_permission",return_value=allowed):
+                response=client.get(url)
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertEqual(response.json()["state"],"UNKNOWN")
+                self.assertFalse(response.json()["incident_closure_authorized"])
+                self.assertEqual(response.headers["cache-control"],"no-store")
+                self.assertEqual(client.get(url[:-64]+"invalid").status_code,400)
