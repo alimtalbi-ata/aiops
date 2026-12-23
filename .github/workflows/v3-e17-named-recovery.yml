@@ -1,0 +1,556 @@
+name: E17 named PostgreSQL recovery LAB
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/e17-named-recovery-20261223']
+    paths: ['.github/workflows/v3-e17-named-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v3-e17-current-multiconsole-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  multiconsole:
+    # Allow explicit retries after transient runner or checkout failures.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == 'lab/e17-named-recovery-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      V3_ROOT: /tmp/aiops-v3-rootless-ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test Full Enterprise campaign inventory admission and rejection
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_inventory.py -v
+      - name: Test signed recipe adaptation before downloading OCI
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_full_enterprise_campaign_recipe.py -v
+      - name: Test receiver identity and synthetic signal scope
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_*845*.py' -v
+      - name: Check HTTP episode, denial and evidence bindings offline
+        run: python3 -I v3-spike/qa/check_1140_incident.py -v
+      - name: Test current E17 signed gate before any download
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_current_gate.py -v
+      - name: Require completed successful desktop predecessor before OCI download
+        timeout-minutes: 22
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 40); do
+            gh api repos/alimtalbi-ata/aiops/actions/runs/51314412054 > "$RUNNER_TEMP/desktop-predecessor.json"
+            jq -e '.id == 51314412054 and .head_branch == "lab/gamma-enterprise-convergence-20261221" and .head_sha == "a1da1b43edbb8f0a519789b096e4d0374cba1666"' "$RUNNER_TEMP/desktop-predecessor.json" >/dev/null
+            if jq -e '.status == "completed"' "$RUNNER_TEMP/desktop-predecessor.json" >/dev/null; then
+              jq -e '.conclusion == "success"' "$RUNNER_TEMP/desktop-predecessor.json" >/dev/null
+              echo "Desktop predecessor PASS; native companion replay may proceed"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "Desktop predecessor still incomplete; stopping before OCI download"
+          exit 1
+      - name: Test native n8n owner session fallback offline
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_n8n_owner_session.py -v
+      - name: Test current native companion profile admission
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_signed_companion.py -v
+      - name: Test measured companion bind permissions under private receiver umask
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_measured_bind_permissions.py -v
+      - name: Test bounded missing companion exit diagnostics before OCI download
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_companion_exit_summary.py -v
+      - name: Validate exact producer metadata before any download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/qualified-gamma"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/51316178003 > run.json
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/51316178003/artifacts?per_page=100' > artifacts.json
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          import os
+          from named_e17_current_gate import check_identity
+          check_identity(pins, os.environ["GITHUB_REF_NAME"])
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()))
+          assert result["stage"] == "METADATA_VERIFIED_ONLY"
+          assert result["production_authorized"] is False
+          print("Exact producer metadata admitted; no OCI import or runtime qualification")
+          PY
+      - name: Fetch and verify exact original ZIP bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          pins = json.loads((pathlib.Path(sys.argv[1]) / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          for name, row in pins["artifacts"].items():
+              print(f"{name} {row['id']} {row['size_in_bytes']} {row['digest']}", file=open("expected.txt", "a"))
+          PY
+          while read -r name id size digest; do
+            test "$size" -gt 0
+            curl --fail --location --silent --show-error --retry 2 --retry-delay 5 \
+              --connect-timeout 20 --max-time 2400 --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              -o "$name.zip" "https://api.github.com/repos/alimtalbi-ata/aiops/actions/artifacts/$id/zip"
+            test "$(stat -c %s "$name.zip")" = "$size"
+            test "sha256:$(sha256sum "$name.zip" | cut -d' ' -f1)" = "$digest"
+          done < expected.txt
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(root / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import verify_qualified_gamma_oci
+          pins = json.loads((root / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          result = verify_qualified_gamma_oci(pins, json.loads(pathlib.Path("run.json").read_text()),
+                                               json.loads(pathlib.Path("artifacts.json").read_text()),
+                                               zip_dir=pathlib.Path.cwd())
+          from named_e17_current_gate import verify
+          import os
+          result = verify(pins, json.loads(pathlib.Path("run.json").read_text()),
+                          json.loads(pathlib.Path("artifacts.json").read_text()),
+                          zip_dir=pathlib.Path.cwd(), receiver=os.environ["GITHUB_REF_NAME"])
+          assert result["stage"] == "ZIP_BYTES_VERIFIED"
+          assert result["runtime_authorized"] is False
+          assert result["signature_verified"] is False
+          print("Original ZIP bytes verified; signature and installed runtime NOT qualified")
+          PY
+      - name: Stage verified archives in a private receiver directory
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/qualified-gamma-receiver"
+          install -m 0700 -d "$root"
+          cd "$RUNNER_TEMP/qualified-gamma"
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/full_enterprise_receiver_stage.py" \
+            "$GITHUB_WORKSPACE/.github/lab-pins/full-enterprise-628ff586.json" \
+            run.json artifacts.json "$PWD" "$root" --qualified-gamma > staged.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("staged.json"))
+          assert r["stage"] == "ZIP_BYTES_VERIFIED"
+          assert r["production_authorized"] is False and r["signature_verified"] is False
+          print("Cold transport staged; no Docker import or business replay")
+          PY
+      - name: Verify signed enterprise manifest and support before Docker
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$GITHUB_WORKSPACE" "$RUNNER_TEMP/qualified-gamma-receiver" <<'PY'
+          import json, pathlib, sys
+          from types import SimpleNamespace
+          checkout, receiver = map(pathlib.Path, sys.argv[1:])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          from full_enterprise_producer_pins import read_json
+          from importlib.machinery import SourceFileLoader
+          from importlib.util import spec_from_loader, module_from_spec
+          path = checkout / "v3-spike/kit/release-lab/full-enterprise-cold-oci.py"
+          loader = SourceFileLoader("qualified_gamma_cold", str(path))
+          spec = spec_from_loader(loader.name, loader)
+          module = module_from_spec(spec)
+          loader.exec_module(module)
+          pins = read_json(checkout / ".github/lab-pins/full-enterprise-628ff586.json")
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          # Signature, signed support, SBOM and 24-image BOM only. No Docker.
+          signed, support, bom, sbom = module.admit(receiver, args, source=pins["source_sha"])
+          assert len(bom["images"]) == 24
+          receipt = {"stage": "SIGNED_ENTERPRISE_SUPPORT_VERIFIED",
+                     "source_sha": pins["source_sha"], "producer_run": pins["producer_run"],
+                     "signature_verified": True, "support_verified": True,
+                     "sbom_verified": True, "images": 24,
+                     "oci_imported": False, "runtime_qualified": False,
+                     "production_authorized": False}
+          dest = pathlib.Path(__import__("os").environ["RUNNER_TEMP"]) / "qualified-gamma" / "signed-receipt.json"
+          dest.write_text(json.dumps(receipt, sort_keys=True) + "\n")
+          print("Signed enterprise manifest, support, BOM and SBOM verified; Docker NOT run")
+          PY
+      - name: Start isolated rootless daemon
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          # Only Ubuntu and Docker repositories are required by this disposable runner.
+          # Scope APT for the entire job, including Playwright's dependency bootstrap.
+          # Do not modify the original source files or relax signature verification.
+          apt_sources=/etc/apt/v3-gamma-ci-sources
+          apt_conf=/etc/apt/apt.conf.d/99v3e17-ci-sources
+          test ! -e "$apt_sources"
+          test ! -e "$apt_conf"
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo install -m 0755 -d "$apt_sources" /etc/apt/keyrings
+          sudo install -m 0644 /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          sudo curl -fsSL --connect-timeout 15 --max-time 60 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee "$apt_sources/docker.list"
+          printf 'Dir::Etc::sourcelist "/dev/null";\nDir::Etc::sourceparts "%s";\nAPT::Get::List-Cleanup "false";\n' "$apt_sources" | sudo tee "$apt_conf"
+          apt-config dump | grep -F 'Dir::Etc::sourceparts "/etc/apt/v3-gamma-ci-sources";'
+          # Bound mirror/network stalls; retain mandatory signed index validation.
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+          sudo timeout --kill-after=15s 240s apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y uidmap dbus-user-session docker-ce-rootless-extras libnss3-tools
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          # Disposable runner only: provision dedicated daemon storage before starting Docker.
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Import and independently read back 24 signed OCI images on cold rootless daemon
+        timeout-minutes: 65
+        run: |
+          set -euo pipefail
+          umask 077
+          cp -a "$RUNNER_TEMP/qualified-gamma-receiver/." "$V3_ROOT/"
+          python3 - "$GITHUB_WORKSPACE" <<'PY'
+          import json, pathlib, sys
+          from types import SimpleNamespace
+          from importlib.machinery import SourceFileLoader
+          from importlib.util import spec_from_loader, module_from_spec
+          checkout = pathlib.Path(sys.argv[1])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          path = checkout / "v3-spike/kit/release-lab/full-enterprise-cold-oci.py"
+          loader = SourceFileLoader("qualified_gamma_cold", str(path))
+          spec = spec_from_loader(loader.name, loader)
+          module = module_from_spec(spec)
+          loader.exec_module(module)
+          import os
+          receiver_branch = os.environ["GITHUB_REF_NAME"]
+          assert receiver_branch == "lab/e17-named-recovery-20261223"
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          args = SimpleNamespace(key_sha=pins["public_der_sha256"],
+                                 producer_daemon=pins["producer_daemon_id"],
+                                 bom_sha=pins["bom_sha256"],
+                                 archive_sha=pins["content_tar_sha256"])
+          module.readback(args, source=pins["source_sha"],
+                          producer_run=pins["producer_run"],
+                          branch=receiver_branch,
+                          named_e17=True)
+          PY
+      - name: Validate signed private E17 profile emitted by cold receiver
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$GITHUB_WORKSPACE" "$V3_ROOT" <<'PY'
+          import json, pathlib, sys
+          checkout, receiver = map(pathlib.Path, sys.argv[1:])
+          sys.path.insert(0, str(checkout / "v3-spike/kit/release-lab"))
+          pins = json.loads((checkout / ".github/lab-pins/full-enterprise-628ff586.json").read_text())
+          out = receiver / "named-receiver-profile"
+          receipt = json.loads((out / "receipt.json").read_text())
+          profile = json.loads((out / "profile/compose.named.json").read_text())
+          assert receipt["classification"] == "V3_E17_SIGNED_NAMED_RENDER_ONLY"
+          assert receipt["result"] == "PASS" and receipt["source_sha"] == pins["source_sha"]
+          assert receipt["bom_sha256"] == pins["bom_sha256"]
+          assert receipt["profile_sha256"] == "sha256:675f69ba70adc58ae1abaf8a1bc859d84199cbbea0cf1b3f9f8c0f18cffb1518"
+          assert receipt["statement_sha256"] == "sha256:a9e358bdc974c116b5b138a5bf411661730845defe6cfa01598c5bae1b312e72"
+          assert receipt["runtime_qualified"] is receipt["production_authorized"] is False
+          assert len(profile["services"]) == 10 and all(not row.get("ports") for row in profile["services"].values())
+          PY
+      - name: Bind cold and sealed receipts on the same daemon
+        run: |
+          set -euo pipefail
+          python3 - "$V3_ROOT" <<'PY'
+          import json, pathlib, subprocess, sys
+          root = pathlib.Path(sys.argv[1])
+          cold = json.loads((root / "full-receiver-proof/receipt.json").read_text())
+          sealed = json.loads((root / "named-receiver-profile/receipt.json").read_text())
+          daemon = subprocess.check_output(["docker", "info", "--format", "{{.ID}}"], text=True).strip()
+          assert cold["receiver_daemon"] == daemon != cold["producer_daemon"]
+          assert cold["source_sha"] == sealed["source_sha"]
+          assert cold["bom_sha256"] == sealed["bom_sha256"]
+          assert cold["images"] == cold["restored_manifests"] == 24
+          assert cold["application_containers_started"] == 0
+          assert cold["production_authorized"] is sealed["production_authorized"] is False
+          print("Same-daemon cold and sealed admission PASS; runtime NOT_RUN")
+          PY
+      - name: Test Verify navigation in the admitted Chromium image without network
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          browser="$(jq -er '."enterprise-browser".reference' "$V3_ROOT/full-receiver-proof/cold-images.json")"
+          expected="$(jq -er '."enterprise-browser".engine_image_id' "$V3_ROOT/full-receiver-proof/cold-images.json")"
+          test "$(docker image inspect --format '{{.Id}}' "$browser")" = "$expected"
+          python3 - <<'PY' | docker run --rm -i --network none --pull never --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 --shm-size 256m -e HOME=/tmp --entrypoint python "$browser" -B -c 'import json,sys,types,unittest; p=json.load(sys.stdin); m=types.ModuleType("e17_demo_console_browser"); sys.modules[m.__name__]=m; exec(compile(p["probe"],"probe","exec"),m.__dict__); t=types.ModuleType("navigation_test"); exec(compile(p["test"],"navigation_test","exec"),t.__dict__); r=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(t)); sys.exit(not r.wasSuccessful())'
+          import json, pathlib
+          root = pathlib.Path("v3-spike/kit/release-lab")
+          print(json.dumps({"probe":(root/"e17_demo_console_browser.py").read_text(),
+                            "test":(root/"test_e17_demo_console_browser_navigation.py").read_text()}))
+          PY
+      - name: Execute a fresh signed E17 episode and native companion consoles
+        id: replay
+        timeout-minutes: 70
+        env:
+          E17_SIGNED_COLD: '1'
+          E17_SIGNED_PROFILE: recovery
+          E17_NAMED_RECOVERY: '1'
+          E17_SIGNED_READ_ONLY: '0'
+          E17_SIGNED_READ_BROWSER: '0'
+          E17_SIGNED_CONSOLES: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 v3-spike/kit/release-lab/named_e17_runtime_ci.py
+      - name: Verify recovered functional receipt against current signed admission
+        if: ${{ !cancelled() && (steps.replay.outcome == 'success' || steps.replay.outcome == 'failure') }}
+        run: |
+          set -euo pipefail
+          python3 - "$V3_ROOT" <<'PY'
+          import json, os, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          def receipt(name):
+              return json.loads((root / name).read_text())
+          cold = receipt("full-receiver-proof/receipt.json")
+          sealed = receipt("named-receiver-profile/receipt.json")
+          installed = receipt("named-installed-result.json")
+          functional = receipt("named-signed-cold-functional.json")
+          assert functional["classification"] == "V3_E17_SIGNED_COLD_FUNCTIONAL_LAB"
+          assert functional["result"] == installed["result"] == "PASS"
+          assert functional["verification"] == installed["verification"] == "RECOVERED"
+          assert functional["source_sha"] == installed["source_sha"] == cold["source_sha"] == sealed["source_sha"]
+          assert functional["producer_run"] == cold["producer_run"] == 51316178003
+          assert functional["receiver_sha"] == os.environ["GITHUB_SHA"]
+          assert functional["receiver_daemon"] == cold["receiver_daemon"]
+          assert functional["bom_sha256"] == cold["bom_sha256"]
+          assert functional["profile_sha256"] == sealed["profile_sha256"]
+          assert functional["run_id"] == installed["run_id"]
+          assert functional["product_build"] is functional["external_idp_in_signed_bom"] is False
+          assert functional["companion_consoles_replayed"] is False
+          assert installed["learn_qualified"] is installed["browser_qualified"] is False
+          assert functional["production_authorized"] is installed["production_authorized"] is False
+          episode = functional["incident_845"]
+          assert episode["classification"] == "E17_845_SYNTHETIC_HTTP_READBACK"
+          assert episode["run_id"] == functional["run_id"] != episode["comparison_run_id"]
+          assert episode["incident_id"] != episode["comparison_incident_id"]
+          assert episode["unique"] == 4 and episode["correlated_incidents"] == 1
+          assert {k:v["kind"] for k,v in episode["signals"].items()} == {
+              "baseline":"metric", "fault":"event", "incident":"metric", "http-log":"log"}
+          assert len({v["evidence_id"] for v in episode["signals"].values()}) == 4
+          assert episode["policy"] == "SIMULATE" and episode["lab_approval"] == "SIMULATE_ONLY"
+          assert episode["anonymous_refused"] is episode["without_grant_refused"] is episode["explicit_refusal"] is True
+          assert episode["operational_decision"] == episode["offline_empty_control"]["decision"] == "DENY"
+          assert episode["offline_empty_control"]["hypothesis"] == "UNKNOWN"
+          assert episode["verification"] == "RECOVERED" and episode["learn"] == "PENDING"
+          assert episode["new_inference"] is episode["causality_established"] is episode["production_authorized"] is False
+          print("Signed E17 functional LAB recovered; Learn/browser/production NOT qualified")
+          PY
+      - name: Verify named PostgreSQL restore receipt
+        run: |
+          python3 - "$V3_ROOT" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          r = json.loads((root/"named-e17-application-pg-restore.json").read_text())
+          f = json.loads((root/"named-signed-cold-functional.json").read_text())
+          assert r["classification"] == "V3_NAMED_E17_APPLICATION_PG_RESTORE"
+          assert r["result"] == "PASS" and r["tables"] == 20
+          assert r["source_sha"] == f["source_sha"]
+          assert r["named_readback"]["run_id"] == f["run_id"]
+          assert r["wrong_digest_refused"] is r["overwrite_refused"] is True
+          assert r["production_authorized"] is r["atomic_multistore_recovery"] is False
+          PY
+      - name: Bind all native console receipts to one recovered incident
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$V3_ROOT" <<'PY'
+          import json, os, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          def receipt(name):
+              return json.loads((root / name).read_text())
+          functional = receipt("named-signed-cold-functional.json")
+          cold = receipt("full-receiver-proof/receipt.json")
+          inventory = receipt("full-receiver-proof/cold-images.json")
+          specs = {
+              "named-signed-console-result.json": ("V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES", ("temporal-ui","enterprise-browser")),
+              "named-signed-observability-result.json": ("V3_E17_SIGNED_OBSERVABILITY_CONSOLES", ("prometheus","grafana","enterprise-browser")),
+              "named-signed-business-consoles.json": ("V3_E17_SIGNED_GLPI_N8N_CONSOLES", ("glpi","glpi-db","n8n","enterprise-browser")),
+          }
+          rows = {}
+          for name, (classification, roles) in specs.items():
+              row = receipt(name)
+              assert row["classification"] == classification and row["result"] == "PASS"
+              assert row["production_authorized"] is False
+              for key in ("source_sha","receiver_sha","producer_run","receiver_daemon","bom_sha256","run_id"):
+                  assert row[key] == functional[key]
+              assert row["images"] == {role:{k:inventory[role][k] for k in ("reference","engine_image_id")} for role in roles}
+              rows[name] = row
+          episode = functional["incident_845"]
+          browser = receipt("named-console-capture.json")
+          for key in ("run_id", "comparison_run_id", "temporal_run_id", "action_receipt_sha256"):
+              assert episode[key] == browser[key], key
+          prom = receipt("named-e17-measured-prometheus.json")
+          graf = receipt("named-e17-measured-grafana.json")
+          assert prom["classification"] == "V3_E17_MEASURED_NATIVE_PROMETHEUS"
+          assert graf["classification"] == "V3_E17_MEASURED_NATIVE_GRAFANA"
+          expected_ms = {k:episode["measurements"][k + "_ms"] for k in ("baseline","incident","recovery")}
+          for row in (graf, prom):
+              assert row["source_sha"] == functional["source_sha"] and row["run_id"] == episode["run_id"]
+              assert row["snapshot_only"] is True and row["historical_samples"] is False
+              assert row["production_authorized"] is False and row["result"] == "PASS"
+              assert row["median_ms"] == expected_ms, "Verify and native console medians differ"
+          assert graf["metrics_sha256"] == prom["metrics_sha256"]
+          assert graf["grafana_image_id"] == inventory["grafana"]["engine_image_id"]
+          assert graf["browser_image_id"] == inventory["enterprise-browser"]["engine_image_id"]
+          ui = rows["named-signed-console-result.json"]
+          expected = {"gamma-context-1920x1080.png":[1920,1080],
+                      "gamma-verify-1920x1080.png":[1920,1080],
+                      "gamma-verify-1440x900.png":[1440,900],
+                      "temporal-history-1920x1080.png":[1920,1080]}
+          captures = ui["captures"]
+          assert len(captures) == len(expected)
+          assert {c["file"]: c["viewport"] for c in captures} == expected
+          for c in captures:
+              assert c["run_id"] == functional["run_id"] and c["source_sha"] == functional["source_sha"]
+              assert re.fullmatch(r"[a-f0-9]{64}",c["sha256"])
+          business = rows["named-signed-business-consoles.json"]
+          assert business["native_n8n_reads"] == 1 and business["ticket_id"]
+          unified = {"classification":"E17_CURRENT_SIGNED_NATIVE_MULTICONSOLE_LAB",
+                     "result":"PASS","source_sha":functional["source_sha"],"receiver_sha":os.environ["GITHUB_SHA"],
+                     "producer_run":cold["producer_run"],"receiver_daemon":cold["receiver_daemon"],
+                     "bom_sha256":cold["bom_sha256"],"profile_sha256":functional["profile_sha256"],
+                     "run_id":functional["run_id"],"verification":"RECOVERED",
+                     "consoles":["gamma","temporal-ui","prometheus","grafana","glpi","n8n"],
+                     "capture_metadata":captures,"native_n8n_reads":1,
+                     "learn_qualified":False,"production_authorized":False}
+          (root/"named-current-multiconsole-result.json").write_text(json.dumps(unified,sort_keys=True)+"\n")
+          print("Six native consoles bound to one recovered LAB incident; production and Learn NOT qualified")
+          PY
+      # The GAMMA/Temporal proof is independent of later observability/business failures.
+      - name: Validate independently completed native GAMMA and Temporal capture bytes
+        id: independent_ui_captures
+        if: always()
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$V3_ROOT" <<'PY'
+          import hashlib, json, os, pathlib, re, struct, sys
+          root = pathlib.Path(sys.argv[1])
+          signed_path = root / "named-signed-console-result.json"
+          # No complete signed UI receipt: publish diagnostics only, never raw PNGs.
+          if not signed_path.exists() and not signed_path.is_symlink():
+              print("Complete signed GAMMA/Temporal receipt absent; capture export skipped")
+              sys.exit(0)
+          def receipt(name):
+              path = root / name
+              assert not path.is_symlink() and path.is_file()
+              assert 0 < path.stat().st_size <= 1000000
+              return json.loads(path.read_bytes())
+          ui = receipt("named-signed-console-result.json")
+          raw = receipt("named-console-capture.json")
+          functional = receipt("named-signed-cold-functional.json")
+          cold = receipt("full-receiver-proof/receipt.json")
+          sealed = receipt("named-receiver-profile/receipt.json")
+          inventory = receipt("full-receiver-proof/cold-images.json")
+          assert ui["classification"] == "V3_E17_SIGNED_GAMMA_TEMPORAL_CONSOLES"
+          assert raw["classification"] == "V3_E17_NATIVE_CONSOLE_CAPTURE"
+          assert functional["classification"] == "V3_E17_SIGNED_COLD_FUNCTIONAL_LAB"
+          assert cold["classification"] == "V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY"
+          assert sealed["classification"] == "V3_E17_SIGNED_NAMED_RENDER_ONLY"
+          assert all(r["result"] == "PASS" and r["production_authorized"] is False
+                     for r in (ui, raw, functional, cold, sealed))
+          assert functional["verification"] == "RECOVERED"
+          assert functional["receiver_sha"] == os.environ["GITHUB_SHA"]
+          assert functional["companion_consoles_replayed"] is False
+          assert cold["images"] == cold["restored_manifests"] == 24
+          assert cold["signature_verified"] is True and cold["support_verified"] is True
+          assert cold["receiver_daemon"] != cold["producer_daemon"]
+          for key in ("source_sha","receiver_sha","producer_run","receiver_daemon","bom_sha256","run_id"):
+              assert ui[key] == functional[key]
+          for key in ("source_sha","producer_run","receiver_daemon","bom_sha256"):
+              assert cold[key] == functional[key]
+          for key in ("source_sha","bom_sha256","profile_sha256"):
+              assert sealed[key] == functional[key]
+          assert raw["run_id"] == ui["run_id"] and raw["source_sha"] == ui["source_sha"]
+          assert type(raw["same_origin_write_attempts"]) is int and raw["same_origin_write_attempts"] == 0
+          assert raw["phase"] == "FINAL_READBACK" and raw["named_operator_browser_qualified"] is False
+          assert set(raw["console_results"]) == {"gamma","temporal"}
+          for name, count in (("gamma",3),("temporal",1)):
+              outcome = raw["console_results"][name]
+              assert outcome["result"] == "PASS" and outcome["phase"] == "FINAL_READBACK"
+              assert outcome["capture_count"] == count
+          images = {role:{k:inventory[role][k] for k in ("reference","engine_image_id")}
+                    for role in ("temporal-ui","enterprise-browser")}
+          assert ui["images"] == raw["signed_console_images"] == images
+          expected = {"gamma-context-1920x1080.png":[1920,1080],
+                      "gamma-verify-1920x1080.png":[1920,1080],
+                      "gamma-verify-1440x900.png":[1440,900],
+                      "temporal-history-1920x1080.png":[1920,1080]}
+          captures = ui["captures"]
+          assert captures == raw["captures"] and len(captures) == len(expected)
+          assert {c["file"]:c["viewport"] for c in captures} == expected
+          for c in captures:
+              assert c["run_id"] == ui["run_id"] and c["source_sha"] == ui["source_sha"]
+              assert re.fullmatch(r"[a-f0-9]{64}",c["sha256"])
+              path = root / c["file"]
+              assert not path.is_symlink() and path.is_file()
+              assert 24 < path.stat().st_size <= 2500000
+              png = path.read_bytes()
+              assert 24 < len(png) <= 2500000
+              assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR"
+              assert list(struct.unpack(">II",png[16:24])) == expected[c["file"]]
+              assert hashlib.sha256(png).hexdigest() == c["sha256"]
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              out.write("verified=true\n")
+          print("Four signed GAMMA/Temporal captures verified; not aggregate multiconsole qualification")
+          PY
+      - name: Preserve independently verified GAMMA and Temporal originals
+        if: always() && steps.independent_ui_captures.outputs.verified == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e17-current-gamma-temporal-captures-${{ github.sha }}
+          path: |
+            /tmp/aiops-v3-rootless-ci/named-signed-console-result.json
+            /tmp/aiops-v3-rootless-ci/named-console-capture.json
+            /tmp/aiops-v3-rootless-ci/gamma-context-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1920x1080.png
+            /tmp/aiops-v3-rootless-ci/gamma-verify-1440x900.png
+            /tmp/aiops-v3-rootless-ci/temporal-history-1920x1080.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve allowlisted transport, functional and companion receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e17-current-multiconsole-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/qualified-gamma/signed-receipt.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/receipt.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/cold-images.json
+            /tmp/aiops-v3-rootless-ci/named-receiver-profile/receipt.json
+            /tmp/aiops-v3-rootless-ci/named-base-ready.json
+            /tmp/aiops-v3-rootless-ci/named-installed-result.json
+            /tmp/aiops-v3-rootless-ci/named-signed-cold-functional.json
+            /tmp/aiops-v3-rootless-ci/named-failure-diagnostic.json
+            /tmp/aiops-v3-rootless-ci/named-signed-console-result.json
+            /tmp/aiops-v3-rootless-ci/named-signed-observability-result.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-prometheus.json
+            /tmp/aiops-v3-rootless-ci/named-e17-measured-grafana.json
+            /tmp/aiops-v3-rootless-ci/named-observability-result.json
+            /tmp/aiops-v3-rootless-ci/named-observability-companion-exit.json
+            /tmp/aiops-v3-rootless-ci/named-signed-console-deferred.json
+            /tmp/aiops-v3-rootless-ci/named-signed-business-consoles.json
+            /tmp/aiops-v3-rootless-ci/named-current-multiconsole-result.json
+            /tmp/aiops-v3-rootless-ci/named-e17-application-pg-restore.json
+            /tmp/aiops-v3-rootless-ci/named-console-capture.json
+          if-no-files-found: warn
+          retention-days: 7
