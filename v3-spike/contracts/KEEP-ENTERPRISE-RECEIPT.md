@@ -69,3 +69,6 @@ Producer 51385399652 completed successfully. Original metadata artifact 17687202
 
 ## Correction — expanded candidate metadata
 The earlier expanded candidate independent metadata receipt is withdrawn. The public key, daemon, BOM and content tar pins were not independently verified from artifact bytes. They are intentionally null until verified derivation succeeds. Producer success and artifact listing do not establish receiver qualification. Do not authorize expanded cold restore on the earlier pins.
+
+## Independent local metadata verification — 2026-12-23
+Artifact 17687202664 (8923830 bytes) was downloaded and inspected in the ChatGPT LAB. SHA256 a2c8c2dee439f5b54f1ee1a504756ffe8e1c1f3815b1dbadbc3fc2c83aef01bc matched GitHub. OpenSSL pkeyutl -verify -pubin -keyform DER -rawin verified the Ed25519 manifest signature. Public DER and BOM hashes matched the restored pins; signed manifest daemon and archive digest matched as well. Signed support manifest hash matched, all 70 listed file hashes matched, 28 Keep files listed and present, no duplicate ZIP names. This supersedes the earlier unverified receipt only for these checks. OCI content bytes, cold restore, runtime and production remain unqualified.
