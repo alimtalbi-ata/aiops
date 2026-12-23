@@ -28,6 +28,18 @@ class PublicationLinkTests(unittest.TestCase):
         self.assertFalse(result["gamma_readback_qualified"])
         self.assertFalse(result["production_authorized"])
 
+    def test_uncertain_publication_failure_is_not_retried(self):
+        binding = {"sim_run_id": "RUN-1234567890ABCDEF",
+                   "play_receipt_sha256": "a" * 64}
+        sender = Mock()
+        with patch("storage_play_publication.bind_play_receipt", return_value=binding), \
+             patch("storage_ingestion_adapter.publish_lab",
+                   side_effect=TimeoutError("ambiguous write")) as send:
+            with self.assertRaises(TimeoutError):
+                publish_bound_model({}, "storage.block.ontap.path-loss",
+                                    1, 18110, 18112, "x" * 40, publisher=sender)
+            send.assert_called_once()
+
     def test_invalid_play_or_missing_publisher_cannot_publish(self):
         sender = Mock()
         with patch("storage_play_publication.bind_play_receipt", side_effect=ValueError("invalid")), \
