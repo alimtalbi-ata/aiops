@@ -85,9 +85,7 @@ const sample=JSON.parse(execFileSync('python3',['-c',
  {cwd:new URL('.',import.meta.url)}).toString());
 async function inspectArchive(archive){
  const ui=await run(view);
- ui['observed-file'].listeners.change({target:{files:[{size:JSON.stringify(archive).length,text:async()=>JSON.stringify(archive)}]}});
- await new Promise(resolve=>setImmediate(resolve));
- await new Promise(resolve=>setImmediate(resolve));
+ await ui['observed-file'].listeners.change({target:{files:[{size:JSON.stringify(archive).length,text:async()=>JSON.stringify(archive)}]}});
  return ui;
 }
 const accepted=await inspectArchive(sample);
