@@ -9,6 +9,8 @@ on:
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/d_845_restore.py'
+      - 'v3-spike/kit/release-lab/d_845_restart.py'
+      - 'v3-spike/kit/release-lab/test_d_845_restart.py'
       - 'v3-spike/kit/release-lab/test_d_845_restore.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
       - 'v3-spike/kit/release-lab/installed_latency_845.py'
@@ -21,6 +23,8 @@ on:
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/test_e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/d_845_restore.py'
+      - 'v3-spike/kit/release-lab/d_845_restart.py'
+      - 'v3-spike/kit/release-lab/test_d_845_restart.py'
       - 'v3-spike/kit/release-lab/test_d_845_restore.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
       - 'v3-spike/kit/release-lab/installed_latency_845.py'
@@ -46,3 +50,6 @@ jobs:
 
       - name: Validate historical Enterprise PostgreSQL restore contracts
         run: python -m unittest discover -s v3-spike/kit/release-lab -p test_d_845_restore.py -v
+
+      - name: Validate Enterprise restart contracts
+        run: python -m unittest discover -s v3-spike/kit/release-lab -p test_d_845_restart.py -v
