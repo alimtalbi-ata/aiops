@@ -219,3 +219,18 @@ class PublicationTests(unittest.TestCase):
                 validate(dict(config,**changes),tenant="ACME")
         with self.assertRaises(PermissionError):
             validate(config,tenant="OTHER")
+
+    def test_connector_catalog_boundary(self):
+        from keep_connector_config import validate_catalog, public_catalog
+        a=dict(tenant="ACME",instance="a",provider="grafana",secret_ref="secret://ACME/a",enabled=False)
+        b=dict(a,instance="b",provider="zabbix")
+        self.assertEqual(validate_catalog([b,a],tenant="ACME"),[a,b])
+        self.assertEqual(public_catalog([],tenant="ACME")["items"],[])
+        self.assertNotIn("secret_ref",str(public_catalog([a,b],tenant="ACME")))
+        for items in ([a,a],[a]*101,{},None):
+            with self.assertRaises(ValueError):
+                validate_catalog(items,tenant="ACME")
+        with self.assertRaises(ValueError):
+            validate_catalog([],tenant="")
+        with self.assertRaises(PermissionError):
+            validate_catalog([a],tenant="OTHER")
