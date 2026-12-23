@@ -458,7 +458,9 @@ class KeepRealPublication(unittest.TestCase):
             from keep_queue_worker import drain
             results=drain(store,tenant="KEEPFIXTURE",core_port=1810,token=os.environ["AIOPS_INTERNAL_TOKEN"],evidence_port=1815,limit=3)
             self.assertEqual(len(results),3)
-            for result in results:
+            self.assertEqual(len({batch for batch,_ in results}),3)
+            for batch,result in results:
+                self.assertRegex(batch,r"^[a-f0-9]{64}$")
                 run=result["core"]["run"]
                 self.assertEqual(read_tenant(run["incident_id"],run["run_id"]),"KEEPFIXTURE")
                 self.assertFalse(result["production_authorized"])
