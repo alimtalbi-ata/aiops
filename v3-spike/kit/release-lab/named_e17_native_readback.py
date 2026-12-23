@@ -145,13 +145,7 @@ def verify_reconciliation(sql,emit,receipt,episode,report,source_sha,native,temp
             "foreign Core reconciliation receipt")
     require({row["run_id"]:(row["status"],row["version"]) for row in native["runs"]}
             =={rid:("RESOLVED",4),other:("CREATED",1)},"native terminal states differ")
-    snapshot=json.loads(sql(f"""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SELECT json_build_object(
- 'events',(SELECT json_agg(payload) FROM aiops.run_events WHERE run_id='{rid}' AND event_type='E17_OUTCOME_RECONCILED'),
- 'stage',(SELECT state FROM aiops.run_stage_state WHERE run_id='{rid}' AND stage='RECONCILE'),
- 'learn',(SELECT state FROM aiops.run_stage_state WHERE run_id='{rid}' AND stage='LEARN'),
- 'commands',(SELECT count(*) FROM aiops.command_receipts WHERE run_id='{rid}' AND command IN ('START','RESOLVE')));
-COMMIT;"""))
+    snapshot=reconciliation_snapshot(sql,rid)
     require(snapshot=={"events":[{k:v for k,v in receipt.items() if k!="idempotent"}],
                        "stage":"PASS","learn":"PENDING","commands":2},"native reconciliation event differs")
     readback={"classification":"V3_E17_CORE_NATIVE_RECONCILIATION_READBACK",
@@ -159,3 +153,14 @@ COMMIT;"""))
          "native_sha256":digest(snapshot),"production_authorized":False}
     emit("named-core-reconciliation.json",readback)
     return readback
+
+
+def reconciliation_snapshot(sql,rid):
+    require(re.fullmatch(r"RUN-[A-F0-9]{16}",rid),"invalid reconciliation run")
+    return json.loads(sql(f"""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT json_build_object(
+ 'events',(SELECT json_agg(payload) FROM aiops.run_events WHERE run_id='{rid}' AND event_type='E17_OUTCOME_RECONCILED'),
+ 'stage',(SELECT state FROM aiops.run_stage_state WHERE run_id='{rid}' AND stage='RECONCILE'),
+ 'learn',(SELECT state FROM aiops.run_stage_state WHERE run_id='{rid}' AND stage='LEARN'),
+ 'commands',(SELECT count(*) FROM aiops.command_receipts WHERE run_id='{rid}' AND command IN ('START','RESOLVE')));
+COMMIT;"""))
