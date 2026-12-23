@@ -14,6 +14,7 @@ on:
       - 'v3-spike/kit/release-lab/test_d_845_restore.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
       - 'v3-spike/kit/release-lab/installed_latency_845.py'
+      - 'v3-spike/kit/release-lab/test_installed_latency_845.py'
       - 'v3-spike/kit/test_poc_restore_temporal_reader.py'
   pull_request:
     branches:
@@ -28,6 +29,7 @@ on:
       - 'v3-spike/kit/release-lab/test_d_845_restore.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
       - 'v3-spike/kit/release-lab/installed_latency_845.py'
+      - 'v3-spike/kit/release-lab/test_installed_latency_845.py'
       - 'v3-spike/kit/test_poc_restore_temporal_reader.py'
 permissions:
   contents: read
@@ -53,3 +55,6 @@ jobs:
 
       - name: Validate Enterprise restart contracts
         run: python -m unittest discover -s v3-spike/kit/release-lab -p test_d_845_restart.py -v
+
+      - name: Validate synthetic evidence and exact T7 receiver identity
+        run: python -m unittest discover -s v3-spike/kit/release-lab -p test_installed_latency_845.py -v
