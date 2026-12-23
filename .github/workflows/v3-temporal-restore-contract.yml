@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - v3-spike/po-multiowner-20261201
+      - lab/temporal-restore-converged-20261223
     paths:
       - '.github/workflows/v3-temporal-restore-contract.yml'
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
