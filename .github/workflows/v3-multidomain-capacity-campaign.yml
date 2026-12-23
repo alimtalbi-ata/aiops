@@ -366,6 +366,7 @@ jobs:
             ready) strategy_args=(ready) ;;
             *) exit 2 ;;
           esac
+          echo "Capacity live campaign started: $(date -u +%FT%TZ)" >&2
           timeout --kill-after=10s 1000s docker run --rm --name capacity-target --network "$network" --network-alias capacity-target \
             --cap-drop ALL --security-opt no-new-privileges \
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
@@ -374,6 +375,7 @@ jobs:
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
             -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             "$image" "${strategy_args[@]}" > "$RUNNER_TEMP/capacity-real-ai.json"
+          echo "Capacity live campaign completed: $(date -u +%FT%TZ)" >&2
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-ai.json" <<'PY'
           import json,os,sys
           r=json.load(open(sys.argv[1]))
