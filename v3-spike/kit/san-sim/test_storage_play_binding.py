@@ -26,6 +26,7 @@ class BindingTests(unittest.TestCase):
                     'schema': 'aiops-storage-evidence-draft/v1',
                     'sim_run_id': self.receipt['sim_run_id'],
                     'simulator_instance': self.receipt['simulator_instance'],
+                    'profile': 'ontap',
                     'scenario': 'path-loss', 'revision': revision,
                     'production_authorized': False, 'physical_io_verified': False,
                     'signals': {'active_paths': (2, 1, 2)[revision - 1]}}}}
@@ -78,6 +79,19 @@ class BindingTests(unittest.TestCase):
                     payload['revision'] = True
                 else:
                     payload['signals']['active_paths'] = True
+                with self.assertRaises(ValueError):
+                    bind_play_receipt(doc, doc['scenario_id'])
+
+    def test_rejects_foreign_vendor_or_simulator_scenario(self):
+        for field, value in (('profile', 'powermax'), ('scenario', 'capacity')):
+            with self.subTest(field=field):
+                doc = copy.deepcopy(self.receipt)
+                if field == 'profile':
+                    doc['phases'][1]['draft']['evidence_request']['payload']['profile'] = value
+                else:
+                    doc['simulator_scenario'] = value
+                    for phase in doc['phases']:
+                        phase['draft']['evidence_request']['payload']['scenario'] = value
                 with self.assertRaises(ValueError):
                     bind_play_receipt(doc, doc['scenario_id'])
 
