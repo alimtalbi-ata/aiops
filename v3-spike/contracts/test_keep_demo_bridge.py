@@ -154,3 +154,43 @@ class LifecycleMigrationTests(unittest.TestCase):
                 db.execute("UPDATE lifecycle_evidence SET evidence=?",(raw+b" ",))
             with self.assertRaisesRegex(ValueError,"integrity failure"):
                 read_lifecycle_evidence(path,tenant="lab",instance=instance,event=env["event"])
+
+    def test_v2_batch_conflict_rolls_back_evidence_and_events(self):
+        import datetime as dt
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        from keep_atomic_queue import initialize, enqueue, migrate_lifecycle
+        now=dt.datetime(2026,12,23,12,tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"queue.db"
+            initialize(path)
+            migrate_lifecycle(path)
+            enqueue(path,[delivery()],tenant="lab",now=now)
+            def snapshot():
+                with closing(sqlite3.connect(path)) as db:
+                    return [db.execute("SELECT * FROM "+table+" ORDER BY 1,2").fetchall()
+                            for table in ("events","pending","lifecycle_evidence")]
+            before=snapshot()
+            with self.assertRaisesRegex(ValueError,"identity conflict"):
+                enqueue(path,[delivery(instance="grafana"),delivery(severity="warning")],tenant="lab",now=now)
+            self.assertEqual(snapshot(),before)
+
+    def test_migration_rollback_on_validation_failure(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        from unittest.mock import patch
+        from keep_atomic_queue import initialize, migrate_lifecycle
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"queue.db"
+            initialize(path)
+            with patch("keep_atomic_queue._require_v2",side_effect=ValueError("injected validation failure")):
+                with self.assertRaisesRegex(ValueError,"injected validation failure"):
+                    migrate_lifecycle(path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],1)
+                self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='lifecycle_evidence'").fetchone())
+            migrate_lifecycle(path)
