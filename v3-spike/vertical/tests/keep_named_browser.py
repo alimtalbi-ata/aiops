@@ -86,10 +86,20 @@ try:
             fail_read[0]=False
             page.locator("#keep-refresh").click()
             expect(page.locator("#keep-items")).to_contain_text("zbx01")
+            # A concurrent catalogue writer invalidates the browser's reviewed revision.
+            replace_catalog([dict(tenant="KEEPUI",instance="graf01",provider="grafana",secret_ref="secret://KEEPUI/graf01",enabled=False)],tenant="KEEPUI")
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Catalogue modifié")
+            expect(page.locator("#keep-save")).to_be_disabled()
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("graf01")
+            expect(page.locator("#keep-items")).not_to_contain_text("zbx01")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"errors":errors}))
             browser.close()
     
 finally:
