@@ -26,6 +26,12 @@ th{color:#acc1d9;font-size:13px}tbody tr:hover{background:#1b3049}
 <select id="family" aria-label="Famille"><option value="">Toutes les familles</option><option value="block">Baies bloc</option><option value="nas">NAS</option></select>
 </div><table><thead><tr><th>Famille</th><th>Profil</th><th>Incident simulé</th><th>Paramètre moteur</th><th>Qualification</th></tr></thead><tbody id="rows"><tr><td colspan="5">Chargement du catalogue signé…</td></tr></tbody></table>
 <p id="status" role="status" class="muted"></p></section>
+<section class="panel" style="margin-top:18px"><h2>Chronologie ONTAP observée · Archive locale</h2>
+<p class="muted">Ouvrir manuellement un fichier observed-*.json créé par la commande archive. Analyse dans le navigateur uniquement : aucun transfert vers Enterprise, aucun paquet brut affiché.</p>
+<input id="observed-file" type="file" accept=".json,application/json" aria-label="Ouvrir une archive locale ONTAP">
+<p id="observed-status" role="status" class="muted">Aucune archive chargée · Evidence Enterprise non qualifiée</p>
+<table><thead><tr><th>Phase</th><th>Chemins actifs</th><th>Source</th><th>Statut</th></tr></thead><tbody id="observed-rows"></tbody></table>
+</section>
 <p class="note">Ce panneau est une vue locale de l'OCI Demo, et non la console Enterprise GAMMA. Il ne pilote aucune panne et n'affiche aucune Evidence attestée. Les données sont chargées depuis un fichier JSON du paquet signé, sans appel réseau vers Enterprise.</p>
 <script>
 'use strict';
@@ -59,6 +65,28 @@ function render(){
  }
  document.getElementById('status').textContent=`${subset.length} scénario(s) affiché(s) sur ${records.length}`;
 }
+function inspectObserved(doc){
+ if(!doc||doc.schema!=='aiops.demo.storage-observed-evidence-handoff.v1'||!Array.isArray(doc.evidence_requests)||doc.evidence_requests.length!==3)throw Error('Archive incompatible');
+ const phases=['BASELINE','DEGRADED','RESTORED'],counts=[2,1,2],rows=[];
+ if(doc.enterprise_publication_performed!==false||doc.enterprise_readback_qualified!==false)throw Error('Qualification non autorisée');
+ for(let i=0;i<3;i++){
+  const item=doc.evidence_requests[i],payload=item&&item.payload,signals=payload&&payload.signals;
+  if(!payload||!signals||signals.active_paths!==counts[i]||!payload.source_packet_base64||typeof payload.source_packet_base64!=='string')throw Error('Observation incomplète');
+  rows.push({phase:phases[i],paths:counts[i],source:'Paquet observé local',status:'Non publié'});
+ }
+ return rows;
+}
+document.getElementById('observed-file').addEventListener('change',async event=>{
+ const body=document.getElementById('observed-rows'),status=document.getElementById('observed-status');
+ body.replaceChildren();status.textContent='Archive non qualifiée';
+ const file=event.target.files&&event.target.files[0];if(!file)return;
+ if(file.size>393216){status.textContent='Archive trop volumineuse';return;}
+ try{
+  const rows=inspectObserved(JSON.parse(await file.text()));
+  for(const row of rows){const tr=document.createElement('tr');for(const value of [row.phase,String(row.paths),row.source,row.status]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}body.appendChild(tr);}
+  status.textContent='3 observations locales · Aucun readback Enterprise ou GAMMA authentifié';
+ }catch(_){status.textContent='Archive incompatible ou invalide · Aucune observation affichée';body.replaceChildren();}
+});
 document.getElementById('search').addEventListener('input',render);
 document.getElementById('family').addEventListener('change',render);
 fetch('./gamma-storage-view.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Fichier absent');return r.json()}).then(doc=>{
