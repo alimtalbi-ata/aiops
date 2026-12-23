@@ -191,10 +191,27 @@ try:
             expect(page.locator("#keep-life-list-status")).to_contain_text("1 cycle")
             page.locator("#keep-life-read").click()
             expect(page.locator("#keep-life-output")).to_contain_text("SOURCE_FIRING")
+            # Hold the detail response while the operator changes the selected CI.
+            page.evaluate("""() => {
+                const original=window.fetch;
+                window.fetch=async (...args)=>{
+                    const response=await original(...args);
+                    if(String(args[0]).split('/').length===8){
+                        await new Promise(resolve=>{window.releaseKeepDetail=resolve;});
+                    }
+                    return response;
+                };
+            }""")
+            page.locator("#keep-life-read").click()
+            page.wait_for_function("typeof window.releaseKeepDetail === 'function'")
+            page.locator("#keep-life-ci").fill("node02")
+            page.evaluate("window.releaseKeepDetail()")
+            expect(page.locator("#keep-life-read")).to_be_enabled()
+            expect(page.locator("#keep-life-output")).to_have_text("")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"lifecycle_discovery":True,"lifecycle_read_revocation_recovery":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"stale_detail_discarded":True,"lifecycle_discovery":True,"lifecycle_read_revocation_recovery":True,"errors":errors}))
             browser.close()
     
 finally:
