@@ -222,6 +222,35 @@ Pas de port hôte, pas de pull ni build de l'observateur. Ce reçu de
 simulation ne crée aucun Run Enterprise, ne confirme aucun type canonique
 et n'autorise aucune action Enterprise ni I/O réelle.
 
+### Conserver et consulter les observations ONTAP
+
+Après un **play complet** du scénario `storage.block.ontap.path-loss`, préparer
+un répertoire local privé, puis archiver le reçu. Le chemin du répertoire doit
+exister avant l'archivage ; aucun fichier existant n'est écrasé.
+
+```bash
+umask 077
+mkdir -m 700 -p ./observations
+bash addonctl.sh play --scenario storage.block.ontap.path-loss > ontap-path-loss.json
+bash addonctl.sh archive --receipt-file ontap-path-loss.json \
+  --scenario storage.block.ontap.path-loss --private-directory ./observations
+bash addonctl.sh view --port 18083
+```
+
+Ouvrir `http://127.0.0.1:18083/`, puis choisir dans la section des
+observations le fichier `observations/observed-<SHA256>.json` créé par
+`archive`. La sélection lit le fichier **localement dans le navigateur** ;
+elle ne l'envoie pas au serveur. L'interface affiche les trois états ONTAP
+(BASELINE, DEGRADED, RESTORED), avec vérification SHA-256 du paquet source
+et des signaux de chemins. Le navigateur doit prendre en charge WebCrypto.
+
+Le reçu de `archive` confirme uniquement la persistance et la relecture
+**locales** ; l'affichage dans ce catalogue Demo n'est ni une publication
+Evidence Enterprise, ni une lecture GAMMA Enterprise authentifiée, ni une
+preuve d'E/S physiques. Les reçus contiennent des données synthétiques
+et doivent rester dans un emplacement privé. Ne pas rejouer automatiquement
+un `play` interrompu ou un `archive` dont l'état est ambigu.
+
 Chaque exécution crée un Run distinct. L'instance conserve au plus 32 Run ;
 aucune suppression ou réinitialisation automatique. Après une erreur ou
 réponse ambiguë, noter le Run indiqué et inspecter l'état avant de
