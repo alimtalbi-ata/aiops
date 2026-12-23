@@ -469,6 +469,12 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                 prove_pg(docker,run,ROOT,bom,PROJECT,named_context={
                     "cold":cold,"episode":episode,"report":report,
                     "native":native,"core_readback":core_readback})
+                if os.getenv("E17_NAMED_TEMPORAL_RECOVERY","0")=="1":
+                    from e17_temporal_restore import prove as prove_temporal
+                    prove_temporal(docker,run,ROOT,bom,PROJECT,b"",
+                        (Path(__file__).resolve().parent/"e17_native_temporal_probe.py").read_bytes(),
+                        json.dumps(temporal,sort_keys=True).encode(),
+                        named_context={"cold":cold,"episode":episode,"report":report})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
