@@ -34,10 +34,13 @@ def as_json(data):
     return json.loads(data, object_pairs_hook=no_duplicates)
 
 
-def candidate(zip_path, listing, *, source, run, branch):
+def candidate(zip_path, listing, *, source, run, branch, reviewed_integration=False):
     require(matches(r"[a-f0-9]{40}", source) and positive(run)
-            and branch == "lab/keep-gamma-oci-convergence-20261223"
-            and (source, run) in {("cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3",51362614485),("20c2b526ed80b3a1b4c021e9b311b355f913dc30",51385399652)},
+            and ((branch == "lab/keep-gamma-oci-convergence-20261223"
+            and (source, run) in {("cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3",51362614485),("20c2b526ed80b3a1b4c021e9b311b355f913dc30",51385399652)})
+            or (reviewed_integration is True and branch == "integration/v3-enterprise-keep-learn-20261223"
+                and source not in {"cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3","20c2b526ed80b3a1b4c021e9b311b355f913dc30"}
+                and run not in {51362614485,51385399652})),
             "expected LAB producer identity")
     rows = listing["artifacts"]
     require(type(rows) is list and len(rows) == 2 and
@@ -76,7 +79,7 @@ def candidate(zip_path, listing, *, source, run, branch):
         names = ("keep_adapter.py","keep_demo_bridge.py","keep_owned_publication.py",
                      "keep_replay.py","event_store.py","event.schema.json","KEEP-ADAPTER.md",
                      "KEEP-PROVIDERS.md","KEEP-OCI-GATES.md")
-        if run == 51385399652:
+        if run == 51385399652 or reviewed_integration:
             from keep_support_inventory import NAMES as expanded_names
             names = expanded_names
             require({k for k in inventory if k.startswith("keep-lab/")} == {"keep-lab/"+n for n in names}, "expanded support inventory")
@@ -128,12 +131,18 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--run", required=True, type=int)
     parser.add_argument("--branch", required=True)
+    parser.add_argument("--reviewed-integration", action="store_true", help="Explicitly reviewed integration producer; not runtime qualification")
     args = parser.parse_args()
     try:
         listing = read_json(args.artifact_listing)
         pins = candidate(args.metadata_zip, listing,
-                         source=args.source, run=args.run, branch=args.branch)
-        if args.run == 51385399652:
+                         source=args.source, run=args.run, branch=args.branch,
+                         reviewed_integration=args.reviewed_integration)
+        if args.reviewed_integration:
+            from full_enterprise_producer_pins import verify_expanded_keep_producer
+            verify_expanded_keep_producer(pins, read_json(args.run_record), listing,
+                reviewed_source=args.source, reviewed_run=args.run, reviewed_branch=args.branch)
+        elif args.run == 51385399652:
             from full_enterprise_producer_pins import verify_expanded_keep_producer
             verify_expanded_keep_producer(pins, read_json(args.run_record), listing,
                 reviewed_source="20c2b526ed80b3a1b4c021e9b311b355f913dc30", reviewed_run=51385399652)
