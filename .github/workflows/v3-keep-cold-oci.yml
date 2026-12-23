@@ -183,6 +183,19 @@ jobs:
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar, "--keep"], check=True)
           PY
+      - name: Start exact restored Enterprise technical services
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/e32-producer/staged.json" <<'PY'
+          import json,subprocess,sys
+          p=json.load(open(sys.argv[1]))
+          assert p["stage"]=="ZIP_BYTES_VERIFIED"
+          source,producer,key,daemon,bom,tar,run=p["cold_receiver_tuple"]
+          assert source==producer=="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3" and run==51362614485
+          subprocess.run(["python3","v3-spike/kit/release-lab/full-enterprise-combined-startup.py",
+                          key,daemon,bom,tar,"--keep"],check=True)
+          PY
       - name: Preserve cold OCI and startup receipts without raw archive
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
