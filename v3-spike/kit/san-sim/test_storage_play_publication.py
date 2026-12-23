@@ -6,10 +6,38 @@ from unittest.mock import patch, Mock
 from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
                                       prepare_observed_evidence_handoff,
                                       verify_observed_evidence_readback,
-                                      check_legacy_evidence_transport_bounds)
+                                      check_legacy_evidence_transport_bounds,
+                                      prepare_compact_observed_evidence)
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_compact_preview_keeps_source_packet_only_in_original_handoff(self):
+        requests = [{"source": "aiops-storage-sim-lab/v1",
+                     "external_id": f"obs-{i}",
+                     "provenance": {"synthetic": True, "scope": "LAB"},
+                     "payload": {"source_packet_base64": "QUJD",
+                                 "input_sha256": str(i) * 64}}
+                    for i in (1, 2, 3)]
+        receipt = {"phases": [{"draft": {"evidence_request": req}}
+                              for req in requests]}
+        manifest = {"sim_run_id": "RUN-1234567890ABCDEF",
+                    "play_receipt_sha256": "a" * 64,
+                    "observations_sha256": "b" * 64,
+                    "observations": [
+                        {"external_id": req["external_id"], "source": req["source"],
+                         "input_sha256": req["payload"]["input_sha256"]}
+                        for req in requests]}
+        with patch("storage_play_publication.observed_evidence_manifest",
+                   return_value=manifest):
+            preview = prepare_compact_observed_evidence(receipt,
+                                                        "storage.block.ontap.path-loss")
+        self.assertEqual(len(preview["records"]), 3)
+        self.assertNotIn("source_packet_base64", preview["records"][0]["payload"])
+        self.assertEqual(preview["records"][0]["source_packet_reference"]["input_sha256"], "1" * 64)
+        self.assertFalse(preview["source_packet_transport_qualified"])
+        self.assertFalse(preview["enterprise_publication_performed"])
+        self.assertEqual(requests[0]["payload"]["source_packet_base64"], "QUJD")
+
     def test_legacy_evidence_size_gate_never_truncates_source_packet(self):
         requests = [{"external_id": f"obs-{i}", "payload": {
             "source_packet_base64": "A" * 87384}} for i in range(3)]
