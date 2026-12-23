@@ -10,7 +10,7 @@ from portal.keep_connector_permission import check_permission
 from portal.keep_connector_grant_source import read_grant
 from portal.keep_lab_gateway import request_catalog
 
-def build_router(*, tenant, token, bindings=None):
+def build_router(*, tenant, token, bindings=None, lifecycle_store=None):
     router=APIRouter(prefix="/api/portal/lab/keep")
     def authorize(request,operation):
         scope=check_permission(request,operation=operation,read_grant=read_grant)
@@ -38,6 +38,20 @@ def build_router(*, tenant, token, bindings=None):
     def read(request: Request):
         authorize(request,"read")
         return call("read")
+    @router.get("/lifecycle/{instance}/{ci}/{lifecycle_id}")
+    def lifecycle(request: Request, instance: str, ci: str, lifecycle_id: str):
+        authorize(request,"read")
+        if lifecycle_store is None:
+            raise HTTPException(404,"lifecycle unavailable")
+        try:
+            from keep_atomic_queue import reconstruct_lifecycle
+            result=reconstruct_lifecycle(lifecycle_store,tenant=tenant,instance=instance,ci=ci,lifecycle_id=lifecycle_id)
+        except ValueError:
+            raise HTTPException(400,"invalid lifecycle or evidence") from None
+        except Exception:
+            raise HTTPException(503,"lifecycle unavailable") from None
+        authorize(request,"read")
+        return JSONResponse(result,headers={"Cache-Control":"no-store"})
     @router.post("/validate")
     async def validate(request: Request):
         origin(request)
