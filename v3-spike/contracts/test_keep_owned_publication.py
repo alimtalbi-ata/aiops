@@ -147,3 +147,31 @@ class PublicationTests(unittest.TestCase):
             with sqlite3.connect(path) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0],1)
                 self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],0)
+
+    def test_worker_bounded_tenant_recovery(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        from keep_atomic_queue import initialize, enqueue
+        from keep_queue_worker import drain
+        first=delivery()
+        envelope,evidence,instance=first
+        now=dt.datetime.fromisoformat(envelope["at"].replace("Z","+00:00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"atomic.sqlite"
+            initialize(path)
+            enqueue(path,[first],tenant="lab",now=now)
+            enqueue(path,[(dict(envelope,event="second-worker"),evidence,instance)],tenant="lab",now=now)
+            enqueue(path,[delivery(tenant="other")],tenant="other",now=now)
+            publisher=Mock(side_effect=[ConnectionError("outage"),{"production_authorized":False},{"production_authorized":False},{"production_authorized":False}])
+            kwargs=dict(tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+            with patch.dict(sys.modules,{"portal.e17_owned_ingestion":types.SimpleNamespace(publish_owned=publisher)}):
+                with self.assertRaises(ConnectionError):
+                    drain(path,limit=1,**kwargs)
+                self.assertEqual(len(drain(path,limit=1,**kwargs)),1)
+                self.assertEqual(len(drain(path,**kwargs)),1)
+                self.assertEqual(drain(path,**kwargs),[])
+                self.assertEqual(len(drain(path,**dict(kwargs,tenant="other"))),1)
+                with self.assertRaises(ValueError):
+                    drain(path,limit=21,**kwargs)
+                self.assertEqual(publisher.call_count,4)
