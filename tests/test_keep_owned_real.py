@@ -198,3 +198,40 @@ class KeepRealPublication(unittest.TestCase):
             if proc is not None:
                 stop(proc)
             replace_catalog([],tenant=tenant)
+
+    def test_keep_explicit_grants_real_postgres(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from shared.db import db
+        from portal.keep_connector_permission import check_permission
+        from portal.keep_connector_grant_source import read_grant
+        actor=SimpleNamespace(issuer="https://lab.invalid/oidc",audience="lab",
+                              subject="keep-ci",tenant_id="KEEPGRANT")
+        session=SimpleNamespace(identity=actor)
+        def grant(permission,expires,revoked=False):
+            with db() as c:
+                c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET expires_at=EXCLUDED.expires_at,revoked=EXCLUDED.revoked",
+                          (actor.tenant_id,actor.issuer,actor.audience,actor.subject,permission,expires,revoked))
+        try:
+            with patch("portal.keep_connector_permission._session_from_cookie",return_value=session):
+                def check(op):
+                    return check_permission(object(),operation=op,read_grant=read_grant)
+                self.assertIsNone(check("read"))
+                grant("keep:read",int(time.time())+300)
+                self.assertEqual(check("read").tenant,"KEEPGRANT")
+                self.assertIsNone(check("replace"))
+                grant("keep:configure",int(time.time())-1)
+                self.assertIsNone(check("replace"))
+                grant("keep:configure",int(time.time())+300,True)
+                self.assertIsNone(check("replace"))
+                grant("keep:configure",int(time.time())+300)
+                self.assertEqual(check("replace").permission,"keep:configure")
+                actor.tenant_id="OTHER"
+                self.assertIsNone(check("read"))
+                self.assertIsNone(check("replace"))
+            with patch("portal.keep_connector_permission._session_from_cookie",return_value=None):
+                self.assertIsNone(check_permission(object(),operation="read",read_grant=read_grant))
+        finally:
+            with db() as c:
+                c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s AND subject=%s",("KEEPGRANT","keep-ci"))
