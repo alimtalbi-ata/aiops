@@ -49,7 +49,7 @@ try:
                 if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep"):
                     r.abort()
                     return
-                response=client.request(r.request.method,path,headers={"Origin":origin} if r.request.method=="PUT" else {},content=r.request.post_data if r.request.method=="PUT" else None)
+                response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method=="PUT" else {},content=r.request.post_data if r.request.method=="PUT" else None)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
             page.route("**/*",route)
             page.goto(origin+"/")
