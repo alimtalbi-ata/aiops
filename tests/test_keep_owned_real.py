@@ -6,6 +6,7 @@ import uuid
 from keep_replay import normalize_native_delivery
 from keep_owned_publication import publish_keep_lab
 from core.v3_e17_lab_ownership import read_tenant
+from core_read import read_catalog, read_run
 
 class KeepRealPublication(unittest.TestCase):
     def test_multisource_replay(self):
@@ -32,6 +33,15 @@ class KeepRealPublication(unittest.TestCase):
         self.assertEqual(read_tenant(run["incident_id"],run["run_id"]),"ACME")
         self.assertEqual(len(result["stored_evidence"]),3)
         self.assertFalse(result["production_authorized"])
+        canonical=read_run(1810,kwargs["token"],run["run_id"])
+        self.assertEqual(canonical["run"],run)
+        self.assertFalse(canonical["production_authorized"])
+        catalog=read_catalog(1810,kwargs["token"])
+        matches=[item for item in catalog["items"] if item["run_id"]==run["run_id"]]
+        self.assertEqual(len(matches),1)
+        self.assertEqual(matches[0]["incident_id"],run["incident_id"])
+        self.assertEqual(matches[0]["mode"],"DEMO")
+        self.assertEqual(catalog["operational_decision"],"DENY")
         self.assertEqual(publish_keep_lab(replay,**kwargs),result)
         with self.assertRaises(PermissionError):
             publish_keep_lab(deliveries,**dict(kwargs,tenant="OTHER"))
