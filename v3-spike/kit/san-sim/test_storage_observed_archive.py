@@ -32,6 +32,26 @@ class ObservedArchiveTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 archive_play(self.receipt, self.scenario, folder)
 
+    def test_incomplete_archive_is_not_overwritten_or_retried(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.chmod(folder, 0o700)
+            first = archive_play(self.receipt, self.scenario, folder)
+            path = Path(folder) / first["file"]
+            path.write_bytes(b"partial-write")
+            with self.assertRaises(FileExistsError):
+                archive_play(self.receipt, self.scenario, folder)
+            self.assertEqual(path.read_bytes(), b"partial-write")
+
+    def test_rejects_symlink_archive_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder) / "private"
+            private.mkdir(mode=0o700)
+            alias = Path(folder) / "alias"
+            alias.symlink_to(private, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "pre-provisioned private"):
+                archive_play(self.receipt, self.scenario, alias)
+            self.assertEqual(list(private.iterdir()), [])
+
     def test_rejects_mutated_source_and_public_directory(self):
         with tempfile.TemporaryDirectory() as folder:
             os.chmod(folder, 0o755)
