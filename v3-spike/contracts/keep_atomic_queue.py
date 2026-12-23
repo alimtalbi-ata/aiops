@@ -55,3 +55,28 @@ def admit_resolution(path, envelope, evidence, *, tenant, instance, now):
         _require(db)
         admission = _admit_prepared(db, prepared)
     return dict(observation, admission=admission)
+
+EVIDENCE_DDL = """CREATE TABLE lifecycle_evidence (
+    tenant TEXT NOT NULL, instance TEXT NOT NULL, event TEXT NOT NULL,
+    evidence BLOB NOT NULL, PRIMARY KEY(tenant,instance,event),
+    FOREIGN KEY(tenant,instance,event) REFERENCES events(tenant,instance,event))"""
+
+def _require_v2(db):
+    with closing(sqlite3.connect(":memory:")) as ref:
+        for ddl in (EVENT_DDL,PENDING_DDL,EVIDENCE_DDL):
+            ref.execute(ddl)
+        if db.execute("PRAGMA user_version").fetchone()[0]!=2 or _layout(db)!=_layout(ref):
+            raise ValueError("unexpected lifecycle queue layout")
+
+def migrate_lifecycle(path):
+    """Explicit offline LAB migration; preserve all v1 rows without backfill."""
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw",uri=True,timeout=10)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone()[0]==2:
+            _require_v2(db)
+            return
+        _require(db)
+        db.execute(EVIDENCE_DDL)
+        db.execute("PRAGMA user_version=2")
+        _require_v2(db)
