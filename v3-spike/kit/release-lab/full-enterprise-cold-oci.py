@@ -45,6 +45,8 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
     checked=support.validate(bundle,proof/"full-enterprise-support.py",auth/"manifest.json",
                              auth/"manifest.sig",auth/"public.der",args.key_sha,source,args.producer_daemon)
     require(checked["images"]==24 and checked["bom_sha256"]==args.bom_sha,"wrong support scope")
+    # Historical candidate retains its exact nine-file inventory. New candidates
+    # must be explicitly pinned before selecting the expanded support profile.
     if source=="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3":
         names=("keep_adapter.py","keep_demo_bridge.py","keep_owned_publication.py",
                "keep_replay.py","event_store.py","event.schema.json","KEEP-ADAPTER.md",
