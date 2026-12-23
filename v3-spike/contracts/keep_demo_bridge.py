@@ -39,3 +39,23 @@ def project_batch(deliveries, *, tenant):
         seen[key] = dict(envelope)
         rows.append(row)
     return rows
+
+def observe_resolution(envelope, evidence, *, tenant, instance):
+    """Read-only observation; no correlation or incident closure authority."""
+    VALIDATOR.validate(envelope)
+    if (envelope["tenant"], envelope["instance"]) != (tenant, instance):
+        raise PermissionError("source scope mismatch")
+    if not verify_evidence(envelope, evidence):
+        raise ValueError("invalid evidence")
+    dto = json.loads(evidence)
+    if type(dto) is not dict or dto.get("status") != "resolved":
+        raise ValueError("resolved alert required")
+    from keep_adapter import normalize_with_evidence
+    checked, canonical = normalize_with_evidence(dto, tenant=tenant, instance=instance,
+        ci=envelope["ci"], domain=envelope["domain"], delivery_id=envelope["event"], at=envelope["at"])
+    if checked != envelope or canonical != evidence:
+        raise ValueError("noncanonical resolution")
+    return {"tenant": tenant, "instance": instance, "event": envelope["event"],
+            "resource": envelope["ci"], "at": envelope["at"], "digest": envelope["digest"],
+            "state": "SOURCE_RESOLVED", "incident_state": "UNKNOWN",
+            "production_authorized": False, "incident_closure_authorized": False}
