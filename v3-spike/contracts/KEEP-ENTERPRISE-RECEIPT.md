@@ -21,3 +21,15 @@ Source: 6007380e67637824e85751b6147277b489eb1f79
 - Independent persisted Evidence read: run 51360830763 SUCCESS.
 - Real source services Core, Evidence, Policy, Twin, PostgreSQL and loopback GAMMA Chromium 1920x1080: commit 74d023d6063141499b7893e68f85b579fee7a621, https://github.com/alimtalbi-ata/aiops/actions/runs/51361267662 SUCCESS; contract run 51361268088 SUCCESS.
 - Browser workflow uploads keep-gamma-hd; artifact contents not independently inspected. This is source LAB qualification, not packaged OCI, LIVE ingestion or tenant-qualified GAMMA access. PR #1157 remains draft.
+
+## Configuration and recovery checkpoint — 2026-12-23
+
+PR #1159 consolidates the LAB branch. Exact tested source: 96f947e164c1a7b176038ad5363a8f2eed892113.
+
+- Contract: https://github.com/alimtalbi-ata/aiops/actions/runs/51370240998 (success)
+- Keep runtime: https://github.com/alimtalbi-ata/aiops/actions/runs/51370241122 (success)
+- Real services and GAMMA: https://github.com/alimtalbi-ata/aiops/actions/runs/51370241073 (success)
+
+Atomic admission and pending publication use a dedicated SQLite LAB store. Local cooperating drain workers use an advisory Linux lock; direct resume callers are not covered. No distributed lock or exactly-once claim. Connector configuration validates tenant, provider, instance and opaque tenant-scoped secret reference; activation is forbidden and public views omit the reference. GAMMA displays a read-only compatibility catalogue, not live connection status.
+
+The signed OCI candidate cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3 predates these changes. Do not claim installed worker or connector qualification. Before activation, inventory existing Enterprise configuration and secret facilities, implement authenticated ingress and tenant-bound persistence, qualify recovery and rebuild the signed candidate. Enterprise remains independent of optional Demo. Production remains DENY.
