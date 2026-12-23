@@ -5,6 +5,7 @@ on:
     paths:
       - 'v3-spike/contracts/**'
       - 'tests/test_keep_owned_real.py'
+      - 'v3-spike/vertical/tests/keep_gamma_browser.py'
       - 'app/portal/e17_owned_ingestion.py'
       - 'v3-spike/vertical/core_ingest.py'
       - 'app/portal/e17_core_permission_source.py'
@@ -21,6 +22,7 @@ jobs:
       PYTHONPATH: app:v3-spike/vertical:v3-spike/contracts:tests
       DATABASE_URL: postgresql:///aiops_e17_grants
       AIOPS_INTERNAL_TOKEN: synthetic-ci-local-only-never-production
+      AIOPS_ADMIN_TOKEN: synthetic-ci-admin-only-never-production
       POLICY_URL: http://127.0.0.1:1813
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -73,7 +75,9 @@ jobs:
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
           done
           python3 -m venv "$RUNNER_TEMP/e17-grants-venv"
-          "$RUNNER_TEMP/e17-grants-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt httpx==0.28.1 jsonschema==4.26.0
+          "$RUNNER_TEMP/e17-grants-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt httpx==0.28.1 jsonschema==4.26.0 playwright==1.51.0
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f v3-spike/kit/poc-seed.sql
+          "$RUNNER_TEMP/e17-grants-venv/bin/python" -m playwright install --with-deps chromium
       - name: Real private HTTP services and owned ingestion
         run: |
           set -euo pipefail
@@ -84,10 +88,23 @@ jobs:
           evidence=$!
           "$py" -m uvicorn core.main:app --host 127.0.0.1 --port 1810 >"$RUNNER_TEMP/e17-core.log" 2>&1 &
           core=$!
-          trap 'kill "$core" "$evidence" "$policy" 2>/dev/null || true' EXIT
-          for port in 1810 1813 1815; do
+          "$py" -m uvicorn twin.main:app --host 127.0.0.1 --port 1812 >"$RUNNER_TEMP/e17-twin.log" 2>&1 &
+          twin=$!
+          trap 'kill "$core" "$evidence" "$policy" "$twin" ${gamma:-} 2>/dev/null || true' EXIT
+          for port in 1810 1812 1813 1815; do
             curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
           done
           "$py" -B -m unittest discover -s tests -p test_e17_owned_ingestion.py -v
           "$py" -B -m unittest discover -s tests -p test_keep_owned_real.py -v
+          run=$(cat "$RUNNER_TEMP/keep-run-id")
+          "$py" -c 'import os,sys; from http_demo import server; server(port=18080,core_config=(1810,os.environ["AIOPS_INTERNAL_TOKEN"],sys.argv[1]),context_config=(1812,1815,"NODE-CI-ROOT","INC-CI-CONTEXT"),policy_port=1813).serve_forever()' "$run" >"$RUNNER_TEMP/keep-gamma.log" 2>&1 &
+          gamma=$!
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/ >/dev/null
+          "$py" v3-spike/vertical/tests/keep_gamma_browser.py "$run" "$RUNNER_TEMP/keep-browser"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keep-gamma-hd
+          path: ${{ runner.temp }}/keep-browser/
+          if-no-files-found: warn
       - run: '"$RUNNER_TEMP/e17-grants-venv/bin/python" -B -m unittest discover -s v3-spike/vertical -p test_ingestion_demo.py -v'

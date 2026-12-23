@@ -51,3 +51,5 @@ class KeepRealPublication(unittest.TestCase):
         self.assertEqual(sum(x["run_id"]==run["run_id"] for x in after["items"]),1)
         with self.assertRaises(PermissionError):
             publish_keep_lab(deliveries,**dict(kwargs,tenant="OTHER"))
+
+        (Path(os.environ["RUNNER_TEMP"])/"keep-run-id").write_text(run["run_id"])
