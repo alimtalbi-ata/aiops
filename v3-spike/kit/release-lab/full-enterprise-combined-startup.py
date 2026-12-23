@@ -279,7 +279,7 @@ def main(args):
                     raise
                 time.sleep(2)
         # Read-only discovery from the actual signed GAMMA container, not source fixtures.
-        if SOURCE=="19b752ae6429ca9b847b78ce6b30865d3e87e235":
+        if SOURCE=="19b752ae6429ca9b847b78ce6b30865d3e87e235" or (SOURCE=="628ff586c1acfba02b197a5f92c9bfa1ce9cb930" and producer_run==51316178003 and os.environ.get("GITHUB_REF_NAME")=="lab/temporal-restore-converged-20261223"):
             discovery=get(gamma,"/api/v1/enterprise-discovery")
             items=discovery["items"]
             links=discovery["scenario_links_by_campaign"]
