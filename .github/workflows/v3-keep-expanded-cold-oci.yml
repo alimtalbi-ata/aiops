@@ -2,10 +2,12 @@
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
 name: V3 Keep expanded cold OCI readback
 on:
+  workflow_dispatch:
   push:
     branches: ['lab/keep-gamma-oci-convergence-20261223']
     paths:
       - '.github/lab-pins/keep-20c2b52.json'
+      - '.github/workflows/v3-keep-expanded-cold-oci.yml'
 permissions:
   contents: read
   actions: read
@@ -191,7 +193,7 @@ jobs:
           p=json.load(open(sys.argv[1]))
           assert p["stage"]=="ZIP_BYTES_VERIFIED"
           source,producer,key,daemon,bom,tar,run=p["cold_receiver_tuple"]
-          assert source==producer=="20c2b526ed80b3a1b4c021e9b311b355f913dc30" and run==51385399652
+          assert source==producer=="20c2b526ed80b3a1b4c021e9b311b355f913dc30" and str(run)=="51385399652"
           subprocess.run(["python3","v3-spike/kit/release-lab/full-enterprise-combined-startup.py",
                           key,daemon,bom,tar,"--expanded-keep"],check=True)
           PY
