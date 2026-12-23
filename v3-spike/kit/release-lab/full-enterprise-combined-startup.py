@@ -91,20 +91,30 @@ def dashboard_contract(doc):
 
 
 def main(args):
+    global SOURCE
+    expanded=getattr(args,"expanded_keep",False)
+    require(not (expanded and args.keep),"exclusive Keep profile")
+    keep=args.keep or expanded
+    branch="lab/keep-gamma-oci-convergence-20261223" if keep else cold_module.BRANCH
+    SOURCE="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3" if keep else cold_module.SOURCE
+    if expanded:
+        SOURCE="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+    if keep:
+        require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_CAMPAIGN_EXECUTE","V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),"Keep technical startup only")
     os.umask(0o077)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
-            and os.getenv("GITHUB_REF_NAME")==cold_module.BRANCH and os.getuid()!=0
+            and os.getenv("GITHUB_REF_NAME")==branch and os.getuid()!=0
             and os.getenv("DOCKER_HOST")==f"unix:///run/user/{os.getuid()}/docker.sock","isolated CI only")
     require(ROOT.resolve()==ROOT and ROOT.stat().st_uid==os.getuid() and ROOT.stat().st_mode & 0o777==0o700,"private receiver root")
     require("name=rootless" in docker("info","--format","{{json .SecurityOptions}}")
             and docker("info","--format","{{.DockerRootDir}}")==str(ROOT/"docker-data"),"wrong daemon")
-    signed,_,bom,_=cold_module.admit(ROOT,args)
+    signed,_,bom,_=cold_module.admit(ROOT,args,source=SOURCE,named_e17=keep,expanded_keep=expanded)
     bundle=ROOT/"receiver-inbox/bundle"
     out=ROOT/"full-receiver-proof"
     images=json.loads((out/"cold-images.json").read_bytes())
     proof=json.loads((out/"receipt.json").read_bytes())
     cold=docker("info","--format","{{.ID}}")
-    producer_run=cold_module.PRODUCER_RUN
+    producer_run=51385399652 if expanded else (51362614485 if keep else cold_module.PRODUCER_RUN)
     require(proof["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY" and proof["result"]=="PASS"
             and proof["source_sha"]==SOURCE and proof["producer_run"]==producer_run
             and proof["producer_daemon"]==args.producer_daemon and proof["receiver_daemon"]==cold
@@ -308,6 +318,8 @@ def main(args):
             "source_sha":SOURCE,"receiver_daemon":cold,"bom_sha256":args.bom_sha,
             "containers":len(ids),"scrape_targets":5,"metric_comparisons":8,
             "gamma_http_only":True,"temporal_ui_http_only":True,"production_authorized":False})
+        if keep:
+            return
         intake_mode=os.getenv("V3_FULL_INSTALLED_N8N_INTAKE","0")
         require(intake_mode in ("0","1"),"explicit intake mode")
         with business_module.business_services(args,"v3-full-technical-ci",env,intake_probe=intake_mode=="1") as result:
@@ -385,4 +397,6 @@ def main(args):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
+    p.add_argument("--keep",action="store_true")
+    p.add_argument("--expanded-keep",action="store_true")
     main(p.parse_args())
