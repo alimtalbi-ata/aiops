@@ -6,6 +6,7 @@ on:
       - 'v3-spike/contracts/**'
       - 'tests/test_keep_owned_real.py'
       - 'v3-spike/vertical/tests/keep_gamma_browser.py'
+      - 'v3-spike/vertical/tests/keep_named_browser.py'
       - 'app/portal/e17_owned_ingestion.py'
       - 'app/portal/keep_lab_api.py'
       - 'app/portal/keep_browser_api.py'
@@ -113,6 +114,7 @@ jobs:
           gamma=$!
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/ >/dev/null
           "$py" v3-spike/vertical/tests/keep_gamma_browser.py "$run" "$RUNNER_TEMP/keep-browser"
+          "$py" v3-spike/vertical/tests/keep_named_browser.py "$RUNNER_TEMP/keep-browser"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
