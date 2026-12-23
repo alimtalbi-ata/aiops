@@ -760,6 +760,18 @@ main{padding-top:1rem}
 
 @media(min-width:1750px){#operator-overview .gamma-queue-scroll{max-height:345px}}
 @media(max-width:1150px){.gamma-noc-hero,.gamma-noc-distributions{grid-template-columns:1fr}#e17-operation-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Enterprise desktop readability: visual-only adjustments, no runtime or verdict changes. */
+@media(min-width:1440px){
+  header,main{max-width: min(96vw,112rem)}
+  #operator-overview{padding:clamp(1rem,1.3vw,1.5rem)}
+  #operator-overview .gamma-noc-hero{gap:clamp(.75rem,1.1vw,1.25rem)}
+  #operator-overview .gamma-queue-scroll{max-height:min(44vh,480px)}
+  #operator-overview .gamma-kpi-deck>div{min-width:0}
+  #operator-overview .gamma-case-heading p{max-width:80ch}
+}
+@media(min-width:1750px){
+  #operator-overview .gamma-queue-scroll{max-height:min(46vh,510px)}
+}
 </style>
 <header><div class="gamma-brand"><span class="gamma-brand-mark" aria-hidden="true">G</span><div><h1>GAMMA / V3</h1><small>AIOps · Enterprise LAB</small></div></div><div id="ux-case" hidden><span>Dossier actif · LAB</span><strong id="ux-run"></strong><p id="ux-counts"></p><nav aria-label="Étapes du dossier actif"></nav></div><div class="gamma-nav-label">Espace opérateur</div><p>Démonstration synthétique · Locataire non lié · Production et actions hôte interdites</p><nav aria-label="Espace opérateur"><a href="#operator-overview">Incidents</a><a href="#enterprise-discovery">Scénarios LAB</a><a href="#learn-desk">Archives Learn</a></nav><details><summary>Outils techniques du LAB</summary><nav aria-label="Accès techniques"><a href="#input">Input</a><a href="#incident">Incident</a><a href="#twin">Twin & Evidence</a><a href="#policy">Policy & HITL</a><a href="#receipt">Run & Receipt</a><a href="#e17-recovery">Measured E17 recovery</a><a href="#historical-assessment">Historical assessment</a><a href="#ai-telemetry">AI telemetry</a><a href="#modeled-ops">Twin observations / AI</a></nav><div class="gamma-nav-label">Parcours de démonstration</div><nav aria-label="Mono-incident demonstration"><p>LAB walkthrough: create or open a synthetic run, inspect its context and potential impact, request simulation approval, then read independent recovery evidence. Historical references are not Evidence; no live action.</p><a href="#dynamic-ingestion">1. Create incident</a><a href="#enterprise-workbench">2. Timeline / historical references</a><a href="#incident-context">3. Context / Policy</a><a href="#enterprise-inventory">4. Twin impact</a><a href="#dynamic-ingestion">5. Request simulation approval</a><a href="#e17-recovery">6. Verify recovery</a></nav></details></header>
 <main><section id="operator-overview" tabindex="-1"><div class="gamma-noc-hero" role="region" aria-label="Accueil NOC Enterprise">
