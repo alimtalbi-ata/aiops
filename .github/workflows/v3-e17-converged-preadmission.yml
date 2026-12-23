@@ -1,0 +1,37 @@
+name: E17 converged signed support preadmission
+on:
+  push:
+    branches: [lab/e17-gamma-converged-receiver-20261223]
+    paths: [.github/workflows/v3-e17-converged-preadmission.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preadmission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test receiver identity
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_current_gate.py -v
+      - name: Download exact signed support
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17656501733/zip > "$RUNNER_TEMP/support.zip"
+          echo "bae8844b8f4609e034b75d8c7c604986e388df1cfbe8f1edfd8bb3dbefaa45ac  $RUNNER_TEMP/support.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/support.zip"
+          unzip -q "$RUNNER_TEMP/support.zip" -d "$RUNNER_TEMP/support"
+      - name: Render authenticated E17 profile
+        run: |
+          set -euo pipefail
+          umask 077
+          p=.github/lab-pins/full-enterprise-628ff586.json
+          s="$RUNNER_TEMP/support"
+          python3 v3-spike/kit/release-lab/named_e17_signed_render.py "$s/bundle" "$s/proof/full-enterprise-support.py" "$s/proof/auth/manifest.json" "$s/proof/auth/manifest.sig" "$s/proof/auth/public.der" "$(jq -r .public_der_sha256 "$p")" "$(jq -r .source_sha "$p")" "$(jq -r .producer_daemon_id "$p")" "$RUNNER_TEMP/rendered"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e17-converged-render-receipt
+          path: ${{ runner.temp }}/rendered/receipt.json
+          if-no-files-found: error
