@@ -44,6 +44,7 @@ def qualify(archive,review,out):
                 for i,(case,saved) in enumerate(zip(archive["cases"],review["reviews"])):
                     rid=case["run_id"];assessment=saved["assessment"]
                     require(assessment["run_id"]==rid and assessment["receipt_sha256"]==case["verify"]["receipt_sha256"],"wrong review binding")
+                    visit_operator_stage(page, 0, "#overview-persisted")
                     previous=selected.input_value()
                     selected.select_option(rid)
                     if previous!=rid:
