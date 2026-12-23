@@ -29,3 +29,15 @@ def admit(root, project, bom, cold):
         and bom["production_authorized"] is cold["production_authorized"] is False
     ):
         raise ValueError("named recovery admission denied")
+
+
+def admit_daemon(docker, cold):
+    import json
+    info = json.loads(docker("info", "--format", "{{json .}}"))
+    if not (
+        info["ID"] == cold["receiver_daemon"]
+        and info["DockerRootDir"] == str(ROOT / "docker-data")
+        and any("name=rootless" in option.split(",") for option in info["SecurityOptions"])
+        and os.getenv("DOCKER_HOST") == "unix://" + str(ROOT / "docker.sock")
+    ):
+        raise ValueError("named recovery daemon admission denied")
