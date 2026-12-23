@@ -127,6 +127,12 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind_play_receipt(doc, doc['scenario_id'])
 
+    def test_rejects_oversized_packet_before_decode(self):
+        doc = copy.deepcopy(self.receipt)
+        doc['phases'][1]['draft']['evidence_request']['payload']['source_packet_base64'] = 'A' * 87388
+        with self.assertRaisesRegex(ValueError, 'oversized source packet'):
+            bind_play_receipt(doc, doc['scenario_id'])
+
     def test_rejects_missing_or_tampered_packet_provenance(self):
         for mutation in ('packet', 'digest', 'provenance', 'external_id', 'source'):
             with self.subTest(mutation=mutation):
