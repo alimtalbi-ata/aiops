@@ -92,13 +92,21 @@ def dashboard_contract(doc):
 
 def main(args):
     global SOURCE
-    expanded=getattr(args,"expanded_keep",False)
+    integration=getattr(args,"integration_keep",None)
+    require(not (integration and (args.keep or args.expanded_keep)),"exclusive integration Keep profile")
+    expanded=getattr(args,"expanded_keep",False) or integration is not None
     require(not (expanded and args.keep),"exclusive Keep profile")
     keep=args.keep or expanded
     branch="lab/keep-gamma-oci-convergence-20261223" if keep else cold_module.BRANCH
     SOURCE="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3" if keep else cold_module.SOURCE
     if expanded:
         SOURCE="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+    if integration is not None:
+        import re
+        SOURCE, reviewed_run=integration
+        require(re.fullmatch(r"[a-f0-9]{40}",SOURCE) is not None and re.fullmatch(r"[1-9][0-9]{0,15}",reviewed_run) is not None,"invalid reviewed integration identity")
+        require(SOURCE not in {"cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3","20c2b526ed80b3a1b4c021e9b311b355f913dc30"} and reviewed_run not in {"51362614485","51385399652"},"historical producer rejected")
+        branch="integration/v3-enterprise-keep-learn-20261223"
     if keep:
         require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_CAMPAIGN_EXECUTE","V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),"Keep technical startup only")
     os.umask(0o077)
@@ -114,7 +122,7 @@ def main(args):
     images=json.loads((out/"cold-images.json").read_bytes())
     proof=json.loads((out/"receipt.json").read_bytes())
     cold=docker("info","--format","{{.ID}}")
-    producer_run=51385399652 if expanded else (51362614485 if keep else cold_module.PRODUCER_RUN)
+    producer_run=int(reviewed_run) if integration is not None else (51385399652 if expanded else (51362614485 if keep else cold_module.PRODUCER_RUN))
     require(proof["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY" and proof["result"]=="PASS"
             and proof["source_sha"]==SOURCE and proof["producer_run"]==producer_run
             and proof["producer_daemon"]==args.producer_daemon and proof["receiver_daemon"]==cold
@@ -399,4 +407,5 @@ if __name__=="__main__":
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--keep",action="store_true")
     p.add_argument("--expanded-keep",action="store_true")
+    p.add_argument("--integration-keep",nargs=2,metavar=("SOURCE","RUN"))
     main(p.parse_args())
