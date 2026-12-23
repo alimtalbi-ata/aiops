@@ -1,10 +1,33 @@
 import unittest
 from unittest.mock import patch, Mock
 
-from storage_play_publication import publish_bound_model
+from storage_play_publication import publish_bound_model, observed_evidence_manifest
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_observed_manifest_is_read_only_and_preserves_phase_digests(self):
+        scenario = "storage.block.ontap.path-loss"
+        receipt = {"phases": [
+            {"phase": phase, "revision": i,
+             "draft": {"evidence_request": {
+                 "source": "aiops-storage-sim-lab/v1",
+                 "external_id": f"RUN-1234567890ABCDEF:instance:{i}",
+                 "payload": {"input_sha256": str(i) * 64},
+                 "provenance": {"source_contract": "aiops-storage-mock/v1",
+                                "scope": "LAB"}}}}
+            for i, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED"), 1)]}
+        binding = {"sim_run_id": "RUN-1234567890ABCDEF",
+                   "play_receipt_sha256": "a" * 64}
+        with patch("storage_play_publication.bind_play_receipt", return_value=binding), \
+             patch("storage_ingestion_adapter.publish_lab") as send:
+            manifest = observed_evidence_manifest(receipt, scenario)
+            send.assert_not_called()
+        self.assertEqual(len(manifest["observations"]), 3)
+        self.assertEqual([x["input_sha256"] for x in manifest["observations"]],
+                         [str(i) * 64 for i in (1, 2, 3)])
+        self.assertFalse(manifest["observed_drafts_persisted"])
+        self.assertFalse(manifest["enterprise_publication_performed"])
+
     def test_explicit_one_attempt_keeps_observed_and_model_evidence_distinct(self):
         binding = {"sim_run_id": "RUN-1234567890ABCDEF",
                    "play_receipt_sha256": "a" * 64}
