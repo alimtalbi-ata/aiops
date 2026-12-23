@@ -37,10 +37,24 @@ def refs(items):
     return result
 
 
+CONVERGED_BRANCH = "lab/temporal-restore-converged-20261223"
+CONVERGED_SOURCE = "628ff586c1acfba02b197a5f92c9bfa1ce9cb930"
+CONVERGED_RUN = 51316178003
+
+
+def identity_allowed(source, producer, branch):
+    return (source, producer, branch) in {
+        (SOURCE, 50549280079, BRANCH),
+        (SOURCE, 50549280079, "qa/v3-d-e4e006c-845-restart-20261220"),
+        (SOURCE, 50549280079, "qa/v3-d-e4e006c-845-pg-restore-20261220"),
+        (CONVERGED_SOURCE, CONVERGED_RUN, CONVERGED_BRANCH),
+    }
+
+
 def exercise(gamma, counts, out, source, producer):
     from playwright.sync_api import sync_playwright, expect
-    check(os.getenv("GITHUB_REF_NAME") in (BRANCH, "qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220") and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
-          and source == SOURCE and producer == 50549280079 and os.getuid() != 0, "scope")
+    check(identity_allowed(source, producer, os.getenv("GITHUB_REF_NAME")) and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
+          and os.getuid() != 0, "scope")
     check(re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", gamma) and
           1024 <= urlsplit(gamma).port <= 65535 and urlsplit(gamma).port not in (7770,7777,7790), "endpoint")
     before = counts()
