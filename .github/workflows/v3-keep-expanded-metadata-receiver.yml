@@ -35,12 +35,12 @@ jobs:
           jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "20c2b526ed80b3a1b4c021e9b311b355f913dc30"' run.json >/dev/null
           metadata_name=$(PYTHONPATH="$GITHUB_WORKSPACE/v3-spike/kit/release-lab" python3 -c 'from full_enterprise_producer_pins import NAMES; print(NAMES[0])')
           artifact_id=$(jq -er --arg name "$metadata_name" '[.artifacts[] | select(.name==$name and .expired==false)] | if length==1 then .[0].id else error("metadata inventory") end' artifacts.json)
-          [[ "$artifact_id" =~ ^[0-9]+$ ]]
+          test "$artifact_id" = 17687202664
           metadata_digest=$(jq -er --arg name "$metadata_name" '.artifacts[] | select(.name==$name) | .digest' artifacts.json)
-          [[ "$metadata_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$metadata_digest" = sha256:a2c8c2dee439f5b54f1ee1a504756ffe8e1c1f3815b1dbadbc3fc2c83aef01bc
           metadata_size=$(jq -er --arg name "$metadata_name" '.artifacts[] | select(.name==$name) | .size_in_bytes' artifacts.json)
           [[ "$metadata_size" =~ ^[0-9]+$ ]]
-          test "$metadata_size" -gt 0
+          test "$metadata_size" = 8923830
           test "$metadata_size" -le 104857600
           gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$artifact_id/zip" > metadata.zip
           test "$(stat -c %s metadata.zip)" = "$metadata_size"
