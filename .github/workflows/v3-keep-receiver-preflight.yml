@@ -35,5 +35,23 @@ jobs:
                   try: stage({}, {}, {}, root, root, **flags)
                   except ValueError: pass
                   else: raise AssertionError("invalid profile or pins accepted")
-          print("PASS fail-closed receiver preflight")
+          import zipfile
+          from full_enterprise_receiver_stage import extract
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              for i,name in enumerate(("../escape","bundle/../../escape","/absolute","bundle/evil")):
+                  archive=root/f"bad-{i}.zip"
+                  with zipfile.ZipFile(archive,"w") as z:
+                      z.writestr(name,b"invalid")
+                  dest=root/f"out-{i}"
+                  try: extract(archive,dest,oci=False)
+                  except ValueError: pass
+                  else: raise AssertionError("invalid archive accepted")
+                  assert not dest.exists()
+              archive=root/"valid.zip"
+              with zipfile.ZipFile(archive,"w") as z:
+                  z.writestr("content.tar",b"synthetic fixture")
+              extract(archive,root/"valid",oci=True)
+              assert (root/"valid/content.tar").read_bytes()==b"synthetic fixture"
+          print("PASS fail-closed receiver preflight and ZIP boundary")
           PY
