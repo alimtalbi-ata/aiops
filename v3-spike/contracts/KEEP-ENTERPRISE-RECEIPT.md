@@ -66,3 +66,6 @@ Producer source `20c2b526ed80b3a1b4c021e9b311b355f913dc30`, run [51385399652](ht
 ### Expanded candidate independent metadata receipt
 
 Producer 51385399652 completed successfully. Original metadata artifact 17687202664 (8923830 bytes) independently checked in ChatGPT LAB: SHA256 a2c8c2dee439f5b54f1ee1a504756ffe8e1c1f3815b1dbadbc3fc2c83aef01bc, OpenSSL signature PASS, signed support manifest digest PASS, 28/28 Keep member digests PASS, source 20c2b526ed80b3a1b4c021e9b311b355f913dc30. Public key, daemon, BOM and inner TAR digest extracted from metadata match reviewed pins. This is metadata-only, not independent OCI byte verification or runtime qualification. Cold receiver triggered by 2c090e9; no production authorization.
+
+## Correction — expanded candidate metadata
+The earlier expanded candidate independent metadata receipt is withdrawn. The public key, daemon, BOM and content tar pins were not independently verified from artifact bytes. They are intentionally null until verified derivation succeeds. Producer success and artifact listing do not establish receiver qualification. Do not authorize expanded cold restore on the earlier pins.
