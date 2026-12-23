@@ -22,7 +22,9 @@ def bind_play_receipt(receipt, scenario_id):
     if receipt.get('complete') is not True or receipt.get('final_phase') != 'RESTORED':
         raise ValueError('incomplete or unrestored play')
     phases = receipt.get('phases')
-    if not isinstance(phases, list) or [p.get('phase') for p in phases if isinstance(p, dict)] != ['BASELINE', 'DEGRADED', 'RESTORED'] or len(phases) != 3:
+    if (not isinstance(phases, list) or len(phases) != 3
+            or not all(isinstance(p, dict) for p in phases)
+            or [p.get('phase') for p in phases] != ['BASELINE', 'DEGRADED', 'RESTORED']):
         raise ValueError('unexpected phase sequence')
     if [p.get('revision') for p in phases] != [1, 2, 3]:
         raise ValueError('unexpected revision sequence')
