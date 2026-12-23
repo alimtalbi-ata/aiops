@@ -192,7 +192,7 @@ try:
             page.locator("#keep-life-read").click()
             expect(page.locator("#keep-life-output")).to_contain_text("SOURCE_FIRING")
             # Hold the detail response while the operator changes the selected CI.
-            page.evaluate("""() => {
+            page.evaluate(r"""() => {
                 const original=window.fetch;
                 window.fetch=async (...args)=>{
                     const response=await original(...args);
