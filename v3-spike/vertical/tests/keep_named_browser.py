@@ -23,6 +23,7 @@ session=SimpleNamespace(identity=actor)
 replace_catalog([dict(tenant="KEEPUI",instance="graf01",provider="grafana",secret_ref="secret://KEEPUI/graf01",enabled=False)],tenant="KEEPUI")
 with db() as c:
     c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET revoked=false,expires_at=EXCLUDED.expires_at",("KEEPUI",actor.issuer,actor.audience,actor.subject,"keep:read",int(time.time())+300,False))
+    c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET revoked=false,expires_at=EXCLUDED.expires_at",("KEEPUI",actor.issuer,actor.audience,actor.subject,"keep:configure",int(time.time())+300,False))
 process=subprocess.Popen([sys.executable,"-m","portal.keep_lab_server"],env={**os.environ,"AIOPS_KEEP_LAB_TENANT":"KEEPUI","AIOPS_KEEP_LAB_TOKEN":"x"*48})
 try:
     for attempt in range(100):
@@ -37,7 +38,7 @@ try:
     else:
         raise RuntimeError("Keep service not ready")
     with patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
-        client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48),base_url=origin)
+        client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
         with sync_playwright() as p:
             browser=p.chromium.launch()
             page=browser.new_page(viewport={"width":1920,"height":1080})
@@ -48,7 +49,7 @@ try:
                 if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep"):
                     r.abort()
                     return
-                response=client.get(path)
+                response=client.request(r.request.method,path,headers={"Origin":origin} if r.request.method=="PUT" else {},content=r.request.post_data if r.request.method=="PUT" else None)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
             page.route("**/*",route)
             page.goto(origin+"/")
@@ -59,6 +60,14 @@ try:
             page.locator("#keep-preview").click()
             expect(page.locator("#keep-draft")).to_contain_text("LOCAL_DRAFT")
             expect(page.locator("#keep-draft")).to_contain_text("zbx01")
+            page.locator("#keep-add").click()
+            expect(page.locator("#keep-save")).to_be_disabled()
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01","zbx01"}
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("zbx01")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
