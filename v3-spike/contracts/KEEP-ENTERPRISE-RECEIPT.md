@@ -49,3 +49,7 @@ Verified successful GitHub Actions campaigns:
 - Actual loopback gateway c391b66: runtime 51379406799 PASS; real services 51379406795 in progress at observation, contract 51379406872 queued.
 
 The browser PUT uses a PostgreSQL grant row lock and transaction rollback on session loss. The session itself is external to the database transaction. The dedicated ASGI composition is opt-in, not deployed. The UI remains read-only with local drafts; no browser secret resolver or activation. No LIVE ingestion. The signed OCI candidate predates these changes. Chromium screenshots have not been independently inspected.
+
+## Expanded support candidate — pending qualification
+
+Producer source `20c2b526ed80b3a1b4c021e9b311b355f913dc30`, run [51385399652](https://github.com/alimtalbi-ata/aiops/actions/runs/51385399652), queued when reviewed. Contract run 51385399659 also queued. Expected 24 images and 28 inactive LAB support files. No new signature, artifact digest, cold restore or runtime verdict is claimed. Historical nine-file candidate remains separate. Browser save correction run 51383570922 remains queued; prior run 51381796522 passed 12 backend tests but failed the browser save assertion. Expanded receiver identity must be independently reviewed after successful production.
