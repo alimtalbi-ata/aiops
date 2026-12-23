@@ -56,6 +56,18 @@ class BindingTests(unittest.TestCase):
                     'production_authorized': False, 'physical_io_verified': False,
                     'signals': {'active_paths': (2, 1, 2)[revision - 1]}}}}
 
+    def test_rejects_overflowing_json_float_even_with_valid_digest(self):
+        doc = copy.deepcopy(self.receipt)
+        request = doc["phases"][0]["draft"]["evidence_request"]
+        raw = base64.b64decode(request["payload"]["source_packet_base64"])
+        forged = raw[:-1] + b', "unexpected_metric": 1e999}'
+        digest = hashlib.sha256(forged).hexdigest()
+        request["payload"]["source_packet_base64"] = base64.b64encode(forged).decode()
+        request["payload"]["input_sha256"] = digest
+        request["provenance"]["input_sha256"] = digest
+        with self.assertRaisesRegex(ValueError, "nonfinite source packet"):
+            bind_play_receipt(doc, doc["scenario_id"])
+
     def test_rejects_duplicate_source_packet_json_keys(self):
         doc = copy.deepcopy(self.receipt)
         request = doc["phases"][0]["draft"]["evidence_request"]
