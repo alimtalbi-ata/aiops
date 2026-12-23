@@ -35,6 +35,10 @@ jobs:
         run: python3 -I v3-spike/qa/check_1140_incident.py -v
       - name: Test current E17 signed gate before any download
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_current_gate.py -v
+      - name: Test recovery admission and compile both restore engines
+        run: |
+          python3 -m unittest discover -s v3-spike/kit/release-lab -p 'test_named_e17_recovery_gate.py' -v
+          python3 -m py_compile v3-spike/kit/release-lab/{e17_pg_restore,e17_temporal_restore,named_e17_runtime_ci,named_e17_pg_readback}.py
       - name: Require completed successful desktop predecessor before OCI download
         timeout-minutes: 22
         env:
@@ -304,6 +308,7 @@ jobs:
           E17_SIGNED_COLD: '1'
           E17_SIGNED_PROFILE: recovery
           E17_NAMED_RECOVERY: '1'
+          E17_NAMED_TEMPORAL_RECOVERY: '1'
           E17_SIGNED_READ_ONLY: '0'
           E17_SIGNED_READ_BROWSER: '0'
           E17_SIGNED_CONSOLES: '1'
@@ -367,6 +372,24 @@ jobs:
           assert r["named_readback"]["run_id"] == f["run_id"]
           assert r["wrong_digest_refused"] is r["overwrite_refused"] is True
           assert r["production_authorized"] is r["atomic_multistore_recovery"] is False
+          PY
+      - name: Verify named Temporal restore receipt
+        run: |
+          python3 - "$V3_ROOT" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          r = json.loads((root/"named-e17-temporal-restore.json").read_text())
+          p = json.loads((root/"named-e17-application-pg-restore.json").read_text())
+          n = json.loads((root/"named-temporal-native.json").read_text())
+          assert r["classification"] == "V3_NAMED_E17_TEMPORAL_PERSISTENCE_RESTORE"
+          assert r["result"] == "PASS"
+          assert r["source_sha"] == p["source_sha"] == n["source_sha"]
+          assert r["workflow_id"] == p["named_readback"]["run_id"] == n["workflow_id"]
+          assert r["temporal_run_id"] == n["temporal_run_id"]
+          assert r["action_receipt_sha256"] == n["action_receipt_sha256"]
+          assert set(r["databases"]) == {"temporal","temporal_visibility"}
+          assert r["history_projection_identical"] is r["wrong_digest_refused"] is r["overwrite_refused"] is True
+          assert r["worker_started"] is r["atomic_multistore_recovery"] is r["production_authorized"] is False
           PY
       - name: Bind all native console receipts to one recovered incident
         run: |
@@ -551,6 +574,8 @@ jobs:
             /tmp/aiops-v3-rootless-ci/named-signed-business-consoles.json
             /tmp/aiops-v3-rootless-ci/named-current-multiconsole-result.json
             /tmp/aiops-v3-rootless-ci/named-e17-application-pg-restore.json
+            /tmp/aiops-v3-rootless-ci/named-e17-temporal-restore.json
+            /tmp/aiops-v3-rootless-ci/named-temporal-native.json
             /tmp/aiops-v3-rootless-ci/named-console-capture.json
           if-no-files-found: warn
           retention-days: 7
