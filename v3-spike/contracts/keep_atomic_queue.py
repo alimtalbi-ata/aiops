@@ -1,0 +1,46 @@
+"""New dedicated LAB store; never migrate or modify an existing event store."""
+import hashlib
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from event_store import EVENT_DDL, _prepare, _admit_prepared
+from keep_demo_bridge import project_batch
+
+PENDING_DDL="CREATE TABLE pending (tenant TEXT NOT NULL, batch TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(tenant,batch))"
+VERSION=1
+
+def _layout(db):
+    return db.execute("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY name").fetchall()
+
+def _require(db):
+    with closing(sqlite3.connect(":memory:")) as ref:
+        ref.execute(EVENT_DDL)
+        ref.execute(PENDING_DDL)
+        if db.execute("PRAGMA user_version").fetchone()[0]!=VERSION or _layout(db)!=_layout(ref):
+            raise ValueError("unexpected atomic queue layout")
+
+def initialize(path):
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not _layout(db) and db.execute("PRAGMA user_version").fetchone()[0]==0:
+            db.execute(EVENT_DDL)
+            db.execute(PENDING_DDL)
+            db.execute("PRAGMA user_version=1")
+        _require(db)
+
+def enqueue(path, deliveries, *, tenant, now):
+    rows=project_batch(deliveries,tenant=tenant)
+    prepared=[_prepare(envelope,tenant=tenant,instance=instance,now=now)
+              for envelope,_,instance in deliveries]
+    body=json.dumps(rows,sort_keys=True,separators=(",",":"),allow_nan=False)
+    batch=hashlib.sha256(body.encode()).hexdigest()
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw",uri=True,timeout=10)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        _require(db)
+        for item in prepared:
+            _admit_prepared(db,item)
+        db.execute("INSERT OR IGNORE INTO pending VALUES (?,?,?)",(tenant,batch,body))
+        if db.execute("SELECT body FROM pending WHERE tenant=? AND batch=?",(tenant,batch)).fetchone()!=(body,):
+            raise ValueError("pending identity conflict")
+    return batch
