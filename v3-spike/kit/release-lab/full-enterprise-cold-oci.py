@@ -45,6 +45,17 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
     checked=support.validate(bundle,proof/"full-enterprise-support.py",auth/"manifest.json",
                              auth/"manifest.sig",auth/"public.der",args.key_sha,source,args.producer_daemon)
     require(checked["images"]==24 and checked["bom_sha256"]==args.bom_sha,"wrong support scope")
+    if source=="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3":
+        names=("keep_adapter.py","keep_demo_bridge.py","keep_owned_publication.py",
+               "keep_replay.py","event_store.py","event.schema.json","KEEP-ADAPTER.md",
+               "KEEP-PROVIDERS.md","KEEP-OCI-GATES.md")
+        inventory=json.loads(read_regular(bundle/"console-distribution-manifest.json",1024**2))["files"]
+        require({k for k in inventory if k.startswith("keep-lab/")}==
+                {"keep-lab/"+name for name in names},"Keep support inventory")
+        for name in names:
+            key="keep-lab/"+name
+            require(digest(read_regular(bundle/key,1024**2))=="sha256:"+inventory[key],
+                    "Keep support digest")
     raw=read_regular(proof/"image-bom.json",1024**2)
     require(digest(raw)==args.bom_sha and raw==read_regular(bundle/"full-enterprise-bom.json",1024**2),"BOM binding")
     bom=read_bom(raw)
