@@ -30,9 +30,12 @@ def sha(raw):
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def snapshot(query):
+ENTERPRISE_TABLES = TABLES | {"e17_lab_ownership", "e17_lab_decision_grants", "e17_lab_read_grants"}
+
+
+def snapshot(query, *, named_enterprise=False):
     tables = set(query("SELECT tablename FROM pg_tables WHERE schemaname='aiops' ORDER BY tablename;").decode().splitlines())
-    require(tables == TABLES, "unexpected LAB application tables")
+    require(tables == (ENTERPRISE_TABLES if named_enterprise else TABLES), "unexpected LAB application tables")
     result = {}
     total = 0
     for table in sorted(tables):
