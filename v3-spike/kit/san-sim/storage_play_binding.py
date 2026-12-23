@@ -2,6 +2,8 @@
 
 Pure offline preflight: no network, no credentials and no mutation.
 """
+import base64
+import binascii
 import hashlib
 import json
 import re
@@ -62,6 +64,43 @@ def bind_play_receipt(receipt, scenario_id):
                 or payload.get('production_authorized') is not False
                 or payload.get('physical_io_verified') is not False):
             raise ValueError('foreign or inconsistent observed payload')
+        provenance = request.get('provenance')
+        if (not isinstance(provenance, dict)
+                or request.get('source') != 'aiops-storage-sim-lab/v1'
+                or request.get('external_id') != f'{run}:{instance}:{revision}'
+                or provenance.get('source_contract') != 'aiops-storage-mock/v1'
+                or provenance.get('synthetic') is not True
+                or provenance.get('scope') != 'LAB'
+                or 'run_id' in provenance
+                or any(provenance.get(k) != payload.get(k) for k in (
+                    'sim_run_id', 'simulator_instance', 'revision', 'profile'))):
+            raise ValueError('invalid observed provenance')
+        encoded = payload.get('source_packet_base64')
+        if not isinstance(encoded, str):
+            raise ValueError('missing source packet')
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+            packet = json.loads(raw)
+        except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
+            raise ValueError('invalid source packet') from None
+        if not isinstance(packet, dict) or not 0 < len(raw) <= 65536:
+            raise ValueError('invalid source packet')
+        digest = hashlib.sha256(raw).hexdigest()
+        if (digest != payload.get('input_sha256')
+                or digest != provenance.get('input_sha256')
+                or packet.get('run_id') != run
+                or packet.get('simulator_instance') != instance
+                or type(packet.get('revision')) is not int
+                or packet['revision'] != revision
+                or packet.get('profile') != 'ontap'
+                or packet.get('scenario') != 'path-loss'
+                or packet.get('api_version') != 'aiops-storage-mock/v1'
+                or packet.get('resource') != 'bundle'
+                or packet.get('vendor_api_compatible') is not False
+                or packet.get('simulated') is not True
+                or packet.get('physical_io_verified') is not False
+                or packet.get('production_authorized') is not False):
+            raise ValueError('source packet identity or digest mismatch')
         signals = payload.get('signals')
         if not isinstance(signals, dict):
             raise ValueError('missing observed signals')
