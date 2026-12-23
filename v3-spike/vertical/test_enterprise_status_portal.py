@@ -19,6 +19,27 @@ class Handler:
         self.responses.append(args)
 
 class Contract(unittest.TestCase):
+
+    def test_navigation_anchor_missing(self):
+        with self.assertRaises(ValueError):
+            portal.with_link(b"<header></header>")
+
+    def test_navigation_anchor_duplicate(self):
+        marker = b"<!-- GAMMA_ENTERPRISE_NAV -->"
+        with self.assertRaises(ValueError):
+            portal.with_link(marker * 2)
+
+    def test_navigation_anchor_language_independent(self):
+        marker = b"<!-- GAMMA_ENTERPRISE_NAV -->"
+        for label in (b"Technical tools", b"Administration"):
+            source = b"</nav>" + marker + b"<details>" + label
+            linked = portal.with_link(source)
+            self.assertEqual(
+                linked,
+                b"</nav>" + portal.LINK + b"<details>" + label,
+            )
+
+
     def test_native_navigation_and_snapshot_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"status.json"
