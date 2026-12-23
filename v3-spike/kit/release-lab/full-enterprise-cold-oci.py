@@ -85,6 +85,15 @@ def admit(root,args,*,source=SOURCE,named_e17=False,expanded_keep=False):
     return signed,checked,bom,sbom
 
 def main(args):
+    expanded=getattr(args,"expanded_keep",None)
+    if expanded is not None:
+        require(not (args.keep or args.named_e17),"exclusive expanded Keep profile")
+        source,run=expanded
+        require(source=="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+                and run=="51385399652","unreviewed expanded Keep identity")
+        return readback(args,source=source,producer_run=int(run),
+                        branch="lab/keep-gamma-oci-convergence-20261223",
+                        named_e17=True,expanded_keep=True)
     if args.keep:
         require(not args.named_e17,"exclusive Keep profile")
         return readback(args, source="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3",
@@ -167,4 +176,5 @@ if __name__=="__main__":
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--named-e17",action="store_true")
     p.add_argument("--keep",action="store_true")
+    p.add_argument("--expanded-keep",nargs=2,metavar=("SOURCE","RUN"))
     main(p.parse_args())
