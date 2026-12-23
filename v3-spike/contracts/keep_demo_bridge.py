@@ -59,3 +59,41 @@ def observe_resolution(envelope, evidence, *, tenant, instance):
             "resource": envelope["ci"], "at": envelope["at"], "digest": envelope["digest"],
             "state": "SOURCE_RESOLVED", "incident_state": "UNKNOWN",
             "production_authorized": False, "incident_closure_authorized": False}
+
+def lifecycle_snapshot(deliveries, *, tenant, instance, ci, lifecycle_id):
+    """Pure bounded replay of verified evidence; no incident mutation."""
+    import re
+    from datetime import datetime
+    from keep_adapter import normalize_with_evidence
+    if not isinstance(lifecycle_id,str) or not re.fullmatch(r"[a-f0-9]{64}",lifecycle_id):
+        raise ValueError("invalid lifecycle identity")
+    if type(deliveries) is not list or not 1<=len(deliveries)<=100:
+        raise ValueError("invalid lifecycle history")
+    seen={}
+    timeline=[]
+    for envelope,evidence in deliveries:
+        VALIDATOR.validate(envelope)
+        if (envelope["tenant"],envelope["instance"],envelope["ci"])!=(tenant,instance,ci):
+            raise PermissionError("lifecycle scope mismatch")
+        if not verify_evidence(envelope,evidence):
+            raise ValueError("invalid evidence")
+        dto=json.loads(evidence)
+        if type(dto) is not dict or dto.get("lifecycle_id")!=lifecycle_id or dto.get("status") not in ("firing","resolved"):
+            raise ValueError("invalid lifecycle evidence")
+        checked,canonical=normalize_with_evidence(dto,tenant=tenant,instance=instance,ci=ci,
+            domain=envelope["domain"],delivery_id=envelope["event"],at=envelope["at"])
+        if checked!=envelope or canonical!=evidence:
+            raise ValueError("noncanonical lifecycle evidence")
+        event=envelope["event"]
+        if event in seen:
+            if seen[event]!=envelope:
+                raise ValueError("identity conflict")
+            continue
+        seen[event]=envelope
+        timeline.append((datetime.fromisoformat(envelope["at"].replace("Z","+00:00")),dto["status"]))
+    latest=max(at for at,_ in timeline)
+    states={status for at,status in timeline if at==latest}
+    state="AMBIGUOUS" if len(states)>1 else ("SOURCE_FIRING" if "firing" in states else "SOURCE_RESOLVED")
+    return {"lifecycle_id":lifecycle_id,"state":state,"observations":len(timeline),
+            "latest_at":latest.isoformat(),"incident_state":"UNKNOWN",
+            "incident_closure_authorized":False,"production_authorized":False}
