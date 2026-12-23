@@ -102,6 +102,13 @@ def _stage_verified(zip_dir, root, result):
 
 def main():
     args=sys.argv[1:]
+    expanded_keep_identity = None
+    if len(args)>=3 and args[-3]=="--expanded-keep":
+        source, run_id = args[-2:]
+        if not re.fullmatch(r"[a-f0-9]{40}",source) or not re.fullmatch(r"[1-9][0-9]{0,19}",run_id):
+            raise SystemExit("INVALID_REVIEWED_KEEP_IDENTITY")
+        expanded_keep_identity = (source,int(run_id))
+        args=args[:-3]
     keep = bool(args and args[-1] == "--keep")
     if keep:
         args = args[:-1]
@@ -114,11 +121,11 @@ def main():
     named_e17=bool(args and args[-1]=="--named-e17")
     if named_e17: args=args[:-1]
     if len(args)!=5:
-        raise SystemExit("usage: full_enterprise_receiver_stage.py PINS RUN ARTIFACTS ZIP_DIR ROOT [--keep | --qualified-gamma | --named-e17 [--retained]]")
+        raise SystemExit("usage: full_enterprise_receiver_stage.py PINS RUN ARTIFACTS ZIP_DIR ROOT [--expanded-keep SOURCE RUN | --keep | --qualified-gamma | --named-e17 [--retained]]")
     os.umask(0o077)
     try:
         values = [read_json(Path(path)) for path in args[:3]]
-        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained, qualified_gamma=qualified_gamma, keep=keep)
+        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained, qualified_gamma=qualified_gamma, keep=keep, expanded_keep_identity=expanded_keep_identity)
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, NotImplementedError):
         raise SystemExit("FULL_ENTERPRISE_RECEIVER_STAGING_REJECTED") from None
     print(json.dumps(result, sort_keys=True))
