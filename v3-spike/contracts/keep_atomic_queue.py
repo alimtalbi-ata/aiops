@@ -96,3 +96,28 @@ def _persist_evidence_if_v2(db, prepared, evidence):
     db.execute("INSERT OR IGNORE INTO lifecycle_evidence VALUES (?,?,?,?)",(*key,evidence))
     if db.execute("SELECT evidence FROM lifecycle_evidence WHERE tenant=? AND instance=? AND event=?",key).fetchone()!=(evidence,):
         raise ValueError("lifecycle evidence conflict")
+
+def read_lifecycle_evidence(path, *, tenant, instance, event):
+    """Trusted LAB scope only; legacy events have no reconstructible evidence."""
+    from keep_adapter import _ID, verify_evidence
+    for value in (tenant,instance,event):
+        if not isinstance(value,str) or not _ID.fullmatch(value):
+            raise ValueError("invalid evidence scope")
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True,timeout=10)) as db:
+        db.execute("BEGIN")
+        _require(db)
+        if db.execute("PRAGMA user_version").fetchone()[0]!=2:
+            return None
+        row=db.execute("""SELECT e.body,l.evidence FROM events e
+            JOIN lifecycle_evidence l USING(tenant,instance,event)
+            WHERE e.tenant=? AND e.instance=? AND e.event=?""",(tenant,instance,event)).fetchone()
+        if row is None:
+            return None
+        envelope=json.loads(row[0])
+        from event_store import VALIDATOR
+        VALIDATOR.validate(envelope)
+        if (envelope["tenant"],envelope["instance"],envelope["event"])!=(tenant,instance,event):
+            raise ValueError("stored evidence scope mismatch")
+        if not verify_evidence(envelope,row[1]):
+            raise ValueError("stored evidence integrity failure")
+        return envelope,row[1]
