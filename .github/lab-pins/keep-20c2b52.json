@@ -4,7 +4,7 @@
   "public_der_sha256": null,
   "producer_daemon_id": null,
   "bom_sha256": null,
-  "content_tar_sha256": "sha256:acadd0ad39dc9d652f5ebe85ddadd25838f447408f6b5f79653f155a06f87608",
+  "content_tar_sha256": null,
   "producer_run": 51385399652,
   "artifacts": {
     "v3-full-enterprise-release-signed-producer": {
