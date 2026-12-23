@@ -341,3 +341,30 @@ class KeepRealPublication(unittest.TestCase):
             replace_catalog([],tenant=tenant)
             with db() as c:
                 c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",(tenant,))
+
+    def test_keep_named_operator_boundary(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from portal.keep_named_operator_app import compose_operator_app
+        origin="https://keep.lab.invalid"
+        with patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)):
+            app=compose_operator_app(tenant="KEEPUI",token="x"*48)
+            client=TestClient(app,base_url=origin)
+            self.assertEqual(client.get("/").status_code,401)
+            self.assertEqual(client.get("/keep-ui.js").status_code,401)
+            self.assertEqual(client.get("/",headers={"Host":"other.invalid"}).status_code,403)
+            self.assertEqual(client.get("/",headers={"X-Forwarded-Proto":"https"}).status_code,403)
+            self.assertEqual(TestClient(app,base_url="http://keep.lab.invalid").get("/").status_code,403)
+            self.assertEqual(client.put("/api/portal/lab/keep",json=[]).status_code,403)
+            with patch("portal.oidc_session._session_from_cookie",return_value=object()):
+                response=client.get("/")
+                self.assertEqual(response.status_code,200)
+                self.assertIn("keep-refresh",response.text)
+                self.assertIn("script-src 'self'",response.headers["content-security-policy"])
+                self.assertEqual(response.headers["cache-control"],"no-store")
+                self.assertNotIn("x"*48,response.text)
+                script=client.get("/keep-ui.js")
+                self.assertEqual(script.status_code,200)
+                self.assertIn("/api/portal/lab/keep",script.text)
+                self.assertNotIn("x"*48,script.text)
