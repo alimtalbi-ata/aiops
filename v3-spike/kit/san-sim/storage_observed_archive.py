@@ -6,6 +6,7 @@ The caller supplies a private, pre-provisioned directory; no network or Core wri
 import hashlib
 import json
 import os
+import stat
 from pathlib import Path
 
 from storage_play_publication import prepare_observed_evidence_handoff, verify_observed_readback_against_play
@@ -76,9 +77,14 @@ def main():
     parser.add_argument("--private-directory", required=True)
     args = parser.parse_args()
     source = Path(args.receipt_file)
-    if source.is_symlink() or not source.is_file() or source.stat().st_size > 393216:
-        raise ValueError("invalid or oversized play receipt file")
-    with source.open("rb") as stream:
+    # Pin and validate the opened inode, not a path checked before open.
+    # This rejects symlinks, FIFOs/devices and symlink-swap races.
+    fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 393216:
+            raise ValueError("invalid or oversized play receipt file")
         raw = stream.read(393217)
     if len(raw) > 393216:
         raise ValueError("oversized play receipt file")
