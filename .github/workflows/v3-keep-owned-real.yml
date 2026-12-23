@@ -7,6 +7,8 @@ on:
       - 'tests/test_keep_owned_real.py'
       - 'v3-spike/vertical/tests/keep_gamma_browser.py'
       - 'app/portal/e17_owned_ingestion.py'
+      - 'app/portal/keep_lab_api.py'
+      - 'v3-spike/vertical/operator.html'
       - 'v3-spike/vertical/core_ingest.py'
       - 'app/portal/e17_core_permission_source.py'
       - 'db/migrations/011_e17_lab_decision_grants.sql'
