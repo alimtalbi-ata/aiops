@@ -81,7 +81,7 @@ async function inspectObserved(doc){
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   if(hash!==payload.input_sha256||hash!==provenance.input_sha256)throw Error('Empreinte source incohérente');
   const packet=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-  if(packet.run_id!==doc.sim_run_id||packet.simulator_instance!==payload.simulator_instance||packet.revision!==i+1||packet.profile!=='ontap'||packet.scenario!=='path-loss'||packet.data?.paths?.active_paths!==counts[i]||packet.simulated!==true||packet.production_authorized!==false||packet.physical_io_verified!==false)throw Error('Paquet source incohérent');
+  if(packet.run_id!==doc.sim_run_id||packet.simulator_instance!==payload.simulator_instance||packet.revision!==i+1||packet.profile!=='ontap'||packet.scenario!=='path-loss'||packet.data?.paths?.active_paths!==counts[i]||packet.simulated!==true||packet.production_authorized!==false||packet.physical_io_verified!==false||packet.api_version!=='aiops-storage-mock/v1'||packet.vendor_api_compatible!==false||packet.data?.paths?.path_a_available!==true||packet.data?.paths?.path_b_available!==(i!==1)||provenance.source_contract!=='aiops-storage-mock/v1'||provenance.simulator_instance!==payload.simulator_instance||payload.physical_io_verified!==false||payload.production_authorized!==false)throw Error('Paquet source incohérent');
   if(item.external_id!==doc.sim_run_id+':'+payload.simulator_instance+':'+(i+1)||seen.has(item.external_id))throw Error('Identité dupliquée ou invalide');
   seen.add(item.external_id);
   rows.push({phase:phases[i],paths:counts[i],source:'SHA-256 vérifié',status:'Non publié'});
