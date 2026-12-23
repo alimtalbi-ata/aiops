@@ -544,7 +544,7 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
-                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
@@ -721,8 +721,12 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — explicit Verify required")
                         page.locator("#e17-read").click()
                         expect(page.locator("#e17-chart")).to_be_visible()
-                        expect(page.locator("#e17-bars")).to_contain_text("Incident — 200.000 ms")
-                        expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
+                        expect(page.locator("#e17-bars")).to_contain_text("Référence40.000 msIncident200.000 msComparaison45.000 ms")
+                        expect(page.locator("#e17-bars").get_by_text("200.000 ms", exact=True)).to_be_visible()
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Écart vs incident").locator("dd")).to_have_text("-155.000 ms")
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Évolution relative").locator("dd")).to_have_text("-77.5%")
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Écart vs référence").locator("dd")).to_have_text("+5.000 ms")
+                        expect(page.locator("#e17-delta")).to_have_text("Dans la tolérance de référence (verdict serveur).")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
                         if captures:captures.capture(page,"01-recovered","#e17-recovery",run_id=original,verdict="RECOVERED")
