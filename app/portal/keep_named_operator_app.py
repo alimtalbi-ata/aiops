@@ -29,6 +29,12 @@ def compose_operator_app(*, tenant, token):
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-Frame-Options"]="DENY"
         return response
+    @app.get("/keep-ui.css")
+    def stylesheet(request: Request):
+        if oidc_session._session_from_cookie(request) is None:
+            return Response(status_code=401)
+        from portal.keep_operator_ui import STYLE
+        return Response(STYLE,media_type="text/css")
     @app.get("/keep-ui.js")
     def script(request: Request):
         if oidc_session._session_from_cookie(request) is None:
@@ -44,8 +50,8 @@ def compose_operator_app(*, tenant, token):
                '<p><a href="/auth/oidc/login">Se connecter</a></p>')
         if session:
             from portal.keep_operator_ui import MARKUP
-            body+=MARKUP
+            body+='<link rel="stylesheet" href="/keep-ui.css">'+MARKUP
         return HTMLResponse('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Keep LAB</title>'+body+'</html>',
             status_code=200 if session else 401,
-            headers={"Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
+            headers={"Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
     return app
