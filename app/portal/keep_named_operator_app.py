@@ -1,0 +1,42 @@
+"""Private ASGI composition, not a listener or production deployment."""
+from urllib.parse import urlsplit
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from portal import oidc_session
+from portal.keep_browser_api import build_router
+from keep_connector_config import validate_catalog
+
+def compose_operator_app(*, tenant, token):
+    validate_catalog([],tenant=tenant)
+    if type(token) is not str or not 32<=len(token)<=256 or not token.isascii() or not token.isalnum():
+        raise ValueError("invalid dedicated LAB credential")
+    config=oidc_session._config()
+    host=urlsplit(config.origin).netloc
+    if urlsplit(config.origin).port is not None:
+        raise ValueError("dedicated HTTPS origin required")
+    app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+    app.include_router(oidc_session.router)
+    app.include_router(build_router(tenant=tenant,token=token))
+    @app.middleware("http")
+    async def boundary(request,call_next):
+        if (request.url.scheme!="https" or request.headers.getlist("host")!=[host]
+            or any(k in request.headers for k in ("forwarded","x-forwarded-host","x-forwarded-proto","x-forwarded-for"))
+            or (request.method in ("POST","PUT","PATCH","DELETE") and request.headers.getlist("origin")!=[config.origin])):
+            response=JSONResponse({"state":"DENY","production_authorized":False},status_code=403)
+        else:
+            response=await call_next(request)
+        response.headers["Cache-Control"]="no-store"
+        response.headers["X-Content-Type-Options"]="nosniff"
+        response.headers["X-Frame-Options"]="DENY"
+        return response
+    @app.get("/")
+    def landing(request: Request):
+        session=oidc_session._session_from_cookie(request)
+        body=('<h1>GAMMA · Connecteurs Keep LAB</h1>'
+              '<p>Production DENY · Connecteurs désactivés</p>')
+        body+=('<p>Session reconnue. Autorisations vérifiées séparément.</p>' if session else
+               '<p><a href="/auth/oidc/login">Se connecter</a></p>')
+        return HTMLResponse('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Keep LAB</title>'+body+'</html>',
+            status_code=200 if session else 401,
+            headers={"Content-Security-Policy":"default-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
+    return app
