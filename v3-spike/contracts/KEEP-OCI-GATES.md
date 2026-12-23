@@ -30,3 +30,11 @@ Producer candidate: cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3; run 51362614485, e
 Receiver must use the exact candidate SHA and original artifact IDs/digests, verify keep-lab bytes against the signed support manifest, and independently exercise installed services. No prior signature or runtime PASS is transferable.
 
 Receiver preflight at 96439f972656de90c986369901b80197aba8931c: run 51364291167 SUCCESS; contract run 51364290739 SUCCESS. Syntax and invalid-profile/pin rejection only. Producer 51362614485 still building; original ZIP admission, signature and cold restore remain unqualified.
+
+## Signed candidate and receiver evidence
+- Producer 51362614485: SUCCESS, 24 images, source cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3.
+- Metadata receiver 51365413496: SUCCESS, ED25519, BOM, SBOM index and nine Keep support files verified.
+- Reviewed pins: .github/lab-pins/keep-cb7262.json (b1481953e60b8025b0e84b62c0fa2614f50ac3f6).
+- Cold receiver 51366141880: original ZIP download and byte admission PASS, rootless daemon PASS, restore running.
+- Technical startup receiver 51366802598: pending under shared receiver concurrency; no business replay or production authorization.
+- Keep remains signed support code, not an installed webhook service. Installed Keep replay and GAMMA browser proof remain open.
