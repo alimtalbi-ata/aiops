@@ -28,3 +28,5 @@ Keep source convergence: d96c9405da1a4f0a25f4d679e22fda1961ea9bfa; contract 5136
 Support assembly: 3511adb70b190c23d2357de479c070db450afbfd adds nine keep-lab files to the existing signed support inventory, not an installed service.
 Producer candidate: cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3; run 51362614485, exact checkout, preflight and rootless daemon SUCCESS; build pending final verdict.
 Receiver must use the exact candidate SHA and original artifact IDs/digests, verify keep-lab bytes against the signed support manifest, and independently exercise installed services. No prior signature or runtime PASS is transferable.
+
+Receiver preflight at 96439f972656de90c986369901b80197aba8931c: run 51364291167 SUCCESS; contract run 51364290739 SUCCESS. Syntax and invalid-profile/pin rejection only. Producer 51362614485 still building; original ZIP admission, signature and cold restore remain unqualified.
