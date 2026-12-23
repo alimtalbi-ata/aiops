@@ -96,4 +96,16 @@ tampered.evidence_requests[1].payload.source_packet_base64=tampered.evidence_req
 const denied=await inspectArchive(tampered);
 assert.equal(denied['observed-rows'].children.length,0);
 assert.match(denied['observed-status'].textContent,/incompatible ou invalide/);
+const forgedPaths=structuredClone(sample);
+const req=forgedPaths.evidence_requests[1];
+const decoded=JSON.parse(Buffer.from(req.payload.source_packet_base64,'base64').toString('utf8'));
+decoded.data.paths.path_b_available=true;
+const encoded=Buffer.from(JSON.stringify(decoded));
+const digest=Buffer.from(await webcrypto.subtle.digest('SHA-256',encoded)).toString('hex');
+req.payload.source_packet_base64=encoded.toString('base64');
+req.payload.input_sha256=digest;
+req.provenance.input_sha256=digest;
+const inconsistent=await inspectArchive(forgedPaths);
+assert.equal(inconsistent['observed-rows'].children.length,0);
+assert.match(inconsistent['observed-status'].textContent,/incompatible ou invalide/);
 console.log('PASS: observed ONTAP archive browser render and tamper rejection');
