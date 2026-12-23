@@ -9,10 +9,29 @@ from storage_play_publication import (publish_bound_model, observed_evidence_man
                                       prepare_observed_evidence_handoff,
                                       verify_observed_evidence_readback,
                                       check_legacy_evidence_transport_bounds,
-                                      prepare_compact_observed_evidence)
+                                      prepare_compact_observed_evidence,
+                                      verify_observed_readback_against_play)
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_readback_must_match_revalidated_original_play_not_forged_handoff(self):
+        fixture = BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        expected = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        verified = verify_observed_readback_against_play(receipt, scenario, copy.deepcopy(expected))
+        self.assertTrue(verified["source_play_revalidated"])
+        self.assertFalse(verified["authenticated_server_readback_qualified"])
+        forged = copy.deepcopy(expected)
+        forged[1]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaisesRegex(ValueError, "content mismatch"):
+            verify_observed_readback_against_play(receipt, scenario, forged)
+        modified_source = copy.deepcopy(receipt)
+        modified_source["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaises(ValueError):
+            verify_observed_readback_against_play(modified_source, scenario, expected)
+
     def test_real_ontap_receipt_integrates_binding_manifest_handoff_and_readback(self):
         fixture = BindingTests()
         fixture.setUp()
