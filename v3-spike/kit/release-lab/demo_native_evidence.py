@@ -8,6 +8,11 @@ from demo_campaign_receipt import SCENARIO_ROOTS
 
 SOURCE = "7001b19b20faf8d466a1f1eeb09244a623874723"
 BRANCH = "feat/v3-demo-lab-oci-addon-20261220"
+LAB_IDENTITIES = {
+    (SOURCE, 50532633100, BRANCH),
+    ("628ff586c1acfba02b197a5f92c9bfa1ce9cb930", 51316178003,
+     "lab/demo-enterprise-converged-20261223"),
+}
 SCENARIOS = tuple(SCENARIO_ROOTS)
 
 class NoRedirect(HTTPRedirectHandler):
@@ -19,10 +24,10 @@ def require(ok, message):
         raise ValueError(message)
 
 def scope(origin, source, producer):
-    require(source == SOURCE and producer == 50532633100 and
+    require((source, producer, os.getenv("GITHUB_REF_NAME")) in LAB_IDENTITIES and
             os.getenv("GITHUB_ACTIONS") == "true" and
             os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.getenv("GITHUB_REF_NAME") == BRANCH and os.getuid() != 0, "LAB scope")
+            os.getuid() != 0, "LAB scope")
     match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]+)", origin)
     require(match and 1024 <= int(match[1]) <= 65535 and
             int(match[1]) not in (7770,7777,7790), "isolated endpoint")
