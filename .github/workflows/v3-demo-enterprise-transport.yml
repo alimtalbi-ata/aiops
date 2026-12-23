@@ -1,7 +1,7 @@
 name: V3 Demo Enterprise transport
 on:
   push:
-    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    branches: [lab/demo-enterprise-converged-20261223]
     paths:
       - '.github/workflows/v3-demo-enterprise-transport.yml'
       - 'v3-spike/kit/release-lab/demo-combined-lifecycle.sh'
@@ -50,26 +50,26 @@ jobs:
           umask 077
           root="$RUNNER_TEMP/enterprise-transport"
           mkdir -m 700 "$root" /tmp/aiops-v3-rootless-ci
-          gh api repos/alimtalbi-ata/aiops/actions/runs/50532633100 > "$root/run.json"
-          gh api 'repos/alimtalbi-ata/aiops/actions/runs/50532633100/artifacts?per_page=100' > "$root/artifacts.json"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/51316178003 > "$root/run.json"
+          gh api 'repos/alimtalbi-ata/aiops/actions/runs/51316178003/artifacts?per_page=100' > "$root/artifacts.json"
           PYTHONPATH=v3-spike/kit/release-lab python3 - "$root" <<'PY'
           import sys
           from pathlib import Path
           from full_enterprise_producer_pins import read_json, verify_qualified_gamma_oci
           root = Path(sys.argv[1])
           result = verify_qualified_gamma_oci(
-              read_json(Path(".github/lab-pins/full-enterprise-7001b19.json")),
+              read_json(Path(".github/lab-pins/full-enterprise-628ff586.json")),
               read_json(root / "run.json"), read_json(root / "artifacts.json"))
           assert result["stage"] == "METADATA_VERIFIED_ONLY"
           PY
-          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17328226301/zip > "$root/v3-full-enterprise-release-signed-producer.zip"
-          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17328481544/zip > "$root/v3-full-enterprise-release-oci-content.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17656501733/zip > "$root/v3-full-enterprise-release-signed-producer.zip"
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17656022339/zip > "$root/v3-full-enterprise-release-oci-content.zip"
       - name: Verify original ZIP bytes and stage with existing receiver
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/enterprise-transport"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/full-enterprise-7001b19.json "$root/run.json" \
+            .github/lab-pins/full-enterprise-628ff586.json "$root/run.json" \
             "$root/artifacts.json" "$root" /tmp/aiops-v3-rootless-ci --qualified-gamma > "$root/staged.json"
           python3 - "$root/staged.json" <<'PY'
           import json, sys
@@ -91,7 +91,7 @@ jobs:
           spec = importlib.util.spec_from_file_location("qualified_gamma_cold", path)
           module = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(module)
-          pins = read_json(Path(".github/lab-pins/full-enterprise-7001b19.json"))
+          pins = read_json(Path(".github/lab-pins/full-enterprise-628ff586.json"))
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
               producer_daemon=pins["producer_daemon_id"],
               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
@@ -144,13 +144,13 @@ jobs:
           from pathlib import Path
           from types import SimpleNamespace
           from full_enterprise_producer_pins import read_json
-          pins = read_json(Path(".github/lab-pins/full-enterprise-7001b19.json"))
+          pins = read_json(Path(".github/lab-pins/full-enterprise-628ff586.json"))
           cold = importlib.import_module("full-enterprise-cold-oci")
           args = SimpleNamespace(key_sha=pins["public_der_sha256"],
               producer_daemon=pins["producer_daemon_id"],
               bom_sha=pins["bom_sha256"], archive_sha=pins["content_tar_sha256"])
           cold.readback(args, source=pins["source_sha"], producer_run=pins["producer_run"],
-              branch="feat/v3-demo-lab-oci-addon-20261220", named_e17=True)
+              branch="lab/demo-enterprise-converged-20261223", named_e17=True)
           receipt = read_json(cold.ROOT / "full-receiver-proof/receipt.json")
           assert receipt["result"] == "PASS" and receipt["images"] == 24
           assert receipt["production_authorized"] is False
@@ -314,9 +314,9 @@ jobs:
           from pathlib import Path
           from types import SimpleNamespace
           from full_enterprise_producer_pins import read_json
-          branch = "feat/v3-demo-lab-oci-addon-20261220"
+          branch = "lab/demo-enterprise-converged-20261223"
           assert os.environ["GITHUB_REF_NAME"] == branch
-          pins = read_json(Path(".github/lab-pins/full-enterprise-7001b19.json"))
+          pins = read_json(Path(".github/lab-pins/full-enterprise-628ff586.json"))
           cold = importlib.import_module("full-enterprise-cold-oci")
           cold.SOURCE = pins["source_sha"]
           cold.PRODUCER_RUN = pins["producer_run"]
