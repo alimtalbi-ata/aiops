@@ -43,3 +43,29 @@ class PublicationTests(unittest.TestCase):
                     publish_admitted_keep_lab([changed],**kwargs)
             self.assertEqual(publisher.call_count,2)
             self.assertEqual(read(store,tenant="lab",instance=first[2],event=first[0]["event"]),first[0])
+
+    def test_batch_conflict_rolls_back_new_identity(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        from event_store import initialize, read
+        from keep_owned_publication import publish_admitted_keep_lab
+        first=delivery()
+        changed=delivery(severity="critical" if __import__("json").loads(first[1])["severity"]!="critical" else "warning")
+        envelope,evidence,instance=first
+        fresh=(dict(envelope,event="fresh-delivery"),evidence,instance)
+        publisher=Mock(return_value={"production_authorized":False})
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Path(tmp)/"events.sqlite"
+            initialize(store)
+            now=dt.datetime.fromisoformat(envelope["at"].replace("Z","+00:00"))
+            kwargs=dict(store=store,now=now,tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+            with patch.dict(sys.modules,{"portal.e17_owned_ingestion":types.SimpleNamespace(publish_owned=publisher)}):
+                publish_admitted_keep_lab([first],**kwargs)
+                with self.assertRaisesRegex(ValueError,"identity conflict"):
+                    publish_admitted_keep_lab([fresh,changed],**kwargs)
+                self.assertEqual(publisher.call_count,1)
+                self.assertIsNone(read(store,tenant="lab",instance=instance,event="fresh-delivery"))
+                self.assertEqual(read(store,tenant="lab",instance=instance,event=envelope["event"]),envelope)
+                publish_admitted_keep_lab([fresh],**kwargs)
+                self.assertEqual(publisher.call_count,2)
