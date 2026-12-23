@@ -18,3 +18,24 @@ def project_firing(envelope, evidence, *, tenant, instance):
             "source": "keep-"+instance, "resource": envelope["ci"],
             "severity": "critical" if dto["severity"] == "critical" else "warning",
             "tenant": "synthetic-demo", "synthetic": True, "kind": "event"}
+
+def project_batch(deliveries, *, tenant):
+    """One trusted tenant per synthetic publication; reject conflicting retries."""
+    if type(deliveries) is not list or not 1 <= len(deliveries) <= 20:
+        raise ValueError("invalid publication batch size")
+    rows = []
+    seen = {}
+    resource = None
+    for envelope, evidence, instance in deliveries:
+        row = project_firing(envelope, evidence, tenant=tenant, instance=instance)
+        key = (instance, envelope["event"])
+        if key in seen:
+            if seen[key] != envelope:
+                raise ValueError("conflicting delivery identity")
+            continue
+        if resource is not None and resource != row["resource"]:
+            raise ValueError("one resource per publication")
+        resource = row["resource"]
+        seen[key] = dict(envelope)
+        rows.append(row)
+    return rows
