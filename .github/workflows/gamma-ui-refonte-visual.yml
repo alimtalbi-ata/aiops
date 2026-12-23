@@ -6,6 +6,7 @@ on:
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/kit/gamma-ui-refonte-browser.py'
       - '.github/workflows/gamma-ui-refonte-visual.yml'
+      - 'v3-spike/kit/observability/grafana-dashboard.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +23,20 @@ jobs:
         run: |
           python -m pip install 'playwright==1.56.0'
           python -m playwright install --with-deps chromium
+      - name: Validate Enterprise Grafana dashboard source contract
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          dashboard = json.loads(Path("v3-spike/kit/observability/grafana-dashboard.json").read_text())
+          panels = dashboard["panels"]
+          ids = [p["id"] for p in panels]
+          assert dashboard["uid"] == "aiops-v3-lab", "Enterprise dashboard UID changed"
+          assert len(panels) == 16 and len(set(ids)) == 16, "Expected 16 unique Enterprise panels"
+          assert all(p.get("targets") for p in panels), "Panel without a metric target"
+          assert all(p.get("datasource", {}).get("uid") == "v3-lab-prometheus" for p in panels), "Unexpected datasource"
+          print("PASS Enterprise Grafana source dashboard contract (16 panels, stable UID/datasource)")
+          PY
       - name: Read-only desktop screenshots
         env:
           GAMMA_CAPTURE_DIR: /tmp/gamma-ui-refonte
