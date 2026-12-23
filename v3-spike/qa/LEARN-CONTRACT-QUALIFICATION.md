@@ -37,3 +37,7 @@ No new inference or physical recovery was performed.
 - Artifact 17672239981, ZIP SHA-256 `d0376c38952eb5f83f89207541ae6f081785fa1b89c3256a83a94cc4dc438764` (GitHub metadata; contents not independently audited).
 - E31 fix `b482a88c62077c069b713cf309cb61e46c7b8f8d` reuses the operator verification stage. Run 51360499127 pending at time of writing.
 - No production authorization or signed OCI qualification follows from these component campaigns.
+
+## E31 follow-up
+
+Run 51360499127 (b482a88c62077c069b713cf309cb61e46c7b8f8d) failed on the next incident selection after entering verification stage 3. Learn browser and independent post-restart readback passed. Artifact 17674499349 is available; GitHub ZIP digest sha256:762f8a2b34ca9ebca908991048a9e7797e3b0fbcd2f544dfe3b3279c9d2fdacc. Fix f11f9e67bba22a7ac708a035701b4251506214dc returns to stage 0 before every selection using the existing navigation helper. Qualification run 51365326655 pending. No production authorization.
