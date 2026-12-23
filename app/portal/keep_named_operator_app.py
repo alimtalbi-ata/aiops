@@ -1,7 +1,7 @@
 """Private ASGI composition, not a listener or production deployment."""
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from portal import oidc_session
 from portal.keep_browser_api import build_router
 from keep_connector_config import validate_catalog
@@ -29,6 +29,12 @@ def compose_operator_app(*, tenant, token):
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-Frame-Options"]="DENY"
         return response
+    @app.get("/keep-ui.js")
+    def script(request: Request):
+        if oidc_session._session_from_cookie(request) is None:
+            return Response(status_code=401)
+        from portal.keep_operator_ui import SCRIPT
+        return Response(SCRIPT,media_type="application/javascript")
     @app.get("/")
     def landing(request: Request):
         session=oidc_session._session_from_cookie(request)
@@ -36,7 +42,10 @@ def compose_operator_app(*, tenant, token):
               '<p>Production DENY · Connecteurs désactivés</p>')
         body+=('<p>Session reconnue. Autorisations vérifiées séparément.</p>' if session else
                '<p><a href="/auth/oidc/login">Se connecter</a></p>')
+        if session:
+            from portal.keep_operator_ui import MARKUP
+            body+=MARKUP
         return HTMLResponse('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Keep LAB</title>'+body+'</html>',
             status_code=200 if session else 401,
-            headers={"Content-Security-Policy":"default-src 'none'; base-uri 'none'; frame-ancestors 'none'"})
+            headers={"Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
     return app
