@@ -14,8 +14,12 @@ class RestoreReadbackTests(unittest.TestCase):
         with patch.object(pg,"pins",return_value={"run_id":"RUN-A","comparison_run_id":"RUN-B"}), \
              patch.object(pg,"sql_query",return_value="SELECT 1"), \
              patch.object(pg,"validate_sql",return_value=self.native if restored is None else restored), \
-             patch.object(pg,"reconciliation_snapshot",return_value=self.snapshot if reconciliation is None else reconciliation):
+             patch.object(pg,"reconciliation_snapshot",side_effect=lambda read, rid: self.read_snapshot(read, reconciliation)):
             return pg.verify(lambda _: b"{}\n" if binary else "{}",{}, {},self.native,self.core)
+
+    def read_snapshot(self, read, reconciliation):
+        self.assertEqual(read("SELECT 1"), "{}")
+        return self.snapshot if reconciliation is None else reconciliation
 
     def test_identical(self):
         self.assertEqual(self.check()["native_sha256"],pg.digest(self.native))
