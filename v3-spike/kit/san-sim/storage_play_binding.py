@@ -12,6 +12,10 @@ def bind_play_receipt(receipt, scenario_id):
         raise ValueError('unsupported Storage play receipt')
     if receipt.get('scenario_id') != scenario_id or not isinstance(scenario_id, str):
         raise ValueError('scenario mismatch')
+    # Only the observed ONTAP path-loss symptom is qualified for binding.
+    # Other profiles must supply their own phase-specific evidence contract.
+    if scenario_id != 'storage.block.ontap.path-loss':
+        raise ValueError('Storage scenario not qualified for observed binding')
     run = receipt.get('sim_run_id')
     if not isinstance(run, str) or not re.fullmatch(r'RUN-[A-F0-9]{16}', run):
         raise ValueError('invalid simulator run')
@@ -24,7 +28,7 @@ def bind_play_receipt(receipt, scenario_id):
         raise ValueError('unexpected revision sequence')
     if receipt.get('enterprise_ingested') is not False or receipt.get('canonical_incident_admitted') is not False:
         raise ValueError('receipt already claims Enterprise ingestion')
-    if receipt.get('production_authorized') is not False:
+    if receipt.get('physical_io_verified') is not False or receipt.get('production_authorized') is not False:
         raise ValueError('unsafe synthetic receipt classification')
     instance = receipt.get('simulator_instance')
     if not isinstance(instance, str) or not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', instance):
