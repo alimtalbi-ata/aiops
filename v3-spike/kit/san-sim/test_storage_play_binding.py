@@ -67,6 +67,14 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind_play_receipt(self.receipt, 'storage.block.powermax.path-loss')
         doc = copy.deepcopy(self.receipt)
+        doc['scenario_id'] = 'storage.block.powermax.path-loss'
+        with self.assertRaises(ValueError):
+            bind_play_receipt(doc, doc['scenario_id'])
+        doc = copy.deepcopy(self.receipt)
+        doc['physical_io_verified'] = True
+        with self.assertRaises(ValueError):
+            bind_play_receipt(doc, doc['scenario_id'])
+        doc = copy.deepcopy(self.receipt)
         doc['phases'][1]['revision'] = 7
         with self.assertRaises(ValueError):
             bind_play_receipt(doc, doc['scenario_id'])
