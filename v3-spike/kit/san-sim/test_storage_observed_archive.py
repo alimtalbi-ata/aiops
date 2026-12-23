@@ -1,4 +1,7 @@
 import copy
+import contextlib
+import io
+from unittest import mock
 import json
 import os
 import tempfile
@@ -63,6 +66,41 @@ class ObservedArchiveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 archive_play(forged, self.scenario, folder)
             self.assertEqual(list(Path(folder).iterdir()), [])
+
+
+    def test_cli_archives_receipt_and_reports_verified_local_only(self):
+        from storage_observed_archive import main
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder) / "private"
+            private.mkdir(mode=0o700)
+            source = Path(folder) / "receipt.json"
+            source.write_text(json.dumps(self.receipt))
+            args = ["archive", "--receipt-file", str(source),
+                    "--scenario", self.scenario, "--private-directory", str(private)]
+            output = io.StringIO()
+            with mock.patch("sys.argv", args), contextlib.redirect_stdout(output):
+                main()
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["matched_count"], 3)
+            self.assertTrue(result["local_readback_verified"])
+            self.assertFalse(result["authenticated_server_readback_qualified"])
+            self.assertFalse(result["gamma_readback_qualified"])
+            self.assertEqual(len(list(private.iterdir())), 1)
+
+    def test_cli_refuses_incomplete_receipt_without_creating_archive(self):
+        from storage_observed_archive import main
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder) / "private"
+            private.mkdir(mode=0o700)
+            source = Path(folder) / "receipt.json"
+            forged = copy.deepcopy(self.receipt)
+            forged["complete"] = False
+            source.write_text(json.dumps(forged))
+            args = ["archive", "--receipt-file", str(source),
+                    "--scenario", self.scenario, "--private-directory", str(private)]
+            with mock.patch("sys.argv", args), self.assertRaises(ValueError):
+                main()
+            self.assertEqual(list(private.iterdir()), [])
 
 
 if __name__ == "__main__":
