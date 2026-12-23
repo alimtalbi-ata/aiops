@@ -26,6 +26,38 @@ def bind_play_receipt(receipt, scenario_id):
         raise ValueError('receipt already claims Enterprise ingestion')
     if receipt.get('production_authorized') is not False:
         raise ValueError('unsafe synthetic receipt classification')
+    instance = receipt.get('simulator_instance')
+    if not isinstance(instance, str) or not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', instance):
+        raise ValueError('invalid simulator instance')
+    profile = receipt.get('simulator_scenario')
+    if not isinstance(profile, str) or not re.fullmatch(r'[a-z0-9-]{1,64}', profile):
+        raise ValueError('invalid simulator scenario')
+    paths = []
+    for revision, phase in enumerate(phases, 1):
+        draft = phase.get('draft')
+        if not isinstance(draft, dict) or draft.get('result') != 'STORAGE_EVIDENCE_DRAFT_ONLY':
+            raise ValueError('missing observed Evidence draft')
+        if any(draft.get(flag) is not False for flag in (
+                'submitted', 'core_written', 'evidence_written', 'action_authorized',
+                'physical_io_verified', 'production_authorized')):
+            raise ValueError('draft claims an unauthorized write or action')
+        request = draft.get('evidence_request')
+        payload = request.get('payload') if isinstance(request, dict) else None
+        if not isinstance(payload, dict) or payload.get('schema') != 'aiops-storage-evidence-draft/v1':
+            raise ValueError('invalid observed payload')
+        if (payload.get('sim_run_id') != run or payload.get('simulator_instance') != instance
+                or payload.get('revision') != revision or payload.get('scenario') != profile
+                or payload.get('production_authorized') is not False
+                or payload.get('physical_io_verified') is not False):
+            raise ValueError('foreign or inconsistent observed payload')
+        signals = payload.get('signals')
+        if not isinstance(signals, dict):
+            raise ValueError('missing observed signals')
+        paths.append(signals.get('active_paths'))
+    # The first integrated candidate is ONTAP block path loss. Other Storage
+    # profiles require scenario-specific symptom validation before admission.
+    if scenario_id == 'storage.block.ontap.path-loss' and paths != [2, 1, 2]:
+        raise ValueError('ONTAP path-loss symptom not observed')
     canonical = json.dumps(receipt, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
     return {'schema': 'aiops.demo.storage-play-binding.v1', 'scenario_id': scenario_id,
             'sim_run_id': run, 'play_receipt_sha256': hashlib.sha256(canonical).hexdigest(),
