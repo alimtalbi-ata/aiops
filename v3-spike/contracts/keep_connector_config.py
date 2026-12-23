@@ -27,3 +27,22 @@ def public_view(config, *, tenant):
     checked=validate(config,tenant=tenant)
     return {"tenant":tenant,"instance":checked["instance"],"provider":checked["provider"],
             "enabled":False,"state":"CONFIGURED_DISABLED","production_authorized":False}
+
+def validate_catalog(configs, *, tenant):
+    """Validate a bounded configuration snapshot before any persistence."""
+    if type(configs) is not list or len(configs)>100:
+        raise ValueError("invalid connector catalog")
+    checked=[]
+    seen=set()
+    for config in configs:
+        item=validate(config,tenant=tenant)
+        if item["instance"] in seen:
+            raise ValueError("duplicate connector instance")
+        seen.add(item["instance"])
+        checked.append(item)
+    return sorted(checked,key=lambda item:item["instance"])
+
+def public_catalog(configs, *, tenant):
+    return {"items":[public_view(item,tenant=tenant)
+                     for item in validate_catalog(configs,tenant=tenant)],
+            "production_authorized":False}
