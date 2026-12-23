@@ -12,11 +12,12 @@ def publish_admitted_keep_lab(deliveries, *, store, now, tenant, core_port, toke
     """LAB only: persist delivery identities before any owned publication.
 
     A failed publication can be retried inside the admission freshness window.
-    This is not a transactional outbox; partial admission can survive failure.
+    Admission is atomic; a committed batch can survive publication failure.
+    This is not a transactional outbox.
     """
-    from event_store import admit
+    from event_store import admit_batch
     project_batch(deliveries, tenant=tenant)
-    for envelope, evidence, instance in deliveries:
-        admit(store, envelope, tenant=tenant, instance=instance, now=now)
+    admit_batch(store, [(envelope, instance) for envelope, _, instance in deliveries],
+                tenant=tenant, now=now)
     return publish_keep_lab(deliveries, tenant=tenant, core_port=core_port,
                             token=token, evidence_port=evidence_port)
