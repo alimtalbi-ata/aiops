@@ -241,8 +241,15 @@ def prove_policy_replay(docker, root, bom, project, cid, source, envfile,
             "atomic_multistore_recovery": False, "production_authorized": False}
 
 
-def prove(docker, compose, root, bom, project, *, business_campaign=None):
-    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+def prove(docker, compose, root, bom, project, *, business_campaign=None, named_context=None):
+    named = named_context is not None
+    if named:
+        from named_e17_recovery_gate import admit, admit_daemon
+        require(business_campaign is None, "mixed recovery profiles")
+        admit(root, project, bom, named_context["cold"])
+        admit_daemon(docker, named_context["cold"])
+    else:
+        require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("V3_PG_RESTORE_CHECK")=="1" and os.getuid()!=0
             and root==Path("/tmp/aiops-v3-rootless-ci")
             and root.resolve()==root and project=="v3-e17-pinned-runtime-ci"
@@ -257,7 +264,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
     psql_args = ("psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops")
     def source_query(sql):
         return compose("exec","-T","postgres",*psql_args,data=("SET TIME ZONE 'UTC';\n"+sql).encode())
-    before = snapshot(source_query)
+    before = snapshot(source_query, named_enterprise=named)
     # E17 explicitly does not qualify the full business stages. In particular,
     # an empty gates table is legitimate and must be preserved, not populated
     # artificially. Bind the actual E17 runs and evidence instead of assuming
@@ -265,38 +272,48 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
     print(json.dumps({"classification":"V3_E17_PG_SOURCE_CARDINALITY",
                       "rows":{t:r["rows"] for t,r in before["tables"].items()},
                       "production_authorized":False},sort_keys=True),flush=True)
-    report=json.loads((root/"temporal-e17-product.json").read_text())
-    require(report["result"]=="PASS" and report["production_authorized"] is False,
-            "invalid E17 proof")
-    original=report["workflow_id"]
-    comparison=report["verification"]["comparison_run_id"]
-    require(original!=comparison and all(re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
-            for rid in (original,comparison)), "invalid run identities")
-    refs={}
-    for role in ("original_evidence","comparison_evidence"):
-        group=report["verification"][role]
-        require(isinstance(group,list) and 1<=len(group)<=20,"missing verified evidence")
-        for item in group:
-            eid,h=item["evidence_id"],item["payload_hash"]
-            require(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}",eid) and re.fullmatch(r"[a-f0-9]{64}",h)
-                    and eid not in refs,"invalid or duplicate evidence identity")
-            refs[eid]=h
-    def verify_e17(query):
-        ids=json.loads(query("SELECT coalesce(json_agg(run_id ORDER BY run_id),'[]')::text FROM aiops.runs WHERE run_id IN ('"+original+"','"+comparison+"');"))
-        require(ids==sorted((original,comparison)),"missing E17 run identity")
-        evidence=json.loads(query("SELECT coalesce(json_object_agg(evidence_id,payload_hash),'{}')::text FROM aiops.evidence WHERE evidence_id IN ("+
-                                  ",".join("'"+eid+"'" for eid in sorted(refs))+");"))
-        require(evidence==refs,"E17 evidence identity or digest mismatch")
-    verify_e17(source_query)
-    # The verifier is part of the signed, exact runtime support inventory.
-    import sys
-    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-    from poc_restore_verified_change import verify as verify_change
-    expected_change=json.loads((root/"temporal-e17-core-change.json").read_text())
-    require(expected_change["original_run_id"]==original and expected_change["comparison_run_id"]==comparison
-            and expected_change["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
-            "unbound E17 change receipt")
-    change_before=verify_change(source_query,expected_change)
+    if named:
+        from named_e17_pg_readback import verify as verify_named
+        from named_e17_native_readback import pins
+        ctx = named_context
+        p = pins(ctx["episode"], ctx["report"])
+        refs = {row["evidence_id"]: row["payload_hash"] for rows in p["refs"].values() for row in rows}
+        def verify_e17(query):
+            return verify_named(query, ctx["episode"], ctx["report"], ctx["native"], ctx["core_readback"])
+        change_before = verify_e17(source_query)
+    else:
+        report=json.loads((root/"temporal-e17-product.json").read_text())
+        require(report["result"]=="PASS" and report["production_authorized"] is False,
+                "invalid E17 proof")
+        original=report["workflow_id"]
+        comparison=report["verification"]["comparison_run_id"]
+        require(original!=comparison and all(re.fullmatch(r"RUN-[A-F0-9]{16}",rid)
+                for rid in (original,comparison)), "invalid run identities")
+        refs={}
+        for role in ("original_evidence","comparison_evidence"):
+            group=report["verification"][role]
+            require(isinstance(group,list) and 1<=len(group)<=20,"missing verified evidence")
+            for item in group:
+                eid,h=item["evidence_id"],item["payload_hash"]
+                require(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}",eid) and re.fullmatch(r"[a-f0-9]{64}",h)
+                        and eid not in refs,"invalid or duplicate evidence identity")
+                refs[eid]=h
+        def verify_e17(query):
+            ids=json.loads(query("SELECT coalesce(json_agg(run_id ORDER BY run_id),'[]')::text FROM aiops.runs WHERE run_id IN ('"+original+"','"+comparison+"');"))
+            require(ids==sorted((original,comparison)),"missing E17 run identity")
+            evidence=json.loads(query("SELECT coalesce(json_object_agg(evidence_id,payload_hash),'{}')::text FROM aiops.evidence WHERE evidence_id IN ("+
+                                      ",".join("'"+eid+"'" for eid in sorted(refs))+");"))
+            require(evidence==refs,"E17 evidence identity or digest mismatch")
+        verify_e17(source_query)
+        # The verifier is part of the signed, exact runtime support inventory.
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from poc_restore_verified_change import verify as verify_change
+        expected_change=json.loads((root/"temporal-e17-core-change.json").read_text())
+        require(expected_change["original_run_id"]==original and expected_change["comparison_run_id"]==comparison
+                and expected_change["worker"]["action_receipt_sha256"]==report["action_receipt_sha256"],
+                "unbound E17 change receipt")
+        change_before=verify_change(source_query,expected_change)
     business_before=None
     if business_campaign is not None:
         require(business_campaign.get("source_sha")==bom["source_sha"],"business campaign SHA mismatch")
@@ -367,9 +384,12 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
         else:
             raise ValueError("wrong digest accepted")
         restore(dump,expected)
-        after=snapshot(dest_query)
-        verify_e17(dest_query)
-        require(verify_change(dest_query,expected_change)==change_before,"restored change identity mismatch")
+        after=snapshot(dest_query, named_enterprise=named)
+        if named:
+            require(verify_e17(dest_query)==change_before,"restored named identity mismatch")
+        else:
+            verify_e17(dest_query)
+            require(verify_change(dest_query,expected_change)==change_before,"restored change identity mismatch")
         if business_before is not None:
             require(verify_business_policy(dest_query,business_campaign)==business_before,
                     "restored business identity mismatch")
@@ -380,7 +400,7 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
             require(str(exc)=="restore destination not empty","overwrite rejection failure")
         else:
             raise ValueError("existing restore destination accepted")
-        require(snapshot(dest_query)==after,"overwrite refusal mutated state")
+        require(snapshot(dest_query, named_enterprise=named)==after,"overwrite refusal mutated state")
         policy_replay = None
         if business_campaign is not None:
             policy_replay = prove_policy_replay(docker, root, bom, project, cid, source, envfile,
@@ -390,10 +410,15 @@ def prove(docker, compose, root, bom, project, *, business_campaign=None):
                  "source_stopped":True,"writers_stopped":True,"distinct_volume":True,
                  "wrong_digest_refused":True,"overwrite_refused":True,"e17_runs_verified":2,
                  "e17_evidence_refs_verified":len(refs),"snapshot":after,"verified_change":change_before,
-                 "tables":len(TABLES),"rows":sum(x["rows"] for x in after["tables"].values()),
+                 "tables":len(after["tables"]),"rows":sum(x["rows"] for x in after["tables"].values()),
                  "temporal_restore":"NOT_RUN","collector_authority_restore":"NOT_RUN",
                  "same_daemon":True,"production_authorized":False}
         filename="e17-application-pg-restore.json"
+        if named:
+            filename="named-e17-application-pg-restore.json"
+            receipt.update(classification="V3_NAMED_E17_APPLICATION_PG_RESTORE",
+                           named_readback=receipt.pop("verified_change"),
+                           atomic_multistore_recovery=False, destination_api="NOT_RUN")
         if business_before is not None:
             filename="e17-business-pg-restore.json"
             receipt.update(classification="V3_E17_BUSINESS_PG_RESTORE",
