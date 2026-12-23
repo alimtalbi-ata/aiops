@@ -269,3 +269,21 @@ def prepare_compact_observed_evidence(receipt, scenario_id):
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
+
+
+def verify_observed_readback_against_play(receipt, scenario_id, items):
+    """Anchor a readback comparison to the independently validated source play.
+
+    Never accept a caller-supplied handoff as its own authority: reconstruct
+    expected requests and hashes from the original ONTAP simulator receipt.
+    """
+    handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    result = verify_observed_evidence_readback(handoff, items)
+    return {
+        **result,
+        "play_receipt_sha256": handoff["play_receipt_sha256"],
+        "source_play_revalidated": True,
+        "authenticated_server_readback_qualified": False,
+        "gamma_readback_qualified": False,
+        "production_authorized": False,
+    }
