@@ -235,3 +235,33 @@ class KeepRealPublication(unittest.TestCase):
         finally:
             with db() as c:
                 c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s AND subject=%s",("KEEPGRANT","keep-ci"))
+
+    def test_keep_browser_routes_fail_closed(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from portal.keep_browser_api import build_router
+        app=FastAPI()
+        app.include_router(build_router(tenant="KEEPWEB",token="x"*48))
+        client=TestClient(app)
+        url="/api/portal/lab/keep"
+        origin="https://portal.lab.invalid"
+        with patch("portal.keep_browser_api.check_permission") as permission, patch("portal.keep_browser_api._config",return_value=SimpleNamespace(origin=origin)), patch("portal.keep_browser_api.request_catalog",return_value={"items":[],"production_authorized":False}) as gateway:
+            permission.return_value=None
+            self.assertEqual(client.get(url).status_code,403)
+            permission.return_value=SimpleNamespace(tenant="OTHER")
+            self.assertEqual(client.get(url).status_code,403)
+            permission.return_value=SimpleNamespace(tenant="KEEPWEB")
+            self.assertEqual(client.post(url+"/validate",json=[]).status_code,403)
+            self.assertEqual(client.post(url+"/validate",json=[],headers={"Origin":"https://other.invalid"}).status_code,403)
+            self.assertEqual(client.post(url+"/validate",json=[{}],headers={"Origin":origin}).status_code,400)
+            self.assertEqual(client.put(url,json=[]).status_code,405)
+            gateway.assert_not_called()
+            self.assertEqual(client.get(url).status_code,200)
+            self.assertEqual(client.post(url+"/validate",json=[],headers={"Origin":origin}).status_code,200)
+            self.assertEqual(gateway.call_count,2)
+            gateway.side_effect=RuntimeError("private detail")
+            response=client.get(url)
+            self.assertEqual(response.status_code,503)
+            self.assertNotIn("private detail",response.text)
