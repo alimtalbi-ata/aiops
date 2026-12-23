@@ -70,6 +70,17 @@ def main(bundle,business_path,source):
                      "KEEP-ENTERPRISE-RECEIPT.md"):
             addon.digest(keep/name)
             assets["keep-lab/"+name]=(keep/name).read_bytes()
+        portal=REPO/"app/portal"
+        for name in ("keep_lab_api.py","keep_lab_server.py","keep_lab_gateway.py",
+                     "keep_connector_permission.py","keep_connector_grant_source.py",
+                     "keep_authorized_write.py","keep_browser_api.py","keep_named_operator_app.py",
+                     "keep_operator_ui.py","keep_secret_bindings.py","keep_ingress_lab.py"):
+            addon.digest(portal/name)
+            assets["keep-lab/"+name]=(portal/name).read_bytes()
+        for name in ("012_keep_connector_lab.sql","013_keep_connector_lab_grants.sql"):
+            source=REPO/"db/migrations"/name
+            addon.digest(source)
+            assets["keep-lab/"+name]=source.read_bytes()
         (bundle/"keep-lab").mkdir(exist_ok=False)
     require(not set(assets)&set(original),"support collision")
     for name,data in assets.items():
