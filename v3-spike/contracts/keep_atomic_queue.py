@@ -166,3 +166,54 @@ def reconstruct_lifecycle(path, *, tenant, instance, ci, lifecycle_id):
         if not deliveries:
             return unknown
         return lifecycle_snapshot(deliveries,tenant=tenant,instance=instance,ci=ci,lifecycle_id=lifecycle_id)
+
+def list_lifecycles(path, *, tenant, instance, ci):
+    """Bounded discovery of verified lifecycle identities; no raw evidence returned."""
+    import re
+    from keep_adapter import _ID, verify_evidence
+    from event_store import VALIDATOR
+    from keep_demo_bridge import lifecycle_snapshot
+    if any(not isinstance(v,str) or not _ID.fullmatch(v) for v in (tenant,instance,ci)):
+        raise ValueError("invalid lifecycle scope")
+    result=dict(items=[],complete=False,production_authorized=False)
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True,timeout=10)) as db:
+        db.execute("BEGIN")
+        _require(db)
+        if db.execute("PRAGMA user_version").fetchone()[0]!=2:
+            return result
+        rows=db.execute("""SELECT e.body,l.evidence FROM events e
+            LEFT JOIN lifecycle_evidence l USING(tenant,instance,event)
+            WHERE e.tenant=? AND e.instance=? ORDER BY e.event LIMIT 1001""",
+            (tenant,instance)).fetchall()
+        if len(rows)>1000:
+            raise ValueError("lifecycle scan limit exceeded")
+        groups={}
+        complete=True
+        for body,raw in rows:
+            env=json.loads(body)
+            VALIDATOR.validate(env)
+            if (env["tenant"],env["instance"])!=(tenant,instance):
+                raise ValueError("stored lifecycle scope mismatch")
+            if env["ci"]!=ci:
+                continue
+            if raw is None:
+                complete=False
+                continue
+            if not verify_evidence(env,raw):
+                raise ValueError("stored evidence integrity failure")
+            key=json.loads(raw).get("lifecycle_id")
+            if key is None:
+                complete=False
+                continue
+            if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{64}",key):
+                raise ValueError("invalid stored lifecycle identity")
+            groups.setdefault(key,[]).append((env,raw))
+        if len(groups)>100:
+            raise ValueError("lifecycle catalogue limit exceeded")
+        for key,deliveries in sorted(groups.items()):
+            snapshot=lifecycle_snapshot(deliveries,tenant=tenant,instance=instance,ci=ci,lifecycle_id=key)
+            if not complete:
+                snapshot=dict(snapshot,state="UNKNOWN")
+            result["items"].append(dict(snapshot,lifecycle_id=key))
+        result["complete"]=complete
+        return result
