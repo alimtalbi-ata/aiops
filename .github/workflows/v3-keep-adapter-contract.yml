@@ -10,6 +10,17 @@ on:
   push:
     branches:
       - 'lab/keep-gamma-oci-convergence-20261223'
+    paths:
+      - 'v3-spike/contracts/**'
+      - 'v3-spike/kit/release-lab/**'
+      - '.github/workflows/v3-keep-adapter-contract.yml'
+      - 'app/portal/keep_*.py'
+      - 'tests/test_keep_owned_real.py'
+      - 'v3-spike/vertical/tests/keep_*.py'
+      - '!v3-spike/contracts/*.md'
+concurrency:
+  group: keep-contract-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
