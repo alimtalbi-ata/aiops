@@ -256,7 +256,7 @@ class KeepRealPublication(unittest.TestCase):
             self.assertEqual(client.post(url+"/validate",json=[]).status_code,403)
             self.assertEqual(client.post(url+"/validate",json=[],headers={"Origin":"https://other.invalid"}).status_code,403)
             self.assertEqual(client.post(url+"/validate",json=[{}],headers={"Origin":origin}).status_code,400)
-            self.assertEqual(client.put(url,json=[]).status_code,405)
+            self.assertEqual(client.put(url,json=[]).status_code,403)
             gateway.assert_not_called()
             self.assertEqual(client.get(url).status_code,200)
             self.assertEqual(client.post(url+"/validate",json=[],headers={"Origin":origin}).status_code,200)
