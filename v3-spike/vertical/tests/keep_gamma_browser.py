@@ -39,8 +39,12 @@ def main(run, out):
                 expect(row).to_contain_text("Non configuré")
             expect(providers.locator("input,button,form")).to_have_count(0)
             preview=page.locator("#keep-config-preview")
-            # Follow the real operator navigation, including the technical disclosure.
-            page.locator("header details > summary").click()
+            # Follow the primary operator navigation to the LAB catalogue.
+            link=page.locator('header nav[aria-label="Espace opérateur"] a[href="#dynamic-ingestion"]')
+            expect(link).to_have_count(1)
+            expect(link).to_be_visible()
+            link.click()
+            expect(page).to_have_url(re.compile(r"#dynamic-ingestion$"))
             expect(page.locator("#dynamic-ingestion")).to_be_visible()
             preview.locator("summary").click()
             expect(preview.locator("form")).to_be_visible()
