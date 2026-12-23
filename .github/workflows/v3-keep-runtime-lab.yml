@@ -134,4 +134,25 @@ jobs:
               assert admit(path,a,tenant="lab",instance="prometheus",now=now) == "ACCEPT"
               assert admit(path,b,tenant="lab",instance="prometheus",now=now) == "DUPLICATE"
               assert admit(path,c,tenant="lab",instance="prometheus",now=now) == "CONFLICT"
+          for instance, native, formatter in (
+              ("grafana", {"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]}, lambda x: GrafanaProvider._format_alert(x)[0]),
+              ("zabbix", {"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}, ZabbixProvider._format_alert),
+          ):
+              scope["instance"] = instance
+              first = formatter(copy.deepcopy(native)).dict()
+              second = formatter(copy.deepcopy(native)).dict()
+              second["id"] = "different-generated-id"
+              second["lastReceived"] = "2026-12-23T12:01:00Z"
+              a, raw_a = normalize_native_delivery(native, first, **scope)
+              b, raw_b = normalize_native_delivery(native, second, **scope)
+              assert (a,raw_a) == (b,raw_b)
+              changed = copy.deepcopy(native)
+              changed["synthetic_revision"] = 2
+              c, _ = normalize_native_delivery(changed, second, **scope)
+              with tempfile.TemporaryDirectory() as tmp:
+                  path = str(Path(tmp) / "events.sqlite")
+                  initialize(path)
+                  assert admit(path,a,tenant="lab",instance=instance,now=now) == "ACCEPT"
+                  assert admit(path,b,tenant="lab",instance=instance,now=now) == "DUPLICATE"
+                  assert admit(path,c,tenant="lab",instance=instance,now=now) == "CONFLICT"
           PY
