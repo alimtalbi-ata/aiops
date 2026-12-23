@@ -39,5 +39,5 @@ def build_router(*, tenant, instance, domain, ci, token, store, clock, formatter
             raise HTTPException(400,"delivery rejected") from None
         except Exception:
             raise HTTPException(503,"admission unavailable") from None
-        return {"batch":batch,"mode":"SYNTHETIC","production_authorized":False}
+        return result
     return router
