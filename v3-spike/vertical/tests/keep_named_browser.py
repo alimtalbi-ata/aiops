@@ -20,6 +20,12 @@ journal=tempfile.TemporaryDirectory()
 store=Path(journal.name)/"queue.db"
 initialize(store)
 migrate_lifecycle(store)
+from keep_atomic_queue import enqueue
+from keep_replay import normalize_native_delivery
+from datetime import datetime, timezone
+now=datetime.now(timezone.utc)
+envelope,evidence=normalize_native_delivery({"fingerprint":"browser123"},{"name":"CPU","status":"firing","severity":"critical"},tenant="KEEPUI",instance="graf01",ci="node01",domain="system",delivery_id="browser01",at=now.strftime("%Y-%m-%dT%H:%M:%SZ"),provider_fingerprint="browser123")
+enqueue(store,[(envelope,evidence,"graf01")],tenant="KEEPUI",now=now)
 
 out=Path(sys.argv[1])
 out.mkdir(parents=True,exist_ok=True)
@@ -54,7 +60,7 @@ try:
             put_count=[0]
             def route(r):
                 path=r.request.url.removeprefix(origin)
-                if not path.startswith("/api/portal/lab/keep/lifecycle/") and path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep","/api/portal/lab/keep/diagnose"):
+                if path!="/api/portal/lab/keep/lifecycle" and not path.startswith("/api/portal/lab/keep/lifecycle/") and path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep","/api/portal/lab/keep/diagnose"):
                     r.abort()
                     return
                 if path=="/api/portal/lab/keep" and r.request.method=="GET" and fail_read[0]:
@@ -176,10 +182,19 @@ try:
                 c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=false,expires_at=%s WHERE tenant_id=%s AND permission=%s",(int(time.time())+300,"KEEPUI","keep:read"))
             page.locator("#keep-life-read").click()
             expect(page.locator("#keep-life-output")).to_contain_text("UNKNOWN")
+            page.locator("#keep-life-discover").click()
+            expect(page.locator("#keep-life-scope-status")).to_contain_text("1 périmètre")
+            page.locator("#keep-life-scope").select_option(index=1)
+            expect(page.locator("#keep-life-instance")).to_have_value("graf01")
+            expect(page.locator("#keep-life-ci")).to_have_value("node01")
+            page.locator("#keep-life-list").click()
+            expect(page.locator("#keep-life-list-status")).to_contain_text("1 cycle")
+            page.locator("#keep-life-read").click()
+            expect(page.locator("#keep-life-output")).to_contain_text("SOURCE_FIRING")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"lifecycle_read_revocation_recovery":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"lifecycle_discovery":True,"lifecycle_read_revocation_recovery":True,"errors":errors}))
             browser.close()
     
 finally:
