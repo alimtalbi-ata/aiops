@@ -1,4 +1,6 @@
 import os
+import json
+from pathlib import Path
 import unittest
 import uuid
 from keep_adapter import normalize_with_evidence
@@ -10,9 +12,12 @@ class KeepRealPublication(unittest.TestCase):
         self.assertEqual(os.getenv("GITHUB_ACTIONS"),"true")
         self.assertEqual(os.getenv("DATABASE_URL"),"postgresql:///aiops_e17_grants")
         deliveries=[]
-        for instance in ("prometheus","grafana","zabbix"):
+        payloads=json.loads((Path(os.environ["RUNNER_TEMP"])/"keep-dtos.json").read_text())
+        self.assertEqual(set(payloads),{"prometheus","grafana","zabbix"})
+        for instance,payload in payloads.items():
+            self.assertEqual(payload["status"],"firing")
             envelope,evidence=normalize_with_evidence(
-                {"name":"DiskPressure","status":"firing","severity":"critical"},
+                payload,
                 tenant="ACME",instance=instance,ci="NODE-CI-ROOT",
                 domain="storage",delivery_id=uuid.uuid4().hex,
                 at="2026-12-23T12:00:00Z")
