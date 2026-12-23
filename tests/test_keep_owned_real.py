@@ -304,6 +304,7 @@ class KeepRealPublication(unittest.TestCase):
 
     def test_keep_browser_put_real_postgres(self):
         import time
+        from portal.keep_authorized_write import catalogue_revision
         from types import SimpleNamespace
         from unittest.mock import patch
         from fastapi import FastAPI
@@ -329,10 +330,14 @@ class KeepRealPublication(unittest.TestCase):
                 with db() as c:
                     c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s)",
                               (tenant,actor.issuer,actor.audience,actor.subject,"keep:configure",int(time.time())+300,False))
-                response=client.put(url,json=[{"provider":"grafana","instance":"graf01"}],headers={"Origin":origin})
+                self.assertEqual(client.put(url,json=[],headers={"Origin":origin}).status_code,428)
+                headers={"Origin":origin,"If-Match":'"'+catalogue_revision(read_catalog(tenant=tenant))+'"'}
+                response=client.put(url,json=[{"provider":"grafana","instance":"graf01"}],headers=headers)
                 self.assertEqual(response.status_code,200,response.text)
                 self.assertEqual(response.json(),read_catalog(tenant=tenant))
                 self.assertNotIn("secret_ref",response.text)
+                self.assertEqual(client.put(url,json=[],headers=headers).status_code,409)
+                self.assertEqual(read_catalog(tenant=tenant),response.json())
                 with db() as c:
                     c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=true WHERE tenant_id=%s",(tenant,))
                 self.assertEqual(client.put(url,json=[],headers={"Origin":origin}).status_code,403)
