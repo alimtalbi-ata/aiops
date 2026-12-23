@@ -67,6 +67,11 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
     return signed,checked,bom,sbom
 
 def main(args):
+    if args.keep:
+        require(not args.named_e17,"exclusive Keep profile")
+        return readback(args, source="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3",
+                        producer_run=51362614485,
+                        branch="lab/keep-gamma-oci-convergence-20261223", named_e17=True)
     named_e17=args.named_e17
     source,producer_run,branch=(NAMED_SOURCE,NAMED_RUN,NAMED_RECEIVER) if named_e17 else (SOURCE,PRODUCER_RUN,BRANCH)
     readback(args, source=source, producer_run=producer_run, branch=branch, named_e17=named_e17)
@@ -143,4 +148,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--named-e17",action="store_true")
+    p.add_argument("--keep",action="store_true")
     main(p.parse_args())
