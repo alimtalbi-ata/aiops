@@ -483,3 +483,39 @@ class KeepRealPublication(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],0)
             finally:
                 replace_catalog([],tenant="KEEPFIXTURE")
+
+    def test_resolution_ingress_does_not_enqueue(self):
+        import sqlite3
+        from contextlib import closing
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from portal.keep_ingress_lab import build_router
+        with tempfile.TemporaryDirectory() as directory:
+            store=Path(directory)/"queue.db"
+            initialize(store)
+            now=dt.datetime(2026,12,23,12,tzinfo=dt.timezone.utc)
+            app=FastAPI()
+            app.include_router(build_router(tenant="KEEPRESOLVE",instance="prom01",domain="system",ci="node01",token="r"*48,store=store,clock=lambda:now,formatter=lambda native:dict(name=native["name"],status=native["status"],severity="critical")))
+            client=TestClient(app)
+            url="/api/v1/lab/keep-ingress"
+            headers={"Authorization":"Bearer "+"r"*48}
+            body=dict(delivery_id="resolved01",at="2026-12-23T12:00:00Z",native={"name":"CPU","status":"resolved"})
+            self.assertEqual(client.post(url,json=body).status_code,401)
+            first=client.post(url,json=body,headers=headers)
+            self.assertEqual(first.status_code,202,first.text)
+            self.assertNotIn("batch",first.json())
+            self.assertEqual(first.json()["observation"]["admission"],"ACCEPT")
+            self.assertFalse(first.json()["observation"]["incident_closure_authorized"])
+            replay=client.post(url,json=body,headers=headers)
+            self.assertEqual(replay.status_code,202,replay.text)
+            self.assertEqual(replay.json()["observation"]["admission"],"DUPLICATE")
+            self.assertEqual(client.post(url,json=dict(body,native={"name":"Other","status":"resolved"}),headers=headers).status_code,400)
+            with closing(sqlite3.connect(store)) as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM events").fetchone()[0],1)
+                self.assertEqual(conn.execute("SELECT count(*) FROM pending").fetchone()[0],0)
+            firing=client.post(url,json=dict(body,delivery_id="firing01",native={"name":"CPU","status":"firing"}),headers=headers)
+            self.assertEqual(firing.status_code,202,firing.text)
+            self.assertRegex(firing.json()["batch"],r"^[a-f0-9]{64}$")
+            with closing(sqlite3.connect(store)) as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM events").fetchone()[0],2)
+                self.assertEqual(conn.execute("SELECT count(*) FROM pending").fetchone()[0],1)
