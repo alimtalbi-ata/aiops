@@ -39,6 +39,8 @@ def bind_play_receipt(receipt, scenario_id):
     profile = receipt.get('simulator_scenario')
     if not isinstance(profile, str) or not re.fullmatch(r'[a-z0-9-]{1,64}', profile):
         raise ValueError('invalid simulator scenario')
+    if profile != 'path-loss':
+        raise ValueError('simulator profile does not match ONTAP path-loss selection')
     paths = []
     for revision, phase in enumerate(phases, 1):
         draft = phase.get('draft')
@@ -52,6 +54,8 @@ def bind_play_receipt(receipt, scenario_id):
         payload = request.get('payload') if isinstance(request, dict) else None
         if not isinstance(payload, dict) or payload.get('schema') != 'aiops-storage-evidence-draft/v1':
             raise ValueError('invalid observed payload')
+        if payload.get('profile') != 'ontap':
+            raise ValueError('foreign observed Storage vendor profile')
         if (payload.get('sim_run_id') != run or payload.get('simulator_instance') != instance
                 or type(payload.get('revision')) is not int or payload['revision'] != revision
                 or payload.get('scenario') != profile
