@@ -149,6 +149,13 @@ def prove(docker, compose, root, bom, project, report, history_probe, history, *
         parsed={"workflow_id":p["run_id"],"action_receipt_sha256":p["action_receipt_sha256"]}
         require(app["classification"]=="V3_NAMED_E17_APPLICATION_PG_RESTORE"
                 and app["named_readback"]["run_id"]==p["run_id"]
+                and app["named_readback"]["comparison_run_id"]==p["comparison_run_id"]
+                and app["production_authorized"] is False
+                and app["atomic_multistore_recovery"] is False
+                and app["distinct_volume"] is True
+                and app["wrong_digest_refused"] is True and app["overwrite_refused"] is True
+                and projected["classification"]=="V3_E17_TEMPORAL_NATIVE_READBACK"
+                and projected["activity_attempt"]==1 and projected["raw_payload_exported"] is False
                 and projected["event_projection_sha256"]==digest(projected["events"])
                 and projected["history_events"]==p["history_events"],"foreign named recovery evidence")
         reader_args=[p["run_id"],binding["receipt_id"],binding["receipt_sha256"],p["action_receipt_sha256"],str(p["history_events"])]
