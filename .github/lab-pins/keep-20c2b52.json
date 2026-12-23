@@ -1,9 +1,9 @@
 {
   "source_sha": "20c2b526ed80b3a1b4c021e9b311b355f913dc30",
   "producer_checkout_sha": "20c2b526ed80b3a1b4c021e9b311b355f913dc30",
-  "public_der_sha256": "sha256:3fa824930986d61f6d08fcb5a8f5fd85cc3b68bfa5b4537e9d6e24653e58808f",
-  "producer_daemon_id": "59010ec3-9eb8-44eb-b0f4-4f851b95d56e",
-  "bom_sha256": "sha256:8c891db57603d5eb42bb9b0e109f9bf95a7cb8888d1b48a107cd9454c4570120",
+  "public_der_sha256": null,
+  "producer_daemon_id": null,
+  "bom_sha256": null,
   "content_tar_sha256": "sha256:acadd0ad39dc9d652f5ebe85ddadd25838f447408f6b5f79653f155a06f87608",
   "producer_run": 51385399652,
   "artifacts": {
