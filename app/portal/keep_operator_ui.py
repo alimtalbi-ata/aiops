@@ -41,3 +41,17 @@ by("keep-preview").addEventListener("click",()=>{
  ?JSON.stringify({instance,provider,enabled:false,state:"LOCAL_DRAFT",production_authorized:false},null,2):"Instance invalide";
 });
 """
+
+STYLE = """
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101722;color:#e5edf7}
+body{max-width:1440px;margin:48px auto;padding:0 40px}
+h1{font-size:30px}h2{font-size:20px;margin-top:32px}
+main{background:#182334;border:1px solid #35445a;border-radius:12px;padding:28px}
+table{width:100%;border-collapse:collapse;margin:20px 0}
+th,td{text-align:left;padding:14px;border-bottom:1px solid #35445a}
+button,input,select{font:inherit;color:inherit;background:#24344a;border:1px solid #536781;border-radius:6px;padding:10px 16px}
+button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #8bc7ff}
+label{display:inline-block;margin:12px 20px 12px 0}
+pre{white-space:pre-wrap;background:#101722;padding:16px;border-radius:6px}
+a{color:#8bc7ff}
+"""
