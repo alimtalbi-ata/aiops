@@ -47,7 +47,7 @@ jobs:
           node test-gamma-storage-catalog-browser.mjs
           python3 "$out/gamma_storage_catalog.py" "$out/multivendor-catalog.json" > "$out/gamma-storage-view.json"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
-           cp ../release-lab/demo_campaign_receipt.py "$out/"
+          cp ../release-lab/demo_campaign_receipt.py "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
           mkdir -p "$out/reference/benchmarks" "$out/reference/novashop"
