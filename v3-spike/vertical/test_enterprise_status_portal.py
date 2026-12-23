@@ -55,7 +55,13 @@ class Contract(unittest.TestCase):
                 self.assertNotIn(b"http://127.0.0.1",empty)
                 write(doc)
                 operator=Path(portal.__file__).with_name("operator.html").read_bytes()
-                self.assertEqual(portal.with_link(operator).count(portal.LINK),1)
+                linked=portal.with_link(operator)
+                self.assertEqual(linked.count(portal.LINK),1)
+                # Regression: the Enterprise entry point is integrated into the
+                # primary operator navigation on desktop, not orphaned at the end
+                # of the header below the collapsible sections.
+                self.assertIn(b"</nav>" + portal.LINK, linked)
+                self.assertNotIn(portal.LINK + b"</header>", linked)
                 response(404,enabled=False)
                 response(403,headers={"Content-Length":"1"})
                 response(403,headers={"Transfer-Encoding":"chunked"})

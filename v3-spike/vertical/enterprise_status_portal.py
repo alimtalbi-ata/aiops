@@ -82,9 +82,12 @@ def wants_html(header):
 
 
 def with_link(operator):
-    if operator.count(b"</header>") != 1:
-        raise ValueError("operator header mismatch")
-    return operator.replace(b"</header>", LINK + b"</header>", 1)
+    head = b"</nav>"
+    tail = b"<details><summary>Outils techniques du LAB</summary>"
+    anchor = head + tail
+    if operator.count(anchor) != 1:
+        raise ValueError("operator navigation anchor mismatch")
+    return operator.replace(anchor, head + LINK + tail, 1)
 
 def dispatch(handler):
     if handler.path != ROUTE:
