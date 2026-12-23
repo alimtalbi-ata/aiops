@@ -350,12 +350,13 @@ jobs:
           bash addonctl.sh play --scenario storage.block.ontap.path-loss > "$RUNNER_TEMP/storage-play.json"
           python3 - "$RUNNER_TEMP/storage-play.json" <<'PY'
           import json,sys
+          sys.path.insert(0,"v3-spike/kit/san-sim")
+          from storage_play_binding import bind_play_receipt
           result=json.load(open(sys.argv[1]))
-          assert result["scenario_id"]=="storage.block.ontap.path-loss"
-          assert [x["phase"] for x in result["phases"]]==["BASELINE","DEGRADED","RESTORED"]
-          assert [x["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] for x in result["phases"]]==[2,1,2]
-          assert result["enterprise_ingested"] is False and result["canonical_incident_admitted"] is False
-          assert result["production_authorized"] is False
+          binding=bind_play_receipt(result,"storage.block.ontap.path-loss")
+          assert binding["enterprise_publication_performed"] is False
+          assert binding["enterprise_readback_qualified"] is False
+          print("STORAGE_PLAY_BINDING_PASS",binding["sim_run_id"],binding["play_receipt_sha256"])
           PY
           bash addonctl.sh remove
           test "$(docker inspect --format '{{.Id}} {{.State.Running}}' enterprise-fixture)" = "$fixture_id true"
