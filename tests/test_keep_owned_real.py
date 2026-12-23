@@ -101,3 +101,37 @@ class KeepRealPublication(unittest.TestCase):
         finally:
             for tenant in ("KEEPTESTA","KEEPTESTB"):
                 replace_catalog([],tenant=tenant)
+
+    def test_private_keep_api_real_postgres(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from portal.keep_lab_api import build_router
+        from keep_connector_repository import replace_catalog
+        tenant="KEEPAPI"
+        token="a"*48
+        route="/api/v1/lab/connectors/keep"
+        app=FastAPI()
+        app.include_router(build_router(tenant=tenant,token=token))
+        headers={"Authorization":"Bearer "+token}
+        config=dict(tenant=tenant,instance="grafana01",provider="grafana",
+                    secret_ref="secret://KEEPAPI/key",enabled=False)
+        replace_catalog([],tenant=tenant)
+        try:
+            with TestClient(app) as client:
+                self.assertEqual(client.get(route).status_code,401)
+                self.assertEqual(client.put(route,content=b"invalid").status_code,401)
+                self.assertEqual(client.get(route,headers={"Authorization":"Bearer "+"b"*48}).status_code,401)
+                checked=client.post(route+"/validate",headers=headers,json=[config])
+                self.assertEqual(checked.status_code,200)
+                self.assertEqual(client.get(route,headers=headers).json()["items"],[])
+                saved=client.put(route,headers=headers,json=[config])
+                self.assertEqual(saved.status_code,200)
+                self.assertEqual(saved.headers["cache-control"],"no-store")
+                self.assertNotIn("secret_ref",saved.text)
+                self.assertEqual(client.get(route,headers=headers).json(),saved.json())
+                self.assertEqual(client.put(route,headers=headers,json=[dict(config,tenant="OTHER")]).status_code,400)
+                self.assertEqual(client.put(route,headers=headers,json=[dict(config,enabled=True)]).status_code,400)
+                self.assertEqual(client.put(route,headers=headers,content=b"x"*65537).status_code,413)
+                self.assertEqual(client.get(route,headers=headers).json(),saved.json())
+        finally:
+            replace_catalog([],tenant=tenant)
