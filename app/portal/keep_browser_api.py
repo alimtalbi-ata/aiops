@@ -8,7 +8,7 @@ from portal.keep_connector_permission import check_permission
 from portal.keep_connector_grant_source import read_grant
 from portal.keep_lab_gateway import request_catalog
 
-def build_router(*, tenant, token):
+def build_router(*, tenant, token, bindings=None):
     router=APIRouter(prefix="/api/portal/lab/keep")
     def authorize(request,operation):
         scope=check_permission(request,operation=operation,read_grant=read_grant)
@@ -65,7 +65,10 @@ def build_router(*, tenant, token):
             raw.extend(chunk)
         try:
             from keep_connector_config import validate_catalog
-            configs=validate_catalog(json.loads(raw),tenant=tenant)
+            if bindings is None:
+                raise HTTPException(403,"server reference inventory unavailable")
+            from portal.keep_secret_bindings import resolve_drafts
+            configs=resolve_drafts(json.loads(raw),tenant=tenant,bindings=bindings)
         except (ValueError,TypeError,PermissionError,RecursionError):
             raise HTTPException(400,"invalid catalogue") from None
         def write():
