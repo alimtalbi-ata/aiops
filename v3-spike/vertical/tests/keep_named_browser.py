@@ -96,10 +96,23 @@ try:
             page.locator("#keep-refresh").click()
             expect(page.locator("#keep-items")).to_contain_text("graf01")
             expect(page.locator("#keep-items")).not_to_contain_text("zbx01")
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-remove-instance").select_option("graf01")
+            page.locator("#keep-remove").click()
+            expect(page.locator("#keep-confirm")).not_to_be_checked()
+            expect(page.locator("#keep-save")).to_be_disabled()
+            assert len(read_catalog(tenant="KEEPUI")["items"])==1
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert read_catalog(tenant="KEEPUI")["items"]==[]
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-status")).to_contain_text("0 connecteur(s)")
+            expect(page.locator("#keep-remove")).to_be_disabled()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"errors":errors}))
             browser.close()
     
 finally:
