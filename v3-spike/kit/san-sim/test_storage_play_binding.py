@@ -23,6 +23,9 @@ class BindingTests(unittest.TestCase):
             packet = {'run_id': self.receipt['sim_run_id'],
                       'simulator_instance': self.receipt['simulator_instance'],
                       'revision': revision, 'profile': 'ontap', 'scenario': 'path-loss',
+                      'data': {'paths': {'active_paths': (2, 1, 2)[revision - 1],
+                                         'path_a_available': True,
+                                         'path_b_available': revision != 2}},
                       'api_version': 'aiops-storage-mock/v1', 'resource': 'bundle',
                       'vendor_api_compatible': False, 'simulated': True,
                       'physical_io_verified': False, 'production_authorized': False}
@@ -116,6 +119,13 @@ class BindingTests(unittest.TestCase):
                         phase['draft']['evidence_request']['payload']['scenario'] = value
                 with self.assertRaises(ValueError):
                     bind_play_receipt(doc, doc['scenario_id'])
+
+    def test_rejects_observed_path_signal_not_in_source_packet(self):
+        doc = copy.deepcopy(self.receipt)
+        request = doc['phases'][1]['draft']['evidence_request']
+        request['payload']['signals']['active_paths'] = 2
+        with self.assertRaises(ValueError):
+            bind_play_receipt(doc, doc['scenario_id'])
 
     def test_rejects_missing_or_tampered_packet_provenance(self):
         for mutation in ('packet', 'digest', 'provenance', 'external_id', 'source'):
