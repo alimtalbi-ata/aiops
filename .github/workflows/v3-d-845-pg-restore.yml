@@ -351,6 +351,14 @@ jobs:
           path: |
             ${{ runner.temp }}/qualified-gamma/staged.json
             ${{ runner.temp }}/qualified-gamma/signed-receipt.json
-            /tmp/aiops-v3-rootless-ci/full-receiver-proof/
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/combined-startup.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/multidomain-discovery.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/appliance-admission.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/campaign-inventory.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/latency-845/report.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/d-restart.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/d-845.xml
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/d-restore.json
+            /tmp/aiops-v3-rootless-ci/full-receiver-proof/d-restore.xml
           if-no-files-found: warn
           retention-days: 7
