@@ -478,7 +478,7 @@ class KeepRealPublication(unittest.TestCase):
                     self.assertEqual(read_tenant(run["incident_id"],run["run_id"]),"KEEPFIXTURE")
                     self.assertEqual(read_run(1810,os.environ["AIOPS_INTERNAL_TOKEN"],run["run_id"])["run"],run)
                     observed=read_ingestion_evidence(1815,run,result["correlation"]["incidents"][0],result["stored_evidence"])
-                    self.assertEqual({x["evidence_id"] for x in observed},{x["evidence_id"] for x in result["stored_evidence"]})
+                    self.assertEqual({x["evidence_id"]:x["payload_hash"] for x in observed},{x["evidence_id"]:x["payload_hash"] for x in result["stored_evidence"]})
                 with sqlite3.connect(store) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM pending").fetchone()[0],0)
             finally:
