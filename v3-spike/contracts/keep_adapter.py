@@ -9,7 +9,7 @@ _DOMAINS = {"system", "storage", "network", "application", "endpoint", "cloud", 
 _STATUSES = {"firing", "resolved", "acknowledged", "suppressed", "pending", "maintenance"}
 _SEVERITIES = {"critical", "high", "warning", "info", "low"}
 
-def normalize(payload, *, tenant, instance, ci, domain, delivery_id, at):
+def normalize_with_evidence(payload, *, tenant, instance, ci, domain, delivery_id, at):
     """Scope, delivery ID and time are supplied by trusted synthetic caller."""
     for value in (tenant, instance, ci, delivery_id):
         if not isinstance(value, str) or not _ID.fullmatch(value):
@@ -26,5 +26,15 @@ def normalize(payload, *, tenant, instance, ci, domain, delivery_id, at):
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
     if len(raw) > 65536:
         raise ValueError("oversized alert")
-    return dict(tenant=tenant, instance=instance, event=delivery_id, domain=domain,
+    envelope = dict(tenant=tenant, instance=instance, event=delivery_id, domain=domain,
                 ci=ci, mode="SYNTHETIC", at=at, digest=hashlib.sha256(raw).hexdigest())
+
+
+    return envelope, raw
+
+def normalize(payload, **scope):
+    return normalize_with_evidence(payload, **scope)[0]
+
+def verify_evidence(envelope, raw):
+    """Verify canonical payload bytes before forwarding to an evidence sink."""
+    return isinstance(raw, bytes) and len(raw) <= 65536 and hashlib.sha256(raw).hexdigest() == envelope.get("digest")
