@@ -31,3 +31,17 @@ class NamedTemporalAdmission(unittest.TestCase):
                         prove(Mock(),compose,root,{"source_sha":"source"},"project",b"",b"",json.dumps(native).encode(),
                               named_context={"cold":{},"episode":{},"report":{}})
                 compose.assert_not_called()
+
+        for field,value in (("classification","FOREIGN"),("activity_attempt",2),
+                            ("raw_payload_exported",True),("event_projection_sha256","bad"),
+                            ("history_events",6)):
+            with self.subTest(native_field=field), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                (root/"named-e17-application-pg-restore.json").write_text(json.dumps(app))
+                bad=dict(native);bad[field]=value
+                compose=Mock()
+                with patch("named_e17_recovery_gate.admit"), patch("named_e17_recovery_gate.admit_daemon"), patch("named_e17_native_readback.pins",return_value=p):
+                    with self.assertRaisesRegex(Exception,"foreign named recovery evidence"):
+                        prove(Mock(),compose,root,{"source_sha":"source"},"project",b"",b"",json.dumps(bad).encode(),
+                              named_context={"cold":{},"episode":{},"report":{}})
+                compose.assert_not_called()
