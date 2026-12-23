@@ -184,9 +184,12 @@ class KeepRealPublication(unittest.TestCase):
                 self.assertEqual(saved.json(),persisted)
                 self.assertEqual(saved.status_code,200)
                 self.assertNotIn("secret_ref",saved.text)
+                from portal.keep_authorized_write import catalogue_revision
+                before=catalogue_revision(persisted)
                 stop(proc)
                 proc=None
                 proc=start()
+                self.assertEqual(catalogue_revision(request_catalog(tenant=tenant,token=token)),before)
                 self.assertEqual(client.get(url,headers=headers).json(),saved.json())
                 self.assertEqual(request_catalog(tenant=tenant,token=token),persisted)
                 with self.assertRaises(ValueError):
