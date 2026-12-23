@@ -200,7 +200,7 @@ Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendo
 
 ### Ouvrir le catalogue Demo hors ligne
 
-Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
+Après extraction du paquet OCI Demo, avec `DEMO_TRUSTED_PUBLIC_KEY` pointant vers une clé publique approuvée indépendamment, lancer `bash addonctl.sh view --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Cette commande vérifie la signature et les empreintes avant de démarrer le serveur ; `python3 serve_storage_catalog.py --port 18083` reste réservé à un usage de développement sans ce contrôle de paquet. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
 
 
 ### Jouer une sélection depuis le paquet Demo vérifié
