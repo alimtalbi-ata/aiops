@@ -125,17 +125,35 @@ def require_equal_snapshots(before, after, phase):
     raise ValueError("Temporal snapshot mismatch: " + phase)
 
 
-def prove(docker, compose, root, bom, project, report, history_probe, history):
-    require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
+def prove(docker, compose, root, bom, project, report, history_probe, history, *, named_context=None):
+    named = named_context is not None
+    if named:
+        from named_e17_recovery_gate import admit, admit_daemon
+        admit(root, project, bom, named_context["cold"])
+        admit_daemon(docker, named_context["cold"])
+    else:
+        require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("V3_TEMPORAL_RESTORE_CHECK")=="1" and os.getenv("V3_PG_RESTORE_CHECK")=="1"
             and os.getuid()!=0 and root==ROOT and root.resolve()==root
             and project=="v3-e17-pinned-runtime-ci" and bom["production_authorized"] is False,
             "disposable E17 restore only")
-    app=json.loads((root/"e17-application-pg-restore.json").read_text())
+    app=json.loads((root/("named-e17-application-pg-restore.json" if named else "e17-application-pg-restore.json")).read_text())
     require(app["result"]=="PASS" and app["writers_stopped"] is True and app["source_stopped"] is True
             and app["source_sha"]==bom["source_sha"], "application quiesce proof required")
-    parsed=json.loads(report)
     projected=json.loads(history)
+    reader_args=[]
+    if named:
+        from named_e17_native_readback import pins, digest
+        p=pins(named_context["episode"],named_context["report"])
+        binding=p["action_receipt"]["binding"]
+        parsed={"workflow_id":p["run_id"],"action_receipt_sha256":p["action_receipt_sha256"]}
+        require(app["classification"]=="V3_NAMED_E17_APPLICATION_PG_RESTORE"
+                and app["named_readback"]["run_id"]==p["run_id"]
+                and projected["event_projection_sha256"]==digest(projected["events"])
+                and projected["history_events"]==p["history_events"],"foreign named recovery evidence")
+        reader_args=[p["run_id"],binding["receipt_id"],binding["receipt_sha256"],p["action_receipt_sha256"],str(p["history_events"])]
+    else:
+        parsed=json.loads(report)
     require(projected["workflow_id"]==parsed["workflow_id"]
             and projected["action_receipt_sha256"]==parsed["action_receipt_sha256"]
             and projected["production_authorized"] is False, "wrong original history")
@@ -207,7 +225,7 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
                 try:
                     docker(*command,timeout=10)
                     return
-                except ValueError:
+                except (ValueError, RuntimeError):
                     time.sleep(1)
             raise ValueError("restored service readiness timeout")
         wait(("exec",dbcid,"pg_isready","-h","127.0.0.1","-U","temporal","-d","temporal"))
@@ -255,6 +273,8 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
             '            await asyncio.sleep(min(1,max(0,deadline-asyncio.get_running_loop().time())))\n'
             '    require(client is not None,"restored Temporal server not ready")'
         )
+        if named:
+            connect=connect.replace("timeout=10","timeout=5")
         require(probe.count(connect)==1,"unexpected Temporal SDK probe")
         probe=probe.replace(connect,retry)
         # A transport timeout is ambiguous only for this read-only reader.
@@ -266,7 +286,7 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
             reader=docker("create","-i","--pull","never","--name",names["reader"],"--label",label,
                           "--network",names["net"],"--cap-drop","ALL","--security-opt","no-new-privileges",
                           "--env","AIOPS_V3_BOUNDARY=1","--env","TEMPORAL_ADDRESS=temporal:7233",
-                          "--entrypoint","python",reader_ref,"-c",probe).decode().strip()
+                          "--entrypoint","python",reader_ref,"-c",probe,*reader_args).decode().strip()
             require(re.fullmatch(r"[a-f0-9]{64}",reader),"invalid history reader identity")
             created.append(reader)
             info=json.loads(docker("inspect","--type","container",reader))[0]
@@ -274,7 +294,7 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
                     not info["HostConfig"]["PortBindings"] and
                     set(info["NetworkSettings"]["Networks"])=={names["net"]},"wrong history reader isolation")
             try:
-                recovered=docker("start","-a","-i",reader,data=report,timeout=HISTORY_READER_TIMEOUT)
+                recovered=docker("start","-a","-i",reader,data=b"" if named else report,timeout=HISTORY_READER_TIMEOUT)
             except subprocess.TimeoutExpired:
                 print(json.dumps({"classification":"V3_E17_TEMPORAL_HISTORY_READER_FAILURE",
                                   "result":"FAIL","attempt":attempt,"reason":"ATTACH_TIMEOUT",
@@ -307,7 +327,7 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
             state=json.loads(docker("inspect","--type","container",reader))[0]["State"]
             require(state["Running"] is False and state["ExitCode"]==0,"history reader did not exit successfully")
             break
-        require(recovered==history,"restored history projection changed")
+        require(json.loads(recovered)==projected if named else recovered==history,"restored history projection changed")
         receipt={"classification":"V3_E17_TEMPORAL_PERSISTENCE_RESTORE","result":"PASS",
                  "source_sha":bom["source_sha"],"workflow_id":parsed["workflow_id"],
                  "action_receipt_sha256":parsed["action_receipt_sha256"],"history_projection_sha256":sha(history),
@@ -348,5 +368,8 @@ def prove(docker, compose, root, bom, project, report, history_probe, history):
             if not primary:
                 raise ValueError("Temporal restore cleanup failed")
     # Publish only after every owned resource has been cleaned successfully.
-    (root/"e17-temporal-restore.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+    if named:
+        receipt.update(classification="V3_NAMED_E17_TEMPORAL_PERSISTENCE_RESTORE", temporal_run_id=projected["temporal_run_id"])
+    with (root/("named-e17-temporal-restore.json" if named else "e17-temporal-restore.json")).open("x") as out:
+        out.write(json.dumps(receipt,sort_keys=True)+"\n")
     print(json.dumps(receipt,sort_keys=True))
