@@ -175,3 +175,27 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     drain(path,limit=21,**kwargs)
                 self.assertEqual(publisher.call_count,4)
+
+    def test_worker_lock_contention_and_release(self):
+        import tempfile
+        import os
+        import fcntl
+        from pathlib import Path
+        from keep_atomic_queue import initialize
+        from keep_queue_worker import drain
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"atomic.sqlite"
+            initialize(path)
+            lock=path.with_name(path.name+".worker.lock")
+            fd=os.open(lock,os.O_CREAT|os.O_RDWR,0o600)
+            kwargs=dict(tenant="lab",core_port=18001,token="x"*32,evidence_port=18002)
+            try:
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                with self.assertRaisesRegex(RuntimeError,"queue worker busy"):
+                    drain(path,**kwargs)
+            finally:
+                os.close(fd)
+            self.assertEqual(drain(path,**kwargs),[])
+            lock.chmod(0o644)
+            with self.assertRaises(PermissionError):
+                drain(path,**kwargs)
