@@ -5,6 +5,8 @@ on:
       - 'v3-spike/keep-oss-adapter-20261223'
     paths:
       - '.github/workflows/v3-keep-runtime-lab.yml'
+      - 'v3-spike/contracts/**'
+      - 'v3-spike/vertical/**'
 permissions:
   contents: read
 jobs:
@@ -93,4 +95,22 @@ jobs:
           assert incident["production_authorized"] is False
           assert incident["policy"] == "DENY"
           assert incident["rca"]["status"] == "UNKNOWN"
+          rows = [row]
+          for instance, dto in (
+              ("grafana", GrafanaProvider._format_alert({"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]})[0]),
+              ("zabbix", ZabbixProvider._format_alert({"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"})),
+          ):
+              env, evidence = normalize_with_evidence(dto.dict(), tenant="lab", instance=instance, ci="disk1", domain="storage", delivery_id="bridge1", at="2026-12-23T12:00:00Z")
+              rows.append(project_firing(env, evidence, tenant="lab", instance=instance))
+              try:
+                  project_firing(env, evidence, tenant="other", instance=instance)
+              except PermissionError:
+                  pass
+              else:
+                  raise AssertionError("cross tenant projection accepted")
+          incident, = ingest(rows + rows)["incidents"]
+          assert incident["alert_count"] == 3
+          assert len(incident["evidence"]) == 3
+          assert incident["policy"] == "DENY"
+          assert incident["production_authorized"] is False
           PY
