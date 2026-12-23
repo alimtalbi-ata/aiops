@@ -519,3 +519,31 @@ class KeepRealPublication(unittest.TestCase):
             with closing(sqlite3.connect(store)) as conn:
                 self.assertEqual(conn.execute("SELECT count(*) FROM events").fetchone()[0],2)
                 self.assertEqual(conn.execute("SELECT count(*) FROM pending").fetchone()[0],1)
+
+    def test_http_lifecycle_v2(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from keep_atomic_queue import migrate_lifecycle,reconstruct_lifecycle
+        from keep_replay import lifecycle_identity
+        from portal.keep_ingress_lab import build_router
+        with tempfile.TemporaryDirectory() as directory:
+            store=Path(directory)/"queue.db"
+            initialize(store)
+            migrate_lifecycle(store)
+            scope=dict(tenant="KEEPLIFE",instance="prom01",ci="node01")
+            app=FastAPI()
+            app.include_router(build_router(**scope,domain="system",provider="prometheus",
+                token="l"*48,store=store,clock=lambda:dt.datetime(2026,12,23,12,2,tzinfo=dt.timezone.utc),
+                formatter=lambda n:dict(name=n["name"],status=n["status"],severity="critical")))
+            client=TestClient(app)
+            key=lifecycle_identity(**scope,provider_fingerprint="native123")
+            for event,status,at,expected in (
+                ("a","firing","2026-12-23T12:00:00Z","SOURCE_FIRING"),
+                ("b","resolved","2026-12-23T12:01:00Z","SOURCE_RESOLVED"),
+                ("c","firing","2026-12-23T12:02:00Z","SOURCE_FIRING")):
+                body=dict(delivery_id=event,at=at,native=dict(name="CPU",status=status,fingerprint="native123"))
+                response=client.post("/api/v1/lab/keep-ingress",json=body,headers={"Authorization":"Bearer "+"l"*48})
+                self.assertEqual(response.status_code,202,response.text)
+                snapshot=reconstruct_lifecycle(store,**scope,lifecycle_id=key)
+                self.assertEqual(snapshot["state"],expected)
+                self.assertFalse(snapshot["incident_closure_authorized"])
