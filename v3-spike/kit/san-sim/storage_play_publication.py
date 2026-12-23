@@ -219,3 +219,53 @@ def check_legacy_evidence_transport_bounds(handoff):
         "publication_performed": False,
         "production_authorized": False,
     }
+
+
+def prepare_compact_observed_evidence(receipt, scenario_id):
+    """Lossless-reference compact Evidence preview; original packets stay in handoff.
+
+    This is NOT a substitute for the full source packet: downstream consumers
+    need access to the separately retained original and must verify its SHA256.
+    No publication, API negotiation or server-side retrieval is implied.
+    """
+    handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    compact = []
+    for phase, request in zip(("BASELINE", "DEGRADED", "RESTORED"),
+                              handoff["evidence_requests"]):
+        payload = request["payload"]
+        source_packet = payload["source_packet_base64"]
+        if not isinstance(source_packet, str) or not source_packet:
+            raise ValueError("missing original observed source packet")
+        record = {
+            "source": request["source"],
+            "external_id": request["external_id"],
+            "phase": phase,
+            "provenance": request["provenance"],
+            "payload": {key: value for key, value in payload.items()
+                        if key != "source_packet_base64"},
+            "source_packet_reference": {
+                "encoding": "base64",
+                "input_sha256": payload["input_sha256"],
+                "original_retained_in_handoff": True,
+                "external_retrieval_qualified": False,
+            },
+        }
+        compact.append(record)
+    sizes = [len(json.dumps(row, allow_nan=False, separators=(",", ":")).encode())
+             for row in compact]
+    if any(size > 65536 for size in sizes):
+        raise ValueError("compact observed Evidence exceeds legacy bounds")
+    return {
+        "schema": "aiops.demo.storage-observed-evidence-compact-preview.v1",
+        "classification": "SYNTHETIC_LAB_COMPACT_REFERENCE_ONLY",
+        "scenario_id": scenario_id,
+        "sim_run_id": handoff["sim_run_id"],
+        "play_receipt_sha256": handoff["play_receipt_sha256"],
+        "observations_sha256": handoff["observations_sha256"],
+        "records": compact,
+        "request_sizes_bytes": sizes,
+        "source_packet_transport_qualified": False,
+        "enterprise_publication_performed": False,
+        "gamma_readback_qualified": False,
+        "production_authorized": False,
+    }
