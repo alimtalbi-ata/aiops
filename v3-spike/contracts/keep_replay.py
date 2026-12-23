@@ -31,3 +31,25 @@ def lifecycle_identity(*, tenant, instance, ci, provider_fingerprint):
     encoded=json.dumps(["keep-lifecycle-v1",tenant,instance,ci,provider_fingerprint],
                        separators=(",",":"),ensure_ascii=True).encode("ascii")
     return hashlib.sha256(encoded).hexdigest()
+
+def native_fingerprint(provider, native):
+    """Single-alert native payload only; absent identity means no correlation."""
+    if type(native) is not dict:
+        raise ValueError("native object required")
+    if provider == "prometheus":
+        value = native.get("fingerprint")
+    elif provider == "grafana":
+        # Grafana webhook groups must be split by the trusted caller.
+        if "alerts" in native:
+            raise ValueError("single Grafana alert required")
+        value = native.get("fingerprint")
+    elif provider == "zabbix":
+        # Event IDs can differ between problem and recovery; do not guess.
+        return None
+    else:
+        raise ValueError("unsupported provider")
+    if value is None:
+        return None
+    if not isinstance(value,str) or not 1<=len(value)<=256 or any(not 33<=ord(c)<=126 for c in value):
+        raise ValueError("invalid native fingerprint")
+    return value
