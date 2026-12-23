@@ -55,6 +55,16 @@ def main(bundle,business_path,source):
         "The Mattermost real-backend private relay and command binding must be provisioned by a qualified receiver. "
         "Generate fresh isolated LAB credentials; never use customer data. "
         "No automatic action or production authorization is granted.\n").encode()
+    # Optional synthetic adapter support, sealed by the existing manifest.
+    keep=REPO/"v3-spike/contracts"
+    if (keep/"keep_adapter.py").is_file():
+        names=("keep_adapter.py","keep_demo_bridge.py","keep_owned_publication.py",
+               "keep_replay.py","event_store.py","event.schema.json","KEEP-ADAPTER.md",
+               "KEEP-PROVIDERS.md","KEEP-OCI-GATES.md")
+        for name in names:
+            addon.digest(keep/name)
+            assets["keep-lab/"+name]=(keep/name).read_bytes()
+        (bundle/"keep-lab").mkdir(exist_ok=False)
     require(not set(assets)&set(original),"support collision")
     for name,data in assets.items():
         with (bundle/name).open("xb") as f: f.write(data)
