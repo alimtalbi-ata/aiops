@@ -36,7 +36,15 @@ jobs:
           metadata_name=$(PYTHONPATH="$GITHUB_WORKSPACE/v3-spike/kit/release-lab" python3 -c 'from full_enterprise_producer_pins import NAMES; print(NAMES[0])')
           artifact_id=$(jq -er --arg name "$metadata_name" '[.artifacts[] | select(.name==$name and .expired==false)] | if length==1 then .[0].id else error("metadata inventory") end' artifacts.json)
           [[ "$artifact_id" =~ ^[0-9]+$ ]]
+          metadata_digest=$(jq -er --arg name "$metadata_name" '.artifacts[] | select(.name==$name) | .digest' artifacts.json)
+          [[ "$metadata_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          metadata_size=$(jq -er --arg name "$metadata_name" '.artifacts[] | select(.name==$name) | .size_in_bytes' artifacts.json)
+          [[ "$metadata_size" =~ ^[0-9]+$ ]]
+          test "$metadata_size" -gt 0
+          test "$metadata_size" -le 104857600
           gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$artifact_id/zip" > metadata.zip
+          test "$(stat -c %s metadata.zip)" = "$metadata_size"
+          printf '%s  metadata.zip\n' "${metadata_digest#sha256:}" | sha256sum -c -
           python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/derive_keep_candidate_pins.py" metadata.zip artifacts.json --run-record run.json --source 20c2b526ed80b3a1b4c021e9b311b355f913dc30 --run 51385399652 --branch lab/keep-gamma-oci-convergence-20261223 > pins.json
           cat pins.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
