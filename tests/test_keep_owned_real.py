@@ -7,6 +7,7 @@ from keep_replay import normalize_native_delivery
 from keep_owned_publication import publish_keep_lab
 from core.v3_e17_lab_ownership import read_tenant
 from core_read import read_catalog, read_run
+from core_ingest import read_ingestion_evidence
 
 class KeepRealPublication(unittest.TestCase):
     def test_multisource_replay(self):
@@ -43,5 +44,10 @@ class KeepRealPublication(unittest.TestCase):
         self.assertEqual(matches[0]["mode"],"DEMO")
         self.assertEqual(catalog["operational_decision"],"DENY")
         self.assertEqual(publish_keep_lab(replay,**kwargs),result)
+        observed=read_ingestion_evidence(1815,run,result["correlation"]["incidents"][0],result["stored_evidence"])
+        self.assertEqual(len(observed),3)
+        self.assertEqual({x["evidence_id"] for x in observed},{x["evidence_id"] for x in result["stored_evidence"]})
+        after=read_catalog(1810,kwargs["token"])
+        self.assertEqual(sum(x["run_id"]==run["run_id"] for x in after["items"]),1)
         with self.assertRaises(PermissionError):
             publish_keep_lab(deliveries,**dict(kwargs,tenant="OTHER"))
