@@ -20,12 +20,13 @@ MARKUP = """
 SCRIPT = """
 "use strict";
 const by=id=>document.getElementById(id);
-let plan=null,revision=null;
-const sync=()=>{by("keep-add").disabled=plan===null;by("keep-save").disabled=plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
+let plan=null,revision=null,busy=false;
+const sync=()=>{by("keep-refresh").disabled=busy;by("keep-add").disabled=busy||plan===null;by("keep-save").disabled=busy||plan===null||!by("keep-confirm").checked;by("keep-plan").textContent=plan===null?"Actualiser le catalogue avant modification":JSON.stringify(plan,null,2);};
 sync();
 by("keep-refresh").addEventListener("click",async()=>{
  const status=by("keep-status"), rows=by("keep-items");
- plan=null;by("keep-confirm").checked=false;sync();rows.replaceChildren(); status.textContent="Chargement…";
+ if(busy)return;
+ busy=true;plan=null;revision=null;by("keep-confirm").checked=false;sync();rows.replaceChildren(); status.textContent="Chargement…";
  try {
   const response=await fetch("/api/portal/lab/keep",{credentials:"same-origin",cache:"no-store"});
   if(!response.ok)throw Error();
@@ -42,7 +43,7 @@ by("keep-refresh").addEventListener("click",async()=>{
   }
   plan=data.items.map(({provider,instance})=>({provider,instance}));sync();
   status.textContent=data.items.length+" connecteur(s) désactivé(s)";
- }catch{rows.replaceChildren();status.textContent="Catalogue indisponible ou accès refusé";}
+ }catch{plan=null;revision=null;rows.replaceChildren();status.textContent="Catalogue indisponible ou accès refusé";}finally{busy=false;sync();}
 });
 by("keep-preview").addEventListener("click",()=>{
  const instance=by("keep-instance").value,provider=by("keep-provider").value;
@@ -50,14 +51,15 @@ by("keep-preview").addEventListener("click",()=>{
  ?JSON.stringify({instance,provider,enabled:false,state:"LOCAL_DRAFT",production_authorized:false},null,2):"Instance invalide";
 });
 by("keep-add").addEventListener("click",()=>{
- if(plan===null)return;
+ if(busy||plan===null)return;
  const provider=by("keep-provider").value,instance=by("keep-instance").value;
  if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(instance)||!["prometheus","grafana","zabbix"].includes(provider)||plan.some(x=>x.instance===instance)||plan.length>=100)return;
  plan.push({provider,instance});by("keep-confirm").checked=false;sync();
 });
 by("keep-confirm").addEventListener("change",sync);
 by("keep-save").addEventListener("click",async()=>{
- if(plan===null||!by("keep-confirm").checked)return;
+ if(busy||plan===null||!revision||!by("keep-confirm").checked)return;
+ busy=true;
  const payload=JSON.stringify(plan);
  plan=null;by("keep-confirm").checked=false;sync();
  try{
@@ -65,7 +67,7 @@ by("keep-save").addEventListener("click",async()=>{
   if(response.status===409){by("keep-status").textContent="Catalogue modifié — actualiser avant de réessayer";return;}
   if(!response.ok)throw Error();
   by("keep-status").textContent="Enregistré — actualiser pour vérifier";
- }catch{by("keep-status").textContent="Enregistrement non confirmé — actualiser avant de réessayer";}
+ }catch{by("keep-status").textContent="Enregistrement non confirmé — actualiser avant de réessayer";}finally{busy=false;revision=null;sync();}
 });
 """
 
