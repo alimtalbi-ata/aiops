@@ -91,6 +91,11 @@ async function inspectArchive(archive){
 const accepted=await inspectArchive(sample);
 assert.equal(accepted['observed-rows'].children.length,3);
 assert.match(accepted['observed-status'].textContent,/3 observations locales/);
+const falselyPublished=structuredClone(sample);
+falselyPublished.observed_drafts_persisted=true;
+const falselyAccepted=await inspectArchive(falselyPublished);
+assert.equal(falselyAccepted['observed-rows'].children.length,0);
+assert.match(falselyAccepted['observed-status'].textContent,/incompatible ou invalide/);
 const tampered=structuredClone(sample);
 tampered.evidence_requests[1].payload.source_packet_base64=tampered.evidence_requests[0].payload.source_packet_base64;
 const denied=await inspectArchive(tampered);
