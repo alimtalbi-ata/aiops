@@ -387,7 +387,7 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                              check_identity("postgres")["Image"],emit)
             # Keep only verified synthetic identifiers before any downstream console failure.
             incident_fields={}
-            if signed_console_images is not None and os.getenv("E17_SIGNED_PROFILE")=="current":
+            if signed_console_images is not None and os.getenv("E17_SIGNED_PROFILE") in ("current", "converged"):
                 from named_e17_incident_proof import project
                 incident_fields["incident_845"]=project(sql,native,report["verification"]["verification"],
                                                        core_readback,temporal,denial,submitted)
