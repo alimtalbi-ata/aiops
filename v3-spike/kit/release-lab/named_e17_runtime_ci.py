@@ -460,6 +460,15 @@ FROM aiops.e17_lab_ownership WHERE run_id='{rid}' AND incident_id='{iid}' AND te
                     "images":{k:signed_console_images[k] for k in ("glpi","glpi-db","n8n","enterprise-browser")},
                     "ticket_id":glpi["ticket_id"],"native_n8n_reads":1,"result":"PASS","production_authorized":False})
                 require(not ui_failure,"signed console navigation failed; independent companion receipts retained")
+            recovery_mode=os.getenv("E17_NAMED_RECOVERY","0")
+            require(recovery_mode in ("0","1"),"explicit named recovery mode")
+            if recovery_mode=="1":
+                from e17_pg_restore import prove as prove_pg
+                require(os.getenv("E17_SIGNED_PROFILE")=="recovery" and not read_only,
+                        "dedicated recovery profile required")
+                prove_pg(docker,run,ROOT,bom,PROJECT,named_context={
+                    "cold":cold,"episode":episode,"report":report,
+                    "native":native,"core_readback":core_readback})
             return
         # The installed verdict is retained even if a separate read-only capture fails.
         try:
