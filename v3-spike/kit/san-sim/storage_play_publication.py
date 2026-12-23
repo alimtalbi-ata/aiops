@@ -129,3 +129,56 @@ def prepare_observed_evidence_handoff(receipt, scenario_id):
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
+
+
+def verify_observed_evidence_readback(handoff, items):
+    """Compare independent Evidence readback against all three observed packets.
+
+    This validates content identity only; it cannot establish server authenticity,
+    tenant authorization or GAMMA visibility. No network I/O occurs here.
+    """
+    if (not isinstance(handoff, dict)
+            or handoff.get("schema") != "aiops.demo.storage-observed-evidence-handoff.v1"
+            or handoff.get("classification") != "SYNTHETIC_LAB_OBSERVED_DRAFTS"
+            or handoff.get("production_authorized") is not False
+            or handoff.get("enterprise_publication_performed") is not False
+            or handoff.get("observed_drafts_persisted") is not False):
+        raise ValueError("unqualified observed handoff")
+    drafts = handoff.get("evidence_requests")
+    if (not isinstance(drafts, list) or len(drafts) != 3
+            or not isinstance(items, list) or len(items) != 3):
+        raise ValueError("observed Evidence readback count mismatch")
+    expected = {}
+    for draft in drafts:
+        if not isinstance(draft, dict) or not isinstance(draft.get("payload"), dict):
+            raise ValueError("invalid observed Evidence draft")
+        key = draft.get("external_id")
+        if not isinstance(key, str) or key in expected:
+            raise ValueError("duplicate observed Evidence identity")
+        expected[key] = draft
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("invalid observed Evidence readback")
+        key = item.get("external_id")
+        if not isinstance(key, str) or key in seen or key not in expected:
+            raise ValueError("foreign or duplicate observed Evidence")
+        original = expected[key]
+        if (item.get("source") != original.get("source")
+                or item.get("provenance") != original.get("provenance")
+                or item.get("payload") != original.get("payload")):
+            raise ValueError("observed Evidence readback content mismatch")
+        seen.add(key)
+    if seen != set(expected):
+        raise ValueError("incomplete observed Evidence readback")
+    return {
+        "schema": "aiops.demo.storage-observed-evidence-readback-check.v1",
+        "classification": "CONTENT_MATCH_ONLY",
+        "scenario_id": handoff["scenario_id"],
+        "sim_run_id": handoff["sim_run_id"],
+        "observations_sha256": handoff["observations_sha256"],
+        "matched_count": 3,
+        "authenticated_server_readback_qualified": False,
+        "gamma_readback_qualified": False,
+        "production_authorized": False,
+    }
