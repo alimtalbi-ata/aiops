@@ -38,6 +38,20 @@ def build_router(*, tenant, token, bindings=None, lifecycle_store=None):
     def read(request: Request):
         authorize(request,"read")
         return call("read")
+    @router.get("/lifecycle")
+    def lifecycle_scopes(request: Request):
+        authorize(request,"read")
+        if lifecycle_store is None:
+            raise HTTPException(404,"lifecycle unavailable")
+        try:
+            from keep_atomic_queue import list_lifecycle_scopes
+            result=list_lifecycle_scopes(lifecycle_store,tenant=tenant)
+        except ValueError:
+            raise HTTPException(400,"invalid lifecycle evidence") from None
+        except Exception:
+            raise HTTPException(503,"lifecycle unavailable") from None
+        authorize(request,"read")
+        return JSONResponse(result,headers={"Cache-Control":"no-store"})
     @router.get("/lifecycle/{instance}/{ci}")
     def lifecycle_catalogue(request: Request, instance: str, ci: str):
         authorize(request,"read")
