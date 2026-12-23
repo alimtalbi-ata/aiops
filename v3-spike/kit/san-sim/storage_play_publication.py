@@ -5,6 +5,7 @@ accepts a model-generated four-alert batch. Keep both proof classes separate.
 """
 import hashlib
 import json
+import re
 
 from storage_play_binding import bind_play_receipt
 
@@ -43,5 +44,36 @@ def publish_bound_model(receipt, scenario_id, tick, core_port, evidence_port,
         "core_evidence_readback_reported": publication["core_evidence_readback_reported"],
         "gamma_readback_qualified": False,
         "verify_qualified": False,
+        "production_authorized": False,
+    }
+
+
+def observed_evidence_manifest(receipt, scenario_id):
+    """Read-only identity manifest; never claim Enterprise persistence."""
+    binding = bind_play_receipt(receipt, scenario_id)
+    entries = []
+    for phase in receipt["phases"]:
+        request = phase["draft"]["evidence_request"]
+        payload = request["payload"]
+        provenance = request["provenance"]
+        entries.append({
+            "phase": phase["phase"],
+            "revision": phase["revision"],
+            "external_id": request["external_id"],
+            "source": request["source"],
+            "input_sha256": payload["input_sha256"],
+            "source_contract": provenance["source_contract"],
+            "scope": provenance["scope"],
+            "synthetic": True,
+        })
+    return {
+        "schema": "aiops.demo.storage-observed-evidence-manifest.v1",
+        "scenario_id": scenario_id,
+        "sim_run_id": binding["sim_run_id"],
+        "play_receipt_sha256": binding["play_receipt_sha256"],
+        "observations": entries,
+        "enterprise_publication_performed": False,
+        "observed_drafts_persisted": False,
+        "gamma_readback_qualified": False,
         "production_authorized": False,
     }
