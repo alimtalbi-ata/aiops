@@ -55,8 +55,19 @@ case "${1:-}" in
     shift
     python3 storage_observed_archive.py "$@"
     ;;
+  view)
+    verify_bundle >&2
+    test ! -e .env && test ! -L .env
+    for name in serve_storage_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html gamma-storage-view.json; do
+      test -f "$name"
+      test ! -L "$name"
+      grep -Fqx "$(sha256sum "$name")" SHA256SUMS
+    done
+    shift
+    exec python3 serve_storage_catalog.py "$@"
+    ;;
   status) "${compose[@]}" ps ;;
   stop) "${compose[@]}" stop ;;
   remove) "${compose[@]}" down ;;
-  *) echo "Usage: bash addonctl.sh {verify|install|play|archive|status|stop|remove}" >&2; exit 2 ;;
+  *) echo "Usage: bash addonctl.sh {verify|install|play|archive|view|status|stop|remove}" >&2; exit 2 ;;
 esac
