@@ -223,6 +223,18 @@ class LifecycleMigrationTests(unittest.TestCase):
             self.assertFalse(read()["incident_closure_authorized"])
             self.assertEqual(read(tenant="other")["state"],"UNKNOWN")
             self.assertEqual(read()["observations"],2)
+            # A valid but unlinked delivery makes the CI history incomplete.
+            from keep_atomic_queue import list_lifecycles
+            c,raw=normalize_native_delivery({"status":"firing"},
+                {"name":"Unlinked","status":"firing","severity":"critical"},
+                **scope,domain="storage",delivery_id="c",at="2026-12-23T12:02:00Z")
+            enqueue(path,[(c,raw,"prometheus")],tenant="lab",now=now)
+            self.assertEqual(read()["state"],"UNKNOWN")
+            catalogue=list_lifecycles(path,**scope)
+            self.assertFalse(catalogue["complete"])
+            self.assertEqual(len(catalogue["items"]),1)
+            self.assertEqual(catalogue["items"][0]["state"],"UNKNOWN")
+            self.assertFalse(catalogue["items"][0]["incident_closure_authorized"])
 
 class NativeFingerprintTests(unittest.TestCase):
     def test_provider_bound_identity(self):
