@@ -9,6 +9,7 @@ on:
       - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
       - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
       - 'v3-spike/kit/release-lab/test_named_e17_pg_readback.py'
+      - 'v3-spike/kit/release-lab/test_named_e17_temporal_admission.py'
       - 'v3-spike/kit/release-lab/named_e17_*readback.py'
 permissions:
   contents: read
@@ -24,6 +25,8 @@ jobs:
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_recovery_gate.py -v
       - name: Test restored semantic evidence
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_pg_readback.py -v
+      - name: Reject unsafe Temporal admission before mutation
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_temporal_admission.py -v
       - name: Compile recovery modules
         run: |
           cd v3-spike/kit/release-lab
