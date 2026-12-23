@@ -6,6 +6,9 @@ on:
       - '.github/workflows/v3-named-recovery-contract.yml'
       - 'v3-spike/kit/release-lab/*recovery_gate.py'
       - 'v3-spike/kit/release-lab/e17_pg_restore.py'
+      - 'v3-spike/kit/release-lab/e17_temporal_restore.py'
+      - 'v3-spike/kit/release-lab/named_e17_runtime_ci.py'
+      - 'v3-spike/kit/release-lab/test_named_e17_pg_readback.py'
       - 'v3-spike/kit/release-lab/named_e17_*readback.py'
 permissions:
   contents: read
@@ -19,8 +22,10 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Test fail-closed admission
         run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_recovery_gate.py -v
+      - name: Test restored semantic evidence
+        run: python3 -m unittest discover -s v3-spike/kit/release-lab -p test_named_e17_pg_readback.py -v
       - name: Compile recovery modules
         run: |
           cd v3-spike/kit/release-lab
-          python3 -m py_compile e17_pg_restore.py named_e17_pg_readback.py named_e17_native_readback.py named_e17_recovery_gate.py
+          python3 -m py_compile e17_temporal_restore.py named_e17_runtime_ci.py e17_pg_restore.py named_e17_pg_readback.py named_e17_native_readback.py named_e17_recovery_gate.py
           python3 -c 'import e17_pg_restore, named_e17_pg_readback; assert len(e17_pg_restore.ENTERPRISE_TABLES)==20'
