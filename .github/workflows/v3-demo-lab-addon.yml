@@ -193,6 +193,28 @@ jobs:
           assert doc["enterprise_publication_performed"] is False and doc["enterprise_readback_qualified"] is False
           assert doc["production_authorized"] is False
           PY
+          # Exercise the distributed, signed archive command against a real
+          # three-phase ONTAP fixture (no simulator or Enterprise write needed).
+          mkdir -m 700 "$RUNNER_TEMP/observed-ontap"
+          python3 - <<'PY' > "$RUNNER_TEMP/ontap-play.json"
+          import json, test_storage_play_binding as fixtures
+          fixture=fixtures.BindingTests()
+          fixture.setUp()
+          print(json.dumps(fixture.receipt))
+          PY
+          bash addonctl.sh archive --receipt-file "$RUNNER_TEMP/ontap-play.json" --scenario storage.block.ontap.path-loss --private-directory "$RUNNER_TEMP/observed-ontap" > "$RUNNER_TEMP/ontap-archive.json"
+          python3 - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          result=json.loads((root/"ontap-archive.json").read_text())
+          assert result["local_readback_verified"] is True
+          assert result["matched_count"] == 3
+          assert result["enterprise_publication_performed"] is False
+          observed=root/"observed-ontap"/result["file"]
+          doc=json.loads(observed.read_text())
+          assert len(doc["evidence_requests"]) == 3
+          assert doc["production_authorized"] is False
+          PY
           python3 - <<'PY'
           from serve_storage_catalog import handler_for
           handler_for(".")
