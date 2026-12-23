@@ -6,6 +6,7 @@ from multidomain_capacity_ai import gamma,product_ports
 from model_attestation import SPECS
 from enterprise_context import digest
 from dependency_real_ai import require
+from capacity_learn_browser import visit_operator_stage
 
 def qualify(archive,review,out):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -50,6 +51,7 @@ def qualify(archive,review,out):
                         expect(page.locator("#overview-dependency-replay")).to_be_disabled()
                     page.locator("#overview-persisted-open").click()
                     expect(page.locator("#overview-identity")).to_contain_text(rid)
+                    visit_operator_stage(page, 3, "#overview-component-read")
                     page.locator("#overview-component-read").click()
                     expect(page.locator("#overview-component-state")).to_contain_text("Verified component archive / DENY",timeout=30000)
                     expect(page.locator("#overview-component-result")).to_contain_text(case["verify"]["component_verdict"])
