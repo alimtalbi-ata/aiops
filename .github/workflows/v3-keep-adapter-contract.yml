@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'v3-spike/contracts/**'
+      - 'v3-spike/kit/release-lab/keep_support_inventory.py'
+      - 'v3-spike/kit/release-lab/test_keep_support_inventory.py'
+      - 'v3-spike/kit/release-lab/full-enterprise-support.py'
       - '.github/workflows/v3-keep-adapter-contract.yml'
   push:
     branches:
@@ -23,3 +26,6 @@ jobs:
         working-directory: v3-spike/contracts
       - run: python event_store.py -v
         working-directory: v3-spike/contracts
+
+      - run: python -m unittest -v test_keep_support_inventory
+        working-directory: v3-spike/kit/release-lab
