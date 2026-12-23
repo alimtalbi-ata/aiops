@@ -10,6 +10,7 @@ on:
       - 'v3-spike/vertical/core_ingest.py'
       - 'app/portal/e17_core_permission_source.py'
       - 'db/migrations/011_e17_lab_decision_grants.sql'
+      - 'db/migrations/012_keep_connector_lab.sql'
       - 'tests/test_e17_owned_ingestion.py'
       - '.github/workflows/v3-keep-owned-real.yml'
 permissions:
@@ -71,7 +72,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_e17_grants
-          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql 011_e17_lab_decision_grants.sql; do
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql 010_e17_lab_ownership.sql 011_e17_lab_decision_grants.sql 012_keep_connector_lab.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql"
           done
           python3 -m venv "$RUNNER_TEMP/e17-grants-venv"
