@@ -10,12 +10,12 @@ class RestoreReadbackTests(unittest.TestCase):
                    "run_id":"RUN-A","production_authorized":False,
                    "native":self.snapshot,"native_sha256":pg.digest(self.snapshot)}
 
-    def check(self, restored=None, reconciliation=None):
+    def check(self, restored=None, reconciliation=None, binary=False):
         with patch.object(pg,"pins",return_value={"run_id":"RUN-A","comparison_run_id":"RUN-B"}), \
              patch.object(pg,"sql_query",return_value="SELECT 1"), \
              patch.object(pg,"validate_sql",return_value=self.native if restored is None else restored), \
              patch.object(pg,"reconciliation_snapshot",return_value=self.snapshot if reconciliation is None else reconciliation):
-            return pg.verify(lambda _: "{}",{}, {},self.native,self.core)
+            return pg.verify(lambda _: b"{}\n" if binary else "{}",{}, {},self.native,self.core)
 
     def test_identical(self):
         self.assertEqual(self.check()["native_sha256"],pg.digest(self.native))
@@ -37,3 +37,6 @@ class RestoreReadbackTests(unittest.TestCase):
         self.core["production_authorized"]=True
         with self.assertRaisesRegex(ValueError,"invalid source"):
             self.check()
+
+    def test_binary_sql_adapter(self):
+        self.assertEqual(self.check(binary=True),self.check())
