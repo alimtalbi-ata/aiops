@@ -48,7 +48,7 @@ try:
             put_count=[0]
             def route(r):
                 path=r.request.url.removeprefix(origin)
-                if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep"):
+                if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep","/api/portal/lab/keep/diagnose"):
                     r.abort()
                     return
                 if path=="/api/portal/lab/keep" and r.request.method=="GET" and fail_read[0]:
@@ -56,7 +56,7 @@ try:
                     return
                 if r.request.method=="PUT":
                     put_count[0]+=1
-                response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method=="PUT" else {},content=r.request.post_data if r.request.method=="PUT" else None)
+                response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
                 if r.request.method=="PUT" and response.status_code!=200:
                     print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
@@ -70,6 +70,15 @@ try:
             expect(page.locator("#keep-draft")).to_contain_text("LOCAL_DRAFT")
             expect(page.locator("#keep-draft")).to_contain_text("zbx01")
             page.locator("#keep-add").click()
+            page.locator("#keep-diagnose").click()
+            expect(page.locator("#keep-diagnostic")).to_contain_text("zbx01")
+            expect(page.locator("#keep-diagnostic")).to_contain_text("non testées")
+            expect(page.locator("#keep-diagnostic")).not_to_contain_text("secret://")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            denied=client.post("/api/portal/lab/keep/diagnose",headers={"Origin":"https://foreign.invalid"},json=[])
+            assert denied.status_code==403
+            invalid=client.post("/api/portal/lab/keep/diagnose",headers={"Origin":origin},json=[{"provider":"grafana","instance":"unknown"}])
+            assert invalid.status_code==400 and "secret://" not in invalid.text
             expect(page.locator("#keep-save")).to_be_disabled()
             page.locator("#keep-confirm").check()
             page.locator("#keep-save").evaluate("(el)=>{el.click();el.click();document.getElementById('keep-refresh').click();}")
@@ -126,7 +135,7 @@ try:
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors,errors
             page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
-            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"errors":errors}))
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"errors":errors}))
             browser.close()
     
 finally:
