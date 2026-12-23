@@ -66,3 +66,26 @@ def archive_play(receipt, scenario_id, directory):
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
+
+def main():
+    """Explicit local archive operation; never implicitly invoked by play."""
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--receipt-file", required=True)
+    parser.add_argument("--scenario", required=True)
+    parser.add_argument("--private-directory", required=True)
+    args = parser.parse_args()
+    source = Path(args.receipt_file)
+    if source.is_symlink() or not source.is_file() or source.stat().st_size > 393216:
+        raise ValueError("invalid or oversized play receipt file")
+    with source.open("rb") as stream:
+        raw = stream.read(393217)
+    if len(raw) > 393216:
+        raise ValueError("oversized play receipt file")
+    receipt = json.loads(raw)
+    result = archive_play(receipt, args.scenario, args.private_directory)
+    print(json.dumps(result, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
