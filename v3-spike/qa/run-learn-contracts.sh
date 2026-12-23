@@ -11,4 +11,7 @@ cd "$V3/qa"
 
 timeout 180 python3 -m unittest -v \
     test_audit_learn_recurrence \
-    test_novashop_s3_learn
+    test_novashop_s3_learn \
+    test_autonomous_resolution_memory \
+    test_learned_rag_references \
+    test_rag_model_advisory
