@@ -6,7 +6,10 @@ on:
     paths:
       - '.github/workflows/v3-keep-runtime-lab.yml'
       - 'v3-spike/contracts/**'
-      - 'v3-spike/vertical/**'
+      - '!v3-spike/contracts/*.md'
+concurrency:
+  group: keep-runtime-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
