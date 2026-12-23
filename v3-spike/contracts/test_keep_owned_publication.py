@@ -199,3 +199,23 @@ class PublicationTests(unittest.TestCase):
             lock.chmod(0o644)
             with self.assertRaises(PermissionError):
                 drain(path,**kwargs)
+
+    def test_connector_configuration_boundary(self):
+        from keep_connector_config import validate, public_view
+        config=dict(tenant="ACME",instance="collector-01",provider="prometheus",
+                    secret_ref="secret://ACME/collector01",enabled=False)
+        self.assertEqual(validate(config,tenant="ACME"),config)
+        view=public_view(config,tenant="ACME")
+        self.assertNotIn("secret_ref",view)
+        self.assertFalse(view["enabled"])
+        self.assertFalse(view["production_authorized"])
+        for provider in ("prometheus","grafana","zabbix"):
+            self.assertEqual(validate(dict(config,provider=provider),tenant="ACME")["provider"],provider)
+        for changes in (dict(enabled=True),dict(enabled=0),dict(provider="unknown"),
+                        dict(secret_ref="plaintext"),dict(secret_ref="secret://OTHER/key"),
+                        dict(secret_ref="secret://ACME/../key"),dict(password="secret"),
+                        dict(instance="bad/name")):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                validate(dict(config,**changes),tenant="ACME")
+        with self.assertRaises(PermissionError):
+            validate(config,tenant="OTHER")
