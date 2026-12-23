@@ -33,7 +33,7 @@ def write(path,value):
     with path.open("x") as f:
         json.dump(value,f,sort_keys=True,indent=2);f.write("\n")
 
-def admit(root,args,*,source=SOURCE,named_e17=False):
+def admit(root,args,*,source=SOURCE,named_e17=False,expanded_keep=False):
     inbox=root/"receiver-inbox";proof=inbox/"proof";bundle=inbox/"bundle"
     require(all(p.is_file() or p.is_dir() for p in inbox.rglob("*"))
             and all(not p.is_symlink() for p in inbox.rglob("*")),"unsafe inbox")
@@ -58,6 +58,11 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
             key="keep-lab/"+name
             require(digest(read_regular(bundle/key,1024**2))=="sha256:"+inventory[key],
                     "Keep support digest")
+    if expanded_keep:
+        require(source!="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3","historical Keep profile")
+        from keep_support_inventory import verify_expanded
+        inventory=json.loads(read_regular(bundle/"console-distribution-manifest.json",1024**2))["files"]
+        checked["keep_support"]=verify_expanded(bundle,inventory)
     raw=read_regular(proof/"image-bom.json",1024**2)
     require(digest(raw)==args.bom_sha and raw==read_regular(bundle/"full-enterprise-bom.json",1024**2),"BOM binding")
     bom=read_bom(raw)
@@ -90,7 +95,7 @@ def main(args):
     readback(args, source=source, producer_run=producer_run, branch=branch, named_e17=named_e17)
 
 
-def readback(args, *, source, producer_run, branch, named_e17):
+def readback(args, *, source, producer_run, branch, named_e17, expanded_keep=False):
     """Reuse the cold receiver after choosing an audited, explicit profile."""
     os.umask(0o077)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -103,7 +108,7 @@ def readback(args, *, source, producer_run, branch, named_e17):
     cold=docker("info","--format","{{.ID}}")
     require(cold!=args.producer_daemon and all(not docker(*a) for a in
             (("image","ls","-aq"),("container","ls","-aq"),("volume","ls","-q"))),"receiver not cold")
-    signed,checked,bom,sbom=admit(ROOT,args,source=source,named_e17=named_e17)
+    signed,checked,bom,sbom=admit(ROOT,args,source=source,named_e17=named_e17,expanded_keep=expanded_keep)
     out=ROOT/"full-receiver-proof";out.mkdir(mode=0o700)
     write(out/"signature.json",signed);write(out/"support.json",checked);write(out/"sbom.json",sbom)
     if named_e17:
