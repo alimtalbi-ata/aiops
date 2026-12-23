@@ -177,6 +177,11 @@ by("keep-life-list").addEventListener("click",async()=>{
  }catch{if(generation===lifeGeneration)status.textContent="Catalogue indisponible ou accès refusé";}
  finally{button.disabled=false;}
 });
+let detailGeneration=0;
+for(const id of ["keep-life-instance","keep-life-ci","keep-life-id","keep-life-choice"]){
+ for(const event of ["input","change"])by(id).addEventListener(event,()=>{detailGeneration++;by("keep-life-output").textContent="";});
+}
+by("keep-life-list").addEventListener("click",()=>{detailGeneration++;});
 by("keep-life-read").addEventListener("click",async()=>{
  const button=by("keep-life-read"),output=by("keep-life-output");
  if(button.disabled)return;
@@ -184,14 +189,16 @@ by("keep-life-read").addEventListener("click",async()=>{
  if(!values.slice(0,2).every(v=>/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v))||!/^[a-f0-9]{64}$/.test(values[2])){
   output.textContent="Identifiants invalides";return;
  }
+ const generation=++detailGeneration;
  button.disabled=true;output.textContent="Consultation…";
  try{
   const response=await fetch("/api/portal/lab/keep/lifecycle/"+values.map(encodeURIComponent).join("/"),{credentials:"same-origin",cache:"no-store"});
   if(!response.ok)throw Error();
   const data=await response.json();
+  if(generation!==detailGeneration)return;
   if(data.production_authorized!==false||data.incident_closure_authorized!==false||!["SOURCE_FIRING","SOURCE_RESOLVED","AMBIGUOUS","UNKNOWN"].includes(data.state))throw Error();
   output.textContent=data.state+" — "+data.observations+" observation(s) · Incident : UNKNOWN · Clôture interdite";
- }catch{output.textContent="Cycle indisponible ou accès refusé";}
+ }catch{if(generation===detailGeneration)output.textContent="Cycle indisponible ou accès refusé";}
  finally{button.disabled=false;}
 });
 """
