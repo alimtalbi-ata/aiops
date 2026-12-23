@@ -108,6 +108,13 @@ def verify_qualified_gamma_oci(pins, run, listing, *, zip_dir=None, now=None):
         zip_dir=zip_dir, now=now)
 
 
+def verify_keep_producer(pins, run, listing, *, zip_dir=None, now=None):
+    """Exact Keep LAB candidate; no historical runtime verdict is inherited."""
+    return _verify_for_exact_producer(pins, run, listing,
+        ("cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3", 51362614485,
+         "lab/keep-gamma-oci-convergence-20261223"), zip_dir=zip_dir, now=now)
+
+
 def verify_gamma_status_producer(pins, run, listing, *, reviewed_run, zip_dir=None, now=None):
     """New transport profile; independent of all historical retained modes."""
     require(positive(reviewed_run), "reviewed producer run required")
