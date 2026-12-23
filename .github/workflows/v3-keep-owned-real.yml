@@ -97,6 +97,13 @@ jobs:
           "$RUNNER_TEMP/e17-grants-venv/bin/pip" install --disable-pip-version-check -r app/requirements.txt -r app/portal/requirements-oidc-ci.txt httpx==0.28.1 jsonschema==4.26.0 playwright==1.51.0
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f v3-spike/kit/poc-seed.sql
           "$RUNNER_TEMP/e17-grants-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Keep queue and replay regression before service startup
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/e17-grants-venv/bin/python"
+          "$py" -B -m unittest discover -s v3-spike/contracts -p test_keep_admission.py -v
+          "$py" -B -m unittest discover -s v3-spike/contracts -p test_keep_owned_publication.py -v
+          "$py" -B -m unittest discover -s v3-spike/contracts -p test_keep_demo_bridge.py -v
       - name: Real private HTTP services and owned ingestion
         run: |
           set -euo pipefail
