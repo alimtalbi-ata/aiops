@@ -4,10 +4,38 @@ import unittest
 from unittest.mock import patch, Mock
 
 from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
-                                      prepare_observed_evidence_handoff)
+                                      prepare_observed_evidence_handoff,
+                                      verify_observed_evidence_readback)
 
 
 class PublicationLinkTests(unittest.TestCase):
+    def test_observed_readback_rejects_missing_duplicate_and_forged_payload(self):
+        requests = [
+            {"external_id": f"obs-{i}", "source": "aiops-storage-sim-lab/v1",
+             "payload": {"input_sha256": str(i) * 64},
+             "provenance": {"synthetic": True, "scope": "LAB"}}
+            for i in (1, 2, 3)]
+        handoff = {
+            "schema": "aiops.demo.storage-observed-evidence-handoff.v1",
+            "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
+            "production_authorized": False,
+            "enterprise_publication_performed": False,
+            "observed_drafts_persisted": False,
+            "evidence_requests": requests,
+            "scenario_id": "storage.block.ontap.path-loss",
+            "sim_run_id": "RUN-1234567890ABCDEF",
+            "observations_sha256": "a" * 64,
+        }
+        result = verify_observed_evidence_readback(handoff, list(reversed(requests)))
+        self.assertEqual(result["matched_count"], 3)
+        self.assertFalse(result["authenticated_server_readback_qualified"])
+        import copy
+        for rows in (requests[:2], [requests[0]] * 3,
+                     [{**requests[0], "payload": {"input_sha256": "forged"}},
+                      requests[1], requests[2]]):
+            with self.assertRaises(ValueError):
+                verify_observed_evidence_readback(handoff, copy.deepcopy(rows))
+
     def test_handoff_copies_exact_drafts_without_publishing(self):
         scenario = "storage.block.ontap.path-loss"
         requests = [
