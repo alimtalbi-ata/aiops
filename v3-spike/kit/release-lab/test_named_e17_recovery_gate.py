@@ -36,5 +36,21 @@ class AdmissionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.admit(root, gate.PROJECT, bom, cold)
 
+class DaemonTests(unittest.TestCase):
+    def test_daemon(self):
+        import json
+        info = dict(ID="receiver", DockerRootDir=str(gate.ROOT / "docker-data"),
+                    SecurityOptions=["name=seccomp,profile=builtin", "name=rootless"])
+        cold = dict(receiver_daemon="receiver")
+        def docker(*args):
+            return json.dumps(info).encode()
+        with patch.object(gate.os, "getuid", return_value=1000), patch.dict(gate.os.environ, {"DOCKER_HOST":"unix:///run/user/1000/docker.sock"}):
+            gate.admit_daemon(docker, cold)
+            for key, value in (("ID","foreign"), ("DockerRootDir","/var/lib/docker"), ("SecurityOptions",["name=seccomp"])):
+                with self.subTest(key=key), patch.dict(info, {key:value}), self.assertRaises(ValueError):
+                    gate.admit_daemon(docker, cold)
+            with patch.dict(gate.os.environ, {"DOCKER_HOST":"unix:///var/run/docker.sock"}), self.assertRaises(ValueError):
+                gate.admit_daemon(docker, cold)
+
 if __name__ == "__main__":
     unittest.main()
