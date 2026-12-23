@@ -79,4 +79,18 @@ jobs:
                   assert admit(path, envelope, tenant="lab", instance="zabbix", now=now) == "ACCEPT"
                   assert admit(path, envelope, tenant="lab", instance="zabbix", now=now) == "DUPLICATE"
                   assert read(path, tenant="lab", instance="zabbix", event="zabbix-"+native) == envelope
+          from keep_demo_bridge import project_firing
+          sys.path.insert(0, str(Path.cwd().parent / "v3-spike/vertical"))
+          from ingestion_demo import ingest
+          dto, = PrometheusProvider._format_alert({"alerts": [{"status": "firing", "labels": {"alertname": "DiskPressure", "severity": "critical"}, "fingerprint": "abc123"}]})
+          envelope, raw = normalize_with_evidence(dto.dict(), tenant="lab", instance="prometheus", ci="disk1", domain="storage", delivery_id="bridge1", at="2026-12-23T12:00:00Z")
+          row = project_firing(envelope, raw, tenant="lab", instance="prometheus")
+          result = ingest([row, row])
+          incident, = result["incidents"]
+          assert incident["alert_count"] == 1
+          assert incident["severity"] == "critical"
+          assert incident["resource"] == "disk1"
+          assert incident["production_authorized"] is False
+          assert incident["policy"] == "DENY"
+          assert incident["rca"]["status"] == "UNKNOWN"
           PY
