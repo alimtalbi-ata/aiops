@@ -26,7 +26,8 @@ def bind_play_receipt(receipt, scenario_id):
             or not all(isinstance(p, dict) for p in phases)
             or [p.get('phase') for p in phases] != ['BASELINE', 'DEGRADED', 'RESTORED']):
         raise ValueError('unexpected phase sequence')
-    if [p.get('revision') for p in phases] != [1, 2, 3]:
+    if any(type(p.get('revision')) is not int or p['revision'] != expected
+           for expected, p in enumerate(phases, 1)):
         raise ValueError('unexpected revision sequence')
     if receipt.get('enterprise_ingested') is not False or receipt.get('canonical_incident_admitted') is not False:
         raise ValueError('receipt already claims Enterprise ingestion')
