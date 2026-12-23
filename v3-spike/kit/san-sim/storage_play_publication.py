@@ -182,3 +182,40 @@ def verify_observed_evidence_readback(handoff, items):
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
+
+
+def check_legacy_evidence_transport_bounds(handoff):
+    """Fail closed before any write to the existing 64 KiB legacy Evidence API.
+
+    This is only a size preflight, not endpoint compatibility or authorization.
+    Do not silently drop source_packet_base64: it is needed for provenance.
+    """
+    if (not isinstance(handoff, dict)
+            or handoff.get("schema") != "aiops.demo.storage-observed-evidence-handoff.v1"
+            or handoff.get("classification") != "SYNTHETIC_LAB_OBSERVED_DRAFTS"
+            or handoff.get("enterprise_publication_performed") is not False
+            or handoff.get("production_authorized") is not False):
+        raise ValueError("unqualified observed handoff")
+    drafts = handoff.get("evidence_requests")
+    if not isinstance(drafts, list) or len(drafts) != 3:
+        raise ValueError("invalid observed draft count")
+    sizes = []
+    for draft in drafts:
+        if not isinstance(draft, dict):
+            raise ValueError("invalid observed draft")
+        try:
+            raw = json.dumps(draft, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("invalid observed JSON") from exc
+        sizes.append(len(raw))
+    if any(size > 65536 for size in sizes):
+        raise ValueError("observed packet exceeds existing Evidence transport bounds")
+    return {
+        "schema": "aiops.demo.storage-evidence-transport-bounds.v1",
+        "request_sizes_bytes": sizes,
+        "max_request_bytes": 65536,
+        "size_preflight_passed": True,
+        "endpoint_contract_qualified": False,
+        "publication_performed": False,
+        "production_authorized": False,
+    }
