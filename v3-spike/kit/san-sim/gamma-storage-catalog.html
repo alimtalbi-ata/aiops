@@ -68,7 +68,7 @@ function render(){
 function inspectObserved(doc){
  if(!doc||doc.schema!=='aiops.demo.storage-observed-evidence-handoff.v1'||!Array.isArray(doc.evidence_requests)||doc.evidence_requests.length!==3)throw Error('Archive incompatible');
  const phases=['BASELINE','DEGRADED','RESTORED'],counts=[2,1,2],rows=[];
- if(doc.enterprise_publication_performed!==false||doc.enterprise_readback_qualified!==false)throw Error('Qualification non autorisée');
+ if(doc.enterprise_publication_performed!==false||doc.transport_contract_qualified!==false||doc.gamma_readback_qualified!==false)throw Error('Qualification non autorisée');
  for(let i=0;i<3;i++){
   const item=doc.evidence_requests[i],payload=item&&item.payload,signals=payload&&payload.signals;
   if(!payload||!signals||signals.active_paths!==counts[i]||!payload.source_packet_base64||typeof payload.source_packet_base64!=='string')throw Error('Observation incomplète');
