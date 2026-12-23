@@ -87,6 +87,25 @@ class ObservedArchiveTests(unittest.TestCase):
             self.assertFalse(result["gamma_readback_qualified"])
             self.assertEqual(len(list(private.iterdir())), 1)
 
+    def test_cli_refuses_symlink_and_fifo_receipts(self):
+        from storage_observed_archive import main
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder) / "private"
+            private.mkdir(mode=0o700)
+            source = Path(folder) / "receipt.json"
+            source.write_text(json.dumps(self.receipt))
+            alias = Path(folder) / "alias.json"
+            alias.symlink_to(source)
+            fifo = Path(folder) / "receipt.fifo"
+            os.mkfifo(fifo)
+            for candidate in (alias, fifo):
+                args = ["archive", "--receipt-file", str(candidate),
+                        "--scenario", self.scenario, "--private-directory", str(private)]
+                with self.subTest(candidate=candidate), mock.patch("sys.argv", args):
+                    with self.assertRaises((ValueError, OSError)):
+                        main()
+            self.assertEqual(list(private.iterdir()), [])
+
     def test_cli_refuses_incomplete_receipt_without_creating_archive(self):
         from storage_observed_archive import main
         with tempfile.TemporaryDirectory() as folder:
