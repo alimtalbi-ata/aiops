@@ -49,6 +49,18 @@ def main(out):
             return response.json()
         try:
             page.goto(ORIGIN, wait_until="domcontentloaded")
+
+            enterprise = page.locator(
+                'header a[href="/enterprise/status"]'
+            )
+            if enterprise.count():
+                expect(enterprise).to_have_count(1)
+                expect(enterprise).to_be_visible()
+                bounds = enterprise.bounding_box()
+                assert bounds is not None
+                assert bounds["x"] >= 0 and bounds["y"] >= 0
+                assert bounds["x"] + bounds["width"] <= 1920
+                assert bounds["y"] + bounds["height"] <= 1080
             page.screenshot(path=str(out / "gamma-desktop.png"))
             expect(page.locator("#dynamic-hitl-approve")).to_be_disabled()
             # Open technical controls through the existing operator entry when present.
