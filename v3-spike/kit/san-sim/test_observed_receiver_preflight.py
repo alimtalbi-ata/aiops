@@ -89,6 +89,11 @@ class PreflightTests(unittest.TestCase):
             change(value)
             with self.assertRaises(ValueError):
                 self.run_preflight(value)
+        for invalid in (None, 42, [], "RUN-INVALID"):
+            malformed = copy.deepcopy(original)
+            malformed["sim_run_id"] = invalid
+            with self.assertRaisesRegex(ValueError, "invalid simulator Run identity"):
+                self.run_preflight(malformed)
         with self.assertRaises(ValueError):
             prepare_receiver_batch(original, "tenant-lab", original["sim_run_id"])
         with self.assertRaises(ValueError):
