@@ -169,8 +169,10 @@ def verify_observed_evidence_readback(handoff, items):
                 or item.get("claim") != original.get("claim")
                 or type(item.get("confidence")) is not type(original.get("confidence"))
                 or item.get("confidence") != original.get("confidence")
-                or item.get("provenance") != original.get("provenance")
-                or item.get("payload") != original.get("payload")):
+                or json.dumps(item.get("provenance"), sort_keys=True, allow_nan=False)
+                   != json.dumps(original.get("provenance"), sort_keys=True, allow_nan=False)
+                or json.dumps(item.get("payload"), sort_keys=True, allow_nan=False)
+                   != json.dumps(original.get("payload"), sort_keys=True, allow_nan=False)):
             raise ValueError("observed Evidence readback content mismatch")
         seen.add(key)
     if seen != set(expected):
