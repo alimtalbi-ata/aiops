@@ -4,6 +4,7 @@ on:
     branches: [feat/enterprise-observed-evidence-contract-20261224]
     paths:
       - db/migrations/014_observed_evidence_storage.sql
+      - db/migrations/014_observed_evidence_roles_optional.sql
       - .github/workflows/v3-enterprise-observed-postgres.yml
   workflow_dispatch:
 permissions:
@@ -42,6 +43,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/002_integrity.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_roles_optional.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           insert into aiops.runs(run_id,mode,scenario_id,status,idempotency_key)
           values('RUN-1234567890ABCDEF','DEMO','storage','CREATED','run-unique');
@@ -51,6 +53,10 @@ jobs:
           values('EVD-1','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('a',64),
                  encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
           create role observed_untrusted LOGIN;
+          create role observed_reader_probe LOGIN;
+          create role observed_writer_probe LOGIN;
+          grant aiops_observed_reader to observed_reader_probe;
+          grant aiops_observed_writer to observed_writer_probe;
           do $check$
           begin
             begin
@@ -117,4 +123,14 @@ jobs:
               raise exception 'untrusted role has observed Evidence privileges';
             end if;
           end $priv$;
+          do $rolecheck$
+          begin
+            if not has_table_privilege('observed_reader_probe','aiops.observed_evidence','SELECT')
+               or has_table_privilege('observed_reader_probe','aiops.observed_evidence','INSERT')
+               or not has_table_privilege('observed_writer_probe','aiops.observed_evidence','INSERT')
+               or has_table_privilege('observed_writer_probe','aiops.observed_evidence','UPDATE')
+               or has_table_privilege('observed_writer_probe','aiops.observed_run_owners','INSERT') then
+              raise exception 'observed role privilege separation failed';
+            end if;
+          end $rolecheck$;
           SQL
