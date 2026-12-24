@@ -300,6 +300,11 @@ def submit_observed_evidence_once(receipt, scenario_id, *, submit, readback):
     if not callable(submit) or not callable(readback):
         raise ValueError("explicit Evidence submit and readback required")
     handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    # Reject duplicate or malformed external identities before any write.
+    identities = [draft.get("external_id") for draft in handoff["evidence_requests"]]
+    if (any(not isinstance(identity, str) or not identity for identity in identities)
+            or len(set(identities)) != len(identities)):
+        raise ValueError("duplicate or invalid observed Evidence external identity")
     # Reject incompatible legacy requests before the first irreversible write.
     check_legacy_evidence_transport_bounds(handoff)
     submitted = []
