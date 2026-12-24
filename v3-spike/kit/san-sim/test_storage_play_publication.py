@@ -404,5 +404,25 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_oversized_legacy_wire_packet_prevents_all_submit_callbacks(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        draft = handoff["evidence_requests"][0]
+        draft["wire_size_regression_padding"] = "x" * 65536
+        submit = Mock(side_effect=AssertionError("must not submit"))
+        readback = Mock(side_effect=AssertionError("must not read back"))
+        with patch("storage_play_publication.prepare_observed_evidence_handoff",
+                   return_value=handoff):
+            with self.assertRaisesRegex(ValueError, "exceeds existing Evidence transport bounds"):
+                submit_observed_evidence_once(receipt, scenario,
+                                              submit=submit, readback=readback)
+        submit.assert_not_called()
+        readback.assert_not_called()
+
+
+
 if __name__ == "__main__":
     unittest.main()
