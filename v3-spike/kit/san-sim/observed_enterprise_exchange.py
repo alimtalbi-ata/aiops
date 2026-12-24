@@ -4,9 +4,6 @@ The adapter must implement authenticated tenant/Run authorization and durable
 server-side source-byte storage/readback. No endpoint or credentials are assumed.
 Never retry an ambiguous write. This module cannot qualify server authenticity.
 """
-import base64
-import hashlib
-
 from observed_receiver_preflight import prepare_receiver_batch_from_play
 from storage_play_publication import prepare_observed_evidence_handoff, verify_observed_readback_against_play
 
@@ -57,7 +54,11 @@ def publish_observed_once(receipt, scenario_id, tenant_id, core_run_id, *, adapt
     except Exception as exc:
         raise UnknownPublicationOutcome(
             "independent Enterprise readback unavailable; reconcile, do not retry") from exc
-    check = verify_observed_readback_against_play(receipt, scenario_id, stored)
+    try:
+        check = verify_observed_readback_against_play(receipt, scenario_id, stored)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise UnknownPublicationOutcome(
+            "Enterprise readback mismatch after write; reconcile, do not retry") from exc
     return {"schema": "aiops.demo.observed-enterprise-exchange.v1",
             "tenant_id": tenant_id, "core_run_id": core_run_id,
             "packet_count": 3, "acknowledgements": receipts,
