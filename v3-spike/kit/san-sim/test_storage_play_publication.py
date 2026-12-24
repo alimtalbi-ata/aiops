@@ -424,5 +424,25 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_duplicate_observed_external_id_preflight_performs_zero_writes(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        handoff["evidence_requests"][1]["external_id"] = (
+            handoff["evidence_requests"][0]["external_id"])
+        submit = Mock(side_effect=AssertionError("must not submit"))
+        readback = Mock(side_effect=AssertionError("must not read back"))
+        with patch("storage_play_publication.prepare_observed_evidence_handoff",
+                   return_value=handoff):
+            with self.assertRaisesRegex(ValueError, "duplicate or invalid observed Evidence"):
+                submit_observed_evidence_once(receipt, scenario,
+                                              submit=submit, readback=readback)
+        submit.assert_not_called()
+        readback.assert_not_called()
+
+
+
 if __name__ == "__main__":
     unittest.main()
