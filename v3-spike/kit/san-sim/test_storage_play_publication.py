@@ -335,5 +335,29 @@ class PublicationLinkTests(unittest.TestCase):
                                                   readback=malformed_readback)
 
 
+    def test_explicit_handoff_rejects_source_play_changed_during_callbacks(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        calls = []
+        def submit(request):
+            calls.append(request)
+            return {"external_id": request["external_id"],
+                    "evidence_id": f"EVD-{len(calls):016X}"}
+        def readback(ids):
+            return [{**copy.deepcopy(draft), "evidence_id": eid}
+                    for draft, eid in zip(drafts, ids)]
+        with patch("storage_play_publication.verify_observed_readback_against_play",
+                   return_value={"play_receipt_sha256": "0" * 64}) as verify:
+            with self.assertRaisesRegex(ValueError, "source play changed"):
+                submit_observed_evidence_once(receipt, scenario, submit=submit,
+                                              readback=readback)
+        self.assertEqual(len(calls), 3)
+        verify.assert_called_once()
+
+
+
 if __name__ == "__main__":
     unittest.main()
