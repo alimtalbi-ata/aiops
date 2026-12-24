@@ -66,5 +66,18 @@ jobs:
                   z.writestr("content.tar",b"synthetic fixture")
               extract(archive,root/"valid",oci=True)
               assert (root/"valid/content.tar").read_bytes()==b"synthetic fixture"
+          import ast
+          tree=ast.parse(Path("full_enterprise_campaign_execute.py").read_text())
+          loop=next(n for n in ast.walk(tree) if isinstance(n,ast.For) and ast.unparse(n.target)=="(row, case)")
+          code=compile(ast.Module(body=[loop],type_ignores=[]),"<diagnostic-export>","exec")
+          for statuses,accepted in ((["VALIDATED","FAILED"],True),([],True),(["secret"],False),(["VALIDATED"]*3,False),("VALIDATED",False),([True],False)):
+              summary={"cases":[{}]}
+              doc={"cases":[{"admission_diagnostics":{"invocation_statuses":statuses,"raw_prompt":"secret"}}]}
+              exec(code,{"summary":summary,"doc":doc})
+              result=summary["cases"][0]["admission_diagnostics"]
+              assert ("invocation_statuses" in result)==accepted
+              assert "raw_prompt" not in result
+              if accepted: assert result["invocation_statuses"]==statuses
+          print("PASS bounded invocation status export")
           print("PASS fail-closed receiver preflight and ZIP boundary")
           PY
