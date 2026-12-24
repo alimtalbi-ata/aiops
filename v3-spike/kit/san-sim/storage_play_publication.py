@@ -316,6 +316,11 @@ def submit_observed_evidence_once(receipt, scenario_id, *, submit, readback):
     # Readback is independent of the submit response and must carry the
     # original full source packet, not just its hash or compact reference.
     items = readback(tuple(row["evidence_id"] for row in submitted))
+    if (type(items) is not list or len(items) != len(submitted)
+            or {row.get("evidence_id") for row in items if type(row) is dict}
+               != {row["evidence_id"] for row in submitted}
+            or any(type(row) is not dict for row in items)):
+        raise ValueError("observed Evidence readback IDs mismatch")
     check = verify_observed_readback_against_play(receipt, scenario_id, items)
     return {
         "schema": "aiops.demo.storage-observed-explicit-handoff-result.v1",
