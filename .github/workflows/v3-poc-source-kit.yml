@@ -53,10 +53,13 @@ jobs:
           assert html.count("<script>")==1 and html.count("</script>")==1
           print(html.split("<script>",1)[1].split("</script>",1)[0])
           PY
+      - name: Validate GAMMA storage simulator receipt codec
+        run: node v3-spike/kit/san-sim/test-gamma-storage-reader.mjs
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p 'test_e17_*submission*.py' -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_e17_operator_http.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_context.py -v
+      - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_proxy_verify_contract.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_dual_model_advisory.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_ai_invocation_ledger.py -v
       - run: python3 -m unittest discover -s app/policy -p test_lab_autonomy.py -v
@@ -140,6 +143,28 @@ jobs:
           test "$("${compose[@]}" exec -T postgres psql -U aiops -d aiops -Atc "select status from aiops.runs where run_id='RUN-CI-CONTEXT'")" = CREATED
       - run: python3 -m pip install playwright==1.51.0
       - run: python3 -m playwright install --with-deps chromium
+      - name: Verify desktop stage navigation used by the Learn recipe
+        run: python3 v3-spike/qa/test_capacity_learn_navigation_browser.py -v
+      - name: Capture storage simulator demo with existing mock drafts
+        run: |
+          set -euo pipefail
+          export STORAGE_DEMO_FIXTURE_DIR="$RUNNER_TEMP/storage-demo-fixtures"
+          export STORAGE_DEMO_CAPTURE_DIR="$RUNNER_TEMP/storage-demo-captures"
+          export GAMMA_CAPTURE_SHA="$(git rev-parse HEAD)"
+          node v3-spike/kit/san-sim/test-gamma-storage-reader.mjs
+          python3 v3-spike/qa/gamma_storage_demo_browser.py
+      - name: Preserve storage simulator desktop captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gamma-storage-demo-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/storage-demo-captures/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Verify direct incident timeline navigation and Run scope at desktop sizes
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_operator_timeline_desktop_navigation_and_scope -v
+      - name: Verify direct E17 navigation at desktop sizes (synthetic selection)
+        run: python3 -m unittest discover -s v3-spike/vertical -p test_gamma_http.py -k test_e17_verify_open_desktop_navigation -v
       - name: Verify explicit E17 operator browser controls (fixture transport)
         run: |
           set -euo pipefail
@@ -184,6 +209,10 @@ jobs:
                       try:
                           page=browser.new_page()
                           page.goto(f"http://127.0.0.1:{http.server_port}/")
+                          menu=page.locator("header details")
+                          if menu.count() and not menu.evaluate("(el) => el.open"):
+                              menu.locator("summary").click()
+                          expect(page.locator("#load-context")).to_be_visible()
                           page.locator("#load-context").click()
                           for value in ("INC-CI-CONTEXT","NODE-CI-CHILD","RCA: UNKNOWN","Policy: DENY","Conditional reduction: 120 ms","Copilot: Incident INC-CI-CONTEXT","Source: "):
                               expect(page.locator("#context-result")).to_contain_text(value)
@@ -407,6 +436,38 @@ jobs:
         run: |
           set -euo pipefail
           python3 v3-spike/kit/poc-dns-evidence-smoke.py > "$RUNNER_TEMP/expanded-cmdb/dns-evidence.json"
+      - name: Qualify eight Datacenter modeled scenarios with durable readback
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-ci
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-datacenter.sql
+          python3 v3-spike/kit/poc-expanded-cmdb-smoke.py publish datacenter > "$RUNNER_TEMP/expanded-cmdb/datacenter-publish.json"
+          "${compose[@]}" down
+          "${compose[@]}" up --no-build --wait --wait-timeout 300
+          python3 v3-spike/kit/poc-expanded-cmdb-smoke.py readback datacenter < "$RUNNER_TEMP/expanded-cmdb/datacenter-publish.json" > "$RUNNER_TEMP/expanded-cmdb/datacenter-readback.json"
+          cmp "$RUNNER_TEMP/expanded-cmdb/datacenter-publish.json" "$RUNNER_TEMP/expanded-cmdb/datacenter-readback.json"
+      - name: Verify combined multidomain persistence inventory
+        run: |
+          python3 - "$RUNNER_TEMP/expanded-cmdb" <<'PY'
+          import json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          reports = [json.loads((root / name).read_text()) for name in ("readback.json", "datacenter-readback.json")]
+          assert [r["distinct_runs"] for r in reports] == [16, 8]
+          assert [r["distinct_evidence"] for r in reports] == [64, 32]
+          assert all(r["result"] == "PASS" and r["production_authorized"] is False and r["worker_executions"] == 0 for r in reports)
+          assert len({r["source_sha"] for r in reports}) == 1
+          rows = [s for r in reports for s in r["scenarios"]]
+          assert len(rows) == len({s["scenario_id"] for s in rows}) == len({s["run_id"] for s in rows}) == len({s["incident_id"] for s in rows}) == 24
+          refs = [e for s in rows for e in s["evidence"]]
+          assert len(refs) == len({e["evidence_id"] for e in refs}) == 96
+          assert all(s["classification"] == "MODEL_GENERATED_PERSISTED" and s["action_executed"] is False for s in rows)
+          receipt = {"source_sha": reports[0]["source_sha"], "classification": "MODEL_GENERATED_PERSISTED", "distinct_runs": 24, "distinct_evidence": 96, "worker_executions": 0, "production_authorized": False, "result": "PASS", "scenarios": rows}
+          (root / "multidomain-inventory.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
+          PY
       - name: Preserve expanded CMDB receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

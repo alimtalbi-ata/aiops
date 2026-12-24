@@ -16,6 +16,10 @@ def exercise(http,history,ar,cr):
             try:
                 page=browser.new_page()
                 page.goto("http://127.0.0.1:%d"%http.server_port)
+                menu=page.locator("header details")
+                if menu.count() and not menu.evaluate("(el) => el.open"):
+                    menu.locator("summary").click()
+                expect(page.locator("#assessment-runs")).to_be_visible()
                 button=page.locator("#ai-runtime-review")
                 expect(button).to_be_enabled(timeout=10000)
                 assert ar==[] and cr==[]

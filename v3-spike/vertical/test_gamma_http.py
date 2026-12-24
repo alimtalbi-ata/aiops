@@ -92,10 +92,12 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#overview-persisted-refresh").click()
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         def select(rid):
+                            page.locator('.gamma-journey button[data-ux="0"]').click()
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
                             expect(page.locator("#overview-component-read")).to_be_enabled()
                         select(a)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-component-state")).to_contain_text("Verified component archive / DENY")
                         expect(page.locator("#overview-component-result")).to_contain_text("5/5 → 0/5 → 5/5")
@@ -119,6 +121,7 @@ class GammaHttpTests(unittest.TestCase):
                         if target:
                             Path(target).mkdir(parents=True,exist_ok=True)
                             page.locator("#overview-component-panel").screenshot(path=str(Path(target)/"dependency-archive-desktop.png"))
+                        page.locator('.gamma-journey button[data-ux="0"]').click()
                         page.locator("#overview-persisted").select_option(b)
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         expect(page.locator("#overview-dependency-result")).to_be_empty()
@@ -127,10 +130,12 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-component-read")).to_be_disabled()
                         page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-component-read")).to_be_enabled()
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-component-state")).to_contain_text("UNKNOWN / DENY")
                         expect(page.locator("#overview-component-result")).to_be_empty()
                         select(a)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-component-read").click()
                         expect(page.locator("#overview-dependency-replay")).to_be_enabled()
                         page.locator("#overview-dependency-replay").click()
@@ -160,13 +165,20 @@ class GammaHttpTests(unittest.TestCase):
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(headless=True)
                     try:
-                        page=browser.new_page(viewport={"width":1440,"height":900})
+                        page=browser.new_page(viewport={"width":1920,"height":1080})
                         base="http://127.0.0.1:%d"%http.server_port
                         response=page.request.get(base+"/api/v1/enterprise-discovery")
                         self.assertEqual(response.status,200)
                         data=response.json()
                         self.assertEqual(len(data["items"]),72)
                         page.goto(base+"/")
+                        expect(page.locator("#enterprise-discovery")).to_be_hidden()
+                        page.get_by_role("navigation",name="Espace opérateur",exact=True).get_by_role("link",name="Scénarios LAB",exact=True).click()
+                        expect(page.locator("#enterprise-discovery")).to_be_visible()
+                        page.goto(base+"/")
+                        expect(page.locator("#enterprise-discovery")).to_be_hidden()
+                        page.get_by_role("link",name="Choisir un scénario multidomaine",exact=True).click()
+                        expect(page.locator("#enterprise-discovery")).to_be_visible()
                         page.locator("#discovery-load").click()
                         expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
                         expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
@@ -261,6 +273,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page=browser.new_page(viewport={"width":1440,"height":1000})
                                 page.goto("http://127.0.0.1:%d/"%http.server_port)
                                 expect(page.locator("#modeled-review")).to_be_disabled()
+                                page.locator("header details > summary").click()
                                 page.locator("#modeled-tick").fill(str(tick))
                                 page.locator("#modeled-read").click()
                                 expect(page.locator("#modeled-state")).to_contain_text("observations loaded")
@@ -329,6 +342,7 @@ class GammaHttpTests(unittest.TestCase):
                         page=browser.new_page(viewport={"width":1440,"height":900})
                         page.route("**/api/v1/enterprise-parametric/correlation?*",lambda r:r.fulfill(json=projection))
                         page.goto("http://127.0.0.1:%d/"%http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#modeled-tick").fill("4")
                         page.locator("#modeled-read").click()
                         expect(page.locator("#modeled-coverage-state")).to_contain_text("PARTIAL COVERAGE / UNKNOWN")
@@ -371,6 +385,7 @@ class GammaHttpTests(unittest.TestCase):
                                 page = browser.new_page(viewport={"width": width, "height": height})
                                 try:
                                     page.goto("http://127.0.0.1:%d/" % http.server_port)
+                                    page.locator("header details > summary").click()
                                     links = page.get_by_role("navigation", name="Mono-incident demonstration").get_by_role("link")
                                     expect(links).to_have_count(len(targets))
                                     for index, target in enumerate(targets):
@@ -441,6 +456,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/enterprise-correlation/ai-review",review_route)
                         page.route("**/api/v1/ai-telemetry",lambda r:r.fulfill(json=telemetry))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#assessment-runs").fill("\n".join(ids))
                         expect(page.locator("#ai-runtime-review")).to_be_enabled()
                         page.locator("#ai-runtime-review").click()
@@ -479,6 +495,7 @@ class GammaHttpTests(unittest.TestCase):
                     try:
                         page = browser.new_page()
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#load-core").click()
                         expect(page.locator("#core-result")).to_contain_text("UNKNOWN / DENY")
                         http.core_config=(1810,"x"*32,"RUN-01")
@@ -527,13 +544,14 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
-                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
                         fence={"production_authorized":False,"operational_decision":"DENY","executed_on_host":False}
                         policy={**fence,"policy_decision":"SIMULATE","simulation_only":True}
                         with patch("http_demo.dynamic_context",return_value=(core,details)), patch("http_demo.simulation_decision",return_value=policy):
+                            page.locator('.gamma-journey button[data-ux="2"]').click()
                             page.locator("#overview-policy-request").click()
                             expect(page.locator("#overview-policy")).to_contain_text("SIMULATE — no host execution")
                         pending={**fence,"run_id":run_id,"incident_id":incident_id,"decision":"HUMAN_APPROVAL","request_id":"fixture-request"}
@@ -686,6 +704,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.route("**/api/v1/e17/recovery?*",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
                         expect(page.locator("#e17-chart")).to_be_hidden()
+                        page.locator("header details > summary").click()
                         page.locator("#e17-original").fill(original)
                         catalog={"classification":"SYNTHETIC_GAMMA_INCIDENT_CATALOG","bounded":True,"limit":50,"truncated":False,
                                  "production_authorized":False,"tenant_acl_qualified":False,"operational_decision":"DENY",
@@ -702,8 +721,12 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — explicit Verify required")
                         page.locator("#e17-read").click()
                         expect(page.locator("#e17-chart")).to_be_visible()
-                        expect(page.locator("#e17-bars")).to_contain_text("Incident — 200.000 ms")
-                        expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
+                        expect(page.locator("#e17-bars")).to_contain_text("Référence40.000 msIncident200.000 msComparaison45.000 ms")
+                        expect(page.locator("#e17-bars").get_by_text("200.000 ms", exact=True)).to_be_visible()
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Écart vs incident").locator("dd")).to_have_text("-155.000 ms")
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Évolution relative").locator("dd")).to_have_text("-77.5%")
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Écart vs référence").locator("dd")).to_have_text("+5.000 ms")
+                        expect(page.locator("#e17-delta")).to_have_text("Dans la tolérance de référence (verdict serveur).")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
                         if captures:captures.capture(page,"01-recovered","#e17-recovery",run_id=original,verdict="RECOVERED")
@@ -753,6 +776,7 @@ class GammaHttpTests(unittest.TestCase):
                         page=browser.new_page(viewport={"width":390,"height":800})
                         page.route("**/api/v1/enterprise-inventory",lambda route:route.fulfill(json=payload))
                         page.goto("http://127.0.0.1:%d/" % http.server_port)
+                        page.locator("header details > summary").click()
                         page.locator("#inventory-load").click()
                         expect(page.locator("#inventory-graph-state")).to_contain_text("1 direct typed relationships")
                         expect(page.locator("#inventory-graph")).to_contain_text("Child (service)")
@@ -770,6 +794,225 @@ class GammaHttpTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 worker.join(5)
+
+    def test_operator_timeline_desktop_navigation_and_scope(self):
+        """Actual GAMMA HTML with a synthetic read-only enterprise context."""
+        from pathlib import Path
+        from urllib.parse import urlsplit, parse_qs
+        from playwright.sync_api import sync_playwright, expect
+        html=Path(__file__).with_name("operator.html").read_text()
+        a,b="RUN-"+"A"*16,"RUN-"+"B"*16
+        ia,ib="INC-FIXTURE-A","INC-FIXTURE-B"
+        enterprise={"classification":"SYNTHETIC_ENTERPRISE_CONTEXT_E1",
+                    "run_id":a,"incident_id":ia,"production_authorized":False,
+                    "operational_decision":"DENY","observed_outage_established":False,
+                    "causality_established":False,"potential_exposure":{},
+                    "reported_user_ids":[],"root":"NODE-CI-ROOT","document_references":[],
+                    "timeline":[{"source":"log:fixture","event_id":"EV1","resource":"NODE-CI-ROOT",
+                                 "evidence_id":"E-FIXTURE-A","payload_hash":"a"*64,
+                                 "occurred_at":"2026-01-01T10:00:00Z","message":"fixture incident A"}]}
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True)
+            try:
+                for width,height in ((1920,1080),(1440,900)):
+                    with self.subTest(width=width,height=height):
+                        page=browser.new_page(viewport={"width":width,"height":height})
+                        requests=[]
+                        def route_request(route):
+                            url=urlsplit(route.request.url)
+                            if url.path=="/" and url.netloc=="127.0.0.1:18080":
+                                route.fulfill(content_type="text/html; charset=utf-8",body=html)
+                            elif url.path=="/api/v1/enterprise-context":
+                                requests.append((route.request.method,parse_qs(url.query)))
+                                # The second request deliberately receives A, never B.
+                                route.fulfill(json=enterprise)
+                            else:
+                                route.abort()
+                        try:
+                            page.route("**/*",route_request)
+                            page.goto("http://127.0.0.1:18080/")
+                            def select(rid,iid):
+                                page.evaluate("""([rid,iid])=>{
+                                    selectDynamicRun(rid,iid);
+                                    document.querySelector('#overview-identity').textContent=rid+' · '+iid;
+                                    document.querySelector('#overview-content').hidden=false;
+                                }""",[rid,iid])
+                            select(a,ia)
+                            expect(page.locator("#enterprise-workbench")).to_be_hidden()
+                            page.locator("#overview-timeline-open").click()
+                            expect(page.locator("#enterprise-workbench")).to_be_visible()
+                            expect(page.locator("#enterprise-workbench")).to_be_focused()
+                            expect(page.locator("#enterprise-result")).to_contain_text(a)
+                            expect(page.locator("#timeline-state")).to_have_text("1 scoped signals · "+a+" · DENY")
+                            expect(page.locator("#timeline-signals")).to_contain_text("E-FIXTURE-A")
+                            self.assertEqual(requests,[("GET",{"run_id":[a]})])
+                            select(b,ib)
+                            expect(page.locator("#enterprise-result")).to_have_text("UNKNOWN / DENY — selection changed")
+                            expect(page.locator("#timeline-signals")).to_be_empty()
+                            page.locator("header details > summary").click()
+                            expect(page.locator("#enterprise-workbench")).to_be_hidden()
+                            page.locator("#overview-timeline-open").click()
+                            expect(page.locator("#enterprise-result")).to_have_text("UNKNOWN / DENY — enterprise context unavailable")
+                            expect(page.locator("#timeline-signals")).to_be_empty()
+                            self.assertEqual(requests,[("GET",{"run_id":[a]}),("GET",{"run_id":[b]})])
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
+
+    def test_enterprise_late_response_selection_fence(self):
+        """A delayed response must not overwrite a newer Run."""
+        from pathlib import Path
+        from urllib.parse import urlsplit, parse_qs
+        from playwright.sync_api import sync_playwright, expect
+
+        html = Path(__file__).with_name("operator.html").read_text()
+        a, b = "RUN-" + "A"*16, "RUN-" + "B"*16
+        ia, ib = "INC-FIXTURE-A", "INC-FIXTURE-B"
+
+        def receipt(run, incident, suffix):
+            return {
+                "classification": "SYNTHETIC_ENTERPRISE_CONTEXT_E1",
+                "run_id": run,
+                "incident_id": incident,
+                "production_authorized": False,
+                "operational_decision": "DENY",
+                "observed_outage_established": False,
+                "causality_established": False,
+                "potential_exposure": {},
+                "reported_user_ids": [],
+                "root": "NODE-CI-ROOT",
+                "document_references": [],
+                "timeline": [{
+                    "source": "log:fixture",
+                    "event_id": "EV-" + suffix,
+                    "resource": "NODE-CI-ROOT",
+                    "evidence_id": "E-FIXTURE-" + suffix,
+                    "payload_hash": suffix.lower()*64,
+                    "occurred_at": "2026-01-01T10:00:00Z",
+                    "message": "fixture incident " + suffix
+                }]
+            }
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page(
+                viewport={"width": 1920, "height": 1080}
+            )
+            pending = []
+            requests = []
+
+            def route_request(route):
+                url = urlsplit(route.request.url)
+                if url.path == "/" and url.netloc == "127.0.0.1:18080":
+                    route.fulfill(content_type="text/html", body=html)
+                elif url.path == "/api/v1/enterprise-context":
+                    run = parse_qs(url.query)["run_id"][0]
+                    requests.append(run)
+                    if run == a:
+                        pending.append(route)
+                    elif run == b:
+                        route.fulfill(json=receipt(b, ib, "B"))
+                    else:
+                        route.abort()
+                else:
+                    route.abort()
+
+            try:
+                page.route("**/*", route_request)
+                page.goto("http://127.0.0.1:18080/")
+
+                page.evaluate("""([r,i])=>{
+                    selectDynamicRun(r,i);
+                    window.pendingA=loadEnterpriseContext();
+                }""", [a, ia])
+
+                page.wait_for_function(
+                    "()=>typeof window.pendingA !== 'undefined'"
+                )
+
+                # Pump Playwright events until request A is intercepted.
+                import time
+                deadline = time.monotonic() + 10
+                while not pending and time.monotonic() < deadline:
+                    page.wait_for_timeout(20)
+                self.assertEqual(len(pending), 1)
+
+                page.evaluate("""([r,i])=>{
+                    selectDynamicRun(r,i);
+                    window.pendingB=loadEnterpriseContext();
+                }""", [b, ib])
+
+                page.evaluate("()=>window.pendingB")
+
+                expect(page.locator("#enterprise-result")).to_contain_text(b)
+                expect(page.locator("#timeline-signals")).to_contain_text(
+                    "E-FIXTURE-B"
+                )
+
+                before = page.locator("#enterprise-result").inner_text()
+
+                pending[0].fulfill(json=receipt(a, ia, "A"))
+                page.evaluate("()=>window.pendingA")
+
+                self.assertEqual(requests, [a, b])
+                self.assertEqual(
+                    page.locator("#enterprise-result").inner_text(),
+                    before
+                )
+
+                expect(page.locator("#timeline-signals")).to_contain_text(
+                    "E-FIXTURE-B"
+                )
+                expect(page.locator("#timeline-signals")).not_to_contain_text(
+                    "E-FIXTURE-A"
+                )
+
+                self.assertEqual(
+                    page.evaluate("()=>selectedDynamicRun"), b
+                )
+            finally:
+                browser.close()
+
+    def test_e17_verify_open_desktop_navigation(self):
+        """Real GAMMA HTML, synthetic selected Run; navigation must not call Verify."""
+        from pathlib import Path
+        from playwright.sync_api import sync_playwright, expect
+        html=Path(__file__).with_name("operator.html").read_text()
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True)
+            try:
+                for width,height in ((1920,1080),(1440,900)):
+                    with self.subTest(width=width,height=height):
+                        page=browser.new_page(viewport={"width":width,"height":height})
+                        requests=[]
+                        try:
+                            page.route("**/*",lambda route:(requests.append(route.request.url),route.abort()))
+                            page.set_content(html)
+                            for rid in ("RUN-"+"A"*16,"RUN-"+"B"*16):
+                                # Inject only the selection, not the navigation or Verify outcome.
+                                page.evaluate("""rid=>{
+                                    selectedDynamicRun=rid;
+                                    document.querySelector('#overview-identity').textContent=rid+' · INC-FIXTURE';
+                                    document.querySelector('#overview-content').hidden=false;
+                                }""",rid)
+                                expect(page.locator("#overview-verify-open")).to_be_visible()
+                                expect(page.locator("#e17-recovery")).to_be_hidden()
+                                requests.clear()
+                                page.locator("#overview-verify-open").click()
+                                expect(page.locator("#e17-original")).to_have_value(rid)
+                                expect(page.locator("#e17-comparison")).to_have_value("")
+                                expect(page.locator("#e17-catalog-read")).to_be_visible()
+                                expect(page.locator("#e17-recovery")).to_be_focused()
+                                expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
+                                self.assertEqual(requests,[])
+                                page.locator("header details > summary").click()
+                                expect(page.locator("#e17-recovery")).to_be_hidden()
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
 
     def test_e17_operator_explicit_controls_and_selection_fence(self):
         self._e17_operator_controls(390,800)
@@ -846,8 +1089,14 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#overview-persisted-status")).to_contain_text("2 persisted DEMO runs")
                         shot(page,"01-catalogue","#operator-overview")
                         def select(rid):
+                            journey=page.locator("#ux-case nav button")
+                            if journey.count() and page.locator("#ux-case").is_visible():
+                                journey.first.click()
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
+                            if journey.count():
+                                expect(page.locator("#ux-run")).to_have_text(rid)
+                                journey.nth(2).click()
                         def approve(prefix=None):
                             expect(page.locator("#e17-op-request")).to_be_enabled()
                             page.locator("#e17-op-request").click()
@@ -966,11 +1215,13 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#dynamic-hitl-request")).to_be_enabled()
                         if width >= 1360:
                             expect(page.locator("#overview-content")).to_be_visible()
+                            page.locator(".gamma-journey button[data-ux=\"0\"]").click()
+                            expect(page.locator(".gamma-catalogue")).to_be_visible()
                             queue = page.locator("#queue-view")
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters = page.locator(".gamma-queue-filter-panel")
                             self.assertFalse(filters.evaluate("(el) => el.open"))
-                            page.locator("#operator-overview").evaluate("(el) => el.scrollIntoView({block:'start'})")
+                            queue.scroll_into_view_if_needed()
                             row = queue.locator("tbody tr").first.bounding_box()
                             self.assertIsNotNone(row)
                             self.assertGreaterEqual(row["y"], 0)
@@ -989,28 +1240,26 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#queue-query").fill("")
                             expect(queue.locator("tbody tr")).to_have_count(2)
                             filters.locator("summary").click()
-                            panes = page.evaluate("""() => {
-                                const box = s => {
-                                    const r = document.querySelector(s).getBoundingClientRect();
-                                    return {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width};
-                                };
-                                return {queue:box(".gamma-catalogue"),
-                                        context:box(".gamma-studio-context"),
-                                        intervention:box(".gamma-studio-intervention"),
-                                        main:box("#operator-overview"),
-                                        mode:getComputedStyle(document.querySelector("#overview-content")).display};
-                            }""")
-                            self.assertEqual(panes["mode"], "grid")
-                            self.assertLessEqual(panes["queue"]["bottom"], panes["context"]["top"] + 1)
-                            self.assertLessEqual(panes["queue"]["bottom"], panes["intervention"]["top"] + 1)
-                            self.assertGreaterEqual(panes["queue"]["width"], panes["context"]["width"] + panes["intervention"]["width"])
-                            self.assertGreaterEqual(panes["context"]["left"], panes["main"]["left"] - 1)
-                            self.assertLessEqual(panes["context"]["right"], panes["intervention"]["left"] + 1)
-                            self.assertGreaterEqual(panes["queue"]["left"], panes["main"]["left"] - 1)
-                            self.assertLessEqual(panes["intervention"]["right"], panes["main"]["right"] + 1)
-                            for key in ("queue", "context", "intervention"):
-                                self.assertGreater(panes[key]["width"], 300)
-                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            # The current desktop journey displays one stage at a time.
+                            # Check actual visible geometry, not the retired simultaneous panes.
+                            expect(page.locator(".gamma-studio-context")).to_be_hidden()
+                            def assert_stage_geometry(selector):
+                                target = page.locator(selector)
+                                expect(target).to_be_visible()
+                                box = target.bounding_box()
+                                self.assertIsNotNone(box)
+                                self.assertGreater(box["width"], 300)
+                                self.assertGreaterEqual(box["x"], 0)
+                                self.assertLessEqual(box["x"] + box["width"], width + 1)
+                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                            assert_stage_geometry(".gamma-catalogue")
+                            page.locator('.gamma-journey button[data-ux="1"]').click()
+                            expect(page.locator(".gamma-catalogue")).to_be_hidden()
+                            assert_stage_geometry(".gamma-studio-context")
+                            page.locator('.gamma-journey button[data-ux="2"]').click()
+                            expect(page.locator(".gamma-studio-context")).to_be_hidden()
+                            assert_stage_geometry("#overview-policy")
+                            page.locator('.gamma-journey button[data-ux="0"]').click()
                             # Optional evidence capture; synthetic API fixtures, not runtime proof.
                             import os
                             from pathlib import Path
@@ -1048,6 +1297,7 @@ class GammaHttpTests(unittest.TestCase):
                         def observe(request):
                             if request.method!="GET":posts.append(request.method)
                         page.on("request",observe)
+                        page.locator('.gamma-journey button[data-ux="3"]').click()
                         page.locator("#overview-journey-read").click()
                         expect(page.locator("#overview-autonomy-state")).to_contain_text("No local autonomous dispatch")
                         expect(page.locator("#overview-memory-state")).to_contain_text("No local measured resolution reference")
@@ -1055,6 +1305,7 @@ class GammaHttpTests(unittest.TestCase):
                             ("GET","/api/v1/resolution-memory",b)])
                         self.assertEqual(posts,[])
                         page.remove_listener("request",observe)
+                        page.locator('.gamma-journey button[data-ux="0"]').click()
                         page.locator("#overview-persisted").select_option(a)
                         expect(page.locator("#overview-content")).to_be_hidden()
                         expect(page.locator("#overview-autonomy-cards")).to_be_hidden()

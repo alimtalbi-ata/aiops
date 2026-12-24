@@ -193,7 +193,10 @@ def main(path,ports):
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
             page=browser.new_page(viewport={"width":1600,"height":1000})
-            page.goto(origin+"/")
+            # The operator workspace keeps technical panels closed by default.
+            # Use its supported deep link, not forced interaction with hidden fields.
+            page.goto(origin+"/#ai-telemetry")
+            page.locator("#ai-telemetry-runs").wait_for(state="visible")
             for review in reviews:
                 page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
                 page.locator("#ai-telemetry-read").click()

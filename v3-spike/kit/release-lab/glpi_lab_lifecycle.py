@@ -19,7 +19,8 @@ PROFILES = {"glpi": {"db": "glpi-db", "glpi": "glpi"},
             "mattermost": {"db": "mattermost-db", "mattermost": "mattermost",
                            "callback": "mattermost-callback"}}
 
-def operate(args, *, v2_pins=None):
+def operate(args, *, v2_pins=None, qualified_gamma=False):
+    require(not qualified_gamma or args.module == "glpi", "qualified GAMMA Mattermost binding not yet admitted")
     require(v2_pins is None or args.module == "glpi", "V2 GLPI scope only")
     uid = os.getuid()
     root = args.receiver.absolute()
@@ -42,7 +43,7 @@ def operate(args, *, v2_pins=None):
             env=env, text=True, stderr=subprocess.PIPE, timeout=timeout).strip()
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"), "rootless required")
     daemon = docker("info", "--format", "{{.ID}}")
-    source_sha, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
+    source_sha, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins, qualified_gamma=qualified_gamma)
     require(daemon != expected.producer_daemon, "producer daemon refused")
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=source_sha, named_e17=True)
@@ -83,7 +84,7 @@ def operate(args, *, v2_pins=None):
             require(args.binding_dir is None, "unexpected binding")
         require(args.port is not None and 1024 <= args.port <= 65535 and args.port != 18080,
                 "explicit private GLPI port required")
-        require(base_status(root, args.project, v2_pins=v2_pins, v2_modules=v2_pins is not None)["base_ready"], "healthy core required")
+        require(base_status(root, args.project, v2_pins=v2_pins, v2_modules=v2_pins is not None, qualified_gamma=qualified_gamma)["base_ready"], "healthy core required")
         require(not os.path.lexists(state) and not any(resources(k) for k in ("container", "volume", "network")),
                 "existing GLPI state or resources")
         state.mkdir(mode=0o700)
@@ -187,10 +188,11 @@ def main():
     parser.add_argument("--binding-dir", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--authorized-lab", action="store_true", required=True)
+    parser.add_argument("--qualified-gamma", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        operate(args)
+        operate(args, qualified_gamma=args.qualified_gamma)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit("V3_GLPI_LIFECYCLE_REJECTED: " + type(error).__name__
                          + "; inspect private LAB state; no automatic cleanup") from None

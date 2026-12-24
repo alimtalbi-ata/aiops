@@ -13,12 +13,12 @@ from oci_size_report import GROUPS
 HERE = Path(__file__).resolve().parent
 ASSETS = import_module("assemble-console-addon").ASSETS
 
-def inspect(root, *, v2_pins=None):
+def inspect(root, *, v2_pins=None, qualified_gamma=False):
     st = root.stat()
     require(os.getuid() != 0 and root.resolve() == root and stat.S_ISDIR(st.st_mode)
             and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700,
             "private non-root LAB receiver required")
-    source, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins)
+    source, expected = base_identity(HERE.parents[2] / ".github/lab-pins/e17-named-ab91c2c9.json", v2_pins=v2_pins, qualified_gamma=qualified_gamma)
     signed, _, bom, _ = import_module("full-enterprise-cold-oci").admit(
         root, expected, source=source, named_e17=True)
     bundle = root / "receiver-inbox" / "bundle"
@@ -50,8 +50,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("receiver", type=Path)
     p.add_argument("--v2-pins", type=Path)
+    p.add_argument("--qualified-gamma", action="store_true")
     args = p.parse_args()
     try:
-        print(json.dumps(inspect(args.receiver.absolute(), v2_pins=args.v2_pins), sort_keys=True, indent=2))
+        print(json.dumps(inspect(args.receiver.absolute(), v2_pins=args.v2_pins, qualified_gamma=args.qualified_gamma), sort_keys=True, indent=2))
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise SystemExit("V3_OBSERVABILITY_PREFLIGHT_REJECTED: " + type(error).__name__) from None

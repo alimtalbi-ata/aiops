@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from full_enterprise_producer_pins import NAMES, read_json, require, verify
+from full_enterprise_producer_pins import NAMES, read_json, require, verify, verify_qualified_gamma_oci
 
 COMPONENT = re.compile(r"[A-Za-z0-9._-]{1,128}")
 META_LIMIT = 256 * 1024**2
@@ -66,13 +66,17 @@ def extract(source, dest, *, oci):
                     shutil.copyfileobj(inp, out, length=1024**2)
 
 
-def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False):
+def stage(pins, run, listing, zip_dir, root, *, named_e17=False, retained=False, qualified_gamma=False):
     root_stat = root.stat()
     require(root.resolve() == root and stat.S_ISDIR(root_stat.st_mode)
             and root_stat.st_uid == os.getuid() and stat.S_IMODE(root_stat.st_mode) == 0o700,
             "private absolute receiver root required")
-    result = verify(pins, run, listing, zip_dir=zip_dir, named_e17=named_e17,
-                    retained=retained)
+    require(not qualified_gamma or not (named_e17 or retained), "exclusive receiver profile")
+    if qualified_gamma:
+        result = verify_qualified_gamma_oci(pins, run, listing, zip_dir=zip_dir)
+    else:
+        result = verify(pins, run, listing, zip_dir=zip_dir, named_e17=named_e17,
+                        retained=retained)
     return _stage_verified(zip_dir, root, result)
 
 
@@ -91,17 +95,20 @@ def _stage_verified(zip_dir, root, result):
 
 def main():
     args=sys.argv[1:]
+    qualified_gamma = bool(args and args[-1] == "--qualified-gamma")
+    if qualified_gamma:
+        args = args[:-1]
     retained = bool(args and args[-1] == "--retained")
     if retained:
         args = args[:-1]
     named_e17=bool(args and args[-1]=="--named-e17")
     if named_e17: args=args[:-1]
     if len(args)!=5:
-        raise SystemExit("usage: full_enterprise_receiver_stage.py PINS RUN ARTIFACTS ZIP_DIR ROOT [--named-e17 [--retained]]")
+        raise SystemExit("usage: full_enterprise_receiver_stage.py PINS RUN ARTIFACTS ZIP_DIR ROOT [--qualified-gamma | --named-e17 [--retained]]")
     os.umask(0o077)
     try:
         values = [read_json(Path(path)) for path in args[:3]]
-        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained)
+        result = stage(*values,*(Path(path) for path in args[3:]),named_e17=named_e17, retained=retained, qualified_gamma=qualified_gamma)
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, NotImplementedError):
         raise SystemExit("FULL_ENTERPRISE_RECEIVER_STAGING_REJECTED") from None
     print(json.dumps(result, sort_keys=True))

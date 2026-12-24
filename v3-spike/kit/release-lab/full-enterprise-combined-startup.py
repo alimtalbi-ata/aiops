@@ -116,6 +116,26 @@ def main(args):
         info,=json.loads(docker("image","inspect",row["reference"]))
         require(info["Id"]==row["engine_image_id"] and row["reference"] in info["RepoDigests"],"local identity changed")
     actual=json.loads((bundle/"console-distribution-manifest.json").read_bytes())["files"]
+    # Admit the existing appliances without launching or rebuilding them.
+    from oci_transport import ENTERPRISE_CONSOLE_SERVICES, BUSINESS_SERVICES
+    appliances=ENTERPRISE_CONSOLE_SERVICES-SERVICES
+    require(appliances=={"e17-target","capacity-client","enterprise-owner","enterprise-browser"}
+            and set(images)==SERVICES|appliances|BUSINESS_SERVICES,"appliance closure")
+    recipes=("enterprise_oci_campaign.sh","compose.enterprise-proxy-lab.yml","compose.gamma-history-lab.yml")
+    for name in recipes:
+        require(name in actual and digest(bundle/name)[7:]==actual[name],"signed appliance recipe")
+    write(out/"appliance-admission.json",{
+        "classification":"FULL_ENTERPRISE_APPLIANCE_ADMISSION_ONLY",
+        "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+        "bom_sha256":args.bom_sha,"appliances":{k:images[k] for k in sorted(appliances)},
+        "recipes":{k:actual[k] for k in recipes},"result":"PASS",
+        "appliance_campaign_executed":False,"production_authorized":False})
+    from full_enterprise_campaign_inventory import campaign_inventory
+    inventory=campaign_inventory(bom,images,proof,json.loads((out/"appliance-admission.json").read_bytes()),
+                                 SOURCE,producer_run,cold,args.bom_sha)
+    write(out/"campaign-inventory.json",inventory)
+
+
     # Private ZIP extraction uses 0600. Only signed, read-only bind inputs
     # must be readable by the remapped non-root container users.
     bind_inputs=("sql/001_schema.sql","sql/004_operational_model.sql",
@@ -127,6 +147,33 @@ def main(args):
         p=bundle/n
         require(n in actual and digest(p)[7:]==actual[n],"signed bind input")
         p.chmod(0o644)
+    # The verified ZIP extractor creates directories mode 0700. Rootless
+    # PostgreSQL accesses its read-only SQL bind as a remapped non-root UID;
+    # readable files alone are insufficient without directory search bits.
+    # Open only the three signed bind-input subdirectories, not the receiver
+    # root, credential files, archives, or arbitrary bundle contents.
+    for subdir in ("sql", "multiconsole", "observability"):
+        d=bundle/subdir
+        require(d.is_dir() and not d.is_symlink() and d.parent==bundle,
+                "signed bind directory")
+        d.chmod(0o755)
+    # PostgreSQL entrypoint scans the whole mounted initdb directory, not
+    # just the four scripts consumed by the application. Verify each signed
+    # regular SQL file before making it readable to the remapped UID.
+    for p in (bundle/"sql").iterdir():
+        if p.is_file():
+            n=p.relative_to(bundle).as_posix()
+            require(not p.is_symlink() and n in actual and digest(p)[7:]==actual[n],
+                    "signed SQL initdb input")
+            p.chmod(0o644)
+    # Explicit alternate path: same admission, before any application startup.
+    if os.getenv("V3_FULL_CAMPAIGN_EXECUTE")=="1":
+        from full_enterprise_campaign_execute import execute
+        status=execute(ROOT,profile=os.environ["V3_ENTERPRISE_CAMPAIGN_PROFILE"],
+                       admission=json.loads((out/"appliance-admission.json").read_bytes()),
+                       inventory=inventory,receipt=proof)
+        write(out/"appliance-campaign-status.json",status)
+        return
     env={k:v for k,v in os.environ.items() if not k.startswith(("COMPOSE_","V3_"))}
     env.update(business_module.technical_credentials())
     for k in ("V3_DB_PASSWORD","V3_LAB_TOKEN","V3_GRAFANA_PASSWORD"): print("::add-mask::"+env[k],flush=True)
@@ -231,6 +278,27 @@ def main(args):
                         "production_authorized":False,"runtime_qualified":False})
                     raise
                 time.sleep(2)
+        # Read-only discovery from the actual signed GAMMA container, not source fixtures.
+        if SOURCE=="19b752ae6429ca9b847b78ce6b30865d3e87e235":
+            discovery=get(gamma,"/api/v1/enterprise-discovery")
+            items=discovery["items"]
+            links=discovery["scenario_links_by_campaign"]
+            require(discovery["schema"]=="enterprise-discovery/v1" and discovery["inventory_authority"] is False
+                    and len(items)==72 and len({r["incident_type"] for r in items})==72,"discovery inventory")
+            require(set(links)=={"ENTERPRISE_EXPANDED_V2","ENTERPRISE_DATACENTER_V3"}
+                    and len(links["ENTERPRISE_EXPANDED_V2"])==16 and len(links["ENTERPRISE_DATACENTER_V3"])==8,"campaign inventory")
+            scenarios=[r for rows in links.values() for r in rows]
+            require(len({r["scenario_id"] for r in scenarios})==24
+                    and all(r["incident_type"] in {i["incident_type"] for i in items}
+                            and r["classification"]=="MODEL_GENERATED" for r in scenarios),"scenario identity")
+            require(all(r["action_authorized"] is False and r["production_authorized"] is False
+                        and r["operational_decision"]=="DENY" for r in items+scenarios),"discovery authority")
+            require(discovery["coverage"]["runtime_qualification_attested"] is False,"discovery scope")
+            require(counts()==expected,"discovery changed Run counts")
+            write(out/"multidomain-discovery.json",{"classification":"SIGNED_GAMMA_DISCOVERY_READBACK_ONLY",
+                "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+                "reference_types":72,"modeled_scenarios":24,"campaigns":links,
+                "result":"PASS","production_authorized":False,"business_campaign_executed":False})
         require(counts()==expected,"SQL changed on consultation")
         write(out/"dashboard.json",{"classification":"SIGNED_DASHBOARD_QUERY_READBACK",
             "source_sha":SOURCE,"dashboard_sha256":digest(dashboard_path),
