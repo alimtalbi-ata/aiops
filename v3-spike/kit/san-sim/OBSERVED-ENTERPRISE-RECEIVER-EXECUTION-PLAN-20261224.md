@@ -34,3 +34,9 @@
 - Exact-head focused CI `3ff230565d9ed19e57a2a4432f24ae2dde7391b1` SUCCESS: https://github.com/alimtalbi-ata/aiops/actions/runs/51589113427. General quality and static workflows were still queued when this receipt was recorded. Later commits require their own exact-head validation.
 
 **Unqualified boundaries:** no concrete Enterprise authenticated adapter, server-side tenant ownership, durable source-byte persistence, authenticated server readback, GAMMA projection or signed OCI installation. Do not mark any of those qualified based on the injected in-memory adapter.
+
+## Optional Demo packaging integration
+
+The Demo LAB addon packaging workflow now copies `observed_receiver_preflight.py` and `observed_enterprise_exchange.py` into the optional signed addon source bundle, along with their two focused test modules, and runs both suites during package creation. This changes **only** `.github/workflows/v3-demo-lab-addon.yml`; the Enterprise OCI manifest and services remain untouched. This does **not** make an Enterprise receiver available: the client still requires an explicitly provided authenticated adapter and cannot publish without one.
+
+Packaging commit `d437923df9413e5ca7fd22e7a93269382822b17a` is not a signed package receipt; require a successful exact-head Demo addon build, signature verification, installation and the separate server/GAMMA evidence gates before claiming deployment qualification.
