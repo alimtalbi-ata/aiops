@@ -8,8 +8,8 @@ from full_enterprise_producer_pins import (
     read_json, require, verify_qualified_gamma_oci,
 )
 
-SOURCE = "e4e006cff5cd36828135a31c550b767aaad444d3"
-RUN = 50549280079
+SOURCE = "2c1eccced86a98290c2aeac2715367a85838b5ee"
+RUN = 50654416833
 RECEIVER = "lab/e17-current-pin-gate-20261220"
 
 
