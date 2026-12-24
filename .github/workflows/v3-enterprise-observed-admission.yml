@@ -5,6 +5,8 @@ on:
     paths:
       - app/evidence/observed_admission.py
       - app/evidence/test_observed_admission.py
+      - app/evidence/observed_scope.py
+      - app/evidence/test_observed_scope.py
       - .github/workflows/v3-enterprise-observed-admission.yml
   workflow_dispatch:
 permissions:
@@ -23,4 +25,4 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd app/evidence
-          python3 -m unittest -q test_observed_admission.py
+          python3 -m unittest -q test_observed_admission.py test_observed_scope.py
