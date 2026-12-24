@@ -97,3 +97,6 @@ For source 49959a303a98a49d4548afe5f00b0f8362f51998, contract run 51418517619 an
 
 ### Browser gate passed — 2026-12-24
 Run 51548675528 job 159315027039 succeeded for 8e97bb755f218236c166f110454147d3f534291e. Logs show 2 E17 + 15 Keep tests and 7 subsequent tests passed; both Chromium scripts completed. Artifact 17753065325 keep-gamma-hd, 321216 bytes, sha256:db9026fd80280489006cc2483cb050cbce7173e3c7c77c143fbf9b9d5e17e437. Screenshots not independently inspected. Synthetic identity and source LAB only; no OIDC, LIVE or expanded OCI runtime qualification. Browser gate is closed for this source revision.
+
+### Keep V2 signed candidate — 2026-12-24
+Producer 51549254883 succeeded at source a45b5020371fb61276495626f0a1140d11fe8e35. OCI artifact 17754221330 (3568025736 bytes), metadata 17754146615 (8932590 bytes). Independent metadata receiver 51571802069 job 159392053493 succeeded; logs show metadata.zip OK and derived pins, artifact 17762990082. Exact pins committed in .github/lab-pins/keep-a45b502.json at f842390d5c1d97e1628024837599118820e2070b. Cold receiver adaptation ed889607c72c888fdc96a17bf0541abb5f810316; runs 51572331465 (cold), 51572331468 (contract), 51572331475 (preflight) queued at review. Original artifacts expire 2027-01-07. Metadata signature is ephemeral LAB, not production trust. No cold restore or installed Keep runtime verdict yet.
