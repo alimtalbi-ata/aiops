@@ -11,6 +11,7 @@ on:
       - app/evidence/observed_readback.py
       - app/evidence/test_observed_postgres_integration.py
       - app/evidence/observed_http.py
+      - app/evidence/observed_db.py
       - app/evidence/test_observed_http_postgres_integration.py
       - .github/workflows/v3-enterprise-observed-postgres.yml
   workflow_dispatch:
@@ -63,7 +64,9 @@ jobs:
           create role observed_reader_probe LOGIN;
           create role observed_writer_probe LOGIN;
           create role observed_http_writer LOGIN PASSWORD 'ci_writer_only';
+          create role observed_http_reader LOGIN PASSWORD 'ci_reader_only';
           grant aiops_observed_writer to observed_http_writer;
+          grant aiops_observed_reader to observed_http_reader;
           grant aiops_observed_reader to observed_reader_probe;
           grant aiops_observed_writer to observed_writer_probe;
           do $check$
@@ -155,7 +158,8 @@ jobs:
       - name: Signed HTTP integration with restricted PostgreSQL writer
         shell: bash
         env:
-          DATABASE_URL: postgresql://observed_http_writer:ci_writer_only@localhost:5432/aiops_test
+          AIOPS_OBSERVED_WRITER_DATABASE_URL: postgresql://observed_http_writer:ci_writer_only@localhost:5432/aiops_test
+          AIOPS_OBSERVED_READER_DATABASE_URL: postgresql://observed_http_reader:ci_reader_only@localhost:5432/aiops_test
         run: |
           set -euo pipefail
           python3 -m pip install --user 'fastapi>=0.110,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1'
