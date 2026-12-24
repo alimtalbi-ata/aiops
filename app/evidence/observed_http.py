@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from shared.db import db
 from shared.ids import new
 from observed_scope import AdmissionDenied
+from observed_service_identity import verify_service_token
 from observed_write import ObservedWriteConflict
 from observed_transaction import commit_observed_once, read_observed_independently
 
@@ -35,13 +36,15 @@ def _credentials(authorization):
         raise HTTPException(503, "observed service identity not configured")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "service authorization required")
-    return authorization[7:], secret.encode()
+    token = authorization[7:]
+    verify_service_token(token=token, secret=secret.encode())
+    return token, secret.encode()
 
 
 @router.post("")
 def publish_observed(payload: ObservedInput, authorization: str | None = Header(default=None)):
-    token, secret = _credentials(authorization)
     try:
+        token, secret = _credentials(authorization)
         result = commit_observed_once(
             connection_factory=db, token=token, server_secret=secret,
             evidence_id=new("EVD"), **payload.model_dump())
