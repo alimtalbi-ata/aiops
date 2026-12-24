@@ -13,7 +13,7 @@ def fixture():
         rows.append({"phase": phase, "external_id": "RUN-1111111111111111:instance-lab:" + str(revision),
                      "revision": revision, "source": "aiops-storage-sim-lab/v1",
                      "provenance": {"synthetic": True, "scope": "LAB",
-                                    "source_contract": "aiops-storage-mock/v1",
+                                    "source_contract": "aiops-storage-mock/v1", "profile": "ontap",
                                     "input_sha256": hashlib.sha256(packet).hexdigest(),
                                     "revision": revision,
                                     "sim_run_id": "RUN-1111111111111111",
@@ -79,6 +79,7 @@ class PreflightTests(unittest.TestCase):
             lambda x: x["evidence_requests"][0]["provenance"].update(
                 input_sha256="0" * 64),
             lambda x: x["evidence_requests"][0]["payload"].update(profile="foreign"),
+            lambda x: x["evidence_requests"][0]["provenance"].update(profile="foreign"),
             lambda x: x["evidence_requests"][0]["provenance"].update(
                 simulator_instance="foreign-instance"),
             lambda x: x["evidence_requests"][0]["payload"].update(
