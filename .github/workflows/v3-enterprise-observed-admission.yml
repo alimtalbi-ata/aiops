@@ -1,0 +1,26 @@
+name: Enterprise observed Evidence admission (focused)
+on:
+  push:
+    branches: [feat/enterprise-observed-evidence-contract-20261224]
+    paths:
+      - app/evidence/observed_admission.py
+      - app/evidence/test_observed_admission.py
+      - .github/workflows/v3-enterprise-observed-admission.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observed-admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate exact-head Enterprise admission and negative cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd app/evidence
+          python3 -m unittest -q test_observed_admission.py
