@@ -12,6 +12,10 @@ on:
       - '.github/workflows/v3-full-enterprise-release.yml'
       - 'v3-spike/kit/release-lab/console-release-ci.sh'
       - 'v3-spike/kit/release-lab/full-enterprise-support.py'
+      - 'app/portal/keep_*.py'
+      - 'v3-spike/contracts/keep_*.py'
+      - 'v3-spike/vertical/operator.html'
+      - 'db/migrations/01[23]_keep_connector_lab*.sql'
 permissions:
   contents: read
 jobs:
