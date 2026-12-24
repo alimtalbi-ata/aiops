@@ -10,7 +10,8 @@ from storage_play_publication import (publish_bound_model, observed_evidence_man
                                       verify_observed_evidence_readback,
                                       check_legacy_evidence_transport_bounds,
                                       prepare_compact_observed_evidence,
-                                      verify_observed_readback_against_play)
+                                      verify_observed_readback_against_play,
+                                      submit_observed_evidence_once)
 
 
 class PublicationLinkTests(unittest.TestCase):
@@ -267,6 +268,232 @@ class PublicationLinkTests(unittest.TestCase):
                 publish_bound_model({}, "storage.block.ontap.path-loss",
                                     1, 18110, 18112, "x" * 40, publisher=None)
             send.assert_not_called()
+
+
+    def test_explicit_observed_handoff_reads_back_original_three_packets(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        sent = []
+        def submit(request):
+            sent.append(request)
+            return {"external_id": request["external_id"], "evidence_id": f"EVD-{len(sent):016X}"}
+        def readback(ids):
+            self.assertEqual(ids, tuple(f"EVD-{i:016X}" for i in range(1, 4)))
+            return [{**copy.deepcopy(draft), "evidence_id": eid}
+                    for draft, eid in zip(reversed(drafts), reversed(ids))]
+        result = submit_observed_evidence_once(receipt, scenario, submit=submit, readback=readback)
+        self.assertEqual(len(sent), 3)
+        self.assertEqual(result["content_check"]["matched_count"], 3)
+        self.assertFalse(result["authenticated_server_readback_qualified"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        self.assertFalse(result["gamma_readback_qualified"])
+
+    def test_explicit_handoff_rejects_foreign_ids_and_does_not_retry_timeout(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        counter = []
+        def submit(request):
+            counter.append(request)
+            if len(counter) == 2:
+                raise TimeoutError("ambiguous second write")
+            return {"external_id": request["external_id"], "evidence_id": "EVD-0000000000000001"}
+        reader = Mock()
+        with self.assertRaises(TimeoutError):
+            submit_observed_evidence_once(receipt, scenario, submit=submit, readback=reader)
+        self.assertEqual(len(counter), 2)
+        reader.assert_not_called()
+        def valid_submit(request):
+            return {"external_id": request["external_id"],
+                    "evidence_id": f"EVD-{int(request['payload']['revision']):016X}"}
+        def foreign_readback(ids):
+            return [{**copy.deepcopy(draft), "evidence_id": "EVD-FFFFFFFFFFFFFFFF"}
+                    for draft in drafts]
+        with self.assertRaisesRegex(ValueError, "readback IDs mismatch"):
+            submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
+                                          readback=foreign_readback)
+        def crosswired_readback(ids):
+            # Valid IDs and original content, but IDs assigned to wrong packets.
+            return [{**copy.deepcopy(draft), "evidence_id": ids[(i + 1) % 3]}
+                    for i, draft in enumerate(drafts)]
+        with self.assertRaisesRegex(ValueError, "readback identity mismatch"):
+            submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
+                                          readback=crosswired_readback)
+        for malformed in (None, [], {"unexpected": "object"}):
+            with self.subTest(malformed=malformed):
+                def malformed_readback(ids):
+                    return [{**copy.deepcopy(drafts[0]), "evidence_id": malformed},
+                            {**copy.deepcopy(drafts[1]), "evidence_id": ids[1]},
+                            {**copy.deepcopy(drafts[2]), "evidence_id": ids[2]}]
+                with self.assertRaisesRegex(ValueError, "readback IDs mismatch"):
+                    submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
+                                                  readback=malformed_readback)
+
+
+    def test_explicit_handoff_rejects_source_play_changed_during_callbacks(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        calls = []
+        def submit(request):
+            calls.append(request)
+            return {"external_id": request["external_id"],
+                    "evidence_id": f"EVD-{len(calls):016X}"}
+        def readback(ids):
+            return [{**copy.deepcopy(draft), "evidence_id": eid}
+                    for draft, eid in zip(drafts, ids)]
+        with patch("storage_play_publication.verify_observed_readback_against_play",
+                   return_value={"play_receipt_sha256": "0" * 64}) as verify:
+            with self.assertRaisesRegex(ValueError, "source play changed"):
+                submit_observed_evidence_once(receipt, scenario, submit=submit,
+                                              readback=readback)
+        self.assertEqual(len(calls), 3)
+        verify.assert_called_once()
+
+
+
+    def test_explicit_handoff_rejects_real_source_mutation_during_submit(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        sent = []
+        def submit(request):
+            sent.append(request)
+            if len(sent) == 3:
+                # The caller still owns this mutable object. The independently
+                # revalidated source must not silently change after preflight.
+                receipt["phases"][0]["draft"]["evidence_request"]["source"] = "foreign-source"
+            return {"external_id": request["external_id"],
+                    "evidence_id": f"EVD-{len(sent):016X}"}
+        def readback(ids):
+            return [{**copy.deepcopy(draft), "evidence_id": eid}
+                    for draft, eid in zip(drafts, ids)]
+        with self.assertRaises(ValueError):
+            submit_observed_evidence_once(receipt, scenario, submit=submit,
+                                          readback=readback)
+        self.assertEqual(len(sent), 3)
+
+
+
+    def test_legacy_bounds_use_actual_json_wire_encoding(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        handoff = prepare_observed_evidence_handoff(receipt, receipt["scenario_id"])
+        draft = handoff["evidence_requests"][0]
+        # The compact representation fits, while the actual legacy HTTP
+        # transport's default JSON separators exceed the 64 KiB cap.
+        key = "wire_size_regression_padding"
+        draft[key] = ""
+        compact = lambda: len(json.dumps(draft, allow_nan=False,
+                                          separators=(",", ":")).encode("utf-8"))
+        draft[key] = "x" * (65536 - compact())
+        self.assertEqual(compact(), 65536)
+        self.assertGreater(len(json.dumps(draft, allow_nan=False).encode("utf-8")), 65536)
+        with self.assertRaisesRegex(ValueError, "exceeds existing Evidence transport bounds"):
+            check_legacy_evidence_transport_bounds(handoff)
+
+
+
+    def test_oversized_legacy_wire_packet_prevents_all_submit_callbacks(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        draft = handoff["evidence_requests"][0]
+        draft["wire_size_regression_padding"] = "x" * 65536
+        submit = Mock(side_effect=AssertionError("must not submit"))
+        readback = Mock(side_effect=AssertionError("must not read back"))
+        with patch("storage_play_publication.prepare_observed_evidence_handoff",
+                   return_value=handoff):
+            with self.assertRaisesRegex(ValueError, "exceeds existing Evidence transport bounds"):
+                submit_observed_evidence_once(receipt, scenario,
+                                              submit=submit, readback=readback)
+        submit.assert_not_called()
+        readback.assert_not_called()
+
+
+
+    def test_duplicate_observed_external_id_preflight_performs_zero_writes(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        handoff["evidence_requests"][1]["external_id"] = (
+            handoff["evidence_requests"][0]["external_id"])
+        submit = Mock(side_effect=AssertionError("must not submit"))
+        readback = Mock(side_effect=AssertionError("must not read back"))
+        with patch("storage_play_publication.prepare_observed_evidence_handoff",
+                   return_value=handoff):
+            with self.assertRaisesRegex(ValueError, "duplicate or invalid observed Evidence"):
+                submit_observed_evidence_once(receipt, scenario,
+                                              submit=submit, readback=readback)
+        submit.assert_not_called()
+        readback.assert_not_called()
+
+
+
+    def test_readback_rejects_modified_claim_and_confidence(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        originals = handoff["evidence_requests"]
+        for field, value in (("claim", "forged diagnostic claim"),
+                             ("confidence", 0.123456)):
+            with self.subTest(field=field):
+                forged = copy.deepcopy(originals)
+                forged[0][field] = value
+                with self.assertRaisesRegex(ValueError, "content mismatch"):
+                    verify_observed_evidence_readback(handoff, forged)
+
+
+
+    def test_readback_rejects_boolean_confidence_for_numeric_one(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        handoff = prepare_observed_evidence_handoff(receipt, receipt["scenario_id"])
+        originals = handoff["evidence_requests"]
+        forged = copy.deepcopy(originals)
+        # Python considers True == 1 and False == 0. Evidence JSON types
+        # must not silently change even when their Python values compare equal.
+        forged[0]["confidence"] = True
+        originals[0]["confidence"] = 1
+        self.assertEqual(forged[0]["confidence"], originals[0]["confidence"])
+        with self.assertRaisesRegex(ValueError, "content mismatch"):
+            verify_observed_evidence_readback(handoff, forged)
+
+
+
+    def test_readback_rejects_nested_json_type_substitution(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        handoff = prepare_observed_evidence_handoff(receipt, receipt["scenario_id"])
+        for section in ("provenance", "payload"):
+            with self.subTest(section=section):
+                forged = copy.deepcopy(handoff["evidence_requests"])
+                # Equality of nested dicts otherwise treats 1 and True alike.
+                handoff["evidence_requests"][0][section]["type_probe"] = 1
+                forged[0][section]["type_probe"] = True
+                self.assertEqual(forged[0][section], handoff["evidence_requests"][0][section])
+                with self.assertRaisesRegex(ValueError, "content mismatch"):
+                    verify_observed_evidence_readback(handoff, forged)
+                del handoff["evidence_requests"][0][section]["type_probe"]
+
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 """Explicit bridge for observed Storage play and existing synthetic Core/Evidence publication.
 
-This does NOT publish the observed evidence drafts: the existing publisher only
-accepts a model-generated four-alert batch. Keep both proof classes separate.
+The model publisher accepts a four-alert synthetic batch; the separate explicit
+observed handoff uses caller-owned callbacks and is never implicitly invoked.
+Keep both proof classes separate.
 """
 
 import hashlib
@@ -165,8 +166,13 @@ def verify_observed_evidence_readback(handoff, items):
             raise ValueError("foreign or duplicate observed Evidence")
         original = expected[key]
         if (item.get("source") != original.get("source")
-                or item.get("provenance") != original.get("provenance")
-                or item.get("payload") != original.get("payload")):
+                or item.get("claim") != original.get("claim")
+                or type(item.get("confidence")) is not type(original.get("confidence"))
+                or item.get("confidence") != original.get("confidence")
+                or json.dumps(item.get("provenance"), sort_keys=True, allow_nan=False)
+                   != json.dumps(original.get("provenance"), sort_keys=True, allow_nan=False)
+                or json.dumps(item.get("payload"), sort_keys=True, allow_nan=False)
+                   != json.dumps(original.get("payload"), sort_keys=True, allow_nan=False)):
             raise ValueError("observed Evidence readback content mismatch")
         seen.add(key)
     if seen != set(expected):
@@ -187,7 +193,7 @@ def verify_observed_evidence_readback(handoff, items):
 def check_legacy_evidence_transport_bounds(handoff):
     """Fail closed before any write to the existing 64 KiB legacy Evidence API.
 
-    This is only a size preflight, not endpoint compatibility or authorization.
+    Match the existing legacy transport JSON encoding exactly (default separators).\n    This is only a size preflight, not endpoint compatibility or authorization.
     Do not silently drop source_packet_base64: it is needed for provenance.
     """
     if (not isinstance(handoff, dict)
@@ -204,7 +210,7 @@ def check_legacy_evidence_transport_bounds(handoff):
         if not isinstance(draft, dict):
             raise ValueError("invalid observed draft")
         try:
-            raw = json.dumps(draft, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            raw = json.dumps(draft, allow_nan=False).encode("utf-8")
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("invalid observed JSON") from exc
         sizes.append(len(raw))
@@ -284,6 +290,76 @@ def verify_observed_readback_against_play(receipt, scenario_id, items):
         "play_receipt_sha256": handoff["play_receipt_sha256"],
         "source_play_revalidated": True,
         "authenticated_server_readback_qualified": False,
+        "gamma_readback_qualified": False,
+        "production_authorized": False,
+    }
+
+
+def submit_observed_evidence_once(receipt, scenario_id, *, submit, readback):
+    """Explicit, non-retrying observed Evidence handoff through caller-owned transport.
+
+    The caller must independently authenticate/authorize its Enterprise session
+    and resolve uncertain partial writes. This helper cannot certify the server
+    identity, tenant ACL or GAMMA visibility. No default endpoint is provided.
+    """
+    if not callable(submit) or not callable(readback):
+        raise ValueError("explicit Evidence submit and readback required")
+    handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    # Reject duplicate or malformed external identities before any write.
+    identities = [draft.get("external_id") for draft in handoff["evidence_requests"]]
+    if (any(not isinstance(identity, str) or not identity for identity in identities)
+            or len(set(identities)) != len(identities)):
+        raise ValueError("duplicate or invalid observed Evidence external identity")
+    # Reject incompatible legacy requests before the first irreversible write.
+    check_legacy_evidence_transport_bounds(handoff)
+    submitted = []
+    for request in handoff["evidence_requests"]:
+        # Exactly one call per phase; an exception terminates without retry.
+        result = submit(json.loads(json.dumps(request, allow_nan=False)))
+        if (type(result) is not dict
+                or result.get("external_id") != request["external_id"]
+                or not isinstance(result.get("evidence_id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", result["evidence_id"])
+                or any(result["evidence_id"] == row["evidence_id"] for row in submitted)):
+            raise ValueError("unverified observed Evidence submission receipt")
+        submitted.append({"external_id": request["external_id"],
+                          "evidence_id": result["evidence_id"]})
+    # Readback is independent of the submit response and must carry the
+    # original full source packet, not just its hash or compact reference.
+    items = readback(tuple(row["evidence_id"] for row in submitted))
+    if type(items) is not list or len(items) != len(submitted):
+        raise ValueError("observed Evidence readback IDs mismatch")
+    expected_ids = {row["evidence_id"] for row in submitted}
+    actual_ids = set()
+    for row in items:
+        if (type(row) is not dict or type(row.get("evidence_id")) is not str
+                or row["evidence_id"] not in expected_ids
+                or row["evidence_id"] in actual_ids):
+            raise ValueError("observed Evidence readback IDs mismatch")
+        actual_ids.add(row["evidence_id"])
+    if actual_ids != expected_ids:
+        raise ValueError("observed Evidence readback IDs mismatch")
+    # Bind each persisted ID to the same external identity as its submission.
+    # A set-only check permits cross-wired IDs while content still matches.
+    expected_by_id = {row["evidence_id"]: row["external_id"] for row in submitted}
+    if any(row.get("external_id") != expected_by_id[row["evidence_id"]]
+           for row in items):
+        raise ValueError("observed Evidence readback identity mismatch")
+    # A caller callback can mutate the shared receipt object between submission
+    # and verification. Never accept a newly substituted play as the authority.
+    check = verify_observed_readback_against_play(receipt, scenario_id, items)
+    if check["play_receipt_sha256"] != handoff["play_receipt_sha256"]:
+        raise ValueError("observed source play changed during Evidence handoff")
+    return {
+        "schema": "aiops.demo.storage-observed-explicit-handoff-result.v1",
+        "classification": "CALLER_TRANSPORT_CONTENT_CHECK_ONLY",
+        "scenario_id": scenario_id,
+        "sim_run_id": handoff["sim_run_id"],
+        "play_receipt_sha256": handoff["play_receipt_sha256"],
+        "submission_receipts": submitted,
+        "content_check": check,
+        "authenticated_server_readback_qualified": False,
+        "tenant_acl_qualified": False,
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
