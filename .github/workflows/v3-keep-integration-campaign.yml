@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      REVIEWED_SOURCE: ${{ github.event_name == 'push' && '854c73c3ea0b094e17d1474bec1c1c758ac1bc8c' || inputs.source }}
-      REVIEWED_RUN: ${{ github.event_name == 'push' && '51574858679' || inputs.run }}
+      REVIEWED_SOURCE: ${{ github.event_name == 'push' && 'c7ab1c17b8890a12c81d57086a42daceb15dabb2' || inputs.source }}
+      REVIEWED_RUN: ${{ github.event_name == 'push' && '51584418251' || inputs.run }}
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
