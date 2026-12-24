@@ -43,6 +43,13 @@ class HttpPostgresIntegration(unittest.TestCase):
             self.assertEqual(unauthorized.status_code, 401)
             foreign = client.post(url, json=body, headers={"Authorization": bearer("foreign")})
             self.assertEqual(foreign.status_code, 403)
+            foreign_read = client.get(
+                f"{url}/{TENANT}/{RUN}/http-degraded",
+                headers={"Authorization": bearer("foreign")})
+            self.assertEqual(foreign_read.status_code, 403)
+            malformed = client.post(
+                url, json=body, headers={"Authorization": bearer() + " extra"})
+            self.assertEqual(malformed.status_code, 401)
             created = client.post(url, json=body, headers={"Authorization": bearer()})
             self.assertEqual(created.status_code, 200, created.text)
             self.assertTrue(created.json()["inserted"])
