@@ -79,5 +79,12 @@ jobs:
               assert "raw_prompt" not in result
               if accepted: assert result["invocation_statuses"]==statuses
           print("PASS bounded invocation status export")
+          for expected,accepted in (("RECOVERED",True),("NOT_RECOVERED",True),("secret",False),(True,False),(None,False)):
+              summary={"cases":[{}]}
+              doc={"cases":[{"expected":expected}]}
+              exec(code,{"summary":summary,"doc":doc})
+              assert ("expected" in summary["cases"][0])==accepted
+              if accepted: assert summary["cases"][0]["expected"]==expected
+          print("PASS bounded expected episode verdict export")
           print("PASS fail-closed receiver preflight and ZIP boundary")
           PY
