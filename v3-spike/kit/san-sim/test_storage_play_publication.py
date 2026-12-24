@@ -384,5 +384,25 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_legacy_bounds_use_actual_json_wire_encoding(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        handoff = prepare_observed_evidence_handoff(receipt, receipt["scenario_id"])
+        draft = handoff["evidence_requests"][0]
+        # The compact representation fits, while the actual legacy HTTP
+        # transport's default JSON separators exceed the 64 KiB cap.
+        key = "wire_size_regression_padding"
+        draft[key] = ""
+        compact = lambda: len(json.dumps(draft, allow_nan=False,
+                                          separators=(",", ":")).encode("utf-8"))
+        draft[key] = "x" * (65536 - compact())
+        self.assertEqual(compact(), 65536)
+        self.assertGreater(len(json.dumps(draft, allow_nan=False).encode("utf-8")), 65536)
+        with self.assertRaisesRegex(ValueError, "exceeds existing Evidence transport bounds"):
+            check_legacy_evidence_transport_bounds(handoff)
+
+
+
 if __name__ == "__main__":
     unittest.main()
