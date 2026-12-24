@@ -1,0 +1,70 @@
+import base64
+import copy
+import hashlib
+import unittest
+
+from observed_receiver_preflight import prepare_receiver_batch
+
+
+def fixture():
+    rows = []
+    for phase in ("BASELINE", "DEGRADED", "RESTORED"):
+        packet = ("observed-" + phase).encode()
+        rows.append({"phase": phase, "external_id": "obs-" + phase,
+                     "revision": 1, "source": "aiops-storage-sim-lab/v1",
+                     "provenance": {"synthetic": True, "scope": "LAB",
+                                    "source_contract": "aiops-storage-mock/v1"},
+                     "payload": {"source_packet_base64": base64.b64encode(packet).decode(),
+                                 "input_sha256": hashlib.sha256(packet).hexdigest()}})
+    return {"schema": "aiops.demo.storage-observed-evidence-handoff.v1",
+            "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
+            "sim_run_id": "RUN-1111111111111111",
+            "enterprise_publication_performed": False,
+            "production_authorized": False, "evidence_requests": rows}
+
+
+class PreflightTests(unittest.TestCase):
+    def run_preflight(self, value):
+        return prepare_receiver_batch(value, "tenant-lab", "RUN-2222222222222222")
+
+    def test_valid_packet_preflight_is_not_publication(self):
+        result = self.run_preflight(fixture())
+        self.assertEqual(result["packet_count"], 3)
+        self.assertEqual(len({x["idempotency_key"] for x in result["observations"]}), 3)
+        self.assertFalse(result["publication_performed"])
+        self.assertFalse(result["authenticated_readback_qualified"])
+        self.assertFalse(result["gamma_readback_qualified"])
+
+    def test_rejects_tamper_missing_scope_and_wrong_identity(self):
+        original = fixture()
+        for change in (
+            lambda x: x["evidence_requests"][0]["payload"].update(
+                source_packet_base64=base64.b64encode(b"tampered").decode()),
+            lambda x: x["evidence_requests"][1]["provenance"].update(scope="PROD"),
+            lambda x: x["evidence_requests"][2].update(phase="BASELINE"),
+            lambda x: x["evidence_requests"][2].update(external_id="obs-BASELINE"),
+            lambda x: x["evidence_requests"][0]["payload"].update(
+                source_packet_base64="!" * 12),
+            lambda x: x["evidence_requests"][0]["payload"].update(
+                source_packet_base64="A" * 90000),
+        ):
+            value = copy.deepcopy(original)
+            change(value)
+            with self.assertRaises(ValueError):
+                self.run_preflight(value)
+        with self.assertRaises(ValueError):
+            prepare_receiver_batch(original, "tenant-lab", original["sim_run_id"])
+        with self.assertRaises(ValueError):
+            prepare_receiver_batch(original, "../tenant", "RUN-2222222222222222")
+
+    def test_idempotency_is_scoped_to_tenant_and_core_run(self):
+        value = fixture()
+        first = self.run_preflight(value)["observations"][0]["idempotency_key"]
+        self.assertNotEqual(first, prepare_receiver_batch(
+            value, "other-tenant", "RUN-2222222222222222")["observations"][0]["idempotency_key"])
+        self.assertNotEqual(first, prepare_receiver_batch(
+            value, "tenant-lab", "RUN-3333333333333333")["observations"][0]["idempotency_key"])
+
+
+if __name__ == "__main__":
+    unittest.main()
