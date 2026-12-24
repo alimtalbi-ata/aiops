@@ -40,3 +40,10 @@
 The Demo LAB addon packaging workflow now copies `observed_receiver_preflight.py` and `observed_enterprise_exchange.py` into the optional signed addon source bundle, along with their two focused test modules, and runs both suites during package creation. This changes **only** `.github/workflows/v3-demo-lab-addon.yml`; the Enterprise OCI manifest and services remain untouched. This does **not** make an Enterprise receiver available: the client still requires an explicitly provided authenticated adapter and cannot publish without one.
 
 Packaging commit `d437923df9413e5ca7fd22e7a93269382822b17a` is not a signed package receipt; require a successful exact-head Demo addon build, signature verification, installation and the separate server/GAMMA evidence gates before claiming deployment qualification.
+
+## Exact-head Demo addon build receipt — 24 December 2026
+
+- Source HEAD `e2228ecad19dab79fdf30961e99baa6bff6308a3`.
+- Demo addon run https://github.com/alimtalbi-ata/aiops/actions/runs/51594433494 **SUCCESS**, five jobs: `package`, `receiver`, `storage-enterprise-core-evidence`, `storage-gamma-contract`, `novashop-isolated` all SUCCESS.
+- Quality gates https://github.com/alimtalbi-ata/aiops/actions/runs/51594440932 **SUCCESS** and source kit static https://github.com/alimtalbi-ata/aiops/actions/runs/51594440925 **SUCCESS**, same HEAD.
+- This qualifies the optional Demo addon workflow's tested packaging scope, **not** authenticated observed Storage packet persistence into a deployed Enterprise receiver, independent Enterprise server readback, or installed GAMMA projection. Do not equate the job name `storage-enterprise-core-evidence` with these unimplemented gates.
