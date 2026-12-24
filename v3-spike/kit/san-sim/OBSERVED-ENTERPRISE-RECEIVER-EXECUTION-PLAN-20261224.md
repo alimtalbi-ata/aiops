@@ -25,3 +25,12 @@
 ## Current qualification
 
 **NOT IMPLEMENTED / NOT QUALIFIED:** observed packet authenticated Enterprise persistence and GAMMA readback. This plan introduces no runtime feature and does not authorize production action. No existing CI is to be rerun solely for this documentation change.
+
+## Implemented optional Demo client (24 December 2026)
+
+- `observed_receiver_preflight.py`: fail-closed source packet SHA-256, bounds, synthetic ONTAP provenance, phase/revision, canonical Core Run and tenant preflight. The source-play entry point revalidates the original three-phase ONTAP receipt.
+- `observed_enterprise_exchange.py`: explicit injected adapter with `authorize`, `submit` and `read` methods. No assumed URL, token, Enterprise receiver implementation or credential bypass. One submission attempt per phase; ambiguous acknowledgement, timeout or post-write readback mismatch becomes `UnknownPublicationOutcome` and must be reconciled, never automatically retried.
+- `test_observed_enterprise_exchange.py`: in-memory adapter fixture exercises three submissions, authorization refusal, source mutation, timeout, invalid acknowledgement and readback tampering. It is **not** a server-side authentication or durability test.
+- Exact-head focused CI `3ff230565d9ed19e57a2a4432f24ae2dde7391b1` SUCCESS: https://github.com/alimtalbi-ata/aiops/actions/runs/51589113427. General quality and static workflows were still queued when this receipt was recorded. Later commits require their own exact-head validation.
+
+**Unqualified boundaries:** no concrete Enterprise authenticated adapter, server-side tenant ownership, durable source-byte persistence, authenticated server readback, GAMMA projection or signed OCI installation. Do not mark any of those qualified based on the injected in-memory adapter.
