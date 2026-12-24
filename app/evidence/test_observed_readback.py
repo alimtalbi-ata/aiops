@@ -66,6 +66,41 @@ class ReadbackTests(unittest.TestCase):
                 tenant_id="tenant-a", run_id=RUN, external_id="phase-baseline")
         self.assertEqual(len(db.queries), 0)
 
+    def test_missing_evidence_returns_none(self):
+        class MissingEvidenceDB(DB):
+            def cursor(self):
+                cursor = Cursor(self)
+                original = cursor.execute
+                def execute(query, params):
+                    original(query, params)
+                    if "from aiops.observed_evidence" in query:
+                        cursor.result = None
+                cursor.execute = execute
+                return cursor
+        db = MissingEvidenceDB()
+        self.assertIsNone(read_observed_for_principal(
+            conn=db, principal=PRINCIPAL, tenant_id="tenant-a",
+            run_id=RUN, external_id="absent"))
+        self.assertEqual(len(db.queries), 2)
+
+    def test_missing_owner_never_queries_evidence(self):
+        class MissingOwnerDB(DB):
+            def cursor(self):
+                cursor = Cursor(self)
+                original = cursor.execute
+                def execute(query, params):
+                    original(query, params)
+                    if "observed_run_owners" in query:
+                        cursor.result = None
+                cursor.execute = execute
+                return cursor
+        db = MissingOwnerDB()
+        with self.assertRaises(AdmissionDenied):
+            read_observed_for_principal(
+                conn=db, principal=PRINCIPAL, tenant_id="tenant-a",
+                run_id=RUN, external_id="baseline")
+        self.assertEqual(len(db.queries), 1)
+
     def test_non_string_external_id_never_queries(self):
         for external_id in (None, 42, [], {}):
             db = DB()
