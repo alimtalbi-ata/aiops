@@ -1,5 +1,5 @@
 import unittest
-from enterprise_proxy_campaign_diagnostics import failure_details
+from enterprise_proxy_campaign_diagnostics import failure_details, invocation_statuses
 
 
 class HTTPRejection(ValueError):
@@ -26,6 +26,22 @@ class DiagnosticsTests(unittest.TestCase):
         exc.status = 403
         self.assertEqual(failure_details(exc, HTTPRejection),
                          {"result": "REFUSED_OR_FAILED", "error_type": "ValueError"})
+
+
+class InvocationDiagnosticsTests(unittest.TestCase):
+    def test_invocation_statuses_preserve_order(self):
+        statuses = ["VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT"]
+        self.assertEqual(invocation_statuses([{"status": s} for s in statuses]), statuses)
+
+    def test_invocation_statuses_redact_unknown_and_payload(self):
+        self.assertEqual(invocation_statuses([
+            {"status": "private token", "response": "secret"},
+            {"status": "VALIDATED", "response": "secret"},
+            {"status": None},
+        ]), ["OTHER", "VALIDATED", "OTHER"])
+
+    def test_invocation_statuses_empty(self):
+        self.assertEqual(invocation_statuses([]), [])
 
 
 if __name__ == "__main__":
