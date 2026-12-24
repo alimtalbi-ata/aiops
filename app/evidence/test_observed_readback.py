@@ -1,4 +1,5 @@
 import unittest
+import hashlib
 from observed_readback import read_observed_for_principal
 from observed_scope import AdmissionDenied
 
@@ -19,7 +20,7 @@ class Cursor:
         if "observed_run_owners" in query:
             self.result = ("tenant-a",)
         else:
-            self.result = (b"original-source", "abc", "EVD-1")
+            self.result = (b"original-source", hashlib.sha256(b"original-source").hexdigest(), "EVD-1")
     def fetchone(self):
         return self.result
 
@@ -40,6 +41,22 @@ class ReadbackTests(unittest.TestCase):
         self.assertEqual(result["source_bytes"], b"original-source")
         self.assertEqual(len(db.queries), 2)
         self.assertEqual(db.queries[1][1], ("tenant-a", RUN, "phase-baseline"))
+
+    def test_stored_digest_mismatch_fails_closed(self):
+        class TamperedDB(DB):
+            def cursor(self):
+                cursor = Cursor(self)
+                original = cursor.execute
+                def execute(query, params):
+                    original(query, params)
+                    if "from aiops.observed_evidence" in query:
+                        cursor.result = (b"tampered", "0"*64, "EVD-1")
+                cursor.execute = execute
+                return cursor
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            read_observed_for_principal(
+                conn=TamperedDB(), principal=PRINCIPAL, tenant_id="tenant-a",
+                run_id=RUN, external_id="phase-baseline")
 
     def test_foreign_principal_never_queries_evidence(self):
         db = DB()
