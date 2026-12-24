@@ -68,7 +68,11 @@ def publish_observed_once(receipt, scenario_id, tenant_id, core_run_id, *, adapt
             "Enterprise readback mismatch after write; reconcile, do not retry") from exc
     # The caller-owned play may be mutable while external callbacks execute.
     # Never report a successful readback for a different source snapshot.
-    final_handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    try:
+        final_handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise UnknownPublicationOutcome(
+            "observed source invalidated during Enterprise publication; reconcile, do not retry") from exc
     if (final_handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
             or final_handoff["observations_sha256"] != plan["observations_sha256"]):
         raise UnknownPublicationOutcome(
