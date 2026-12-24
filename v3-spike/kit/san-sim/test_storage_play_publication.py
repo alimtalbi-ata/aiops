@@ -317,6 +317,15 @@ class PublicationLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "readback IDs mismatch"):
             submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
                                           readback=foreign_readback)
+        for malformed in (None, [], {"unexpected": "object"}):
+            with self.subTest(malformed=malformed):
+                def malformed_readback(ids):
+                    return [{**copy.deepcopy(drafts[0]), "evidence_id": malformed},
+                            {**copy.deepcopy(drafts[1]), "evidence_id": ids[1]},
+                            {**copy.deepcopy(drafts[2]), "evidence_id": ids[2]}]
+                with self.assertRaisesRegex(ValueError, "readback IDs mismatch"):
+                    submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
+                                                  readback=malformed_readback)
 
 
 if __name__ == "__main__":
