@@ -140,7 +140,7 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
     if domain=="ENTERPRISE_PROXY_PREACTION_V1":
         system=("Review only measured availability of a disposable local UDP echo, HTTP management or share-read proxy. "
                 "These are synthetic LAB observations, not vendor equipment, root cause or permission to act. "
-                "Inspect successful_probes and probes_per_phase: five baseline successes, zero incident successes and zero fresh successes is a compatible failure pattern. "
+                "Inspect successful_probes and probes_per_phase: five baseline successes, zero incident successes and zero fresh successes is a compatible failure pattern. Zero is a valid measured count, not missing data. Examples independent of this case, ordered baseline/incident/fresh with five probes per phase: 5/0/0 compatible; 5/5/5 contradictory; 5/0/5 contradictory. Missing or uncertain measurements require abstention. Judge local proxy availability only, not the vendor incident label. "
                 "The evidence_ids are three local observation aliases, not persisted Evidence. "
                 "Return exactly candidate_id, evidence_ids, verdict. Copy all three aliases once, or ABSTAIN with null candidate and empty evidence_ids. "
                 +("Select a compatible pattern with SELECT_CANDIDATE, otherwise ABSTAIN. " if role=="ANALYST" else
