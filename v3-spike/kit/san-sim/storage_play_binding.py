@@ -100,7 +100,13 @@ def bind_play_receipt(receipt, scenario_id):
             packet = json.loads(raw, object_pairs_hook=_unique_pairs,
                                 parse_float=_finite_float, parse_constant=lambda value: (_ for _ in ()).throw(
                                     ValueError("nonfinite source packet JSON")))
-        except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
+        except ValueError as exc:
+            if str(exc) in ('duplicate source packet JSON key',
+                            'nonfinite source packet JSON number',
+                            'nonfinite source packet JSON'):
+                raise
+            raise ValueError('invalid source packet') from None
+        except (binascii.Error, UnicodeDecodeError, TypeError):
             raise ValueError('invalid source packet') from None
         if not isinstance(packet, dict) or not 0 < len(raw) <= 65536:
             raise ValueError('invalid source packet')
