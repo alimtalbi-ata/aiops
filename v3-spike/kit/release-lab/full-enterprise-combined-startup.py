@@ -90,7 +90,7 @@ def dashboard_contract(doc):
     return result
 
 
-def main(args):
+def main(args, *, demo_lab_callback=None):
     os.umask(0o077)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==cold_module.BRANCH and os.getuid()!=0
@@ -223,13 +223,21 @@ def main(args):
             require(n in ("temporal-ui","prometheus","grafana","alertmanager") or health=="healthy","base health")
             ids[n]={"container_id":row["Id"],"image_id":row["Image"],"health":health}
         write(out/"containers.json",ids)
+        def endpoint(n,p):
+            addr=run("port",n,str(p)).decode().strip()
+            require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
+            return "http://"+addr
         retained=os.getenv("V3_FULL_RETAINED_DOSSIER","0")
         require(retained in ("0","1"),"explicit retained diagnosis mode")
         if retained=="1":
             require(SOURCE=="b812ad4b412b55571aadc262c4fdd3e6d490e252"
                     and os.getenv("V3_FULL_INSTALLED_N8N_INTAKE")=="1"
                     and os.getenv("V3_FULL_INSTALLED_GLPI_TICKET")=="1","exact retained candidate")
-        seeds=("poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql") if retained=="1" else ("poc-seed.sql",)
+        # Extra topology is exclusive to the explicitly scoped historical Demo receiver.
+        if demo_lab_callback is not None:
+            from demo_native_evidence import scope as require_demo_scope
+            require_demo_scope(endpoint("gamma",18080),SOURCE,producer_run)
+        seeds=("poc-seed.sql","poc-seed-expanded.sql","poc-seed-datacenter.sql") if retained=="1" or demo_lab_callback is not None else ("poc-seed.sql",)
         for name in seeds:
             p=bundle/"sql"/name
             require(digest(p)[7:]==actual["sql/"+name],"signed seed identity")
@@ -238,10 +246,6 @@ def main(args):
             return json.loads(run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",query))
         def counts():
             return sql("select json_build_object('aiops_runs_total',count(*),'aiops_runs_running',count(*) filter(where status='RUNNING'),'aiops_runs_blocked',count(*) filter(where status='BLOCKED'),'aiops_runs_resolved',count(*) filter(where status='RESOLVED')) from aiops.runs")
-        def endpoint(n,p):
-            addr=run("port",n,str(p)).decode().strip()
-            require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
-            return "http://"+addr
         expected=counts()
         dashboard_path=bundle/"observability/grafana-dashboard.json"
         expected_dashboard=dashboard_contract(json.loads(dashboard_path.read_text()))
@@ -379,6 +383,47 @@ def main(args):
                 "technical_services":len(ids),"business_services":len(result),"containers":len(ids)+len(result),
                 "mattermost_callback":"NOT_STARTED_UNBOUND","n8n_intake_executed":intake_mode=="1","business_campaign_executed":False,"retained_dossier_readback":retained=="1",
                 "runtime_qualified":False,"cold_install_qualified":False,"production_authorized":False})
+            if demo_lab_callback is not None:
+                require(os.environ.get("GITHUB_ACTIONS") == "true"
+                        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                        and os.environ.get("GITHUB_REF_NAME") == "feat/v3-demo-lab-oci-addon-20261220",
+                        "Demo callback restricted to dedicated hosted LAB")
+                from demo_native_evidence import publish_campaign, readback_campaign
+                demo_evidence = publish_campaign(gamma, SOURCE, producer_run)
+                discovery_before = get(gamma, "/api/v1/enterprise-discovery")
+                counts_before = counts()
+                def evidence_snapshot():
+                    # Bounded deterministic readback; never export payloads.
+                    return sql("select json_build_object('count',count(*),'sample',"
+                               "(select coalesce(json_agg(row_hash order by row_hash),'[]'::json) "
+                               "from (select md5(to_jsonb(e)::text) as row_hash "
+                               "from aiops.evidence e order by md5(to_jsonb(e)::text) limit 128) s)) "
+                               "from aiops.evidence")
+                evidence_before = evidence_snapshot()
+                demo_lab_callback()
+                readback_campaign(gamma, SOURCE, producer_run, demo_evidence)
+                require(evidence_snapshot() == evidence_before,
+                        "Existing Evidence inventory or sampled rows changed during Demo lifecycle")
+                require(bool(get(gamma, "/", parse=False)), "GAMMA unavailable after Demo removal")
+                require(get(gamma, "/api/v1/enterprise-discovery") == discovery_before,
+                        "GAMMA discovery changed after Demo removal")
+                require(counts() == counts_before, "Enterprise inventory changed during resource-only Demo lifecycle")
+                write(out/"demo-native-evidence-continuity.json", {
+                    "classification":"LAB_MODELED_NATIVE_EVIDENCE_CONTINUITY",
+                    "result":"PASS", "source_sha":SOURCE, "producer_run":producer_run,
+                    "receiver_sha":os.environ["GITHUB_SHA"], "receiver_daemon":cold,
+                    "campaign":"ENTERPRISE_DATACENTER_V3", "scenarios":demo_evidence,
+                    "distinct_runs":8, "distinct_incidents":8, "distinct_evidence":32,
+                    "physical_recovery_qualified":False, "production_authorized":False})
+                write(out/"demo-enterprise-continuity.json", {
+                    "classification":"LAB_ENTERPRISE_DISCOVERY_AND_INVENTORY_CONTINUITY_ONLY",
+                    "result":"PASS", "source_sha":SOURCE, "producer_run":producer_run,
+                    "receiver_daemon":cold, "gamma_http_readback":True,
+                    "discovery_unchanged":True, "inventory_unchanged":True,
+                    "existing_evidence_count":evidence_before["count"],
+                    "existing_evidence_sample_rows":len(evidence_before["sample"]),
+                    "existing_evidence_sample_unchanged":True,
+                    "evidence_payload_persistence_qualified":False, "production_authorized":False})
             if os.environ.get("GITHUB_REF_NAME") in ("qa/v3-central-e4e006c-845-20261220", "qa/v3-d-e4e006c-845-restart-20261220", "qa/v3-d-e4e006c-845-pg-restore-20261220"):
                 require(intake_mode == retained == "0", "separate incident required")
                 from installed_latency_845 import exercise

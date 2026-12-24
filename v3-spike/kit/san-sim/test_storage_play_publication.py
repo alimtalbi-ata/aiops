@@ -1,0 +1,273 @@
+import copy
+import hashlib
+import json
+import unittest
+from unittest.mock import patch, Mock
+
+import test_storage_play_binding as binding_fixtures
+from storage_play_publication import (publish_bound_model, observed_evidence_manifest,
+                                      prepare_observed_evidence_handoff,
+                                      verify_observed_evidence_readback,
+                                      check_legacy_evidence_transport_bounds,
+                                      prepare_compact_observed_evidence,
+                                      verify_observed_readback_against_play)
+
+
+class PublicationLinkTests(unittest.TestCase):
+    def test_readback_must_match_revalidated_original_play_not_forged_handoff(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        expected = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        verified = verify_observed_readback_against_play(receipt, scenario, copy.deepcopy(expected))
+        self.assertTrue(verified["source_play_revalidated"])
+        self.assertFalse(verified["authenticated_server_readback_qualified"])
+        forged = copy.deepcopy(expected)
+        forged[1]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaisesRegex(ValueError, "content mismatch"):
+            verify_observed_readback_against_play(receipt, scenario, forged)
+        modified_source = copy.deepcopy(receipt)
+        modified_source["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaises(ValueError):
+            verify_observed_readback_against_play(modified_source, scenario, expected)
+
+    def test_real_ontap_receipt_integrates_binding_manifest_handoff_and_readback(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        manifest = observed_evidence_manifest(receipt, scenario)
+        self.assertEqual(handoff["observations_sha256"], manifest["observations_sha256"])
+        self.assertEqual(handoff["play_receipt_sha256"], manifest["play_receipt_sha256"])
+        self.assertEqual(len(handoff["evidence_requests"]), 3)
+        check_legacy_evidence_transport_bounds(handoff)
+        result = verify_observed_evidence_readback(
+            handoff, list(reversed(copy.deepcopy(handoff["evidence_requests"]))))
+        self.assertEqual(result["matched_count"], 3)
+        compact = prepare_compact_observed_evidence(receipt, scenario)
+        self.assertEqual(compact["observations_sha256"], manifest["observations_sha256"])
+        self.assertFalse(compact["enterprise_publication_performed"])
+        forged = copy.deepcopy(receipt)
+        forged["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaises(ValueError):
+            prepare_observed_evidence_handoff(forged, scenario)
+        with self.assertRaises(ValueError):
+            prepare_compact_observed_evidence(forged, scenario)
+
+    def test_compact_preview_keeps_source_packet_only_in_original_handoff(self):
+        requests = [{"source": "aiops-storage-sim-lab/v1",
+                     "external_id": f"obs-{i}",
+                     "provenance": {"synthetic": True, "scope": "LAB"},
+                     "payload": {"source_packet_base64": "QUJD",
+                                 "input_sha256": str(i) * 64}}
+                    for i in (1, 2, 3)]
+        receipt = {"phases": [{"draft": {"evidence_request": req}}
+                              for req in requests]}
+        manifest = {"sim_run_id": "RUN-1234567890ABCDEF",
+                    "play_receipt_sha256": "a" * 64,
+                    "observations_sha256": "b" * 64,
+                    "observations": [
+                        {"external_id": req["external_id"], "source": req["source"],
+                         "input_sha256": req["payload"]["input_sha256"]}
+                        for req in requests]}
+        with patch("storage_play_publication.observed_evidence_manifest",
+                   return_value=manifest):
+            preview = prepare_compact_observed_evidence(receipt,
+                                                        "storage.block.ontap.path-loss")
+        self.assertEqual(len(preview["records"]), 3)
+        self.assertNotIn("source_packet_base64", preview["records"][0]["payload"])
+        self.assertEqual(preview["records"][0]["source_packet_reference"]["input_sha256"], "1" * 64)
+        self.assertFalse(preview["source_packet_transport_qualified"])
+        self.assertFalse(preview["enterprise_publication_performed"])
+        self.assertEqual(requests[0]["payload"]["source_packet_base64"], "QUJD")
+
+    def test_legacy_evidence_size_gate_never_truncates_source_packet(self):
+        requests = [{"external_id": f"obs-{i}", "payload": {
+            "source_packet_base64": "A" * 87384}} for i in range(3)]
+        handoff = {
+            "schema": "aiops.demo.storage-observed-evidence-handoff.v1",
+            "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
+            "enterprise_publication_performed": False,
+            "production_authorized": False,
+            "evidence_requests": requests,
+        }
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            check_legacy_evidence_transport_bounds(handoff)
+        self.assertEqual(len(requests[0]["payload"]["source_packet_base64"]), 87384)
+        small = {**handoff, "evidence_requests": [
+            {"external_id": f"obs-{i}", "payload": {
+                "source_packet_base64": "QUJD"}} for i in range(3)]}
+        result = check_legacy_evidence_transport_bounds(small)
+        self.assertTrue(result["size_preflight_passed"])
+        self.assertFalse(result["endpoint_contract_qualified"])
+
+    def test_observed_readback_rejects_missing_duplicate_and_forged_payload(self):
+        requests = [
+            {"external_id": f"obs-{i}", "source": "aiops-storage-sim-lab/v1",
+             "payload": {"input_sha256": str(i) * 64},
+             "provenance": {"synthetic": True, "scope": "LAB"}}
+            for i in (1, 2, 3)]
+        handoff = {
+            "schema": "aiops.demo.storage-observed-evidence-handoff.v1",
+            "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
+            "production_authorized": False,
+            "enterprise_publication_performed": False,
+            "observed_drafts_persisted": False,
+            "evidence_requests": requests,
+            "scenario_id": "storage.block.ontap.path-loss",
+            "sim_run_id": "RUN-1234567890ABCDEF",
+            "observations_sha256": "a" * 64,
+        }
+        result = verify_observed_evidence_readback(handoff, list(reversed(requests)))
+        self.assertEqual(result["matched_count"], 3)
+        self.assertFalse(result["authenticated_server_readback_qualified"])
+        import copy
+        for rows in (requests[:2], [requests[0]] * 3,
+                     [{**requests[0], "payload": {"input_sha256": "forged"}},
+                      requests[1], requests[2]]):
+            with self.assertRaises(ValueError):
+                verify_observed_evidence_readback(handoff, copy.deepcopy(rows))
+
+    def test_handoff_copies_exact_drafts_without_publishing(self):
+        scenario = "storage.block.ontap.path-loss"
+        requests = [
+            {"external_id": f"obs-{i}", "source": "aiops-storage-sim-lab/v1",
+             "payload": {"input_sha256": str(i) * 64, "source_packet_base64": "QUJD"},
+             "provenance": {"synthetic": True, "scope": "LAB"}}
+            for i in (1, 2, 3)]
+        receipt = {"phases": [{"draft": {"evidence_request": request}}
+                              for request in requests]}
+        identities = [{"external_id": req["external_id"], "source": req["source"],
+                       "input_sha256": req["payload"]["input_sha256"]}
+                      for req in requests]
+        manifest = {"sim_run_id": "RUN-1234567890ABCDEF",
+                    "play_receipt_sha256": "a" * 64,
+                    "observations_sha256": "b" * 64, "observations": identities}
+        with patch("storage_play_publication.observed_evidence_manifest",
+                   return_value=manifest), \
+             patch("storage_ingestion_adapter.publish_lab") as send:
+            handoff = prepare_observed_evidence_handoff(receipt, scenario)
+            send.assert_not_called()
+        self.assertEqual(handoff["evidence_requests"], requests)
+        self.assertFalse(handoff["enterprise_publication_performed"])
+        self.assertFalse(handoff["transport_contract_qualified"])
+        requests[0]["payload"]["input_sha256"] = "tampered"
+        self.assertEqual(handoff["evidence_requests"][0]["payload"]["input_sha256"], "1" * 64)
+
+    def test_observed_manifest_is_read_only_and_preserves_phase_digests(self):
+        scenario = "storage.block.ontap.path-loss"
+        receipt = {"phases": [
+            {"phase": phase, "revision": i,
+             "draft": {"evidence_request": {
+                 "source": "aiops-storage-sim-lab/v1",
+                 "external_id": f"RUN-1234567890ABCDEF:instance:{i}",
+                 "payload": {"input_sha256": str(i) * 64},
+                 "provenance": {"source_contract": "aiops-storage-mock/v1",
+                                "scope": "LAB"}}}}
+            for i, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED"), 1)]}
+        binding = {"sim_run_id": "RUN-1234567890ABCDEF",
+                   "play_receipt_sha256": "a" * 64}
+        with patch("storage_play_publication.bind_play_receipt", return_value=binding), \
+             patch("storage_ingestion_adapter.publish_lab") as send:
+            manifest = observed_evidence_manifest(receipt, scenario)
+            send.assert_not_called()
+        self.assertEqual(len(manifest["observations"]), 3)
+        canonical = json.dumps(manifest["observations"], sort_keys=True,
+                               separators=(",", ":"), ensure_ascii=False).encode()
+        self.assertEqual(manifest["observations_sha256"], hashlib.sha256(canonical).hexdigest())
+        self.assertEqual([x["input_sha256"] for x in manifest["observations"]],
+                         [str(i) * 64 for i in (1, 2, 3)])
+        self.assertFalse(manifest["observed_drafts_persisted"])
+        self.assertFalse(manifest["enterprise_publication_performed"])
+
+    def test_explicit_one_attempt_keeps_observed_and_model_evidence_distinct(self):
+        binding = {"sim_run_id": "RUN-1234567890ABCDEF",
+                   "play_receipt_sha256": "a" * 64}
+        publication = {"schema": "aiops.demo.storage-publication-receipt.v1",
+                       "scenario_id": "storage.block.ontap.path-loss", "tick": 1,
+                       "classification": "SYNTHETIC_LAB_PUBLICATION",
+                       "production_authorized": False,
+                       "run_id": "RUN-ABCDEF0123456789",
+                       "incident_id": "INC-CI-INGEST-" + "b" * 32,
+                       "evidence_count": 4,
+                       "core_evidence_readback_reported": True,
+                       "gamma_readback_qualified": False,
+                       "verify_qualified": False}
+        publisher = Mock()
+        with patch("storage_play_publication.observed_evidence_manifest", return_value=binding), \
+             patch("storage_ingestion_adapter.publish_lab", return_value=publication) as send:
+            result = publish_bound_model({}, "storage.block.ontap.path-loss",
+                                         1, 18110, 18112, "x" * 40,
+                                         publisher=publisher)
+        send.assert_called_once()
+        self.assertEqual(result["sim_run_id"], binding["sim_run_id"])
+        self.assertNotEqual(result["sim_run_id"], result["core_run_id"])
+        self.assertEqual(result["observed_evidence_manifest"], binding)
+        self.assertFalse(result["observed_drafts_persisted"])
+        self.assertFalse(result["gamma_readback_qualified"])
+        self.assertFalse(result["production_authorized"])
+
+    def test_rejects_forged_core_publication_receipt(self):
+        scenario = "storage.block.ontap.path-loss"
+        manifest = {"sim_run_id": "RUN-1234567890ABCDEF",
+                    "play_receipt_sha256": "a" * 64}
+        base = {"schema": "aiops.demo.storage-publication-receipt.v1",
+                "scenario_id": scenario, "tick": 1,
+                "classification": "SYNTHETIC_LAB_PUBLICATION",
+                "production_authorized": False,
+                "gamma_readback_qualified": False, "verify_qualified": False,
+                "core_evidence_readback_reported": True,
+                "evidence_count": 4,
+                "run_id": "RUN-ABCDEF0123456789",
+                "incident_id": "INC-CI-INGEST-" + "b" * 32}
+        for field, value in (("schema", "foreign"), ("tick", True),
+                             ("evidence_count", True),
+                             ("core_evidence_readback_reported", False),
+                             ("gamma_readback_qualified", True),
+                             ("production_authorized", True),
+                             ("run_id", "foreign"),
+                             ("run_id", manifest["sim_run_id"]),
+                             ("incident_id", "foreign")):
+            with self.subTest(field=field):
+                forged = {**base, field: value}
+                with patch("storage_play_publication.observed_evidence_manifest",
+                           return_value=manifest), \
+                     patch("storage_ingestion_adapter.publish_lab",
+                           return_value=forged) as send:
+                    with self.assertRaisesRegex(ValueError, "classification"):
+                        publish_bound_model({}, scenario, 1, 18110, 18112,
+                                            "x" * 40, publisher=Mock())
+                    send.assert_called_once()
+
+    def test_uncertain_publication_failure_is_not_retried(self):
+        binding = {"sim_run_id": "RUN-1234567890ABCDEF",
+                   "play_receipt_sha256": "a" * 64}
+        sender = Mock()
+        with patch("storage_play_publication.observed_evidence_manifest", return_value=binding), \
+             patch("storage_ingestion_adapter.publish_lab",
+                   side_effect=TimeoutError("ambiguous write")) as send:
+            with self.assertRaises(TimeoutError):
+                publish_bound_model({}, "storage.block.ontap.path-loss",
+                                    1, 18110, 18112, "x" * 40, publisher=sender)
+            send.assert_called_once()
+
+    def test_invalid_play_or_missing_publisher_cannot_publish(self):
+        sender = Mock()
+        with patch("storage_play_publication.observed_evidence_manifest", side_effect=ValueError("invalid")), \
+             patch("storage_ingestion_adapter.publish_lab") as send:
+            with self.assertRaises(ValueError):
+                publish_bound_model({}, "storage.block.ontap.path-loss",
+                                    1, 18110, 18112, "x" * 40, publisher=sender)
+            send.assert_not_called()
+        with patch("storage_play_publication.observed_evidence_manifest", return_value={"sim_run_id": "RUN-1234567890ABCDEF", "play_receipt_sha256": "a"*64}), \
+             patch("storage_ingestion_adapter.publish_lab") as send:
+            with self.assertRaisesRegex(ValueError, "trusted publisher"):
+                publish_bound_model({}, "storage.block.ontap.path-loss",
+                                    1, 18110, 18112, "x" * 40, publisher=None)
+            send.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
