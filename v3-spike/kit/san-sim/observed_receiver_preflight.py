@@ -103,3 +103,20 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
             "authenticated_readback_qualified": False,
             "gamma_readback_qualified": False,
             "production_authorized": False}
+
+
+def prepare_receiver_batch_from_play(receipt, scenario_id, tenant_id, core_run_id):
+    """Anchor a receiver candidate to a fully revalidated original Storage play.
+
+    Unlike a caller-provided handoff, this path reconstructs all three drafts
+    from the immutable source receipt, including source packet JSON semantics.
+    This remains offline; no Enterprise authorization or write is performed.
+    """
+    from storage_play_publication import prepare_observed_evidence_handoff
+
+    handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    candidate = prepare_receiver_batch(handoff, tenant_id, core_run_id)
+    return {**candidate,
+            "source_play_revalidated": True,
+            "play_receipt_sha256": handoff["play_receipt_sha256"],
+            "observations_sha256": handoff["observations_sha256"]}
