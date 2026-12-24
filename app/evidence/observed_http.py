@@ -34,7 +34,7 @@ def _credentials(authorization):
     secret = os.getenv("AIOPS_OBSERVED_SERVICE_HMAC_SECRET")
     if not secret or len(secret.encode()) < 32:
         raise HTTPException(503, "observed service identity not configured")
-    if not authorization or not authorization.startswith("Bearer "):
+    if not authorization or not authorization.startswith("Bearer ") or authorization.count(" ") != 1:
         raise HTTPException(401, "service authorization required")
     token = authorization[7:]
     verify_service_token(token=token, secret=secret.encode())
