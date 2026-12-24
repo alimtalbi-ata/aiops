@@ -14,7 +14,7 @@ on:
       - app/evidence/observed_service_identity.py
       - app/evidence/test_observed_service_identity.py
       - app/evidence/observed_service.py
-      - app/evidence/test_observed_service.py test_observed_transaction.py
+      - app/evidence/test_observed_service.py
       - app/evidence/observed_transaction.py
       - app/evidence/test_observed_transaction.py
       - .github/workflows/v3-enterprise-observed-admission.yml
@@ -35,4 +35,4 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd app/evidence
-          python3 -m unittest -q test_observed_admission.py test_observed_scope.py test_observed_readback.py test_observed_write.py test_observed_service_identity.py test_observed_service.py
+          python3 -m unittest -q test_observed_admission.py test_observed_scope.py test_observed_readback.py test_observed_write.py test_observed_service_identity.py test_observed_service.py test_observed_transaction.py
