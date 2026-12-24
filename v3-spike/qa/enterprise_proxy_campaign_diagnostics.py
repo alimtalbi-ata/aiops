@@ -12,5 +12,5 @@ def failure_details(exc, http_error_type):
 
 def invocation_statuses(invocations):
     """Export only bounded status labels, in original invocation order."""
-    allowed = ("VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT")
+    allowed = ("VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT", "RECEIVED", "UNAVAILABLE_OR_INVALID")
     return [i["status"] if i["status"] in allowed else "OTHER" for i in invocations]
