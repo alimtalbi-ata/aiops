@@ -67,7 +67,7 @@ class WriteTests(unittest.TestCase):
         db = DB()
         with self.assertRaises(AdmissionDenied):
             self.call(db, principal={**PRINCIPAL, "tenant_id": "foreign"})
-        self.assertFalse(any("insert into" in q for q, _ in db.queries))
+        self.assertEqual(db.queries, [])
 
     def test_bad_source_zero_db_calls(self):
         db = DB()
