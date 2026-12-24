@@ -1,0 +1,69 @@
+import copy
+import unittest
+from observed_enterprise_exchange import publish_observed_once, UnknownPublicationOutcome
+from test_storage_play_binding import BindingTests
+
+
+class Adapter:
+    def __init__(self, *, deny=False, fail_at=None, tamper=False):
+        self.deny, self.fail_at, self.tamper = deny, fail_at, tamper
+        self.calls = []
+        self.saved = {}
+    def authorize(self, tenant_id, core_run_id):
+        return {"tenant_id": tenant_id, "core_run_id": core_run_id,
+                "authorized": not self.deny}
+    def submit(self, tenant_id, core_run_id, key, item):
+        self.calls.append(item["external_id"])
+        if self.fail_at == len(self.calls):
+            raise TimeoutError("unknown write")
+        self.saved[item["external_id"]] = copy.deepcopy(item)
+        return {"tenant_id": tenant_id, "core_run_id": core_run_id,
+                "idempotency_key": key, "external_id": item["external_id"],
+                "source_sha256": item["payload"]["input_sha256"]}
+    def read(self, tenant_id, core_run_id, external_id):
+        item = copy.deepcopy(self.saved[external_id])
+        if self.tamper:
+            item["payload"]["signals"]["active_paths"] = 9
+        return item
+
+
+class ExchangeTests(unittest.TestCase):
+    def setUp(self):
+        source = BindingTests()
+        source.setUp()
+        self.receipt = source.receipt
+    def execute(self, adapter):
+        return publish_observed_once(
+            self.receipt, self.receipt["scenario_id"],
+            "tenant-lab", "RUN-2222222222222222", adapter=adapter)
+    def test_three_one_shot_submissions_and_content_readback(self):
+        adapter = Adapter()
+        result = self.execute(adapter)
+        self.assertEqual(len(adapter.calls), 3)
+        self.assertEqual(result["packet_count"], 3)
+        self.assertFalse(result["adapter_authentication_independently_qualified"])
+        self.assertFalse(result["gamma_readback_qualified"])
+    def test_denied_tenant_causes_zero_writes(self):
+        adapter = Adapter(deny=True)
+        with self.assertRaises(ValueError):
+            self.execute(adapter)
+        self.assertEqual(adapter.calls, [])
+    def test_timeout_does_not_retry_or_continue(self):
+        adapter = Adapter(fail_at=2)
+        with self.assertRaises(UnknownPublicationOutcome):
+            self.execute(adapter)
+        self.assertEqual(len(adapter.calls), 2)
+    def test_mutated_independent_readback_rejected(self):
+        adapter = Adapter(tamper=True)
+        with self.assertRaises(ValueError):
+            self.execute(adapter)
+    def test_invalid_source_causes_zero_writes(self):
+        adapter = Adapter()
+        self.receipt["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 9
+        with self.assertRaises(ValueError):
+            self.execute(adapter)
+        self.assertEqual(adapter.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
