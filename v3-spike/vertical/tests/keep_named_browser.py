@@ -57,6 +57,10 @@ try:
                 if r.request.method=="PUT":
                     put_count[0]+=1
                 response=client.request(r.request.method,path,headers={"Origin":origin,"Content-Type":r.request.headers.get("content-type","application/json"),"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
+                if path=="/api/portal/lab/keep/diagnose":
+                    print("Keep diagnostic HTTP",response.status_code,"response fields", sorted(response.json()) if isinstance(response.json(),dict) else [],flush=True)
+                    if response.status_code==200:
+                        print("Keep diagnostic items",[(x.get("instance"),x.get("provider"),x.get("configuration"),x.get("reference_binding"),x.get("enabled"),x.get("connectivity"),x.get("secret_resolution")) for x in response.json().get("items",[])],flush=True)
                 if r.request.method=="PUT" and response.status_code!=200:
                     print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
