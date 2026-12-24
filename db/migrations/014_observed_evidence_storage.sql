@@ -1,6 +1,7 @@
 -- Enterprise-owned observed Evidence storage. Not exposed by any HTTP route.
 -- Server must authenticate principal and authorize tenant ownership of Core Run
 -- before inserting or reading rows. Never trust a client-supplied tenant alone.
+create extension if not exists pgcrypto;
 create table if not exists aiops.observed_evidence (
     evidence_id text primary key,
     tenant_id text not null,
@@ -9,6 +10,9 @@ create table if not exists aiops.observed_evidence (
     idempotency_key text not null,
     source_sha256 text not null check (source_sha256 ~ '^[0-9a-f]{64}$'),
     source_bytes bytea not null check (octet_length(source_bytes) between 1 and 65536),
+    constraint observed_source_digest_matches check (
+        encode(digest(source_bytes, 'sha256'), 'hex') = source_sha256
+    ),
     created_at timestamptz not null default now(),
     unique (tenant_id, run_id, idempotency_key),
     unique (tenant_id, run_id, external_id),
