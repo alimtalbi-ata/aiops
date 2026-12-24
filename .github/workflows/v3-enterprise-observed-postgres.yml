@@ -10,6 +10,8 @@ on:
       - app/evidence/observed_write.py
       - app/evidence/observed_readback.py
       - app/evidence/test_observed_postgres_integration.py
+      - app/evidence/observed_http.py
+      - app/evidence/test_observed_http_postgres_integration.py
       - .github/workflows/v3-enterprise-observed-postgres.yml
   workflow_dispatch:
 permissions:
@@ -148,3 +150,13 @@ jobs:
           python3 -m pip install --user 'psycopg[binary]>=3.2,<4'
           cd app/evidence
           python3 -m unittest -q test_observed_postgres_integration.py
+      - name: Signed HTTP integration on ephemeral PostgreSQL
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://postgres:local_ci_only@localhost:5432/aiops_test
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'fastapi>=0.110,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1'
+          export PYTHONPATH="$PWD/app:$PWD/app/evidence"
+          cd app/evidence
+          python3 -m unittest -q test_observed_http_postgres_integration.py
