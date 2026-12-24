@@ -32,6 +32,13 @@ def publish_observed_once(receipt, scenario_id, tenant_id, core_run_id, *, adapt
                          "authorized": True}:
         raise ValueError("Enterprise tenant/Core Run authorization denied")
     handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    if (handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
+            or handoff["observations_sha256"] != plan["observations_sha256"]
+            or [(row["external_id"], row["payload"]["input_sha256"])
+                for row in handoff["evidence_requests"]]
+               != [(row["external_id"], row["source_sha256"])
+                   for row in plan["observations"]]):
+        raise ValueError("observed source changed between preflight and publication")
     receipts = []
     for item, planned in zip(handoff["evidence_requests"], plan["observations"]):
         try:
