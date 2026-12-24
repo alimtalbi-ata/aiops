@@ -60,8 +60,8 @@ def publish_observed(payload: ObservedInput, authorization: str | None = Header(
 @router.get("/{tenant_id}/{run_id}/{external_id}")
 def get_observed(tenant_id: str, run_id: str, external_id: str,
                  authorization: str | None = Header(default=None)):
-    token, secret = _credentials(authorization)
     try:
+        token, secret = _credentials(authorization)
         item = read_observed_independently(
             connection_factory=db, token=token, server_secret=secret,
             tenant_id=tenant_id, run_id=run_id, external_id=external_id)
