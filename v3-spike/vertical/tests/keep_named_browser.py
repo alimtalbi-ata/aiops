@@ -37,7 +37,7 @@ try:
         time.sleep(.1)
     else:
         raise RuntimeError("Keep service not ready")
-    with patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
+    with patch("portal.keep_browser_api._config",return_value=SimpleNamespace(origin=origin)), patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
         client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
         with sync_playwright() as p:
             browser=p.chromium.launch()
