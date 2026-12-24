@@ -28,8 +28,12 @@ def publish_observed_once(receipt, scenario_id, tenant_id, core_run_id, *, adapt
                               for method in ("authorize", "submit", "read")):
         raise ValueError("explicit authorized Enterprise adapter required")
     authorization = adapter.authorize(tenant_id, core_run_id)
-    if authorization != {"tenant_id": tenant_id, "core_run_id": core_run_id,
-                         "authorized": True}:
+    if (type(authorization) is not dict
+            or set(authorization) != {"tenant_id", "core_run_id", "authorized"}
+            or type(authorization.get("authorized")) is not bool
+            or authorization["authorized"] is not True
+            or authorization.get("tenant_id") != tenant_id
+            or authorization.get("core_run_id") != core_run_id):
         raise ValueError("Enterprise tenant/Core Run authorization denied")
     handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
     if (handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
@@ -97,8 +101,12 @@ def reconcile_observed_read_only(receipt, scenario_id, tenant_id, core_run_id, *
                               for method in ("authorize", "read")):
         raise ValueError("explicit authorized Enterprise read adapter required")
     authorization = adapter.authorize(tenant_id, core_run_id)
-    if authorization != {"tenant_id": tenant_id, "core_run_id": core_run_id,
-                         "authorized": True}:
+    if (type(authorization) is not dict
+            or set(authorization) != {"tenant_id", "core_run_id", "authorized"}
+            or type(authorization.get("authorized")) is not bool
+            or authorization["authorized"] is not True
+            or authorization.get("tenant_id") != tenant_id
+            or authorization.get("core_run_id") != core_run_id):
         raise ValueError("Enterprise tenant/Core Run authorization denied")
     try:
         stored = [adapter.read(tenant_id, core_run_id, row["external_id"])
