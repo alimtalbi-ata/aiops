@@ -69,6 +69,26 @@ class WriteTests(unittest.TestCase):
             self.call(db, principal={**PRINCIPAL, "tenant_id": "foreign"})
         self.assertEqual(db.queries, [])
 
+    def test_unknown_database_outcome_is_not_retried(self):
+        class UnknownCommitCursor(Cursor):
+            def execute(self, query, params):
+                if "insert into aiops.observed_evidence" in query:
+                    self.db.attempts += 1
+                    raise ConnectionError("connection lost after possible commit")
+                super().execute(query, params)
+
+        class UnknownCommitDB(DB):
+            def __init__(self):
+                super().__init__()
+                self.attempts = 0
+            def cursor(self):
+                return UnknownCommitCursor(self)
+
+        db = UnknownCommitDB()
+        with self.assertRaisesRegex(ConnectionError, "possible commit"):
+            self.call(db)
+        self.assertEqual(db.attempts, 1)
+
     def test_bad_source_zero_db_calls(self):
         db = DB()
         with self.assertRaises(ValueError):
