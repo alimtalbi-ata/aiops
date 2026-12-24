@@ -108,7 +108,9 @@ def main(args):
         require(SOURCE not in {"cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3","20c2b526ed80b3a1b4c021e9b311b355f913dc30"} and reviewed_run not in {"51362614485","51385399652"},"historical producer rejected")
         branch="integration/v3-enterprise-keep-learn-20261223"
     if keep:
-        require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_CAMPAIGN_EXECUTE","V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),"Keep technical startup only")
+        require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),"Keep external business integrations disabled")
+        campaign=os.getenv("V3_FULL_CAMPAIGN_EXECUTE","0")
+        require(campaign=="0" or (integration is not None and campaign=="1" and os.getenv("V3_ENTERPRISE_CAMPAIGN_PROFILE")=="unified-two"),"Keep campaign requires explicit integration unified-two LAB profile")
     os.umask(0o077)
     require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("RUNNER_ENVIRONMENT")=="github-hosted"
             and os.getenv("GITHUB_REF_NAME")==branch and os.getuid()!=0
