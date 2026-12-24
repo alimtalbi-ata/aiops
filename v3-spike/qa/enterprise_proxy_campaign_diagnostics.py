@@ -8,3 +8,9 @@ def failure_details(exc, http_error_type):
         if type(status) is int and 100 <= status <= 599:
             details["http_status"] = status
     return details
+
+
+def invocation_statuses(invocations):
+    """Export only bounded status labels, in original invocation order."""
+    allowed = ("VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT")
+    return [i["status"] if i["status"] in allowed else "OTHER" for i in invocations]
