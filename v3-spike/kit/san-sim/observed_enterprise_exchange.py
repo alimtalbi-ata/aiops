@@ -66,6 +66,13 @@ def publish_observed_once(receipt, scenario_id, tenant_id, core_run_id, *, adapt
     except (ValueError, TypeError, KeyError) as exc:
         raise UnknownPublicationOutcome(
             "Enterprise readback mismatch after write; reconcile, do not retry") from exc
+    # The caller-owned play may be mutable while external callbacks execute.
+    # Never report a successful readback for a different source snapshot.
+    final_handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    if (final_handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
+            or final_handoff["observations_sha256"] != plan["observations_sha256"]):
+        raise UnknownPublicationOutcome(
+            "observed source changed during Enterprise publication; reconcile, do not retry")
     return {"schema": "aiops.demo.observed-enterprise-exchange.v1",
             "tenant_id": tenant_id, "core_run_id": core_run_id,
             "packet_count": 3, "acknowledgements": receipts,
