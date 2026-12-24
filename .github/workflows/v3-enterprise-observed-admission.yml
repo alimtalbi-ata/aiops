@@ -24,7 +24,7 @@ on:
       - app/evidence/test_observed_http.py
       - app/evidence/test_observed_http_transport.py
       - app/evidence/observed_transaction.py
-      - app/evidence/test_observed_transaction.py
+      - app/evidence/test_observed_transaction.py test_observed_http.py test_observed_http_transport.py test_observed_db.py test_observed_optional_mount.py
       - .github/workflows/v3-enterprise-observed-admission.yml
   workflow_dispatch:
 permissions:
