@@ -1,0 +1,54 @@
+name: V3 Keep expanded metadata receiver
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lab/keep-gamma-oci-convergence-20261223']
+    paths:
+      - '.github/workflows/v3-keep-expanded-metadata-receiver.yml'
+      - 'v3-spike/kit/release-lab/derive_keep_candidate_pins.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          mkdir "$RUNNER_TEMP/keep-proof"
+          cd "$RUNNER_TEMP/keep-proof"
+          for attempt in $(seq 1 210); do
+            gh api repos/alimtalbi-ata/aiops/actions/runs/51549254883 > run.json
+            if jq -e '.status == "completed"' run.json >/dev/null; then break; fi
+            sleep 25
+          done
+          jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "a45b5020371fb61276495626f0a1140d11fe8e35"' run.json >/dev/null
+          gh api repos/alimtalbi-ata/aiops/actions/runs/51549254883/artifacts > artifacts.json
+          jq -e '.status == "completed" and .conclusion == "success" and .head_sha == "a45b5020371fb61276495626f0a1140d11fe8e35"' run.json >/dev/null
+          metadata_name=$(PYTHONPATH="$GITHUB_WORKSPACE/v3-spike/kit/release-lab" python3 -c 'from full_enterprise_producer_pins import NAMES; print(NAMES[0])')
+          artifact_id=$(jq -er --arg name "$metadata_name" '[.artifacts[] | select(.name==$name and .expired==false)] | if length==1 then .[0].id else error("metadata inventory") end' artifacts.json)
+          [[ "$artifact_id" =~ ^[1-9][0-9]*$ ]]
+          metadata_digest=$(jq -er --arg name "$metadata_name" '.artifacts[] | select(.name==$name) | .digest' artifacts.json)
+          [[ "$metadata_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          metadata_size=$(jq -er --arg name "$metadata_name" '.artifacts[] | select(.name==$name) | .size_in_bytes' artifacts.json)
+          [[ "$metadata_size" =~ ^[0-9]+$ ]]
+          test "$metadata_size" -gt 0
+          test "$metadata_size" -le 104857600
+          gh api "repos/alimtalbi-ata/aiops/actions/artifacts/$artifact_id/zip" > metadata.zip
+          test "$(stat -c %s metadata.zip)" = "$metadata_size"
+          printf '%s  metadata.zip\n' "${metadata_digest#sha256:}" | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/derive_keep_candidate_pins.py" metadata.zip artifacts.json --run-record run.json --source a45b5020371fb61276495626f0a1140d11fe8e35 --run 51549254883 --branch lab/keep-gamma-oci-convergence-20261223 > pins.json
+          cat pins.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: keep-v2-verified-candidate-pins
+          path: ${{ runner.temp }}/keep-proof/pins.json
+          if-no-files-found: error

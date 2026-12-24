@@ -25,7 +25,7 @@ EVENT_DDL = """CREATE TABLE events (
 def require_layout(db):
     # Strict owned schema, including constraints and unexpected objects.
     objects = db.execute("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY name").fetchall()
-    with sqlite3.connect(':memory:') as expected:
+    with closing(sqlite3.connect(':memory:')) as expected, expected:
         expected.execute(EVENT_DDL)
         reference = expected.execute("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY name").fetchall()
         for pragma in ('table_info(events)', 'index_list(events)', 'index_info(sqlite_autoindex_events_1)'):
@@ -52,7 +52,7 @@ def initialize(path):
         db.execute(EVENT_DDL)
         db.execute("PRAGMA user_version = 2")
 
-def admit(path, body, *, tenant, instance, now):
+def _prepare(body, *, tenant, instance, now):
     VALIDATOR.validate(body)
     if (body["tenant"], body["instance"]) != (tenant, instance):
         raise PermissionError("source scope mismatch")
@@ -65,16 +65,29 @@ def admit(path, body, *, tenant, instance, now):
     serialized = json.dumps(body, sort_keys=True, separators=(",", ":"))
     canonical = dict(body, at=dt.datetime.fromisoformat(body["at"].replace("Z", "+00:00")).isoformat(timespec="microseconds"))
     fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return key, fingerprint, serialized
+
+def _admit_prepared(db, prepared):
+    key, fingerprint, serialized = prepared
+    row = db.execute("SELECT fingerprint FROM events WHERE tenant=? AND instance=? AND event=?", key).fetchone()
+    if row:
+        if row[0] != fingerprint:
+            raise ValueError("identity conflict")
+        return "DUPLICATE"
+    db.execute("INSERT INTO events VALUES (?,?,?,?,?)", (*key, fingerprint, serialized))
+    return "ACCEPT"
+
+def admit_batch(path, bodies, *, tenant, now):
+    if type(bodies) is not list or not 1 <= len(bodies) <= 20:
+        raise ValueError("invalid admission batch size")
+    prepared = [_prepare(body, tenant=tenant, instance=instance, now=now) for body, instance in bodies]
     with closing(sqlite3.connect(f'file:{Path(path).resolve().as_posix()}?mode=rw', uri=True, timeout=10)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         require_version(db)
-        row = db.execute("SELECT fingerprint FROM events WHERE tenant=? AND instance=? AND event=?", key).fetchone()
-        if row:
-            if row[0] != fingerprint:
-                raise ValueError("identity conflict")
-            return "DUPLICATE"
-        db.execute("INSERT INTO events VALUES (?,?,?,?,?)", (*key, fingerprint, serialized))
-        return "ACCEPT"
+        return [_admit_prepared(db, item) for item in prepared]
+
+def admit(path, body, *, tenant, instance, now):
+    return admit_batch(path, [(body, instance)], tenant=tenant, now=now)[0]
 
 def read(path, *, tenant, instance, event):
     # Trusted scope required; no authentication implementation in this spike.
@@ -97,11 +110,11 @@ class Tests(unittest.TestCase):
         return admit(self.path, self.fixture if body is None else body, now=self.now, tenant=scope.get("tenant","demo-a"), instance=scope.get("instance","collector-a"))
 
     def test_durable_reopen_and_replay(self):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], STORE_VERSION)
             require_version(db)
         self.assertEqual(self.put(), "ACCEPT")
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
         self.assertEqual(self.put(), "DUPLICATE")
         self.assertEqual(read(self.path, tenant="demo-a", instance="collector-a", event="e1"), self.fixture)
@@ -110,7 +123,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.put(), "ACCEPT")
         with self.assertRaisesRegex(ValueError, "identity conflict"):
             self.put(dict(self.fixture, digest="b"*64))
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
         self.assertEqual(self.put(), "DUPLICATE")
         self.assertEqual(read(self.path, tenant="demo-a", instance="collector-a", event="e1"), self.fixture)
@@ -130,7 +143,7 @@ class Tests(unittest.TestCase):
 
     def test_legacy_store_refused_without_mutation(self):
         legacy = str(Path(self.tmp.name) / "legacy.sqlite")
-        with sqlite3.connect(legacy) as db:
+        with closing(sqlite3.connect(legacy)) as db, db:
             db.execute("CREATE TABLE events (tenant TEXT, instance TEXT, event TEXT, fingerprint TEXT, body TEXT)")
             db.execute("INSERT INTO events VALUES (?,?,?,?,?)", ("demo-a", "collector-a", "e1", "old", "{}"))
         before = Path(legacy).read_bytes()
@@ -146,11 +159,11 @@ class Tests(unittest.TestCase):
         self.put()
         initialize(self.path)
         self.assertEqual(self.put(), "DUPLICATE")
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA user_version = 99")
         with self.assertRaisesRegex(ValueError, "migration required"):
             initialize(self.path)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 99)
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
 
@@ -165,7 +178,7 @@ class Tests(unittest.TestCase):
         for i, statements in enumerate(variants):
             with self.subTest(statements=statements):
                 path = str(Path(self.tmp.name) / ("malformed%d.sqlite" % i))
-                with sqlite3.connect(path) as db:
+                with closing(sqlite3.connect(path)) as db, db:
                     for statement in statements:
                         db.execute(statement)
                     db.execute("PRAGMA user_version = 2")
@@ -249,7 +262,7 @@ class Tests(unittest.TestCase):
                 for body in (self.fixture, dict(self.fixture, event="unknown"), dict(self.fixture, digest="b"*64)):
                     with self.assertRaisesRegex(ValueError, "^outside synthetic freshness window$"):
                         admit(self.path, body, tenant="demo-a", instance="collector-a", now=now)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
         self.assertEqual(read(self.path, tenant="demo-a", instance="collector-a", event="e1"), self.fixture)
 
@@ -263,7 +276,7 @@ class Tests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(attempt, ["a"*64, "b"*64]))
         self.assertCountEqual(results, ["ACCEPT", "CONFLICT"])
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
         winner = ["a"*64, "b"*64][results.index("ACCEPT")]
         self.assertEqual(read(self.path, tenant="demo-a", instance="collector-a", event="e1")["digest"], winner)

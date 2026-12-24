@@ -7,10 +7,11 @@ on:
         required: true
         type: string
   push:
-    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219', 'fix/enterprise-consensus-verdict-20261219', 'feat/grafana-command-center-convergence-20261220', 'v3-spike/enterprise-grafana-gamma-convergence-20261220', 'lab/gamma-enterprise-convergence-20261221']
+    branches: ['archive/v3-enterprise-integrated-prep-20261208', 'archive/v3-e17-named-signed-product-20261209', 'archive/v3-e17-named-signed-product-read-20261210', 'archive/v3-oci-named-gamma-status-producer-20261211', 'v3-spike/po-enterprise-convergence-20261211', 'fix/enterprise-verify-regression-20261219', 'fix/enterprise-consensus-verdict-20261219', 'feat/grafana-command-center-convergence-20261220', 'v3-spike/enterprise-grafana-gamma-convergence-20261220', 'lab/gamma-enterprise-convergence-20261221', 'lab/keep-gamma-oci-convergence-20261223']
     paths:
       - '.github/workflows/v3-full-enterprise-release.yml'
       - 'v3-spike/kit/release-lab/console-release-ci.sh'
+      - 'v3-spike/kit/release-lab/full-enterprise-support.py'
 permissions:
   contents: read
 jobs:
@@ -21,7 +22,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       V3_CONSOLE_PROFILE: full-enterprise
-      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211' || (github.ref_name == 'fix/enterprise-verify-regression-20261219' || github.ref_name == 'fix/enterprise-consensus-verdict-20261219' || github.ref_name == 'feat/grafana-command-center-convergence-20261220' || github.ref_name == 'v3-spike/enterprise-grafana-gamma-convergence-20261220' || github.ref_name == 'lab/gamma-enterprise-convergence-20261221')) && '1' || '0' }}
+      V3_NAMED_E17_SCHEMA: ${{ (github.ref_name == 'archive/v3-e17-named-signed-product-20261209' || github.ref_name == 'archive/v3-e17-named-signed-product-read-20261210' || github.ref_name == 'archive/v3-oci-named-gamma-status-producer-20261211' || github.ref_name == 'v3-spike/po-enterprise-convergence-20261211' || (github.ref_name == 'fix/enterprise-verify-regression-20261219' || github.ref_name == 'fix/enterprise-consensus-verdict-20261219' || github.ref_name == 'feat/grafana-command-center-convergence-20261220' || github.ref_name == 'v3-spike/enterprise-grafana-gamma-convergence-20261220' || github.ref_name == 'lab/gamma-enterprise-convergence-20261221' || github.ref_name == 'lab/keep-gamma-oci-convergence-20261223')) && '1' || '0' }}
       GLPI_LAB_IMAGE: glpi/glpi@sha256:6bebc8758e2b8dbc1d9d197378ac8b89c2f312ca064f3b28df9d2b3842865900
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -34,7 +35,7 @@ jobs:
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
-          [[ "$GITHUB_REF_NAME" == v3-spike/enterprise-grafana-gamma-convergence-20261220 || "$GITHUB_REF_NAME" == lab/gamma-enterprise-convergence-20261221 ]]
+          [[ "$GITHUB_REF_NAME" == v3-spike/enterprise-grafana-gamma-convergence-20261220 || "$GITHUB_REF_NAME" == lab/gamma-enterprise-convergence-20261221 || "$GITHUB_REF_NAME" == lab/keep-gamma-oci-convergence-20261223 ]]
           [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
           test "$EXPECTED_SHA" = "$GITHUB_SHA"
       - name: Materialize exact candidate source tree
@@ -49,6 +50,8 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      # Reissue the existing signed distribution after the Keep V2 source/browser gate.
+      # No change to image inventory, activation or production authorization.
       - name: Preflight exact producer entrypoints
         run: |
           bash -n v3-spike/kit/release-lab/console-release-ci.sh
@@ -58,7 +61,7 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == archive/v3-oci-named-gamma-status-producer-20261211 ]]; then
             python3 -m unittest discover -s v3-spike/kit/release-lab -p test_assemble_gamma_enterprise_status.py -v
           fi
-          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == fix/enterprise-consensus-verdict-20261219 || "$GITHUB_REF_NAME" == v3-spike/enterprise-grafana-gamma-convergence-20261220 || "$GITHUB_REF_NAME" == lab/gamma-enterprise-convergence-20261221 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == fix/enterprise-consensus-verdict-20261219 || "$GITHUB_REF_NAME" == v3-spike/enterprise-grafana-gamma-convergence-20261220 || "$GITHUB_REF_NAME" == lab/gamma-enterprise-convergence-20261221 || "$GITHUB_REF_NAME" == lab/keep-gamma-oci-convergence-20261223 ]]; then
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike"
             python3 v3-spike/kit/release-lab/stage-e17-target.py --check-source "$PWD/v3-spike" --named-owner
             python3 -B - <<'PY'
@@ -78,6 +81,9 @@ jobs:
                   compile(child,"installed-core-terminal-child","exec")
           print("PASS converged E34 producer and retained private bridge syntax")
           PY
+          fi
+          if [[ "$GITHUB_REF_NAME" == lab/keep-gamma-oci-convergence-20261223 ]]; then
+            python3 -m unittest discover -s v3-spike/kit/release-lab -p test_keep_support_inventory.py -v
           fi
           df -h "$RUNNER_TEMP" /tmp
       - name: Start isolated rootless daemon
@@ -127,6 +133,13 @@ jobs:
           assert r["source_sha"]==r["producer_checkout_sha"]==os.environ["GITHUB_SHA"]
           assert r["images"]==24 and r["result"]=="PASS" and r["runtime_qualified"] is False
           assert r["production_authorized"] is False
+          if os.environ["GITHUB_REF_NAME"]=="lab/keep-gamma-oci-convergence-20261223":
+              import sys
+              sys.path.insert(0,"v3-spike/kit/release-lab")
+              from keep_support_inventory import verify_expanded
+              bundle=p/"bundle"
+              inventory=json.loads((bundle/"console-distribution-manifest.json").read_text())["files"]
+              assert verify_expanded(bundle,inventory)["files"]==28
           if os.environ["V3_NAMED_E17_SCHEMA"]=="1":
               assert r["named_e17_schema"] is True and r["named_migrations_sealed"] is True
               assert r["named_target_context_sealed"] is True

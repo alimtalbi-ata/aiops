@@ -1,0 +1,173 @@
+name: V3 Keep runtime lab
+on:
+  push:
+    branches:
+      - 'lab/keep-gamma-oci-convergence-20261223'
+    paths:
+      - '.github/workflows/v3-keep-runtime-lab.yml'
+      - 'v3-spike/contracts/**'
+      - '!v3-spike/contracts/*.md'
+concurrency:
+  group: keep-runtime-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  upstream-provider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: alimtalbi-ata/keep
+          ref: 3e975917cfee5a47e86a16aa8bde4c2a01c21c22
+          path: upstream-keep
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install poetry==1.8.5
+      - run: poetry install --only main --no-interaction
+        working-directory: upstream-keep
+      - run: poetry run python -m pip install jsonschema==4.26.0
+        working-directory: upstream-keep
+      - name: Execute actual provider formatter
+        working-directory: upstream-keep
+        run: |
+          poetry run python - <<'PY'
+          from keep.providers.prometheus_provider.prometheus_provider import PrometheusProvider
+          fixture = {"alerts": [{"status": "firing", "labels": {"alertname": "DiskPressure", "severity": "error"}, "annotations": {"summary": "Synthetic"}, "fingerprint": "abc123"}]}
+          alerts = PrometheusProvider._format_alert(fixture)
+          assert len(alerts) == 1
+          assert alerts[0].severity == "high"
+          assert alerts[0].status == "firing"
+          assert alerts[0].fingerprint == "abc123"
+          import sys, tempfile, datetime as dt
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd().parent / "v3-spike/contracts"))
+          from keep_adapter import normalize_with_evidence, verify_evidence
+          from event_store import initialize, admit, read
+          now = dt.datetime(2026, 12, 23, 12, tzinfo=dt.timezone.utc)
+          payload = alerts[0].dict()
+          envelope, raw = normalize_with_evidence(payload, tenant="lab", instance="prometheus", ci="disk1", domain="storage", delivery_id="delivery1", at="2026-12-23T12:00:00Z")
+          assert verify_evidence(envelope, raw)
+          with tempfile.TemporaryDirectory() as tmp:
+              path = str(Path(tmp) / "events.sqlite")
+              initialize(path)
+              assert admit(path, envelope, tenant="lab", instance="prometheus", now=now) == "ACCEPT"
+              assert admit(path, envelope, tenant="lab", instance="prometheus", now=now) == "DUPLICATE"
+              assert read(path, tenant="lab", instance="prometheus", event="delivery1") == envelope
+          from keep.providers.grafana_provider.grafana_provider import GrafanaProvider
+          for status in ("firing", "resolved"):
+              fixture = {"status": status, "title": "DiskPressure", "alerts": [{"status": status, "fingerprint": "abc123", "labels": {"alertname": "DiskPressure", "severity": "critical"}, "annotations": {"summary": "Synthetic"}}]}
+              dto, = GrafanaProvider._format_alert(fixture)
+              assert dto.status == status
+              envelope, raw = normalize_with_evidence(dto.dict(), tenant="lab", instance="grafana", ci="disk1", domain="storage", delivery_id="grafana-"+status, at="2026-12-23T12:00:00Z")
+              assert verify_evidence(envelope, raw)
+              with tempfile.TemporaryDirectory() as tmp:
+                  path = str(Path(tmp) / "events.sqlite")
+                  initialize(path)
+                  assert admit(path, envelope, tenant="lab", instance="grafana", now=now) == "ACCEPT"
+                  assert read(path, tenant="lab", instance="grafana", event="grafana-"+status) == envelope
+          from keep.providers.zabbix_provider.zabbix_provider import ZabbixProvider
+          with tempfile.TemporaryDirectory() as tmp:
+              path = str(Path(tmp) / "events.sqlite")
+              initialize(path)
+              for native, expected in (("problem", "firing"), ("ok", "resolved")):
+                  fixture = {"id": "12345", "name": "DiskPressure", "fingerprint": "12345", "triggerId": "456", "hostName": "lab-host", "severity": 4, "status": native, "lastReceived": "2026.12.23 12:00:00", "tags": "[]"}
+                  dto = ZabbixProvider._format_alert(fixture)
+                  assert dto.status == expected
+                  assert dto.severity == "high"
+                  envelope, raw = normalize_with_evidence(dto.dict(), tenant="lab", instance="zabbix", ci="disk1", domain="storage", delivery_id="zabbix-"+native, at="2026-12-23T12:00:00Z")
+                  assert verify_evidence(envelope, raw)
+                  assert admit(path, envelope, tenant="lab", instance="zabbix", now=now) == "ACCEPT"
+                  assert admit(path, envelope, tenant="lab", instance="zabbix", now=now) == "DUPLICATE"
+                  assert read(path, tenant="lab", instance="zabbix", event="zabbix-"+native) == envelope
+          from keep_demo_bridge import project_firing
+          sys.path.insert(0, str(Path.cwd().parent / "v3-spike/vertical"))
+          from ingestion_demo import ingest
+          dto, = PrometheusProvider._format_alert({"alerts": [{"status": "firing", "labels": {"alertname": "DiskPressure", "severity": "critical"}, "fingerprint": "abc123"}]})
+          envelope, raw = normalize_with_evidence(dto.dict(), tenant="lab", instance="prometheus", ci="disk1", domain="storage", delivery_id="bridge1", at="2026-12-23T12:00:00Z")
+          row = project_firing(envelope, raw, tenant="lab", instance="prometheus")
+          result = ingest([row, row])
+          incident, = result["incidents"]
+          assert incident["alert_count"] == 1
+          assert incident["severity"] == "critical"
+          assert incident["resource"] == "disk1"
+          assert incident["production_authorized"] is False
+          assert incident["policy"] == "DENY"
+          assert incident["rca"]["status"] == "UNKNOWN"
+          rows = [row]
+          for instance, dto in (
+              ("grafana", GrafanaProvider._format_alert({"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]})[0]),
+              ("zabbix", ZabbixProvider._format_alert({"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"})),
+          ):
+              env, evidence = normalize_with_evidence(dto.dict(), tenant="lab", instance=instance, ci="disk1", domain="storage", delivery_id="bridge1", at="2026-12-23T12:00:00Z")
+              rows.append(project_firing(env, evidence, tenant="lab", instance=instance))
+              try:
+                  project_firing(env, evidence, tenant="other", instance=instance)
+              except PermissionError:
+                  pass
+              else:
+                  raise AssertionError("cross tenant projection accepted")
+          incident, = ingest(rows + rows)["incidents"]
+          assert incident["alert_count"] == 3
+          assert len(incident["evidence"]) == 3
+          assert incident["policy"] == "DENY"
+          assert incident["production_authorized"] is False
+          from keep_replay import normalize_native_delivery
+          import copy
+          native = {"alerts":[{"status":"firing","labels":{"alertname":"DiskPressure","severity":"critical"},"fingerprint":"abc123"}]}
+          scope = dict(tenant="lab",instance="prometheus",ci="disk1",domain="storage",delivery_id="stable1",at="2026-12-23T12:00:00Z")
+          first = PrometheusProvider._format_alert(copy.deepcopy(native))[0].dict()
+          second = PrometheusProvider._format_alert(copy.deepcopy(native))[0].dict()
+          second["lastReceived"] = "2026-12-23T12:01:00Z"
+          second["id"] = "different-generated-id"
+          a, raw_a = normalize_native_delivery(native, first, **scope)
+          b, raw_b = normalize_native_delivery(native, second, **scope)
+          assert (a,raw_a) == (b,raw_b)
+          changed = copy.deepcopy(native)
+          changed["alerts"][0]["labels"]["extra"] = "changed"
+          c, _ = normalize_native_delivery(changed, second, **scope)
+          assert c["digest"] != a["digest"]
+          with tempfile.TemporaryDirectory() as tmp:
+              path = str(Path(tmp) / "events.sqlite")
+              initialize(path)
+              assert admit(path,a,tenant="lab",instance="prometheus",now=now) == "ACCEPT"
+              assert admit(path,b,tenant="lab",instance="prometheus",now=now) == "DUPLICATE"
+              try:
+                  admit(path,c,tenant="lab",instance="prometheus",now=now)
+              except ValueError as exc:
+                  assert str(exc) == "identity conflict"
+              else:
+                  raise AssertionError("conflicting delivery accepted")
+              assert read(path,tenant="lab",instance="prometheus",event="stable1") == a
+          for instance, native, formatter in (
+              ("grafana", {"status":"firing","title":"DiskPressure","alerts":[{"status":"firing","fingerprint":"abc123","labels":{"alertname":"DiskPressure","severity":"critical"},"annotations":{}}]}, lambda x: GrafanaProvider._format_alert(x)[0]),
+              ("zabbix", {"id":"12345","name":"DiskPressure","severity":4,"status":"problem","lastReceived":"2026.12.23 12:00:00","tags":"[]"}, ZabbixProvider._format_alert),
+          ):
+              scope["instance"] = instance
+              first = formatter(copy.deepcopy(native)).dict()
+              second = formatter(copy.deepcopy(native)).dict()
+              second["id"] = "different-generated-id"
+              second["lastReceived"] = "2026-12-23T12:01:00Z"
+              a, raw_a = normalize_native_delivery(native, first, **scope)
+              b, raw_b = normalize_native_delivery(native, second, **scope)
+              assert (a,raw_a) == (b,raw_b)
+              changed = copy.deepcopy(native)
+              changed["synthetic_revision"] = 2
+              c, _ = normalize_native_delivery(changed, second, **scope)
+              with tempfile.TemporaryDirectory() as tmp:
+                  path = str(Path(tmp) / "events.sqlite")
+                  initialize(path)
+                  assert admit(path,a,tenant="lab",instance=instance,now=now) == "ACCEPT"
+                  assert admit(path,b,tenant="lab",instance=instance,now=now) == "DUPLICATE"
+                  try:
+                      admit(path,c,tenant="lab",instance=instance,now=now)
+                  except ValueError as exc:
+                      assert str(exc) == "identity conflict"
+                  else:
+                      raise AssertionError("conflicting delivery accepted")
+                  assert read(path,tenant="lab",instance=instance,event="stable1") == a
+          PY

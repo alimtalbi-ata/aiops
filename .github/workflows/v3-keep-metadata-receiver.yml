@@ -1,0 +1,37 @@
+name: V3 Keep metadata receiver
+on:
+  push:
+    branches: ['lab/keep-gamma-oci-convergence-20261223']
+    paths:
+      - '.github/workflows/v3-keep-metadata-receiver.yml'
+      - 'v3-spike/kit/release-lab/derive_keep_candidate_pins.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          umask 077
+          mkdir "$RUNNER_TEMP/keep-proof"
+          cd "$RUNNER_TEMP/keep-proof"
+          gh api repos/alimtalbi-ata/aiops/actions/runs/51362614485 > run.json
+          gh api repos/alimtalbi-ata/aiops/actions/runs/51362614485/artifacts > artifacts.json
+          gh api repos/alimtalbi-ata/aiops/actions/artifacts/17676236210/zip > metadata.zip
+          echo '02f980a941baa512b7013eed8d20848815c0e7d74e69393702f11ff5dc98eed7  metadata.zip' | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/v3-spike/kit/release-lab/derive_keep_candidate_pins.py" metadata.zip artifacts.json --run-record run.json --source cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3 --run 51362614485 --branch lab/keep-gamma-oci-convergence-20261223 > pins.json
+          cat pins.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: keep-verified-candidate-pins
+          path: ${{ runner.temp }}/keep-proof/pins.json
+          if-no-files-found: error

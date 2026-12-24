@@ -1,0 +1,57 @@
+name: V3 Keep receiver preflight
+on:
+  push:
+    branches: ['lab/keep-gamma-oci-convergence-20261223']
+    paths:
+      - 'v3-spike/kit/release-lab/**'
+      - '.github/workflows/v3-keep-receiver-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 -m py_compile derive_keep_candidate_pins.py full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py
+          python3 derive_keep_candidate_pins.py --help
+          python3 - <<'PY'
+          from full_enterprise_producer_pins import verify_keep_producer
+          from full_enterprise_receiver_stage import stage
+          import tempfile
+          from pathlib import Path
+          for fn in (lambda: verify_keep_producer({}, {}, {}),):
+              try: fn()
+              except ValueError: pass
+              else: raise AssertionError("invalid pins accepted")
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              for flags in (dict(keep=True,named_e17=True),dict(keep=True,qualified_gamma=True),dict(keep=True)):
+                  try: stage({}, {}, {}, root, root, **flags)
+                  except ValueError: pass
+                  else: raise AssertionError("invalid profile or pins accepted")
+          import zipfile
+          from full_enterprise_receiver_stage import extract
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              for i,name in enumerate(("../escape","bundle/../../escape","/absolute","bundle/evil")):
+                  archive=root/f"bad-{i}.zip"
+                  with zipfile.ZipFile(archive,"w") as z:
+                      z.writestr(name,b"invalid")
+                  dest=root/f"out-{i}"
+                  try: extract(archive,dest,oci=False)
+                  except ValueError: pass
+                  else: raise AssertionError("invalid archive accepted")
+                  assert not dest.exists()
+              archive=root/"valid.zip"
+              with zipfile.ZipFile(archive,"w") as z:
+                  z.writestr("content.tar",b"synthetic fixture")
+              extract(archive,root/"valid",oci=True)
+              assert (root/"valid/content.tar").read_bytes()==b"synthetic fixture"
+          print("PASS fail-closed receiver preflight and ZIP boundary")
+          PY

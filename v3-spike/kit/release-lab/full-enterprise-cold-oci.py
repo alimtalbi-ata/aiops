@@ -33,7 +33,7 @@ def write(path,value):
     with path.open("x") as f:
         json.dump(value,f,sort_keys=True,indent=2);f.write("\n")
 
-def admit(root,args,*,source=SOURCE,named_e17=False):
+def admit(root,args,*,source=SOURCE,named_e17=False,expanded_keep=False):
     inbox=root/"receiver-inbox";proof=inbox/"proof";bundle=inbox/"bundle"
     require(all(p.is_file() or p.is_dir() for p in inbox.rglob("*"))
             and all(not p.is_symlink() for p in inbox.rglob("*")),"unsafe inbox")
@@ -45,6 +45,24 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
     checked=support.validate(bundle,proof/"full-enterprise-support.py",auth/"manifest.json",
                              auth/"manifest.sig",auth/"public.der",args.key_sha,source,args.producer_daemon)
     require(checked["images"]==24 and checked["bom_sha256"]==args.bom_sha,"wrong support scope")
+    # Historical candidate retains its exact nine-file inventory. New candidates
+    # must be explicitly pinned before selecting the expanded support profile.
+    if source=="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3":
+        names=("keep_adapter.py","keep_demo_bridge.py","keep_owned_publication.py",
+               "keep_replay.py","event_store.py","event.schema.json","KEEP-ADAPTER.md",
+               "KEEP-PROVIDERS.md","KEEP-OCI-GATES.md")
+        inventory=json.loads(read_regular(bundle/"console-distribution-manifest.json",1024**2))["files"]
+        require({k for k in inventory if k.startswith("keep-lab/")}==
+                {"keep-lab/"+name for name in names},"Keep support inventory")
+        for name in names:
+            key="keep-lab/"+name
+            require(digest(read_regular(bundle/key,1024**2))=="sha256:"+inventory[key],
+                    "Keep support digest")
+    if expanded_keep:
+        require(source!="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3","historical Keep profile")
+        from keep_support_inventory import verify_expanded
+        inventory=json.loads(read_regular(bundle/"console-distribution-manifest.json",1024**2))["files"]
+        checked["keep_support"]=verify_expanded(bundle,inventory)
     raw=read_regular(proof/"image-bom.json",1024**2)
     require(digest(raw)==args.bom_sha and raw==read_regular(bundle/"full-enterprise-bom.json",1024**2),"BOM binding")
     bom=read_bom(raw)
@@ -67,12 +85,25 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
     return signed,checked,bom,sbom
 
 def main(args):
+    expanded=getattr(args,"expanded_keep",None)
+    if expanded is not None:
+        require(not (args.keep or args.named_e17),"exclusive expanded Keep profile")
+        source,run=expanded
+        require((source,run) in {("20c2b526ed80b3a1b4c021e9b311b355f913dc30","51385399652"),("a45b5020371fb61276495626f0a1140d11fe8e35","51549254883")},"unreviewed expanded Keep identity")
+        return readback(args,source=source,producer_run=int(run),
+                        branch="lab/keep-gamma-oci-convergence-20261223",
+                        named_e17=True,expanded_keep=True)
+    if args.keep:
+        require(not args.named_e17,"exclusive Keep profile")
+        return readback(args, source="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3",
+                        producer_run=51362614485,
+                        branch="lab/keep-gamma-oci-convergence-20261223", named_e17=True)
     named_e17=args.named_e17
     source,producer_run,branch=(NAMED_SOURCE,NAMED_RUN,NAMED_RECEIVER) if named_e17 else (SOURCE,PRODUCER_RUN,BRANCH)
     readback(args, source=source, producer_run=producer_run, branch=branch, named_e17=named_e17)
 
 
-def readback(args, *, source, producer_run, branch, named_e17):
+def readback(args, *, source, producer_run, branch, named_e17, expanded_keep=False):
     """Reuse the cold receiver after choosing an audited, explicit profile."""
     os.umask(0o077)
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -85,7 +116,7 @@ def readback(args, *, source, producer_run, branch, named_e17):
     cold=docker("info","--format","{{.ID}}")
     require(cold!=args.producer_daemon and all(not docker(*a) for a in
             (("image","ls","-aq"),("container","ls","-aq"),("volume","ls","-q"))),"receiver not cold")
-    signed,checked,bom,sbom=admit(ROOT,args,source=source,named_e17=named_e17)
+    signed,checked,bom,sbom=admit(ROOT,args,source=source,named_e17=named_e17,expanded_keep=expanded_keep)
     out=ROOT/"full-receiver-proof";out.mkdir(mode=0o700)
     write(out/"signature.json",signed);write(out/"support.json",checked);write(out/"sbom.json",sbom)
     if named_e17:
@@ -143,4 +174,6 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--named-e17",action="store_true")
+    p.add_argument("--keep",action="store_true")
+    p.add_argument("--expanded-keep",nargs=2,metavar=("SOURCE","RUN"))
     main(p.parse_args())
