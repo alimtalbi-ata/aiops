@@ -6,7 +6,6 @@ ownership, write a database or expose an endpoint. Those MUST be server-owned.
 import base64
 import binascii
 import hashlib
-import json
 import re
 
 MAX_SOURCE_BYTES = 65536
