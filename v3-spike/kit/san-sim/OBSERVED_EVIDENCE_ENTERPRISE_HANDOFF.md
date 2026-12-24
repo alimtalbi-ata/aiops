@@ -25,3 +25,7 @@ This is **callback-level content qualification**, not Enterprise persistence or 
 - [Source POC kit static](https://github.com/alimtalbi-ata/aiops/actions/runs/51579897285) was still in progress at the last inspection. These previous-head results do not qualify a later commit.
 
 The optional Demo OCI remains independent of the Enterprise OCI. Keep PR #1165 draft until the authenticated boundary and integration evidence exist.
+
+## Fail-closed deployment gate
+
+Until an authenticated, tenant-scoped Evidence API is proven, do **not** configure the legacy `post_legacy_evidence_json` callback as an Enterprise publisher. The optional Demo addon must stay deployable without automatic Evidence writes. A successful callback unit test does not authorize network publication. When a write times out, reconcile using the server's own authenticated read API and stable external identity before any operator-initiated retry; never automatically repeat it. Preserve all three original observed packets and their SHA-256, with no lossy substitution by the compact preview.
