@@ -5,6 +5,11 @@ on:
     paths:
       - db/migrations/014_observed_evidence_storage.sql
       - db/migrations/014_observed_evidence_roles_optional.sql
+      - app/evidence/observed_admission.py
+      - app/evidence/observed_scope.py
+      - app/evidence/observed_write.py
+      - app/evidence/observed_readback.py
+      - app/evidence/test_observed_postgres_integration.py
       - .github/workflows/v3-enterprise-observed-postgres.yml
   workflow_dispatch:
 permissions:
@@ -134,3 +139,12 @@ jobs:
             end if;
           end $rolecheck$;
           SQL
+      - name: Committed repository write and independent readback
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://postgres:local_ci_only@localhost:5432/aiops_test
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'psycopg[binary]>=3.2,<4'
+          cd app/evidence
+          python3 -m unittest -q test_observed_postgres_integration.py
