@@ -444,5 +444,22 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_readback_rejects_modified_claim_and_confidence(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        handoff = prepare_observed_evidence_handoff(receipt, scenario)
+        originals = handoff["evidence_requests"]
+        for field, value in (("claim", "forged diagnostic claim"),
+                             ("confidence", 0.123456)):
+            with self.subTest(field=field):
+                forged = copy.deepcopy(originals)
+                forged[0][field] = value
+                with self.assertRaisesRegex(ValueError, "content mismatch"):
+                    verify_observed_evidence_readback(handoff, forged)
+
+
+
 if __name__ == "__main__":
     unittest.main()
