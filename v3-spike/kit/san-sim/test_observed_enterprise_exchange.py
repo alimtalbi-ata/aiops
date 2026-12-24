@@ -5,8 +5,8 @@ from test_storage_play_binding import BindingTests
 
 
 class Adapter:
-    def __init__(self, *, deny=False, fail_at=None, tamper=False):
-        self.deny, self.fail_at, self.tamper = deny, fail_at, tamper
+    def __init__(self, *, deny=False, fail_at=None, tamper=False, bad_ack=False):
+        self.deny, self.fail_at, self.tamper, self.bad_ack = deny, fail_at, tamper, bad_ack
         self.calls = []
         self.saved = {}
     def authorize(self, tenant_id, core_run_id):
@@ -18,7 +18,7 @@ class Adapter:
             raise TimeoutError("unknown write")
         self.saved[item["external_id"]] = copy.deepcopy(item)
         return {"tenant_id": tenant_id, "core_run_id": core_run_id,
-                "idempotency_key": key, "external_id": item["external_id"],
+                "idempotency_key": key, "external_id": "FOREIGN" if self.bad_ack else item["external_id"],
                 "source_sha256": item["payload"]["input_sha256"]}
     def read(self, tenant_id, core_run_id, external_id):
         item = copy.deepcopy(self.saved[external_id])
@@ -53,6 +53,11 @@ class ExchangeTests(unittest.TestCase):
         with self.assertRaises(UnknownPublicationOutcome):
             self.execute(adapter)
         self.assertEqual(len(adapter.calls), 2)
+    def test_unverified_acknowledgement_stops_without_retry(self):
+        adapter = Adapter(bad_ack=True)
+        with self.assertRaises(UnknownPublicationOutcome):
+            self.execute(adapter)
+        self.assertEqual(len(adapter.calls), 1)
     def test_mutated_independent_readback_rejected(self):
         adapter = Adapter(tamper=True)
         with self.assertRaises(ValueError):
