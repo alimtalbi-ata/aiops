@@ -66,3 +66,33 @@ def publish_observed_once(receipt, scenario_id, tenant_id, core_run_id, *, adapt
             "adapter_authentication_independently_qualified": False,
             "gamma_readback_qualified": False,
             "production_authorized": False}
+
+
+def reconcile_observed_read_only(receipt, scenario_id, tenant_id, core_run_id, *, adapter):
+    """Read-only reconciliation after UNKNOWN; never submit or replay a write.
+
+    This checks content against the original play, not independent proof of
+    server authentication or durable storage. Adapter authorization is required.
+    """
+    plan = prepare_receiver_batch_from_play(receipt, scenario_id, tenant_id, core_run_id)
+    if adapter is None or any(not callable(getattr(adapter, method, None))
+                              for method in ("authorize", "read")):
+        raise ValueError("explicit authorized Enterprise read adapter required")
+    authorization = adapter.authorize(tenant_id, core_run_id)
+    if authorization != {"tenant_id": tenant_id, "core_run_id": core_run_id,
+                         "authorized": True}:
+        raise ValueError("Enterprise tenant/Core Run authorization denied")
+    try:
+        stored = [adapter.read(tenant_id, core_run_id, row["external_id"])
+                  for row in plan["observations"]]
+        content = verify_observed_readback_against_play(receipt, scenario_id, stored)
+    except (Exception,) as exc:
+        raise UnknownPublicationOutcome(
+            "Enterprise reconciliation incomplete or inconsistent; no write attempted") from exc
+    return {"schema": "aiops.demo.observed-enterprise-reconciliation.v1",
+            "tenant_id": tenant_id, "core_run_id": core_run_id,
+            "matched_count": content["matched_count"],
+            "write_attempts": 0, "content_readback": content,
+            "adapter_authentication_independently_qualified": False,
+            "gamma_readback_qualified": False,
+            "production_authorized": False}
