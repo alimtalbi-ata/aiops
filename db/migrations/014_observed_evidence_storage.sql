@@ -9,7 +9,7 @@ create table if not exists aiops.observed_run_owners (
     tenant_id text not null check (tenant_id ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}
     evidence_id text primary key,
     tenant_id text not null,
-    run_id text not null references aiops.observed_run_owners(run_id),
+    run_id text not null,
     external_id text not null,
     idempotency_key text not null,
     source_sha256 text not null check (source_sha256 ~ '^[0-9a-f]{64}$'),
@@ -18,6 +18,7 @@ create table if not exists aiops.observed_run_owners (
         encode(digest(source_bytes, 'sha256'), 'hex') = source_sha256
     ),
     created_at timestamptz not null default now(),
+    foreign key (run_id, tenant_id) references aiops.observed_run_owners(run_id, tenant_id),
     unique (tenant_id, run_id, idempotency_key),
     unique (tenant_id, run_id, external_id),
     check (tenant_id ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'),
@@ -32,7 +33,8 @@ for each row execute function aiops.prevent_append_only();
 -- No grants to PUBLIC or application roles here. Authenticated read/write
 -- access must be explicitly designed and qualified in a separate change.
 ),
-    bound_at timestamptz not null default now()
+    bound_at timestamptz not null default now(),
+    unique (run_id, tenant_id)
 );
 drop trigger if exists trg_observed_run_owners_immutable on aiops.observed_run_owners;
 create trigger trg_observed_run_owners_immutable
