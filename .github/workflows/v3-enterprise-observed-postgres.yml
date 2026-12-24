@@ -125,9 +125,9 @@ jobs:
           end $priv$;
           do $rolecheck$
           begin
-            if not has_table_privilege('observed_reader_probe','aiops.observed_evidence','SELECT')
+            if not has_column_privilege('observed_reader_probe','aiops.observed_evidence','source_bytes','SELECT')
                or has_table_privilege('observed_reader_probe','aiops.observed_evidence','INSERT')
-               or not has_table_privilege('observed_writer_probe','aiops.observed_evidence','INSERT')
+               or not has_column_privilege('observed_writer_probe','aiops.observed_evidence','source_bytes','INSERT')
                or has_table_privilege('observed_writer_probe','aiops.observed_evidence','UPDATE')
                or has_table_privilege('observed_writer_probe','aiops.observed_run_owners','INSERT') then
               raise exception 'observed role privilege separation failed';
