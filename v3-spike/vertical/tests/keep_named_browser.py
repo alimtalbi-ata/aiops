@@ -59,6 +59,9 @@ try:
                 response=client.request(r.request.method,path,headers={"Origin":origin,"Content-Type":r.request.headers.get("content-type","application/json"),"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
                 if path=="/api/portal/lab/keep/diagnose":
                     print("Keep diagnostic HTTP",response.status_code,"response fields", sorted(response.json()) if isinstance(response.json(),dict) else [],flush=True)
+                    if response.status_code==403:
+                        detail=response.json().get("detail")
+                        print("Keep diagnostic denial",detail if detail in ("origin denied","permission denied","server reference inventory unavailable") else "other denial",flush=True)
                     if response.status_code==200:
                         print("Keep diagnostic items",[(x.get("instance"),x.get("provider"),x.get("configuration"),x.get("reference_binding"),x.get("enabled"),x.get("connectivity"),x.get("secret_resolution")) for x in response.json().get("items",[])],flush=True)
                 if r.request.method=="PUT" and response.status_code!=200:
