@@ -13,6 +13,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from observed_http import router
+from observed_scope import AdmissionDenied
 
 SECRET = "s" * 32
 RUN = "RUN-1234567890ABCDEF"
@@ -51,14 +52,14 @@ class HttpBoundaryTests(unittest.TestCase):
     def test_missing_auth_and_bad_signature_never_write(self):
         with patch.dict(os.environ, {"AIOPS_OBSERVED_HTTP_ENABLED": "1",
                                      "AIOPS_OBSERVED_SERVICE_HMAC_SECRET": SECRET}):
-            with patch("observed_http.commit_observed_once") as write:
+            with patch("observed_http.commit_observed_once", side_effect=AdmissionDenied("invalid signature")) as write:
                 self.assertEqual(self.client.post("/internal/observed-evidence",
                                                   json=BODY).status_code, 401)
                 self.assertEqual(self.client.post(
                     "/internal/observed-evidence", json=BODY,
                     headers={"Authorization": signed().replace("Bearer ", "Bearer X", 1)}
-                ).status_code, 403 if False else 200)
-                # The adapter is mocked; signature validation happens inside it.
+                ).status_code, 403)
+                # Authentication is enforced by the transaction adapter; the mock simulates its rejection.
                 self.assertEqual(write.call_count, 1)
 
     def test_authenticated_read_serializes_source(self):
