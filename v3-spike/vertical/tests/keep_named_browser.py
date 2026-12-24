@@ -49,7 +49,7 @@ try:
         time.sleep(.1)
     else:
         raise RuntimeError("Keep service not ready")
-    with patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
+    with patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.keep_browser_api._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
         client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,lifecycle_store=store,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
         with sync_playwright() as p:
             browser=p.chromium.launch()
@@ -69,8 +69,8 @@ try:
                 if r.request.method=="PUT":
                     put_count[0]+=1
                 response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
-                if r.request.method=="PUT" and response.status_code!=200:
-                    print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
+                if r.request.method in ("PUT","POST") and response.status_code!=200:
+                    print("Keep browser HTTP",r.request.method,path,response.status_code,flush=True)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
             page.route("**/*",route)
             page.goto(origin+"/")
