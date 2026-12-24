@@ -10,7 +10,8 @@ from storage_play_publication import (publish_bound_model, observed_evidence_man
                                       verify_observed_evidence_readback,
                                       check_legacy_evidence_transport_bounds,
                                       prepare_compact_observed_evidence,
-                                      verify_observed_readback_against_play)
+                                      verify_observed_readback_against_play,
+                                      submit_observed_evidence_once)
 
 
 class PublicationLinkTests(unittest.TestCase):
@@ -267,6 +268,55 @@ class PublicationLinkTests(unittest.TestCase):
                 publish_bound_model({}, "storage.block.ontap.path-loss",
                                     1, 18110, 18112, "x" * 40, publisher=None)
             send.assert_not_called()
+
+
+    def test_explicit_observed_handoff_reads_back_original_three_packets(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        sent = []
+        def submit(request):
+            sent.append(request)
+            return {"external_id": request["external_id"], "evidence_id": f"EVD-{len(sent):016X}"}
+        def readback(ids):
+            self.assertEqual(ids, tuple(f"EVD-{i:016X}" for i in range(1, 4)))
+            return [{**copy.deepcopy(draft), "evidence_id": eid}
+                    for draft, eid in zip(reversed(drafts), reversed(ids))]
+        result = submit_observed_evidence_once(receipt, scenario, submit=submit, readback=readback)
+        self.assertEqual(len(sent), 3)
+        self.assertEqual(result["content_check"]["matched_count"], 3)
+        self.assertFalse(result["authenticated_server_readback_qualified"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        self.assertFalse(result["gamma_readback_qualified"])
+
+    def test_explicit_handoff_rejects_foreign_ids_and_does_not_retry_timeout(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        counter = []
+        def submit(request):
+            counter.append(request)
+            if len(counter) == 2:
+                raise TimeoutError("ambiguous second write")
+            return {"external_id": request["external_id"], "evidence_id": "EVD-0000000000000001"}
+        reader = Mock()
+        with self.assertRaises(TimeoutError):
+            submit_observed_evidence_once(receipt, scenario, submit=submit, readback=reader)
+        self.assertEqual(len(counter), 2)
+        reader.assert_not_called()
+        def valid_submit(request):
+            return {"external_id": request["external_id"],
+                    "evidence_id": f"EVD-{int(request['payload']['revision']):016X}"}
+        def foreign_readback(ids):
+            return [{**copy.deepcopy(draft), "evidence_id": "EVD-FFFFFFFFFFFFFFFF"}
+                    for draft in drafts]
+        with self.assertRaisesRegex(ValueError, "readback IDs mismatch"):
+            submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
+                                          readback=foreign_readback)
 
 
 if __name__ == "__main__":
