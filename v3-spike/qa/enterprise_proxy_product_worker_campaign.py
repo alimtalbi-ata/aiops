@@ -197,6 +197,7 @@ def qualify(path):
                         "assessment_state":review["assessment"]["state"],
                         "critic_verdict":(review["assessment"].get("critic") or {}).get("verdict"),
                         "invocation_count":len(inv),
+                        "invocation_statuses":[i["status"] if i["status"] in ("VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT") else "OTHER" for i in inv],
                         "validated_count":sum(i["status"]=="VALIDATED" for i in inv),
                         "expected_model_order":len(inv)==2 and all(i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
                         "lease_remaining":deadline>monotonic_ns()}
