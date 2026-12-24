@@ -14,7 +14,9 @@ on:
       - app/evidence/observed_service_identity.py
       - app/evidence/test_observed_service_identity.py
       - app/evidence/observed_service.py
-      - app/evidence/test_observed_service.py
+      - app/evidence/test_observed_service.py test_observed_transaction.py
+      - app/evidence/observed_transaction.py
+      - app/evidence/test_observed_transaction.py
       - .github/workflows/v3-enterprise-observed-admission.yml
   workflow_dispatch:
 permissions:
