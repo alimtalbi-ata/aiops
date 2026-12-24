@@ -63,8 +63,16 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
             raise ValueError("source packet size")
         if hashlib.sha256(packet).hexdigest() != digest:
             raise ValueError("source packet digest mismatch")
-        if row.get("phase", phase) != phase:
-            raise ValueError("observed phase mismatch")
+        revision = payload.get("revision")
+        if (row.get("phase", phase) != phase
+                or type(revision) is not int or revision != len(result) + 1
+                or provenance.get("revision") != revision
+                or payload.get("sim_run_id") != handoff.get("sim_run_id")
+                or provenance.get("sim_run_id") != handoff.get("sim_run_id")
+                or not isinstance(payload.get("simulator_instance"), str)
+                or not payload["simulator_instance"]
+                or provenance.get("simulator_instance") != payload["simulator_instance"]):
+            raise ValueError("observed phase, revision or simulator identity mismatch")
         try:
             canonical = json.dumps(row, sort_keys=True, separators=(",", ":"),
                                    ensure_ascii=False, allow_nan=False).encode()
@@ -76,7 +84,7 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
         result.append({"phase": phase, "external_id": row["external_id"],
                        "source_sha256": digest, "request_bytes": len(canonical),
                        "idempotency_key": hashlib.sha256(json.dumps(
-                           [tenant_id, core_run_id, phase, row.get("revision"),
+                           [tenant_id, core_run_id, phase, revision,
                             digest], separators=(",", ":")).encode()).hexdigest()})
     return {"schema": "aiops.demo.observed-receiver-preflight.v1",
             "tenant_id": tenant_id, "core_run_id": core_run_id,
