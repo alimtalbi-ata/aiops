@@ -10,14 +10,19 @@ def fixture():
     rows = []
     for revision, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED"), 1):
         packet = ("observed-" + phase).encode()
-        rows.append({"phase": phase, "external_id": "obs-" + phase,
+        rows.append({"phase": phase, "external_id": "RUN-1111111111111111:instance-lab:" + str(revision),
                      "revision": revision, "source": "aiops-storage-sim-lab/v1",
                      "provenance": {"synthetic": True, "scope": "LAB",
                                     "source_contract": "aiops-storage-mock/v1",
+                                    "input_sha256": hashlib.sha256(packet).hexdigest(),
                                     "revision": revision,
                                     "sim_run_id": "RUN-1111111111111111",
                                     "simulator_instance": "instance-lab"},
-                     "payload": {"revision": revision,
+                     "payload": {"schema": "aiops-storage-evidence-draft/v1",
+                                 "profile": "ontap", "scenario": "path-loss",
+                                 "production_authorized": False,
+                                 "physical_io_verified": False,
+                                 "revision": revision,
                                  "sim_run_id": "RUN-1111111111111111",
                                  "simulator_instance": "instance-lab",
                                  "source_packet_base64": base64.b64encode(packet).decode(),
@@ -48,10 +53,14 @@ class PreflightTests(unittest.TestCase):
                 source_packet_base64=base64.b64encode(b"tampered").decode()),
             lambda x: x["evidence_requests"][1]["provenance"].update(scope="PROD"),
             lambda x: x["evidence_requests"][2].update(phase="BASELINE"),
-            lambda x: x["evidence_requests"][2].update(external_id="obs-BASELINE"),
+            lambda x: x["evidence_requests"][2].update(
+                external_id=x["evidence_requests"][0]["external_id"]),
             lambda x: x["evidence_requests"][0]["payload"].update(
                 source_packet_base64="!" * 12),
             lambda x: x["evidence_requests"][0]["payload"].update(revision=3),
+            lambda x: x["evidence_requests"][0]["provenance"].update(
+                input_sha256="0" * 64),
+            lambda x: x["evidence_requests"][0]["payload"].update(profile="foreign"),
             lambda x: x["evidence_requests"][0]["provenance"].update(
                 simulator_instance="foreign-instance"),
             lambda x: x["evidence_requests"][0]["payload"].update(
