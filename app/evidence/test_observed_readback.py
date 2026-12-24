@@ -66,6 +66,16 @@ class ReadbackTests(unittest.TestCase):
                 tenant_id="tenant-a", run_id=RUN, external_id="phase-baseline")
         self.assertEqual(len(db.queries), 0)
 
+    def test_non_string_external_id_never_queries(self):
+        for external_id in (None, 42, [], {}):
+            db = DB()
+            with self.subTest(external_id=external_id):
+                with self.assertRaises(ValueError):
+                    read_observed_for_principal(
+                        conn=db, principal=PRINCIPAL, tenant_id="tenant-a",
+                        run_id=RUN, external_id=external_id)
+                self.assertEqual(db.queries, [])
+
     def test_invalid_external_id_never_queries(self):
         db = DB()
         with self.assertRaises(ValueError):
