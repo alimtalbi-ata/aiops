@@ -1,5 +1,6 @@
 import copy
 import unittest
+from unittest.mock import patch
 from observed_enterprise_exchange import publish_observed_once, reconcile_observed_read_only, UnknownPublicationOutcome
 from test_storage_play_binding import BindingTests
 
@@ -43,6 +44,18 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(result["packet_count"], 3)
         self.assertFalse(result["adapter_authentication_independently_qualified"])
         self.assertFalse(result["gamma_readback_qualified"])
+    def test_source_mutation_during_authorization_prevents_all_writes(self):
+        adapter = Adapter()
+        original_authorize = adapter.authorize
+        def mutate_during_authorize(tenant_id, core_run_id):
+            result = original_authorize(tenant_id, core_run_id)
+            self.receipt["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 9
+            return result
+        adapter.authorize = mutate_during_authorize
+        with self.assertRaises(ValueError):
+            self.execute(adapter)
+        self.assertEqual(adapter.calls, [])
+
     def test_denied_tenant_causes_zero_writes(self):
         adapter = Adapter(deny=True)
         with self.assertRaises(ValueError):
