@@ -3,6 +3,7 @@
 No HTTP route, credential parsing, or client-supplied authorization is provided.
 The caller must supply a verified server principal and a trusted DB connection.
 """
+import hashlib
 from observed_scope import authorize_observed_scope, AdmissionDenied
 
 
@@ -35,6 +36,9 @@ def read_observed_for_principal(*, conn, principal, tenant_id, run_id, external_
         row = cur.fetchone()
     if row is None:
         return None
-    return {"source_bytes": bytes(row[0]), "source_sha256": row[1],
+    original = bytes(row[0])
+    if hashlib.sha256(original).hexdigest() != row[1]:
+        raise ValueError("stored observed Evidence digest mismatch")
+    return {"source_bytes": original, "source_sha256": row[1],
             "evidence_id": row[2], "tenant_id": tenant_id, "run_id": run_id,
             "external_id": external_id}
