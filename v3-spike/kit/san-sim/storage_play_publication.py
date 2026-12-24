@@ -167,6 +167,7 @@ def verify_observed_evidence_readback(handoff, items):
         original = expected[key]
         if (item.get("source") != original.get("source")
                 or item.get("claim") != original.get("claim")
+                or type(item.get("confidence")) is not type(original.get("confidence"))
                 or item.get("confidence") != original.get("confidence")
                 or item.get("provenance") != original.get("provenance")
                 or item.get("payload") != original.get("payload")):
