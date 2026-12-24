@@ -5,6 +5,11 @@ from pydantic import BaseModel,Field
 from shared.db import db
 from shared.ids import new
 app=FastAPI(title='ACME Evidence Service',version='2.0.0')
+# Explicit Enterprise-only opt-in. The optional router is never mounted by default.
+# Runtime credentials and migration readiness are separate deployment gates.
+if os.getenv('AIOPS_OBSERVED_HTTP_ENABLED') == '1':
+    from evidence.observed_http import router as observed_router
+    app.include_router(observed_router)
 class In(BaseModel):source:str;external_id:str|None=None;observed_at:str|None=None;claim:str;confidence:float=Field(ge=0,le=1);provenance:dict={};payload:dict={}
 @app.get('/health')
 def health():return {'status':'ok','component':'evidence','append_only':True}
