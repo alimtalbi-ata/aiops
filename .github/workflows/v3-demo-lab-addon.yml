@@ -38,13 +38,13 @@ jobs:
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
           mkdir -p "$out/tests"
           cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
-          cp test_storage_play_binding.py "$out/tests/"
+          cp test_storage_play_binding.py test_observed_receiver_preflight.py test_observed_enterprise_exchange.py "$out/tests/"
           cp acme_san_catalog.py "$out/"
-          cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py "$out/"
+          cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py observed_receiver_preflight.py observed_enterprise_exchange.py "$out/"
           python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
           python3 "$out/multivendor_catalog.py" > "$out/multivendor-catalog.json"
           (cd .; python3 -m unittest -q test_multivendor_catalog.py test_gamma_storage_catalog.py test_serve_storage_catalog.py)
-          python3 -m unittest -q test_storage_ingestion_adapter.py test_storage_play.py test_storage_play_binding.py test_storage_play_publication.py test_storage_observed_archive.py
+          python3 -m unittest -q test_storage_ingestion_adapter.py test_storage_play.py test_storage_play_binding.py test_storage_play_publication.py test_storage_observed_archive.py test_observed_receiver_preflight.py test_observed_enterprise_exchange.py
           node test-gamma-storage-catalog-browser.mjs
           python3 "$out/gamma_storage_catalog.py" "$out/multivendor-catalog.json" > "$out/gamma-storage-view.json"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
