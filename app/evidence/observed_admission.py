@@ -9,9 +9,9 @@ import hashlib
 import re
 
 MAX_SOURCE_BYTES = 65536
-TENANT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\Z")
-RUN_RE = re.compile(r"RUN-[A-F0-9]{16}\\Z")
-HEX_RE = re.compile(r"[a-f0-9]{64}\\Z")
+TENANT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+RUN_RE = re.compile(r"RUN-[A-F0-9]{16}\Z")
+HEX_RE = re.compile(r"[a-f0-9]{64}\Z")
 
 
 def validate_observed_source(*, tenant_id, run_id, external_id,
