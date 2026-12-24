@@ -53,6 +53,20 @@ jobs:
           do $check$
           begin
             begin
+              update aiops.observed_run_owners set tenant_id='tenant-b'
+              where run_id='RUN-1234567890ABCDEF';
+              raise exception 'mutable Core Run ownership accepted';
+            exception when raise_exception then
+              if SQLERRM = 'mutable Core Run ownership accepted' then raise; end if;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-unbound','tenant-a','RUN-FFFFFFFFFFFFFFFF','unbound',repeat('d',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'unbound Core Run accepted';
+            exception when foreign_key_violation then null;
+            end;
+            begin
               insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
               values('EVD-foreign','tenant-b','RUN-1234567890ABCDEF','foreign',repeat('c',64),
                      encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
