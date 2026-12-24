@@ -50,7 +50,7 @@ jobs:
           insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
           values('EVD-1','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('a',64),
                  encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
-          do $
+          do $check$
           begin
             begin
               insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
@@ -78,5 +78,5 @@ jobs:
             exception when raise_exception then
               if SQLERRM = 'mutable Evidence accepted' then raise; end if;
             end;
-          end $$;
+          end $check$;
           SQL
