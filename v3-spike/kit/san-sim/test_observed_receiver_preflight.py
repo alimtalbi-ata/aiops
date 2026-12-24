@@ -35,6 +35,24 @@ def fixture():
 
 
 class PreflightTests(unittest.TestCase):
+    def test_real_play_source_is_revalidated_before_receiver_preflight(self):
+        import test_storage_play_binding as fixtures
+        source = fixtures.BindingTests()
+        source.setUp()
+        result = prepare_receiver_batch_from_play(
+            source.receipt, source.receipt["scenario_id"],
+            "tenant-lab", "RUN-2222222222222222")
+        self.assertTrue(result["source_play_revalidated"])
+        self.assertEqual(result["packet_count"], 3)
+        self.assertEqual(len(result["play_receipt_sha256"]), 64)
+        self.assertFalse(result["publication_performed"])
+        altered = copy.deepcopy(source.receipt)
+        altered["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 2
+        with self.assertRaises(ValueError):
+            prepare_receiver_batch_from_play(
+                altered, altered["scenario_id"],
+                "tenant-lab", "RUN-2222222222222222")
+
     def run_preflight(self, value):
         return prepare_receiver_batch(value, "tenant-lab", "RUN-2222222222222222")
 
