@@ -9,7 +9,7 @@ import os
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
-from shared.db import db
+from observed_db import observed_writer_db, observed_reader_db
 from shared.ids import new
 from observed_scope import AdmissionDenied
 from observed_service_identity import verify_service_token
@@ -46,7 +46,7 @@ def publish_observed(payload: ObservedInput, authorization: str | None = Header(
     try:
         token, secret = _credentials(authorization)
         result = commit_observed_once(
-            connection_factory=db, token=token, server_secret=secret,
+            connection_factory=observed_writer_db, token=token, server_secret=secret,
             evidence_id=new("EVD"), **payload.model_dump())
         return result
     except AdmissionDenied as exc:
@@ -63,7 +63,7 @@ def get_observed(tenant_id: str, run_id: str, external_id: str,
     try:
         token, secret = _credentials(authorization)
         item = read_observed_independently(
-            connection_factory=db, token=token, server_secret=secret,
+            connection_factory=observed_reader_db, token=token, server_secret=secret,
             tenant_id=tenant_id, run_id=run_id, external_id=external_id)
     except AdmissionDenied as exc:
         raise HTTPException(403, "observed admission denied") from exc
