@@ -150,7 +150,7 @@ def run():
                            "description":probe(KEYS[1])[0],"video":probe(KEYS[2])[0],
                            "catalog":catalog_probe()}
     finally:
-        exec_media(["put-stdin",KEYS[0]],original_image)
+        exec_media(["restore-fixture",KEYS[0]],original_image)
     wait_state("NOVASHOP_S3_MEDIA_MISSING",False)
     recovered_image=probe(KEYS[0])[0]
     if recovered_image["sha256"]!=before[0]["sha256"]: raise ValueError("restored image hash mismatch")
