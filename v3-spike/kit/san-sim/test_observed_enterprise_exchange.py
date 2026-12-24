@@ -1,6 +1,6 @@
 import copy
 import unittest
-from observed_enterprise_exchange import publish_observed_once, UnknownPublicationOutcome
+from observed_enterprise_exchange import publish_observed_once, reconcile_observed_read_only, UnknownPublicationOutcome
 from test_storage_play_binding import BindingTests
 
 
@@ -63,6 +63,33 @@ class ExchangeTests(unittest.TestCase):
         with self.assertRaises(UnknownPublicationOutcome):
             self.execute(adapter)
         self.assertEqual(len(adapter.calls), 3)
+    def test_read_only_reconciliation_after_success_has_no_new_writes(self):
+        adapter = Adapter()
+        self.execute(adapter)
+        before = len(adapter.calls)
+        result = reconcile_observed_read_only(
+            self.receipt, self.receipt["scenario_id"],
+            "tenant-lab", "RUN-2222222222222222", adapter=adapter)
+        self.assertEqual(result["matched_count"], 3)
+        self.assertEqual(result["write_attempts"], 0)
+        self.assertEqual(len(adapter.calls), before)
+    def test_read_only_reconciliation_after_timeout_stays_unknown(self):
+        adapter = Adapter(fail_at=2)
+        with self.assertRaises(UnknownPublicationOutcome):
+            self.execute(adapter)
+        before = len(adapter.calls)
+        with self.assertRaises(UnknownPublicationOutcome):
+            reconcile_observed_read_only(
+                self.receipt, self.receipt["scenario_id"],
+                "tenant-lab", "RUN-2222222222222222", adapter=adapter)
+        self.assertEqual(len(adapter.calls), before)
+    def test_reconciliation_denied_tenant_reads_nothing(self):
+        adapter = Adapter(deny=True)
+        with self.assertRaises(ValueError):
+            reconcile_observed_read_only(
+                self.receipt, self.receipt["scenario_id"],
+                "tenant-lab", "RUN-2222222222222222", adapter=adapter)
+        self.assertEqual(adapter.calls, [])
     def test_invalid_source_causes_zero_writes(self):
         adapter = Adapter()
         self.receipt["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 9
