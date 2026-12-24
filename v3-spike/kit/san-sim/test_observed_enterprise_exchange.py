@@ -60,8 +60,9 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(len(adapter.calls), 1)
     def test_mutated_independent_readback_rejected(self):
         adapter = Adapter(tamper=True)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(UnknownPublicationOutcome):
             self.execute(adapter)
+        self.assertEqual(len(adapter.calls), 3)
     def test_invalid_source_causes_zero_writes(self):
         adapter = Adapter()
         self.receipt["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 9
