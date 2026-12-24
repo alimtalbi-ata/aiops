@@ -82,6 +82,21 @@ jobs:
             end;
             begin
               insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-external-dup','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('e',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'duplicate external identity accepted';
+            exception when unique_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-oversized','tenant-a','RUN-1234567890ABCDEF','oversized',repeat('f',64),
+                     encode(digest(decode(repeat('00',65537),'hex'),'sha256'),'hex'),
+                     decode(repeat('00',65537),'hex'));
+              raise exception 'oversized source accepted';
+            exception when check_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
               values('EVD-dup','tenant-a','RUN-1234567890ABCDEF','other',repeat('a',64),
                      encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
               raise exception 'duplicate idempotency accepted';
