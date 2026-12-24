@@ -56,6 +56,19 @@ class ExchangeTests(unittest.TestCase):
             self.execute(adapter)
         self.assertEqual(adapter.calls, [])
 
+    def test_preflight_handoff_identity_mismatch_prevents_all_writes(self):
+        import observed_enterprise_exchange as exchange
+        original_prepare = exchange.prepare_observed_evidence_handoff
+        def changed_handoff(receipt, scenario_id):
+            handoff = original_prepare(receipt, scenario_id)
+            handoff["evidence_requests"][0]["external_id"] = "FOREIGN"
+            return handoff
+        adapter = Adapter()
+        with patch.object(exchange, "prepare_observed_evidence_handoff", side_effect=changed_handoff):
+            with self.assertRaises(ValueError):
+                self.execute(adapter)
+        self.assertEqual(adapter.calls, [])
+
     def test_denied_tenant_causes_zero_writes(self):
         adapter = Adapter(deny=True)
         with self.assertRaises(ValueError):
