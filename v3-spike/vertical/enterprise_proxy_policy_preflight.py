@@ -46,7 +46,7 @@ def prepare(ledger,owner,receipt,review_id,run_id,read_context,*,publication_gua
     aliases=["O001","O002","O003"]
     calls=a["invocations"]
     require(len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
-            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V2"
+            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V4"
                     and c["request_count"]==1 and c["retry_count"]==0 for c in calls)
             and calls[0]["model"]!=calls[1]["model"]
             and a["analyst"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
@@ -115,7 +115,7 @@ def prepare_n8n(ledger,owner,receipt,run_id,core_port,token,evidence_port,*,publ
     calls=a["invocations"]
     aliases=["O001","O002","O003"]
     require(len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
-            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V2"
+            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V4"
                     and c["request_count"]==1 and c["retry_count"]==0 for c in calls)
             and calls[0]["model"]!=calls[1]["model"]
             and a["analyst"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
