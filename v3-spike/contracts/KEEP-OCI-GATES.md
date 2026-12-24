@@ -47,3 +47,7 @@ Receiver preflight at 96439f972656de90c986369901b80197aba8931c: run 51364291167 
 - Run 51366802598 SUCCESS: cold restore and technical startup of exact signed Enterprise candidate completed; not a LIVE authorization or installed Keep worker qualification.
 - Atomic queue contract 51368882009 and Keep runtime 51368882083 SUCCESS at 7d6cb9dbf762d76196565d0612f9ccbb0f25bb6e. Source changes are not in the signed candidate.
 - Explicit bounded queue drain added at 70773fa45049d2a6b439d252f59052d9048f3d67; no scheduler or concurrent-worker claim.
+
+## Keep V2 installed acceptance — candidate a45b502
+
+Contract 51572331468 and receiver preflight 51572331475 succeeded; cold receiver 51572331465 in progress at review. Signed support is not an installed service. The next installed test must use the restored candidate's signed keep-lab bytes and existing Core/Evidence/Policy/Twin boundaries, not source checkout modules or a rebuilt service. Use isolated synthetic tenant and scoped disposable credentials. Verify migrations 010–013 before enabling the optional catalogue; reject missing schema without mutating it implicitly. Exercise firing, replay, conflict rollback, resolution, reactivation and cross-tenant denial; compare Core/Evidence readback and GAMMA desktop evidence. Keep activation, vault resolution, real OIDC and LIVE remain separate gates. Record exact candidate, receiver daemon and artifact IDs in the receipt. No automatic closure or production authorization.
