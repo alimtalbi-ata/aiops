@@ -15,11 +15,11 @@ from domain import PRODUCTS
 BUCKET=os.environ.get("S3_BUCKET","novashop-media")
 MAX_BYTES=4*1024*1024
 TYPES={"png":"image/png","jpg":"image/jpeg","txt":"text/plain; charset=utf-8","mp4":"video/mp4"}
-def client():
+def client(*, cleanup=False):
     return boto3.client("s3",endpoint_url=os.environ["S3_ENDPOINT"],
                         region_name="us-east-1",
                         config=Config(signature_version="s3v4",s3={"addressing_style":"path"},
-                                      connect_timeout=1,read_timeout=2,retries={"total_max_attempts":1},
+                                      connect_timeout=1,read_timeout=10 if cleanup else 2,retries={"total_max_attempts":1},
                                       proxies={},request_checksum_calculation="when_required",
                                       response_checksum_validation="when_required"))
 
@@ -52,9 +52,9 @@ def validate(data,content_type):
     if content_type=="video/mp4" and data[4:8]!=b"ftyp": raise ValueError("invalid MP4")
     if content_type.startswith("text/plain"): data.decode("utf-8")
 
-def put(key,data):
+def put(key,data,*,cleanup=False):
     mime=kind(key); validate(data,mime)
-    return client().put_object(Bucket=BUCKET,Key=key,Body=data,ContentType=mime)
+    return client(cleanup=cleanup).put_object(Bucket=BUCKET,Key=key,Body=data,ContentType=mime)
 
 def check():
     client().head_bucket(Bucket=BUCKET)
@@ -93,10 +93,14 @@ def main():
     args=sys.argv[1:]
     if args==["seed"]: seed()
     elif len(args)==2 and args[0]=="put-stdin": put(args[1],sys.stdin.buffer.read(MAX_BYTES+1))
+    elif len(args)==2 and args[0]=="restore-fixture":
+        if os.getenv("LAB_FAULTS")!="1" or args[1]!="products/1/image.png":
+            raise ValueError("not a disposable fixture")
+        put(args[1],sys.stdin.buffer.read(MAX_BYTES+1),cleanup=True)
     elif len(args)==2 and args[0]=="delete-fixture":
         # Explicit LAB test command restricted to one seeded image.
         if os.getenv("LAB_FAULTS")!="1" or args[1]!="products/1/image.png": raise ValueError("not a disposable fixture")
         client().delete_object(Bucket=BUCKET,Key=args[1])
-    else: raise SystemExit("media_store.py seed | put-stdin KEY | delete-fixture products/1/image.png")
+    else: raise SystemExit("media_store.py seed | put-stdin KEY | restore-fixture products/1/image.png | delete-fixture products/1/image.png")
 
 if __name__=="__main__": main()
