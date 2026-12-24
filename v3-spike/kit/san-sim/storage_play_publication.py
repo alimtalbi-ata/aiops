@@ -188,7 +188,7 @@ def verify_observed_evidence_readback(handoff, items):
 def check_legacy_evidence_transport_bounds(handoff):
     """Fail closed before any write to the existing 64 KiB legacy Evidence API.
 
-    This is only a size preflight, not endpoint compatibility or authorization.
+    Match the existing legacy transport JSON encoding exactly (default separators).\n    This is only a size preflight, not endpoint compatibility or authorization.
     Do not silently drop source_packet_base64: it is needed for provenance.
     """
     if (not isinstance(handoff, dict)
@@ -205,7 +205,7 @@ def check_legacy_evidence_transport_bounds(handoff):
         if not isinstance(draft, dict):
             raise ValueError("invalid observed draft")
         try:
-            raw = json.dumps(draft, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            raw = json.dumps(draft, allow_nan=False).encode("utf-8")
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("invalid observed JSON") from exc
         sizes.append(len(raw))
