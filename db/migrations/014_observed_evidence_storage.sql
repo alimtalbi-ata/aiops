@@ -36,4 +36,7 @@ drop trigger if exists trg_observed_evidence_immutable on aiops.observed_evidenc
 create trigger trg_observed_evidence_immutable
 before update or delete on aiops.observed_evidence
 for each row execute function aiops.prevent_append_only();
--- No new grants to PUBLIC or application roles.
+-- Explicitly remove inherited PUBLIC access; later service roles must receive
+-- only narrowly scoped grants after server authentication is qualified.
+revoke all on aiops.observed_run_owners from public;
+revoke all on aiops.observed_evidence from public;
