@@ -255,6 +255,16 @@ def main(args):
             require(re.fullmatch(r"127\.0\.0\.1:[0-9]+",addr),"actual port")
             return "http://"+addr
         expected=counts()
+        if v2:
+            from keep_support_inventory import verify_expanded
+            support=verify_expanded(bundle,actual)
+            schema=sql("select json_build_object('relations',coalesce(json_agg(table_schema||'.'||table_name order by table_schema,table_name),'[]'::json)) from information_schema.tables where table_schema='aiops'")
+            require(type(schema["relations"]) is list and all(isinstance(x,str) for x in schema["relations"]),"installed schema inventory")
+            require(counts()==expected,"Keep preflight changed Run counts")
+            write(out/"keep-v2-installed-preflight.json",{"classification":"KEEP_V2_INSTALLED_PREFLIGHT_ONLY",
+                "source_sha":SOURCE,"producer_run":producer_run,"receiver_daemon":cold,
+                "signed_support_files":support["files"],"schema_relations":schema["relations"],
+                "result":"PASS","keep_runtime_qualified":False,"production_authorized":False})
         dashboard_path=bundle/"observability/grafana-dashboard.json"
         expected_dashboard=dashboard_contract(json.loads(dashboard_path.read_text()))
         prom=endpoint("prometheus",9090);graf=endpoint("grafana",3000)
