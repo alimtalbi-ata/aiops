@@ -56,7 +56,7 @@ try:
                     return
                 if r.request.method=="PUT":
                     put_count[0]+=1
-                response=client.request(r.request.method,path,headers={"Origin":origin,"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
+                response=client.request(r.request.method,path,headers={"Origin":origin,"Content-Type":r.request.headers.get("content-type","application/json"),"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
                 if r.request.method=="PUT" and response.status_code!=200:
                     print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
                 r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
