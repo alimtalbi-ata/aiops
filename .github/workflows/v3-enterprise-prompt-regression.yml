@@ -6,6 +6,7 @@ on:
       - '.github/workflows/v3-enterprise-prompt-regression.yml'
       - 'v3-spike/vertical/enterprise_proxy_preaction*.py'
       - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/vertical/enterprise_proxy_policy_preflight.py'
       - 'v3-spike/qa/test_enterprise_proxy_preaction*.py'
 permissions:
   contents: read
