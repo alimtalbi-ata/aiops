@@ -89,6 +89,14 @@ class WriteTests(unittest.TestCase):
             self.call(db)
         self.assertEqual(db.attempts, 1)
 
+    def test_invalid_evidence_id_zero_db_calls(self):
+        for evidence_id in (None, 42, [], {}, ""):
+            db = DB()
+            with self.subTest(evidence_id=evidence_id):
+                with self.assertRaises(ValueError):
+                    self.call(db, evidence_id=evidence_id)
+                self.assertEqual(db.queries, [])
+
     def test_bad_source_zero_db_calls(self):
         db = DB()
         with self.assertRaises(ValueError):
