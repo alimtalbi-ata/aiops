@@ -287,3 +287,46 @@ def verify_observed_readback_against_play(receipt, scenario_id, items):
         "gamma_readback_qualified": False,
         "production_authorized": False,
     }
+
+
+def submit_observed_evidence_once(receipt, scenario_id, *, submit, readback):
+    """Explicit, non-retrying observed Evidence handoff through caller-owned transport.
+
+    The caller must independently authenticate/authorize its Enterprise session
+    and resolve uncertain partial writes. This helper cannot certify the server
+    identity, tenant ACL or GAMMA visibility. No default endpoint is provided.
+    """
+    if not callable(submit) or not callable(readback):
+        raise ValueError("explicit Evidence submit and readback required")
+    handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    # Reject incompatible legacy requests before the first irreversible write.
+    check_legacy_evidence_transport_bounds(handoff)
+    submitted = []
+    for request in handoff["evidence_requests"]:
+        # Exactly one call per phase; an exception terminates without retry.
+        result = submit(json.loads(json.dumps(request, allow_nan=False)))
+        if (type(result) is not dict
+                or result.get("external_id") != request["external_id"]
+                or not isinstance(result.get("evidence_id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", result["evidence_id"])
+                or any(result["evidence_id"] == row["evidence_id"] for row in submitted)):
+            raise ValueError("unverified observed Evidence submission receipt")
+        submitted.append({"external_id": request["external_id"],
+                          "evidence_id": result["evidence_id"]})
+    # Readback is independent of the submit response and must carry the
+    # original full source packet, not just its hash or compact reference.
+    items = readback(tuple(row["evidence_id"] for row in submitted))
+    check = verify_observed_readback_against_play(receipt, scenario_id, items)
+    return {
+        "schema": "aiops.demo.storage-observed-explicit-handoff-result.v1",
+        "classification": "CALLER_TRANSPORT_CONTENT_CHECK_ONLY",
+        "scenario_id": scenario_id,
+        "sim_run_id": handoff["sim_run_id"],
+        "play_receipt_sha256": handoff["play_receipt_sha256"],
+        "submission_receipts": submitted,
+        "content_check": check,
+        "authenticated_server_readback_qualified": False,
+        "tenant_acl_qualified": False,
+        "gamma_readback_qualified": False,
+        "production_authorized": False,
+    }
