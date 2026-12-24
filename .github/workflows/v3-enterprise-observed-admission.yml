@@ -9,6 +9,8 @@ on:
       - app/evidence/test_observed_scope.py
       - app/evidence/observed_readback.py
       - app/evidence/test_observed_readback.py
+      - app/evidence/observed_write.py
+      - app/evidence/test_observed_write.py
       - .github/workflows/v3-enterprise-observed-admission.yml
   workflow_dispatch:
 permissions:
@@ -27,4 +29,4 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd app/evidence
-          python3 -m unittest -q test_observed_admission.py test_observed_scope.py test_observed_readback.py
+          python3 -m unittest -q test_observed_admission.py test_observed_scope.py test_observed_readback.py test_observed_write.py
