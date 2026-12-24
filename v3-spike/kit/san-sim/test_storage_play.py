@@ -90,6 +90,17 @@ class StoragePlayTests(unittest.TestCase):
                 play("storage.block.ontap.path-loss",runner=runner,run_id=RUN)
             self.assertEqual(runner.call_count,2)
 
+    def test_oversized_observer_packet_stops_before_fault(self):
+        row = ("ontap", "path-loss")
+        forged = draft(row, 1)
+        forged["evidence_request"]["payload"]["source_packet_base64"] = "A" * 87388
+        runner = Mock(side_effect=[
+            SimpleNamespace(stdout=json.dumps(response(row, "BASELINE", 1))),
+            SimpleNamespace(stdout=json.dumps(forged))])
+        with self.assertRaisesRegex(PlayInterrupted, RUN):
+            play("storage.block.ontap.path-loss", runner=runner, run_id=RUN)
+        self.assertEqual(runner.call_count, 2)
+
     def test_premature_recovery_stops_before_convergence(self):
         row=("powermax","replication-link")
         runner=mock_runner(row,["BASELINE","DEGRADED"])

@@ -1,8 +1,8 @@
 name: V3 Demo LAB offline addon
 on:
   push:
-    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221, fix/demo-storage-play-failure-diagnostics-20261221]
-    paths: ['.github/workflows/v3-demo-lab-addon.yml', 'v3-spike/kit/san-sim/**', 'v3-spike/kit/release-lab/demo_campaign_receipt.py', 'v3-spike/kit/release-lab/demo_physical_receipt.py']
+    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221, fix/demo-storage-play-failure-diagnostics-20261221, feat/demo-storage-play-binding-20261223]
+    paths: ['.github/workflows/v3-demo-lab-addon.yml', 'v3-spike/kit/san-sim/**', 'v3-spike/kit/release-lab/demo_campaign_receipt.py', 'v3-spike/kit/release-lab/demo_physical_receipt.py', 'v3-spike/qa/novashop/**', 'v3-spike/qa/novashop_s3_campaign.py', 'v3-spike/qa/novashop_redis_campaign.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,16 +38,17 @@ jobs:
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
           mkdir -p "$out/tests"
           cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
+          cp test_storage_play_binding.py "$out/tests/"
           cp acme_san_catalog.py "$out/"
-          cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py "$out/"
+          cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py "$out/"
           python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
           python3 "$out/multivendor_catalog.py" > "$out/multivendor-catalog.json"
           (cd .; python3 -m unittest -q test_multivendor_catalog.py test_gamma_storage_catalog.py test_serve_storage_catalog.py)
-          python3 -m unittest -q test_storage_ingestion_adapter.py test_storage_play.py
+          python3 -m unittest -q test_storage_ingestion_adapter.py test_storage_play.py test_storage_play_binding.py test_storage_play_publication.py test_storage_observed_archive.py
           node test-gamma-storage-catalog-browser.mjs
           python3 "$out/gamma_storage_catalog.py" "$out/multivendor-catalog.json" > "$out/gamma-storage-view.json"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
-           cp ../release-lab/demo_campaign_receipt.py "$out/"
+          cp ../release-lab/demo_campaign_receipt.py "$out/"
           cp ../../vertical/enterprise_datacenter_scenarios.py ../../vertical/enterprise_context.py ../../vertical/enterprise_catalog_v2.py ../../vertical/enterprise_incident_portfolio.py ../../vertical/incident_portfolio.py ../../vertical/datacenter_incident_catalog.py "$out/"
           python3 "$out/demo_catalog.py" > "$out/catalog.json"
           mkdir -p "$out/reference/benchmarks" "$out/reference/novashop"
@@ -69,7 +70,7 @@ jobs:
               rows.append({"name":p.name,"manifest":desc["digest"],"config":manifest["config"]["digest"],"layers":[x["digest"] for x in manifest["layers"]]})
           pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
           PY
-          sha256sum storage_play.py storage_ingestion_adapter.py acme_san_catalog.py acme-san.json multivendor_catalog.py multivendor-catalog.json gamma_storage_catalog.py gamma-storage-view.json gamma-storage-catalog.html serve_storage_catalog.py demo-bom.json images.tar compose*.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          sha256sum storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py storage_ingestion_adapter.py acme_san_catalog.py acme-san.json multivendor_catalog.py multivendor-catalog.json gamma_storage_catalog.py gamma-storage-view.json gamma-storage-catalog.html serve_storage_catalog.py demo-bom.json images.tar compose*.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference oci tests -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
@@ -177,6 +178,11 @@ jobs:
           if openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in "$RUNNER_TEMP/tampered-sums" -sigfile SHA256SUMS.sig; then exit 1; fi
           sha256sum -c SHA256SUMS
           test "$(cat source-sha.txt)" = "$GITHUB_SHA"
+          # The verified entrypoint must refuse alternate, unsigned asset roots.
+          if bash addonctl.sh view --directory "$RUNNER_TEMP"; then
+            echo "signed viewer accepted an unverified directory" >&2
+            exit 1
+          fi
           python3 acme_san_catalog.py | diff - acme-san.json
           python3 multivendor_catalog.py | diff - multivendor-catalog.json
           python3 gamma_storage_catalog.py multivendor-catalog.json | diff - gamma-storage-view.json
@@ -188,6 +194,53 @@ jobs:
           assert doc["enterprise_publication_performed"] is False and doc["enterprise_readback_qualified"] is False
           assert doc["production_authorized"] is False
           PY
+          # Exercise the distributed, signed archive command against a real
+          # three-phase ONTAP fixture (no simulator or Enterprise write needed).
+          mkdir -m 700 "$RUNNER_TEMP/observed-ontap"
+          python3 - <<'PY' > "$RUNNER_TEMP/ontap-play.json"
+          import json,sys
+          sys.path.insert(0,"tests")
+          import test_storage_play_binding as fixtures
+          fixture=fixtures.BindingTests()
+          fixture.setUp()
+          print(json.dumps(fixture.receipt))
+          PY
+          bash addonctl.sh archive --receipt-file "$RUNNER_TEMP/ontap-play.json" --scenario storage.block.ontap.path-loss --private-directory "$RUNNER_TEMP/observed-ontap" > "$RUNNER_TEMP/ontap-archive.json"
+          python3 - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          result=json.loads((root/"ontap-archive.json").read_text())
+          assert result["local_readback_verified"] is True
+          assert result["matched_count"] == 3
+          assert result["enterprise_publication_performed"] is False
+          observed=root/"observed-ontap"/result["file"]
+          doc=json.loads(observed.read_text())
+          assert len(doc["evidence_requests"]) == 3
+          assert doc["production_authorized"] is False
+          PY
+          # Exercise the signed viewer entrypoint, not only its Python handler.
+          port=18383
+          bash addonctl.sh view --port "$port" > "$RUNNER_TEMP/storage-view.log" 2>&1 &
+          view_pid=$!
+          trap 'kill "$view_pid" 2>/dev/null || true; wait "$view_pid" 2>/dev/null || true' EXIT
+          python3 - "$port" <<'PY'
+          import json,sys,time,urllib.request
+          url=f"http://127.0.0.1:{sys.argv[1]}/gamma-storage-view.json"
+          for attempt in range(40):
+              try:
+                  with urllib.request.urlopen(url,timeout=1) as response:
+                      assert response.status==200
+                      doc=json.load(response)
+                      assert doc["read_only"] is True
+                      assert len(doc["scenarios"])==42
+                  break
+              except (OSError,TimeoutError):
+                  if attempt==39: raise
+                  time.sleep(.25)
+          PY
+          kill "$view_pid"
+          wait "$view_pid" 2>/dev/null || true
+          trap - EXIT
           python3 - <<'PY'
           from serve_storage_catalog import handler_for
           handler_for(".")
@@ -350,12 +403,37 @@ jobs:
           bash addonctl.sh play --scenario storage.block.ontap.path-loss > "$RUNNER_TEMP/storage-play.json"
           python3 - "$RUNNER_TEMP/storage-play.json" <<'PY'
           import json,sys
+          sys.path.insert(0,"v3-spike/kit/san-sim")
+          from storage_play_binding import bind_play_receipt
           result=json.load(open(sys.argv[1]))
-          assert result["scenario_id"]=="storage.block.ontap.path-loss"
-          assert [x["phase"] for x in result["phases"]]==["BASELINE","DEGRADED","RESTORED"]
-          assert [x["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] for x in result["phases"]]==[2,1,2]
-          assert result["enterprise_ingested"] is False and result["canonical_incident_admitted"] is False
-          assert result["production_authorized"] is False
+          binding=bind_play_receipt(result,"storage.block.ontap.path-loss")
+          assert binding["enterprise_publication_performed"] is False
+          assert binding["enterprise_readback_qualified"] is False
+          print("STORAGE_PLAY_BINDING_PASS",binding["sim_run_id"],binding["play_receipt_sha256"])
+          PY
+          # Real receiver E2E: archive the receipt from the running OCI
+          # simulator, not only the earlier synthetic unit-test fixture.
+          mkdir -m 700 "$RUNNER_TEMP/observed-ontap-real"
+          bash addonctl.sh archive --receipt-file "$RUNNER_TEMP/storage-play.json" --scenario storage.block.ontap.path-loss --private-directory "$RUNNER_TEMP/observed-ontap-real" > "$RUNNER_TEMP/ontap-real-archive.json"
+          python3 - <<'PY'
+          import json,os,pathlib,sys
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          play=json.loads((root/"storage-play.json").read_text())
+          archive=json.loads((root/"ontap-real-archive.json").read_text())
+          sys.path.insert(0,".")
+          from storage_play_publication import prepare_observed_evidence_handoff
+          expected=prepare_observed_evidence_handoff(play,"storage.block.ontap.path-loss")
+          archived_bytes=(root/"observed-ontap-real"/archive["file"]).read_bytes()
+          import hashlib
+          assert hashlib.sha256(archived_bytes).hexdigest()==archive["archive_sha256"]
+          observed=json.loads(archived_bytes)
+          assert observed==expected
+          assert archive["play_receipt_sha256"]==expected["play_receipt_sha256"]
+          assert archive["matched_count"]==3 and archive["local_readback_verified"] is True
+          assert archive["enterprise_publication_performed"] is False
+          assert archive["gamma_readback_qualified"] is False
+          assert observed["production_authorized"] is False
+          print("STORAGE_REAL_PLAY_LOCAL_ARCHIVE_PASS",play["sim_run_id"])
           PY
           bash addonctl.sh remove
           test "$(docker inspect --format '{{.Id}} {{.State.Running}}' enterprise-fixture)" = "$fixture_id true"
@@ -380,6 +458,16 @@ jobs:
           name: demo-storage-play-receipt
           path: ${{ runner.temp }}/storage-play.json
           if-no-files-found: warn
+      - name: Preserve observed ONTAP local readback evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-storage-observed-local-archive
+          path: |
+            ${{ runner.temp }}/ontap-real-archive.json
+            ${{ runner.temp }}/observed-ontap-real/observed-*.json
+          if-no-files-found: warn
+          retention-days: 7
 
   storage-enterprise-core-evidence:
     if: github.ref_name != 'qa/demo-storage-play-receiver-20261221'

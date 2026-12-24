@@ -200,7 +200,7 @@ Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendo
 
 ### Ouvrir le catalogue Demo hors ligne
 
-Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
+Après extraction du paquet OCI Demo, avec `DEMO_TRUSTED_PUBLIC_KEY` pointant vers une clé publique approuvée indépendamment, lancer `bash addonctl.sh view --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Cette commande vérifie la signature et les empreintes avant de démarrer le serveur ; `python3 serve_storage_catalog.py --port 18083` reste réservé à un usage de développement sans ce contrôle de paquet. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
 
 
 ### Jouer une sélection depuis le paquet Demo vérifié
@@ -221,6 +221,35 @@ DEGRADED, CATCHING_UP si nécessaire, RESTORED (ou s'arrête explicitement
 Pas de port hôte, pas de pull ni build de l'observateur. Ce reçu de
 simulation ne crée aucun Run Enterprise, ne confirme aucun type canonique
 et n'autorise aucune action Enterprise ni I/O réelle.
+
+### Conserver et consulter les observations ONTAP
+
+Après un **play complet** du scénario `storage.block.ontap.path-loss`, préparer
+un répertoire local privé, puis archiver le reçu. Le chemin du répertoire doit
+exister avant l'archivage ; aucun fichier existant n'est écrasé.
+
+```bash
+umask 077
+mkdir -m 700 -p ./observations
+bash addonctl.sh play --scenario storage.block.ontap.path-loss > ontap-path-loss.json
+bash addonctl.sh archive --receipt-file ontap-path-loss.json \
+  --scenario storage.block.ontap.path-loss --private-directory ./observations
+bash addonctl.sh view --port 18083
+```
+
+Ouvrir `http://127.0.0.1:18083/`, puis choisir dans la section des
+observations le fichier `observations/observed-<SHA256>.json` créé par
+`archive`. La sélection lit le fichier **localement dans le navigateur** ;
+elle ne l'envoie pas au serveur. L'interface affiche les trois états ONTAP
+(BASELINE, DEGRADED, RESTORED), avec vérification SHA-256 du paquet source
+et des signaux de chemins. Le navigateur doit prendre en charge WebCrypto.
+
+Le reçu de `archive` confirme uniquement la persistance et la relecture
+**locales** ; l'affichage dans ce catalogue Demo n'est ni une publication
+Evidence Enterprise, ni une lecture GAMMA Enterprise authentifiée, ni une
+preuve d'E/S physiques. Les reçus contiennent des données synthétiques
+et doivent rester dans un emplacement privé. Ne pas rejouer automatiquement
+un `play` interrompu ou un `archive` dont l'état est ambigu.
 
 Chaque exécution crée un Run distinct. L'instance conserve au plus 32 Run ;
 aucune suppression ou réinitialisation automatique. Après une erreur ou
