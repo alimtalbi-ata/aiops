@@ -461,5 +461,22 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_readback_rejects_boolean_confidence_for_numeric_one(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        handoff = prepare_observed_evidence_handoff(receipt, receipt["scenario_id"])
+        originals = handoff["evidence_requests"]
+        forged = copy.deepcopy(originals)
+        # Python considers True == 1 and False == 0. Evidence JSON types
+        # must not silently change even when their Python values compare equal.
+        forged[0]["confidence"] = True
+        originals[0]["confidence"] = 1
+        self.assertEqual(forged[0]["confidence"], originals[0]["confidence"])
+        with self.assertRaisesRegex(ValueError, "content mismatch"):
+            verify_observed_evidence_readback(handoff, forged)
+
+
+
 if __name__ == "__main__":
     unittest.main()
