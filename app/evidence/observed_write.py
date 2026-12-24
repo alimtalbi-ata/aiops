@@ -15,7 +15,7 @@ def write_observed_once(*, conn, principal, tenant_id, run_id, external_id,
                         source_base64, source_sha256, idempotency_key, evidence_id):
     if conn is None:
         raise AdmissionDenied("database unavailable")
-    if not isinstance(evidence_id, str) or not evidence_id or len(evidence_id) > 256:
+    if not isinstance(evidence_id, str) or not 1 <= len(evidence_id) <= 256:
         raise ValueError("invalid evidence id")
     checked = validate_observed_source(
         tenant_id=tenant_id, run_id=run_id, external_id=external_id,
