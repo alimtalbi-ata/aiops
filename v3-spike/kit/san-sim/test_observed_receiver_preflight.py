@@ -3,7 +3,7 @@ import copy
 import hashlib
 import unittest
 
-from observed_receiver_preflight import prepare_receiver_batch
+from observed_receiver_preflight import prepare_receiver_batch, prepare_receiver_batch_from_play
 
 
 def fixture():
