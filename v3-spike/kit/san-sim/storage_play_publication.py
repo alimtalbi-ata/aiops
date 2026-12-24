@@ -1,7 +1,8 @@
 """Explicit bridge for observed Storage play and existing synthetic Core/Evidence publication.
 
-This does NOT publish the observed evidence drafts: the existing publisher only
-accepts a model-generated four-alert batch. Keep both proof classes separate.
+The model publisher accepts a four-alert synthetic batch; the separate explicit
+observed handoff uses caller-owned callbacks and is never implicitly invoked.
+Keep both proof classes separate.
 """
 
 import hashlib
@@ -334,7 +335,11 @@ def submit_observed_evidence_once(receipt, scenario_id, *, submit, readback):
     if any(row.get("external_id") != expected_by_id[row["evidence_id"]]
            for row in items):
         raise ValueError("observed Evidence readback identity mismatch")
+    # A caller callback can mutate the shared receipt object between submission
+    # and verification. Never accept a newly substituted play as the authority.
     check = verify_observed_readback_against_play(receipt, scenario_id, items)
+    if check["play_receipt_sha256"] != handoff["play_receipt_sha256"]:
+        raise ValueError("observed source play changed during Evidence handoff")
     return {
         "schema": "aiops.demo.storage-observed-explicit-handoff-result.v1",
         "classification": "CALLER_TRANSPORT_CONTENT_CHECK_ONLY",
