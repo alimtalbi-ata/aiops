@@ -317,6 +317,13 @@ class PublicationLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "readback IDs mismatch"):
             submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
                                           readback=foreign_readback)
+        def crosswired_readback(ids):
+            # Valid IDs and original content, but IDs assigned to wrong packets.
+            return [{**copy.deepcopy(draft), "evidence_id": ids[(i + 1) % 3]}
+                    for i, draft in enumerate(drafts)]
+        with self.assertRaisesRegex(ValueError, "readback identity mismatch"):
+            submit_observed_evidence_once(receipt, scenario, submit=valid_submit,
+                                          readback=crosswired_readback)
         for malformed in (None, [], {"unexpected": "object"}):
             with self.subTest(malformed=malformed):
                 def malformed_readback(ids):
