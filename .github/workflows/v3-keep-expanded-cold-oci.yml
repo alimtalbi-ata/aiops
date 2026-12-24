@@ -1,5 +1,6 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
+# V2 installed preflight includes signed support, schema and publication dependency probes.
 name: V3 Keep expanded cold OCI readback
 on:
   workflow_dispatch:
