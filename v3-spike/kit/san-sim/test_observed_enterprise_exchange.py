@@ -69,6 +69,18 @@ class ExchangeTests(unittest.TestCase):
                 self.execute(adapter)
         self.assertEqual(adapter.calls, [])
 
+    def test_source_mutation_during_readback_never_reports_success(self):
+        adapter = Adapter()
+        original_read = adapter.read
+        def mutate_during_read(tenant_id, core_run_id, external_id):
+            result = original_read(tenant_id, core_run_id, external_id)
+            self.receipt["phases"][1]["draft"]["evidence_request"]["payload"]["signals"]["active_paths"] = 9
+            return result
+        adapter.read = mutate_during_read
+        with self.assertRaises(UnknownPublicationOutcome):
+            self.execute(adapter)
+        self.assertEqual(len(adapter.calls), 3)
+
     def test_denied_tenant_causes_zero_writes(self):
         adapter = Adapter(deny=True)
         with self.assertRaises(ValueError):
