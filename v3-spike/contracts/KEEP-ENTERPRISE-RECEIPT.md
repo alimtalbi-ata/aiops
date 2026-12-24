@@ -90,3 +90,7 @@ Local archive SHA-256 `a2c8c2dee439f5b54f1ee1a504756ffe8e1c1f3815b1dbadbc3fc2c83
 ### Local atomic queue smoke test — 2026-12-23
 
 Executed Python against extracted historical producer 20c2b526ed80b3a1b4c021e9b311b355f913dc30 support modules in a temporary SQLite database: replay, atomic persistence (one event and one pending row), conflict rollback after a second instance insertion, reopen, foreign tenant rejection: 5/5 PASS. This exercises queue V1 only, not current V2, Core publication or OCI runtime. Static review found sqlite3 connection context managers without explicit closing in event_store.py schema verification and tests.
+
+### Lifecycle V2 source qualification — 2026-12-24
+
+For source 49959a303a98a49d4548afe5f00b0f8362f51998, contract run 51418517619 and native runtime run 51418517570 succeeded. Real-services run 51418517538 job 158880731054 logs show 2 E17 and 15 Keep Python tests passed, including HTTP lifecycle V2, PostgreSQL and authorization. Named Chromium failed at the zbx01 configuration diagnostic. Commit 8e97bb755f218236c166f110454147d3f534291e patches the imported origin configuration in the synthetic browser harness, not production permissions. Contract run 51548675537 succeeded; real-services run 51548675528 was in progress at review. Cold receiver 51400265869 had no jobs at review. No final browser, expanded cold OCI or production verdict. Earlier local execution claims are not required for this CI-based receipt.
