@@ -359,5 +359,30 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_explicit_handoff_rejects_real_source_mutation_during_submit(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        drafts = prepare_observed_evidence_handoff(receipt, scenario)["evidence_requests"]
+        sent = []
+        def submit(request):
+            sent.append(request)
+            if len(sent) == 3:
+                # The caller still owns this mutable object. The independently
+                # revalidated source must not silently change after preflight.
+                receipt["phases"][0]["draft"]["evidence_request"]["source"] = "foreign-source"
+            return {"external_id": request["external_id"],
+                    "evidence_id": f"EVD-{len(sent):016X}"}
+        def readback(ids):
+            return [{**copy.deepcopy(draft), "evidence_id": eid}
+                    for draft, eid in zip(drafts, ids)]
+        with self.assertRaises(ValueError):
+            submit_observed_evidence_once(receipt, scenario, submit=submit,
+                                          readback=readback)
+        self.assertEqual(len(sent), 3)
+
+
+
 if __name__ == "__main__":
     unittest.main()
