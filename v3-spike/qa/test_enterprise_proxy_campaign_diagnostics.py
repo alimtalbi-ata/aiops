@@ -30,7 +30,8 @@ class DiagnosticsTests(unittest.TestCase):
 
 class InvocationDiagnosticsTests(unittest.TestCase):
     def test_invocation_statuses_preserve_order(self):
-        statuses = ["VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT"]
+        statuses = ["VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT",
+                    "RECEIVED", "UNAVAILABLE_OR_INVALID"]
         self.assertEqual(invocation_statuses([{"status": s} for s in statuses]), statuses)
 
     def test_invocation_statuses_redact_unknown_and_payload(self):
