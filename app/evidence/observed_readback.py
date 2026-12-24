@@ -8,7 +8,7 @@ from observed_scope import authorize_observed_scope, AdmissionDenied
 
 
 def read_observed_for_principal(*, conn, principal, tenant_id, run_id, external_id):
-    if not isinstance(external_id, str) or not external_id or len(external_id) > 256:
+    if not isinstance(external_id, str) or not 1 <= len(external_id) <= 256:
         raise ValueError("invalid observed Evidence external ID")
     if conn is None:
         raise AdmissionDenied("database unavailable")
