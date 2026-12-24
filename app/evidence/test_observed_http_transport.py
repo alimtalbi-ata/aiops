@@ -62,6 +62,16 @@ class HttpBoundaryTests(unittest.TestCase):
                 ).status_code, 403)
                 writer.assert_not_called()
 
+    def test_extra_bearer_credentials_rejected_before_repository(self):
+        with patch.dict(os.environ, {"AIOPS_OBSERVED_HTTP_ENABLED": "1",
+                                     "AIOPS_OBSERVED_SERVICE_HMAC_SECRET": SECRET}):
+            with patch("observed_transaction.admit_observed") as writer:
+                response = self.client.post(
+                    "/internal/observed-evidence", json=BODY,
+                    headers={"Authorization": signed() + " extra"})
+                self.assertEqual(response.status_code, 401)
+                writer.assert_not_called()
+
     def test_authenticated_read_serializes_source(self):
         with patch.dict(os.environ, {"AIOPS_OBSERVED_HTTP_ENABLED": "1",
                                      "AIOPS_OBSERVED_SERVICE_HMAC_SECRET": SECRET}):
