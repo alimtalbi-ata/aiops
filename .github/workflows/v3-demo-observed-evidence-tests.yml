@@ -1,0 +1,26 @@
+name: V3 Demo observed Evidence focused tests
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/v3-demo-observed-evidence-tests.yml'
+      - 'v3-spike/kit/san-sim/storage_play_publication.py'
+      - 'v3-spike/kit/san-sim/storage_play_binding.py'
+      - 'v3-spike/kit/san-sim/test_storage_play_publication.py'
+      - 'v3-spike/kit/san-sim/test_storage_play_binding.py'
+permissions:
+  contents: read
+jobs:
+  observed-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate exact PR head and focused offline tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd v3-spike/kit/san-sim
+          python3 -m unittest -v test_storage_play_binding.py test_storage_play_publication.py
