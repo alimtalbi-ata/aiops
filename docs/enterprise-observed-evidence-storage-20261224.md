@@ -29,3 +29,13 @@ Enterprise-owned branch `feat/enterprise-observed-evidence-contract-20261224`, d
 ## Next implementation
 
 Implement trusted server authentication, provision the tenant/Core Run ownership mapping via an authorized service, deploy least-privilege DB credentials, and test the single committed transaction plus independent readback. Then connect Demo's optional adapter without rebuilding or modifying Enterprise. Retain the three original ONTAP packets separately from the four model-generated alerts.
+
+
+## Authenticated optional HTTP integration — 24 December 2026
+
+- Enterprise-only `app/evidence/observed_http.py` defines an **unmounted** FastAPI router. It fails closed unless `AIOPS_OBSERVED_HTTP_ENABLED=1`, a server-held HMAC secret (minimum 32 bytes) and an authorized Bearer service token are present. No Demo dependency is introduced.
+- The service token's signature, dedicated audience, tenant identity and five-minute maximum future expiration are verified before the DB connection. The server verifies Core Run ownership independently. A client-supplied tenant ID is never sufficient authorization.
+- `observed_transaction.py` returns success only after the psycopg connection context exits successfully (commit); uncertain outcomes are not retried. Independent GET returns original bytes as Base64, with a SHA-256 integrity check.
+- The focused HTTP tests and ephemeral PostgreSQL integration are CI-qualified at `1649559b`: [PostgreSQL run #51613615433](https://github.com/alimtalbi-ata/aiops/actions/runs/51613615433). Additional negative checks for foreign-tenant GET and malformed Bearer are newly added and require their own exact-head CI.
+- Optional non-login DB roles are defined in `db/migrations/014_observed_evidence_roles_optional.sql`; they are not provisioned to real service identities. The ephemeral PostgreSQL HTTP test currently uses the CI owner credential, **not** a least-privilege service login.
+- **Not qualified for deployment:** secret lifecycle and rotation; restricted login grants and credential isolation; real authenticated HTTP route mounting in `app/evidence/main.py`; installed OCI migration and real end-to-end admission; GAMMA projection. Do not equate synthetic CI coverage with deployed Enterprise acceptance.
