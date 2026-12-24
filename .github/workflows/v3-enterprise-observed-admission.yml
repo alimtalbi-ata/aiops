@@ -16,6 +16,7 @@ on:
       - app/evidence/observed_service.py
       - app/evidence/test_observed_service.py
       - app/evidence/observed_http.py
+      - app/evidence/observed_db.py
       - app/evidence/test_observed_http.py
       - app/evidence/test_observed_http_transport.py
       - app/evidence/observed_transaction.py
