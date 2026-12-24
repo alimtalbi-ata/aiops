@@ -81,6 +81,11 @@ cd "$bundle"
                     row["admission_diagnostics"].update({
                         k: diagnostics[k] for k in ("invocation_count", "validated_count")
                         if type(diagnostics.get(k)) is int and 0 <= diagnostics[k] <= 2})
+                    statuses = diagnostics.get("invocation_statuses")
+                    if type(statuses) is list and len(statuses) <= 2 and all(
+                            type(status) is str and status in ("VALIDATED", "FAILED", "REJECTED",
+                                "INVALID", "TIMEOUT", "OTHER") for status in statuses):
+                        row["admission_diagnostics"]["invocation_statuses"] = statuses
                     for key, allowed in (("assessment_state", ("OBSERVATION_SUPPORTED", "DISPUTED", "UNKNOWN")),
                                          ("critic_verdict", ("AGREE_CANDIDATE", "CHALLENGE_CANDIDATE", "ABSTAIN"))):
                         value = diagnostics.get(key)
