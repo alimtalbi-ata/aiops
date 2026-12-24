@@ -67,6 +67,7 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
         revision = payload.get("revision")
         if (row.get("phase", phase) != phase
                 or provenance.get("input_sha256") != digest
+                or provenance.get("profile") != "ontap"
                 or payload.get("schema") != "aiops-storage-evidence-draft/v1"
                 or payload.get("profile") != "ontap"
                 or payload.get("scenario") != "path-loss"
