@@ -1,0 +1,8 @@
+# Overlay for the existing isolated simulator stack. Always use --no-build --pull never.
+services:
+  san-sim:
+    image: aiops-demo-lab/san-sim:local
+  storage-mock-api:
+    image: aiops-demo-lab/storage-mock-api:local
+  storage-observer:
+    image: aiops-demo-lab/storage-observer:local

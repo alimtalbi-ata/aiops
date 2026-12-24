@@ -189,3 +189,78 @@ réplication et RPO. Un lien de réplication disponible avec retard
 ne vaut pas un rétablissement. Le scénario de réplication NAS sans type
 canonique concordant conserve un type candidat nul.
 Aucune publication Evidence ni activation dans le kit principal.
+
+
+## Catalogue multiconstructeur versionné pour GAMMA (métadonnées uniquement)
+
+`python3 multivendor_catalog.py` produit `aiops.demo.storage-catalog.v1` avec 24 scénarios bloc et 18 NAS, et référence trois profils SAN. Chaque entrée est `LOGICAL_MODEL` et les qualifications I/O réelle, Evidence Enterprise, Verify Enterprise et lecture GAMMA sont `false`. Aucune panne ni Evidence n'est exécutée ou publiée par ce générateur ; GAMMA ne le charge pas encore.
+
+Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendor_catalog.py`.
+
+
+### Ouvrir le catalogue Demo hors ligne
+
+Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
+
+
+### Jouer une sélection depuis le paquet Demo vérifié
+
+Sur une installation Demo Storage déjà démarrée, avec la clé publique
+indépendamment approuvée fournie dans `DEMO_TRUSTED_PUBLIC_KEY` :
+
+```bash
+bash addonctl.sh play --scenario storage.block.ontap.path-loss > ontap-path-loss.json
+bash addonctl.sh play --scenario storage.nas.ontap-nas.quota-saturated --stop-at-fault > ontap-quota-fault.json
+```
+
+La commande utilise le contrôleur existant dans le seul projet Compose
+`aiops-demo-lab`, puis le lecteur éphémère avec son secret de lecture
+distinct. Elle produit les brouillons Evidence des révisions BASELINE,
+DEGRADED, CATCHING_UP si nécessaire, RESTORED (ou s'arrête explicitement
+à DEGRADED). Le symptôme est vérifié indépendamment du libellé de phase.
+Pas de port hôte, pas de pull ni build de l'observateur. Ce reçu de
+simulation ne crée aucun Run Enterprise, ne confirme aucun type canonique
+et n'autorise aucune action Enterprise ni I/O réelle.
+
+Chaque exécution crée un Run distinct. L'instance conserve au plus 32 Run ;
+aucune suppression ou réinitialisation automatique. Après une erreur ou
+réponse ambiguë, noter le Run indiqué et inspecter l'état avant de
+rejouer ; aucune relance automatique et aucun rollback implicite.
+
+
+## Learn : enregistrement d'apprentissage après un play (maillon de la boucle)
+
+Le premier maillon fonctionnel manquant de la boucle
+Analyst → Critic → Policy → Temporal Worker → Verify → Learn pour les
+scénarios de stockage était l'absence de persistance d'apprentissage après
+un play (succès ou interruption). Le module `storage_learn.py` comble ce
+maillon : il prend le reçu de `play` et persiste un enregistrement
+d'apprentissage borné (scénario, famille, profil, phase finale, cause
+d'interruption le cas échéant), sans retry, sans ingestion Enterprise,
+sans admission d'incident canonique et sans `production_authorized`.
+
+### Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `storage_learn.py` | `learn_from_play(receipt, scenario_id)` et `read_learn(run)` ; écrit un enregistrement JSON dans `learn/<RUN>.json` |
+| `test_storage_learn.py` | 3 tests : apprentissage après play réussi, apprentissage après interruption (refus), refus du scénario inconnu |
+
+### Contrat de l'enregistrement d'apprentissage
+
+Chaque enregistrement est classé `SYNTHETIC_LAB_LEARNING_RECORD` et porte :
+`schema`, `scenario_id`, `family` (block=SAN ou nas=NAS), `profile`,
+`simulator_scenario`, `sim_run_id`, `complete`, `last_observed_phase`,
+`final_phase`, `cause`, `enterprise_ingested` (false),
+`canonical_incident_admitted` (false), `physical_io_verified` (false),
+`production_authorized` (false), `learned_at`.
+
+Il couvre les familles du catalogue versionné (SAN via `block`, NAS via
+`nas`) et est conçu pour rester extensible aux familles NovaShop, S3 et
+Datacenter sans toucher aux images OCI ni au cycle Docker. Aucune preuve
+d'I/O physique ni de qualification Enterprise n'est prétendue.
+
+Test : `cd v3-spike/kit/san-sim && python3 test_storage_learn.py`.
+
+
+## Learn : enregistrement d'apprentissage après un play (maillon de la boucle)
