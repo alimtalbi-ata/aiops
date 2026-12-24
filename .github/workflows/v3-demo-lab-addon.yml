@@ -177,6 +177,10 @@ jobs:
           printf "\\n" >> "$RUNNER_TEMP/tampered-sums"
           if openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in "$RUNNER_TEMP/tampered-sums" -sigfile SHA256SUMS.sig; then exit 1; fi
           sha256sum -c SHA256SUMS
+          for module in observed_receiver_preflight.py observed_enterprise_exchange.py; do
+            test -f "$module" && test ! -L "$module"
+            grep -Eq "^[0-9a-f]{64}  ${module//./\\.}$" SHA256SUMS
+          done
           test "$(cat source-sha.txt)" = "$GITHUB_SHA"
           # The verified entrypoint must refuse alternate, unsigned asset roots.
           if bash addonctl.sh view --directory "$RUNNER_TEMP"; then
