@@ -17,7 +17,7 @@ def answer(role,provider,payload,timeout_seconds,*,domain):
         raise ValueError("unbounded timeout")
     o,r=fake(role,provider,payload,timeout_seconds,domain="ENTERPRISE_PROXY_ARCHIVE_V1")
     o["evidence_ids"]=["O001","O002","O003"]
-    r["prompt_version"]="E33_V2"
+    r["prompt_version"]="E33_V4"
     return o,r
 
 
