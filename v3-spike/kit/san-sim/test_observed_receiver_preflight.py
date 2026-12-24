@@ -8,13 +8,19 @@ from observed_receiver_preflight import prepare_receiver_batch
 
 def fixture():
     rows = []
-    for phase in ("BASELINE", "DEGRADED", "RESTORED"):
+    for revision, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED"), 1):
         packet = ("observed-" + phase).encode()
         rows.append({"phase": phase, "external_id": "obs-" + phase,
-                     "revision": 1, "source": "aiops-storage-sim-lab/v1",
+                     "revision": revision, "source": "aiops-storage-sim-lab/v1",
                      "provenance": {"synthetic": True, "scope": "LAB",
-                                    "source_contract": "aiops-storage-mock/v1"},
-                     "payload": {"source_packet_base64": base64.b64encode(packet).decode(),
+                                    "source_contract": "aiops-storage-mock/v1",
+                                    "revision": revision,
+                                    "sim_run_id": "RUN-1111111111111111",
+                                    "simulator_instance": "instance-lab"},
+                     "payload": {"revision": revision,
+                                 "sim_run_id": "RUN-1111111111111111",
+                                 "simulator_instance": "instance-lab",
+                                 "source_packet_base64": base64.b64encode(packet).decode(),
                                  "input_sha256": hashlib.sha256(packet).hexdigest()}})
     return {"schema": "aiops.demo.storage-observed-evidence-handoff.v1",
             "classification": "SYNTHETIC_LAB_OBSERVED_DRAFTS",
@@ -45,6 +51,9 @@ class PreflightTests(unittest.TestCase):
             lambda x: x["evidence_requests"][2].update(external_id="obs-BASELINE"),
             lambda x: x["evidence_requests"][0]["payload"].update(
                 source_packet_base64="!" * 12),
+            lambda x: x["evidence_requests"][0]["payload"].update(revision=3),
+            lambda x: x["evidence_requests"][0]["provenance"].update(
+                simulator_instance="foreign-instance"),
             lambda x: x["evidence_requests"][0]["payload"].update(
                 source_packet_base64="A" * 90000),
         ):
