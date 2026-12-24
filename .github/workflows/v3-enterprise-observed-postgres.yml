@@ -94,9 +94,6 @@ jobs:
               if SQLERRM = 'mutable Evidence accepted' then raise; end if;
             end;
           end $check$;
-          select has_table_privilege('observed_untrusted', 'aiops.observed_evidence', 'SELECT') = false as no_public_read \\gset
-          select has_table_privilege('observed_untrusted', 'aiops.observed_evidence', 'INSERT') = false as no_public_write \\gset
-          select has_table_privilege('observed_untrusted', 'aiops.observed_run_owners', 'INSERT') = false as no_public_owner_write \\gset
           do $priv$
           begin
             if has_table_privilege('observed_untrusted','aiops.observed_evidence','SELECT')
