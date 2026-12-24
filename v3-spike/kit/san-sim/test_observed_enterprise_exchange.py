@@ -81,6 +81,19 @@ class ExchangeTests(unittest.TestCase):
             self.execute(adapter)
         self.assertEqual(len(adapter.calls), 3)
 
+    def test_numeric_authorization_is_not_boolean_true(self):
+        adapter = Adapter()
+        adapter.authorize = lambda tenant_id, core_run_id: {
+            "tenant_id": tenant_id, "core_run_id": core_run_id, "authorized": 1}
+        with self.assertRaisesRegex(ValueError, "authorization denied"):
+            self.execute(adapter)
+        self.assertEqual(adapter.calls, [])
+        with self.assertRaisesRegex(ValueError, "authorization denied"):
+            reconcile_observed_read_only(
+                self.receipt, self.receipt["scenario_id"],
+                "tenant-lab", "RUN-2222222222222222", adapter=adapter)
+        self.assertEqual(adapter.calls, [])
+
     def test_denied_tenant_causes_zero_writes(self):
         adapter = Adapter(deny=True)
         with self.assertRaises(ValueError):
