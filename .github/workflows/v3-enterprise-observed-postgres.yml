@@ -45,11 +45,20 @@ jobs:
           psql -v ON_ERROR_STOP=1 <<'SQL'
           insert into aiops.runs(run_id,mode,scenario_id,status,idempotency_key)
           values('RUN-1234567890ABCDEF','DEMO','storage','CREATED','run-unique');
+          insert into aiops.observed_run_owners(run_id,tenant_id)
+          values('RUN-1234567890ABCDEF','tenant-a');
           insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
           values('EVD-1','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('a',64),
                  encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
-          do $$
+          do $
           begin
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-foreign','tenant-b','RUN-1234567890ABCDEF','foreign',repeat('c',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'foreign tenant accepted';
+            exception when foreign_key_violation then null;
+            end;
             begin
               insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
               values('EVD-bad','tenant-a','RUN-1234567890ABCDEF','bad',repeat('b',64),repeat('0',64),convert_to('abc','UTF8'));
