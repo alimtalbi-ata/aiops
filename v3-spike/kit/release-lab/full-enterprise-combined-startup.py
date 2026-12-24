@@ -92,13 +92,15 @@ def dashboard_contract(doc):
 
 def main(args):
     global SOURCE
-    expanded=getattr(args,"expanded_keep",False)
+    expanded=getattr(args,"expanded_keep",False) or getattr(args,"keep_v2",False)
+    v2=getattr(args,"keep_v2",False)
+    require(not (v2 and args.expanded_keep),"exclusive expanded profile")
     require(not (expanded and args.keep),"exclusive Keep profile")
     keep=args.keep or expanded
     branch="lab/keep-gamma-oci-convergence-20261223" if keep else cold_module.BRANCH
     SOURCE="cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3" if keep else cold_module.SOURCE
     if expanded:
-        SOURCE="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+        SOURCE="a45b5020371fb61276495626f0a1140d11fe8e35" if v2 else "20c2b526ed80b3a1b4c021e9b311b355f913dc30"
     if keep:
         require(all(os.getenv(k,"0")=="0" for k in ("V3_FULL_CAMPAIGN_EXECUTE","V3_FULL_RETAINED_DOSSIER","V3_FULL_INSTALLED_N8N_INTAKE","V3_FULL_INSTALLED_GLPI_TICKET")),"Keep technical startup only")
     os.umask(0o077)
@@ -114,7 +116,7 @@ def main(args):
     images=json.loads((out/"cold-images.json").read_bytes())
     proof=json.loads((out/"receipt.json").read_bytes())
     cold=docker("info","--format","{{.ID}}")
-    producer_run=51385399652 if expanded else (51362614485 if keep else cold_module.PRODUCER_RUN)
+    producer_run=51549254883 if v2 else 51385399652 if expanded else (51362614485 if keep else cold_module.PRODUCER_RUN)
     require(proof["classification"]=="V3_FULL_ENTERPRISE_COLD_OCI_READBACK_ONLY" and proof["result"]=="PASS"
             and proof["source_sha"]==SOURCE and proof["producer_run"]==producer_run
             and proof["producer_daemon"]==args.producer_daemon and proof["receiver_daemon"]==cold
@@ -399,4 +401,5 @@ if __name__=="__main__":
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--keep",action="store_true")
     p.add_argument("--expanded-keep",action="store_true")
+    p.add_argument("--keep-v2",action="store_true")
     main(p.parse_args())

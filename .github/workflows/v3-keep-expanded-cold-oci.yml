@@ -6,7 +6,7 @@ on:
   push:
     branches: ['lab/keep-gamma-oci-convergence-20261223']
     paths:
-      - '.github/lab-pins/keep-20c2b52.json'
+      - '.github/lab-pins/keep-a45b502.json'
       - '.github/workflows/v3-keep-expanded-cold-oci.yml'
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
           sparse-checkout: |
             v3-spike/kit/release-lab
             v3-spike/kit/poc-image-bom.py
-            .github/lab-pins/keep-20c2b52.json
+            .github/lab-pins/keep-a45b502.json
           sparse-checkout-cone-mode: false
       - name: Check exact receiver checkout and reviewed pins
         shell: bash
@@ -40,8 +40,8 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e app
-          test -f .github/lab-pins/keep-20c2b52.json
-          test ! -L .github/lab-pins/keep-20c2b52.json
+          test -f .github/lab-pins/keep-a45b502.json
+          test ! -L .github/lab-pins/keep-a45b502.json
           python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
       - name: Verify the reviewed producer tuple and fetch the two original ZIPs by ID
         timeout-minutes: 70
@@ -51,16 +51,16 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          pins=.github/lab-pins/keep-20c2b52.json
+          pins=.github/lab-pins/keep-a45b502.json
           inbox="$RUNNER_TEMP/e32-producer"
           mkdir -m 0700 "$inbox"
           rid="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["producer_run"]; print(v if type(v) is int else "")' "$pins")"
           [[ "$rid" =~ ^[1-9][0-9]{0,15}$ ]]
-          test "$rid" = 51385399652
-          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="20c2b526ed80b3a1b4c021e9b311b355f913dc30"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
+          test "$rid" = 51549254883
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); s="a45b5020371fb61276495626f0a1140d11fe8e35"; sys.exit(0 if p.get("source_sha")==p.get("producer_checkout_sha")==s else 1)' "$pins"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" > "$inbox/run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts?per_page=100" > "$inbox/artifacts.json"
-          PYTHONPATH=v3-spike/kit/release-lab python3 -c 'import sys,json; from pathlib import Path; from full_enterprise_producer_pins import verify_expanded_keep_producer,read_json; print(json.dumps(verify_expanded_keep_producer(*(read_json(Path(x)) for x in sys.argv[1:4]),reviewed_source="20c2b526ed80b3a1b4c021e9b311b355f913dc30",reviewed_run=51385399652,zip_dir=Path(sys.argv[4]) if len(sys.argv)>4 else None),sort_keys=True))' \
+          PYTHONPATH=v3-spike/kit/release-lab python3 -c 'import sys,json; from pathlib import Path; from full_enterprise_producer_pins import verify_expanded_keep_producer,read_json; print(json.dumps(verify_expanded_keep_producer(*(read_json(Path(x)) for x in sys.argv[1:4]),reviewed_source="a45b5020371fb61276495626f0a1140d11fe8e35",reviewed_run=51549254883,zip_dir=Path(sys.argv[4]) if len(sys.argv)>4 else None),sort_keys=True))' \
             "$pins" "$inbox/run.json" "$inbox/artifacts.json" > "$inbox/metadata.json"
           for name in v3-full-enterprise-release-signed-producer v3-full-enterprise-release-oci-content; do
             id="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["artifact_ids"][sys.argv[2]] if m["stage"]=="METADATA_VERIFIED_ONLY" else "")' \
@@ -122,7 +122,7 @@ jobs:
             test "$complete" = true
             mv -- "$part" "$inbox/$name.zip"
           done
-          PYTHONPATH=v3-spike/kit/release-lab python3 -c 'import sys,json; from pathlib import Path; from full_enterprise_producer_pins import verify_expanded_keep_producer,read_json; print(json.dumps(verify_expanded_keep_producer(*(read_json(Path(x)) for x in sys.argv[1:4]),reviewed_source="20c2b526ed80b3a1b4c021e9b311b355f913dc30",reviewed_run=51385399652,zip_dir=Path(sys.argv[4]) if len(sys.argv)>4 else None),sort_keys=True))' \
+          PYTHONPATH=v3-spike/kit/release-lab python3 -c 'import sys,json; from pathlib import Path; from full_enterprise_producer_pins import verify_expanded_keep_producer,read_json; print(json.dumps(verify_expanded_keep_producer(*(read_json(Path(x)) for x in sys.argv[1:4]),reviewed_source="a45b5020371fb61276495626f0a1140d11fe8e35",reviewed_run=51549254883,zip_dir=Path(sys.argv[4]) if len(sys.argv)>4 else None),sort_keys=True))' \
             "$pins" "$inbox/run.json" "$inbox/artifacts.json" "$inbox" > "$inbox/bytes.json"
       - name: Start isolated rootless daemon
         timeout-minutes: 12
@@ -166,8 +166,8 @@ jobs:
           set -euo pipefail
           inbox="$RUNNER_TEMP/e32-producer"
           python3 v3-spike/kit/release-lab/full_enterprise_receiver_stage.py \
-            .github/lab-pins/keep-20c2b52.json \
-            "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" --expanded-keep 20c2b526ed80b3a1b4c021e9b311b355f913dc30 51385399652 > "$inbox/staged.json"
+            .github/lab-pins/keep-a45b502.json \
+            "$inbox/run.json" "$inbox/artifacts.json" "$inbox" "$V3_ROOT" --expanded-keep a45b5020371fb61276495626f0a1140d11fe8e35 51549254883 > "$inbox/staged.json"
           cmp "$inbox/bytes.json" "$inbox/staged.json"
           python3 - "$inbox/staged.json" <<'PY'
           import json, subprocess, sys
@@ -179,7 +179,7 @@ jobs:
           if len(args) != 7:
               raise SystemExit("invalid tuple")
           source, producer, key, daemon, bom, tar, run = args
-          if source != producer or run != "51385399652":
+          if source != producer or run != "51549254883":
               raise SystemExit("foreign producer")
           subprocess.run(["python3", "v3-spike/kit/release-lab/full-enterprise-cold-oci.py",
                           key, daemon, bom, tar, "--expanded-keep", source, run], check=True)
@@ -193,9 +193,9 @@ jobs:
           p=json.load(open(sys.argv[1]))
           assert p["stage"]=="ZIP_BYTES_VERIFIED"
           source,producer,key,daemon,bom,tar,run=p["cold_receiver_tuple"]
-          assert source==producer=="20c2b526ed80b3a1b4c021e9b311b355f913dc30" and str(run)=="51385399652"
+          assert source==producer=="a45b5020371fb61276495626f0a1140d11fe8e35" and str(run)=="51549254883"
           subprocess.run(["python3","v3-spike/kit/release-lab/full-enterprise-combined-startup.py",
-                          key,daemon,bom,tar,"--expanded-keep"],check=True)
+                          key,daemon,bom,tar,"--keep-v2"],check=True)
           PY
       - name: Preserve cold OCI and startup receipts without raw archive
         if: always()

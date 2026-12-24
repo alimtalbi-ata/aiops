@@ -89,8 +89,7 @@ def main(args):
     if expanded is not None:
         require(not (args.keep or args.named_e17),"exclusive expanded Keep profile")
         source,run=expanded
-        require(source=="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
-                and run=="51385399652","unreviewed expanded Keep identity")
+        require((source,run) in {("20c2b526ed80b3a1b4c021e9b311b355f913dc30","51385399652"),("a45b5020371fb61276495626f0a1140d11fe8e35","51549254883")},"unreviewed expanded Keep identity")
         return readback(args,source=source,producer_run=int(run),
                         branch="lab/keep-gamma-oci-convergence-20261223",
                         named_e17=True,expanded_keep=True)
