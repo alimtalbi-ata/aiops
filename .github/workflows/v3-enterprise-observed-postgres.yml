@@ -1,0 +1,73 @@
+name: Enterprise observed Evidence PostgreSQL constraints
+on:
+  push:
+    branches: [feat/enterprise-observed-evidence-contract-20261224]
+    paths:
+      - db/migrations/014_observed_evidence_storage.sql
+      - .github/workflows/v3-enterprise-observed-postgres.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observed-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: aiops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aiops_test"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_ci_only
+      PGDATABASE: aiops_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact-head migration and immutable source constraints
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          psql -v ON_ERROR_STOP=1 -f db/migrations/001_schema.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/002_integrity.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          insert into aiops.runs(run_id,mode,scenario_id,status,idempotency_key)
+          values('RUN-1234567890ABCDEF','DEMO','storage','CREATED','run-unique');
+          insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+          values('EVD-1','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('a',64),
+                 encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+          do $$
+          begin
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-bad','tenant-a','RUN-1234567890ABCDEF','bad',repeat('b',64),repeat('0',64),convert_to('abc','UTF8'));
+              raise exception 'mismatched digest accepted';
+            exception when check_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-dup','tenant-a','RUN-1234567890ABCDEF','other',repeat('a',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'duplicate idempotency accepted';
+            exception when unique_violation then null;
+            end;
+            begin
+              update aiops.observed_evidence set external_id='mutated' where evidence_id='EVD-1';
+              raise exception 'mutable Evidence accepted';
+            exception when raise_exception then
+              if SQLERRM = 'mutable Evidence accepted' then raise; end if;
+            end;
+          end $$;
+          SQL
