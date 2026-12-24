@@ -478,5 +478,23 @@ class PublicationLinkTests(unittest.TestCase):
 
 
 
+    def test_readback_rejects_nested_json_type_substitution(self):
+        fixture = binding_fixtures.BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        handoff = prepare_observed_evidence_handoff(receipt, receipt["scenario_id"])
+        for section in ("provenance", "payload"):
+            with self.subTest(section=section):
+                forged = copy.deepcopy(handoff["evidence_requests"])
+                # Equality of nested dicts otherwise treats 1 and True alike.
+                handoff["evidence_requests"][0][section]["type_probe"] = 1
+                forged[0][section]["type_probe"] = True
+                self.assertEqual(forged[0][section], handoff["evidence_requests"][0][section])
+                with self.assertRaisesRegex(ValueError, "content mismatch"):
+                    verify_observed_evidence_readback(handoff, forged)
+                del handoff["evidence_requests"][0][section]["type_probe"]
+
+
+
 if __name__ == "__main__":
     unittest.main()
