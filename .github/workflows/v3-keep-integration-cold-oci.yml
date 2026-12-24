@@ -2,6 +2,9 @@
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
 name: V3 Keep integration cold OCI readback
 on:
+  push:
+    branches: ['integration/v3-enterprise-keep-learn-20261223']
+    paths: ['.github/workflows/v3-keep-integration-cold-oci.yml']
   workflow_dispatch:
     inputs:
       source:
@@ -24,8 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      REVIEWED_SOURCE: ${{ inputs.source }}
-      REVIEWED_RUN: ${{ inputs.run }}
+      REVIEWED_SOURCE: ${{ github.event_name == 'push' && '854c73c3ea0b094e17d1474bec1c1c758ac1bc8c' || inputs.source }}
+      REVIEWED_RUN: ${{ github.event_name == 'push' && '51574858679' || inputs.run }}
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
