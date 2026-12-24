@@ -29,3 +29,9 @@ The optional Demo OCI remains independent of the Enterprise OCI. Keep PR #1165 d
 ## Fail-closed deployment gate
 
 Until an authenticated, tenant-scoped Evidence API is proven, do **not** configure the legacy `post_legacy_evidence_json` callback as an Enterprise publisher. The optional Demo addon must stay deployable without automatic Evidence writes. A successful callback unit test does not authorize network publication. When a write times out, reconcile using the server's own authenticated read API and stable external identity before any operator-initiated retry; never automatically repeat it. Preserve all three original observed packets and their SHA-256, with no lossy substitution by the compact preview.
+
+## 24 December follow-up — legacy wire-size regression
+
+The legacy Evidence writer serializes each request using `json.dumps(body, allow_nan=False).encode("utf-8")` with **default JSON separators**. The Demo preflight now uses that exact encoding; compact JSON previously understated the actual wire size. Commit `f14d0be` corrects the bound, `c1ad7b9` tests the compact-versus-wire 65,536-byte boundary, and `74914784` proves an oversized request triggers **zero submit and zero readback callbacks**.
+
+At head `74914784a2066bf92fce3de0ede93445e12dbb08`, [focused tests #51586323450](https://github.com/alimtalbi-ata/aiops/actions/runs/51586323450) are **SUCCESS**. [Quality gates #51586323340](https://github.com/alimtalbi-ata/aiops/actions/runs/51586323340) and [Source POC kit #51586323387](https://github.com/alimtalbi-ata/aiops/actions/runs/51586323387) were **QUEUED** when recorded; these are not PASS claims. This regression protects the existing LAB boundary only and does not qualify an Enterprise API.
