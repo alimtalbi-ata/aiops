@@ -3,7 +3,6 @@
 Requires a trusted, authenticated principal supplied by server middleware and
 an authoritative server-provisioned Core Run ownership mapping. No HTTP route.
 """
-import hashlib
 from observed_admission import validate_observed_source
 from observed_scope import authorize_observed_scope, AdmissionDenied
 
@@ -23,15 +22,18 @@ def write_observed_once(*, conn, principal, tenant_id, run_id, external_id,
         source_base64=source_base64, source_sha256=source_sha256,
         idempotency_key=idempotency_key,
     )
-    with conn.cursor() as cur:
-        cur.execute(
-            "select tenant_id from aiops.observed_run_owners where run_id = %s",
-            (run_id,),
-        )
-        owner = cur.fetchone()
+    def owner_lookup(core_run_id):
+        with conn.cursor() as cur:
+            cur.execute(
+                "select tenant_id from aiops.observed_run_owners where run_id = %s",
+                (core_run_id,),
+            )
+            row = cur.fetchone()
+            return row[0] if row is not None else None
+
     authorize_observed_scope(
         principal=principal, tenant_id=tenant_id, run_id=run_id,
-        run_owner_lookup=lambda _: owner[0] if owner is not None else None,
+        run_owner_lookup=owner_lookup,
     )
     with conn.cursor() as cur:
         cur.execute(
