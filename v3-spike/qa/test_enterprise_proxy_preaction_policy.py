@@ -2,8 +2,8 @@
 from pathlib import Path
 import sys
 import unittest
-from copy import deepcopy
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"app"))
 from enterprise_proxy_policy_preflight import _require_current_agreement
 
 class PolicyAgreementTests(unittest.TestCase):
