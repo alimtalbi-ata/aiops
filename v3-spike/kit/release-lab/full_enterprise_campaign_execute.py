@@ -73,6 +73,9 @@ cd "$bundle"
             summary["cases"] = [{k:c.get(k) for k in ("incident_type","phase","result","error_type","http_status")}
                                 for c in doc["cases"]]
             for row, case in zip(summary["cases"], doc["cases"]):
+                expected = case.get("expected")
+                if type(expected) is str and expected in ("RECOVERED", "NOT_RECOVERED"):
+                    row["expected"] = expected
                 diagnostics = case.get("admission_diagnostics", {})
                 if isinstance(diagnostics, dict):
                     row["admission_diagnostics"] = {
