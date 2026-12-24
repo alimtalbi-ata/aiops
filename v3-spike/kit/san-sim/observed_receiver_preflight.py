@@ -42,7 +42,8 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
                 or provenance.get("synthetic") is not True
                 or provenance.get("scope") != "LAB"
                 or not isinstance(provenance.get("source_contract"), str)
-                or not provenance["source_contract"]
+                or provenance["source_contract"] != "aiops-storage-mock/v1"
+                or row.get("source") != "aiops-storage-sim-lab/v1"
                 or not isinstance(row.get("external_id"), str)
                 or not row["external_id"]
                 or row["external_id"] in identities):
@@ -65,6 +66,14 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
             raise ValueError("source packet digest mismatch")
         revision = payload.get("revision")
         if (row.get("phase", phase) != phase
+                or provenance.get("input_sha256") != digest
+                or payload.get("schema") != "aiops-storage-evidence-draft/v1"
+                or payload.get("profile") != "ontap"
+                or payload.get("scenario") != "path-loss"
+                or payload.get("production_authorized") is not False
+                or payload.get("physical_io_verified") is not False
+                or row["external_id"] != (handoff.get("sim_run_id") + ":" +
+                    str(payload.get("simulator_instance")) + ":" + str(len(result) + 1))
                 or type(revision) is not int or revision != len(result) + 1
                 or provenance.get("revision") != revision
                 or payload.get("sim_run_id") != handoff.get("sim_run_id")
