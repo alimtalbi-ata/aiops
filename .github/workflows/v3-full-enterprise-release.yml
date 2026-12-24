@@ -50,6 +50,8 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/console-source" "$GITHUB_SHA"
       - name: Install existing V2 validator dependency
         run: python3 -m pip install --disable-pip-version-check 'PyYAML==6.0.2'
+      # Reissue the existing signed distribution after the Keep V2 source/browser gate.
+      # No change to image inventory, activation or production authorization.
       - name: Preflight exact producer entrypoints
         run: |
           bash -n v3-spike/kit/release-lab/console-release-ci.sh
