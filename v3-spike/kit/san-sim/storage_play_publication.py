@@ -328,6 +328,12 @@ def submit_observed_evidence_once(receipt, scenario_id, *, submit, readback):
         actual_ids.add(row["evidence_id"])
     if actual_ids != expected_ids:
         raise ValueError("observed Evidence readback IDs mismatch")
+    # Bind each persisted ID to the same external identity as its submission.
+    # A set-only check permits cross-wired IDs while content still matches.
+    expected_by_id = {row["evidence_id"]: row["external_id"] for row in submitted}
+    if any(row.get("external_id") != expected_by_id[row["evidence_id"]]
+           for row in items):
+        raise ValueError("observed Evidence readback identity mismatch")
     check = verify_observed_readback_against_play(receipt, scenario_id, items)
     return {
         "schema": "aiops.demo.storage-observed-explicit-handoff-result.v1",
