@@ -50,6 +50,7 @@ jobs:
           insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
           values('EVD-1','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('a',64),
                  encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+          create role observed_untrusted LOGIN;
           do $check$
           begin
             begin
@@ -93,4 +94,15 @@ jobs:
               if SQLERRM = 'mutable Evidence accepted' then raise; end if;
             end;
           end $check$;
+          select has_table_privilege('observed_untrusted', 'aiops.observed_evidence', 'SELECT') = false as no_public_read \\gset
+          select has_table_privilege('observed_untrusted', 'aiops.observed_evidence', 'INSERT') = false as no_public_write \\gset
+          select has_table_privilege('observed_untrusted', 'aiops.observed_run_owners', 'INSERT') = false as no_public_owner_write \\gset
+          do $priv$
+          begin
+            if has_table_privilege('observed_untrusted','aiops.observed_evidence','SELECT')
+               or has_table_privilege('observed_untrusted','aiops.observed_evidence','INSERT')
+               or has_table_privilege('observed_untrusted','aiops.observed_run_owners','INSERT') then
+              raise exception 'untrusted role has observed Evidence privileges';
+            end if;
+          end $priv$;
           SQL
