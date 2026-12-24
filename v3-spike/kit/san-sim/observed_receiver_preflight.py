@@ -27,6 +27,9 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
             or not re.fullmatch(r"RUN-[A-F0-9]{16}", core_run_id)
             or core_run_id == handoff.get("sim_run_id")):
         raise ValueError("invalid tenant or canonical Core Run identity")
+    sim_run_id = handoff.get("sim_run_id")
+    if not isinstance(sim_run_id, str) or not re.fullmatch(r"RUN-[A-F0-9]{16}", sim_run_id):
+        raise ValueError("invalid simulator Run identity")
     rows = handoff.get("evidence_requests")
     if not isinstance(rows, list) or len(rows) != 3:
         raise ValueError("expected three observed packets")
@@ -73,7 +76,7 @@ def prepare_receiver_batch(handoff, tenant_id, core_run_id):
                 or payload.get("scenario") != "path-loss"
                 or payload.get("production_authorized") is not False
                 or payload.get("physical_io_verified") is not False
-                or row["external_id"] != (handoff.get("sim_run_id") + ":" +
+                or row["external_id"] != (sim_run_id + ":" +
                     str(payload.get("simulator_instance")) + ":" + str(len(result) + 1))
                 or type(revision) is not int or revision != len(result) + 1
                 or provenance.get("revision") != revision
