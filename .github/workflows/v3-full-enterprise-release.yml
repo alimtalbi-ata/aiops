@@ -15,6 +15,9 @@ on:
       - 'app/portal/keep_*.py'
       - 'v3-spike/contracts/keep_*.py'
       - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/vertical/enterprise_proxy_preaction_review.py'
+      - 'v3-spike/vertical/enterprise_proxy_preaction_binding.py'
       - 'db/migrations/01[23]_keep_connector_lab*.sql'
 permissions:
   contents: read
