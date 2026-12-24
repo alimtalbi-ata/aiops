@@ -63,6 +63,19 @@ class FreshReviewTests(unittest.TestCase):
                     self.assertEqual(out["state"],"DISPUTED" if mode=="dispute" else "UNKNOWN")
                     self.assertIs(out["action_authorized"],False)
 
+    def test_historical_version_refused_in_fresh_review(self):
+        for stale_role in ("ANALYST","CRITIC"):
+            with EnterpriseProxy("NAS_PROTOCOL_UNAVAILABLE") as target:
+                owner=EnterprisePreactionOwner(target);target.inject();receipt=owner.observe()
+                def response(*args,**kwargs):
+                    o,r=answer(*args,**kwargs)
+                    if args[0]==stale_role:r["prompt_version"]="E33_V2"
+                    return o,r
+                with patch("enterprise_proxy_preaction_review.call",side_effect=response) as calls:
+                    with self.assertRaisesRegex(ValueError,"invocation identity mismatch"):
+                        review(owner,receipt,A,C)
+                    self.assertEqual(calls.call_count,1 if stale_role=="ANALYST" else 2)
+
     def test_expiry_during_each_model_and_no_retry(self):
         for expired_role in ("ANALYST","CRITIC"):
             with EnterpriseProxy("NAS_PROTOCOL_UNAVAILABLE") as target:
