@@ -35,6 +35,7 @@ Usage:
   bash aiops backup-files PROJECT NEW_DIRECTORY
   bash aiops backup PROJECT NEW_DIRECTORY
   bash aiops restore-plan DIRECTORY
+  bash aiops restore-stage DIRECTORY NEW_DIRECTORY
   bash aiops backup-prometheus PROJECT NEW_DIRECTORY
   bash aiops backup-postgres-inventory PROJECT
   bash aiops backup-mariadb-inventory PROJECT
@@ -250,6 +251,10 @@ PY
   backup)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
     python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_enterprise; print(json.dumps(backup_enterprise(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  restore-stage)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_stage; print(json.dumps(restore_stage(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
     ;;
   restore-plan)
     [[ $# == 1 ]] || { usage >&2; exit 2; }
