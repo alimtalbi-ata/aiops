@@ -39,3 +39,26 @@ class VMwareObservationTests(unittest.TestCase):
         self.raw["action_authorized"] = True
         with self.assertRaises(ContractError):
             self.check()
+
+    def bind(self, payload_hash="a"*64, root=None):
+        from sre_vmware_observation import bind_context
+        self.check()
+        core = {"production_authorized": False, "run": {
+            "run_id": self.scope["run_id"], "incident_id": "INC-TEST", "mode": "DEMO"}}
+        context = {"classification": "SYNTHETIC_LAB_CONTEXT", "production_authorized": False,
+            "policy": "DENY", "run_id": self.scope["run_id"],
+            "root": root or self.scope["asset_id"],
+            "evidence": [{"evidence_id": "EV-TEST", "payload_hash": payload_hash}]}
+        return bind_context(self.raw, lambda _: (core, context), **self.scope,
+                            now=self.now, expected_incident="ESXI_HOST_DOWN")
+
+    def test_bound_reference(self):
+        self.assertEqual(self.bind().incident_id, "INC-TEST")
+
+    def test_changed_reference(self):
+        with self.assertRaises(ContractError):
+            self.bind(payload_hash="b"*64)
+
+    def test_foreign_context(self):
+        with self.assertRaises(ContractError):
+            self.bind(root="FOREIGN")
