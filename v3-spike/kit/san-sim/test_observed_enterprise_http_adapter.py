@@ -114,6 +114,16 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
 
+    def test_source_only_rejects_malformed_and_oversized_readback(self):
+        for encoded in ("!", base64.b64encode(b"x" * 65537).decode(), ""):
+            with self.subTest(encoded_length=len(encoded)):
+                def transport(req, timeout):
+                    return Response({"tenant_id": TENANT, "run_id": RUN,
+                        "external_id": DRAFT["external_id"],
+                        "source_sha256": DIGEST, "source_base64": encoded})
+                with self.assertRaises(ValueError):
+                    self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+
     def test_rejects_non_origin_url_and_nonfinite_timeout(self):
         for url in ("https://example.test/foreign", "https://example.test/foreign/",
                     "https://example.test?route=foreign", "https://user@example.test"):
