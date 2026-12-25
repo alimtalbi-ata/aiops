@@ -951,3 +951,45 @@ def restore_stage(destination, new_directory):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def restore_archive_stage(destination, new_directory):
+    """Extract verified archives into fresh private directories, never live volumes."""
+    import json
+    import os
+    import tarfile
+    from pathlib import Path, PurePosixPath
+    source = Path(destination)
+    plan = restore_plan(source)
+    root = Path(new_directory)
+    root.mkdir(mode=0o700, exist_ok=False)
+    results = []
+    for component in ("application-files", "prometheus"):
+        base = source / component
+        manifest = json.loads((base / "manifest.json").read_text())
+        for entry in manifest["files"]:
+            name = entry["file"]
+            target = root / name.removesuffix(".tar.gz")
+            target.mkdir(mode=0o700)
+            with tarfile.open(base / name, "r:gz") as archive:
+                members = archive.getmembers()
+                for member in members:
+                    p = PurePosixPath(member.name)
+                    require(not p.is_absolute() and ".." not in p.parts,
+                            "unsafe archive path")
+                    require(member.isfile() or member.isdir(),
+                            "archive contains non-regular member; review required")
+                archive.extractall(target, members=members, filter="data")
+                files = [m for m in members if m.isfile()]
+                require(all((target / m.name).is_file() and
+                            (target / m.name).stat().st_size == m.size for m in files),
+                        "extracted file mismatch")
+                results.append({"archive": name, "files": len(files),
+                                "bytes": sum(m.size for m in files)})
+    receipt = {"classification": "V3_ENTERPRISE_ARCHIVE_RESTORE_STAGE_ONLY",
+               "source_project": plan["source_project"], "archives": results,
+               "staged_archives": len(results), "restore_performed": False,
+               "restore_verified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
