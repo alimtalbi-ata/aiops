@@ -7,6 +7,7 @@ the token or the Demo simulator. One HTTP request per submit, no retries.
 import base64
 import hashlib
 import json
+import math
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
@@ -15,8 +16,9 @@ class EnterpriseObservedHTTPAdapter:
     def __init__(self, *, base_url, bearer_token, authorization, timeout=5,
                  transport=None):
         parsed = urlsplit(base_url)
-        if (parsed.scheme != "https" or not parsed.netloc or parsed.username
-                or parsed.password or parsed.query or parsed.fragment):
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                or parsed.password or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment):
             raise ValueError("Enterprise receiver requires explicit HTTPS origin")
         if not isinstance(bearer_token, str) or not bearer_token or any(
                 c.isspace() for c in bearer_token):
@@ -25,7 +27,8 @@ class EnterpriseObservedHTTPAdapter:
                 "tenant_id", "core_run_id", "authorized"} or authorization[
                 "authorized"] is not True:
             raise ValueError("independent Enterprise authorization required")
-        if not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
+        if (type(timeout) not in (int, float) or not math.isfinite(timeout)
+                or not 0 < timeout <= 30):
             raise ValueError("invalid finite timeout")
         self.base_url = base_url.rstrip("/") + "/internal/observed-evidence"
         self.token = bearer_token
