@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIOps Demo — Preuves ONTAP observées</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;color:#e5eaf2;background:#0d1421}
+body{max-width:1180px;margin:0 auto;padding:30px}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+h1{font-size:27px;margin:0}h2{font-size:17px;margin:0 0 12px}
+small,.muted{color:#a7b5ca}.panel{background:#172337;border:1px solid #35435b;border-radius:12px;padding:22px;margin-top:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.phase{border-left:4px solid #7ba8ef;padding:12px;background:#1e2c42;border-radius:6px;min-width:0}
+.phase strong{display:block;font-size:16px}.phase button{background:#263e5c;color:#fff;border:1px solid #7ba8ef;border-radius:6px;padding:7px 10px;cursor:pointer;margin-top:12px}.phase button:focus-visible{outline:3px solid #f3c58d;outline-offset:3px}.phase[aria-current="step"]{outline:2px solid #7ba8ef;outline-offset:2px}.phase[data-phase="DEGRADED"]{border-left-color:#f3c58d}.phase[data-phase="RESTORED"]{border-left-color:#8fe5bb}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.metric{background:#1e2c42;border-radius:8px;padding:14px}.metric b{display:block;font-size:20px}.metric span{color:#a7b5ca}.path-track{display:flex;gap:6px;margin-top:12px}.path-segment{height:12px;flex:1;border-radius:4px;background:#526079}.path-segment.active{background:#8fe5bb}.path-segment.lost{background:#f3c58d}.metric[aria-label]{min-width:0}.phase code{overflow-wrap:anywhere;font-size:12px}
+.flag{padding:10px;border:1px solid #526079;border-radius:8px}.flag b{display:block}
+.ok{color:#8fe5bb}.no{color:#f3c58d}
+input{max-width:100%}#error{color:#ffb1b1}#content[hidden],#fixture-warning[hidden]{display:none}#fixture-warning{border:2px solid #f3c58d;padding:12px;border-radius:8px;color:#f3c58d;font-weight:700}
+</style>
+</head>
+<body>
+<header><div><small>AIOps V3 · Extension Demo optionnelle</small><h1>Chronologie des preuves ONTAP</h1></div>
+<label>Charger un parcours complet <input id="bundle-file" type="file" accept=".json,application/json"></label><label>Charger un reçu JSON local <input id="receipt" type="file" accept=".json,application/json"></label></header>
+<p class="muted">Vue autonome de consultation, hors ligne et sans écriture Enterprise. Elle ne constitue pas l'interface GAMMA intégrée. Le navigateur vérifie seulement la structure du fichier : il ne peut authentifier ni la provenance Enterprise ni les octets source.</p>
+<p id="fixture-warning" role="status" hidden>DONNÉES SYNTHÉTIQUES — Fixture UI locale : aucune preuve de lecture Enterprise réelle.</p>
+<p id="error" role="alert" aria-live="polite">Aucun reçu chargé. Exécuter d'abord la réconciliation HTTPS GET-only.</p>
+<div id="content" hidden>
+<section class="panel"><h2>Lecture opérationnelle du scénario</h2><p class="muted">Séquence ONTAP attendue : état initial → dégradation → retour à l’état restauré. Les phases décrivent des paquets source ; elles ne prouvent ni un diagnostic IA ni une remédiation exécutée.</p><div class="summary" id="summary" aria-live="polite"></div></section>
+<section class="panel"><h2>Contexte déclaré par le reçu</h2><div id="context"></div></section>
+<section class="panel"><h2>Observations chronologiques · source uniquement</h2><div class="grid" id="phases"></div></section>
+<section class="panel"><h2>Symptômes du simulateur ONTAP</h2><p class="muted">Importer la projection JSON issue du play ONTAP revalidé. Rapprochement local par identifiant de simulation seulement : pas une attestation Enterprise.</p><label>Charger la télémétrie simulée <input id="symptoms-file" type="file" accept=".json,application/json"></label><p id="symptoms-status" role="status">Aucune télémétrie de simulation chargée.</p><div class="summary" id="symptoms"></div></section>
+<section class="panel"><h2>Comparaison des observations source</h2><p class="muted">Comparaison des identifiants et empreintes déclarés dans le reçu ; aucune mesure de latence, de disponibilité ou d'impact métier n'est disponible ici.</p><div id="source-comparison" role="status" aria-live="polite"></div></section>
+<section class="panel"><h2>Lecture guidée de l'incident</h2><p id="phase-focus" role="status" aria-live="polite">Choisir une phase pour expliquer la séquence.</p><p class="muted">Aucune cause racine, dépendance métier ou action de remédiation n'est inférée de ces seuls reçus source.</p></section>
+<section class="panel"><h2>État des qualifications</h2><div class="grid" id="flags"></div></section>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let currentPresentation=null;
+let currentSymptoms=null;
+let activePhase=null;
+let loadGeneration=0;
+function describePhase(phase){
+ const o=currentSymptoms?.observations?.find(o=>o.phase===phase);
+ return phaseNarratives[phase]+(o?" Télémétrie simulée : "+o.active_paths+" chemin(s) actif(s) sur "+o.expected_paths+". Disponibilité applicative non vérifiée.":" Aucune télémétrie simulée rapprochée.")+" Référence : "+currentPresentation.observations.find(o=>o.phase===phase).external_id;
+}
+function resetSymptoms(){currentSymptoms=null;activePhase=null;currentPresentation=null;$("symptoms-file").value=""; $("symptoms").replaceChildren();$("symptoms-status").textContent="Aucune télémétrie de simulation chargée.";}
+const names=["BASELINE","DEGRADED","RESTORED"];
+const phaseNarratives={BASELINE:"État de référence : le reçu contient un paquet source initial. Aucune mesure métier n'est qualifiée ici.",DEGRADED:"Dégradation : un second paquet source distinct a été reçu. L'impact sur les applications reste à établir.",RESTORED:"Restauration déclarée : un troisième paquet source existe. Le retour effectif du service et la cause racine ne sont pas attestés."};
+const phaseLabels={BASELINE:"État initial",DEGRADED:"Dégradation observée",RESTORED:"État restauré déclaré"};
+const labels={
+source_packet_bytes_verified:"Octets source comparés",
+full_provenance_envelope_verified:"Provenance complète",
+authenticated_server_readback_qualified:"Lecture serveur qualifiée",
+gamma_readback_qualified:"Intégration GAMMA",
+canonical_incident_admitted:"Incident Core admis",
+diagnostic_ai_qualified:"Diagnostic IA qualifié",
+action_executed:"Action exécutée",
+production_authorized:"Autorisation production"};
+function valid(x){
+ const p=x?.presentation;
+ if(x?.synthetic_ui_fixture!==undefined && x.synthetic_ui_fixture!==true)return false;
+ if(x?.result!=="SOURCE_BYTES_VERIFIED_ONLY"||x.matched_count!==3||x.write_attempts!==0||
+ p?.schema!=="aiops.demo.observed-source-presentation.v1"||
+ !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(p.tenant_id||"")||
+ !/^RUN-[A-F0-9]{16}$/.test(p.core_run_id||"")||
+ !Array.isArray(p.observations)||p.observations.length!==3||
+ p.source_packet_bytes_verified!==true||
+ Object.keys(labels).filter(k=>k!=="source_packet_bytes_verified").some(k=>p[k]!==false)||
+ ["full_provenance_envelope_verified","authenticated_server_readback_qualified","gamma_readback_qualified","production_authorized"].some(k=>x[k]!==false))return false;
+ const ids=new Set();
+ return p.observations.every((o,i)=>{
+ if(o?.phase!==names[i]||typeof o.external_id!=="string"||!o.external_id||
+ o.external_id.length>256||ids.has(o.external_id)||
+ !/^[0-9a-f]{64}$/.test(o.source_sha256||""))return false;
+ ids.add(o.external_id);return true;});
+}
+function validSymptoms(x,p){
+ if(!p||x?.schema!=="aiops.demo.ontap-path-symptoms.v1"||x.classification!=="SYNTHETIC_SIMULATOR_TELEMETRY_ONLY"||
+ !/^RUN-[A-F0-9]{16}$/.test(x.sim_run_id||"")|| !/^[0-9a-f]{64}$/.test(x.play_receipt_sha256||"")||
+ !Array.isArray(x.observations)||x.observations.length!==3||
+ ["business_impact_qualified","root_cause_qualified","remediation_executed","enterprise_readback_qualified","gamma_integration_qualified","production_authorized"].some(k=>x[k]!==false))return false;
+ if(!p.observations.every(o=>o.external_id.startsWith(x.sim_run_id+":")))return false;
+ return x.observations.every((o,i)=>o?.phase===names[i]&&o.active_paths===[2,1,2][i]&&o.expected_paths===2&&o.redundancy_degraded===(i===1)&&o.service_availability_verified===false);
+}
+async function loadSymptoms(e, parsed=null){
+ const generation=loadGeneration;
+ currentSymptoms=null;
+ if(activePhase&&currentPresentation)$("phase-focus").textContent=describePhase(activePhase);
+ $("symptoms").replaceChildren();$("symptoms-status").textContent="Télémétrie non validée.";
+ try{let x=parsed;
+ if(x===null){const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux."); x=JSON.parse(await file.text());}if(generation!==loadGeneration)return;if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
+ currentSymptoms=x;
+ if(activePhase)$("phase-focus").textContent=describePhase(activePhase);
+ x.observations.forEach(o=>{const box=document.createElement("div");box.className="metric";item(box,"b",o.active_paths+" / "+o.expected_paths);item(box,"span",phaseLabels[o.phase]+" · "+(o.redundancy_degraded?"Redondance dégradée":"Chemins actifs déclarés"));box.setAttribute("aria-label",phaseLabels[o.phase]+" : "+o.active_paths+" chemins actifs sur "+o.expected_paths+" ; télémétrie synthétique");const track=document.createElement("div");track.className="path-track";track.setAttribute("aria-hidden","true");for(let i=0;i<o.expected_paths;i++){const segment=document.createElement("span");segment.className="path-segment "+(i<o.active_paths?"active":"lost");track.append(segment);}box.append(track);$("symptoms").append(box);});
+ $("symptoms-status").textContent="Télémétrie synthétique rapprochée par identifiant — non authentifiée par le navigateur.";
+ }catch(err){if(generation===loadGeneration)$("symptoms-status").textContent="Impossible d’afficher les symptômes : "+err.message;}
+}
+$("symptoms-file").addEventListener("change",loadSymptoms);
+function item(parent,tag,value,cls){
+ const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
+}
+async function loadReceipt(e, parsed=null){
+ ++loadGeneration;const generation=loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
+ try{
+ let x=parsed;
+ if(x===null){const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux."); x=JSON.parse(await file.text());}if(generation!==loadGeneration)return;if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
+ const p=x.presentation;currentPresentation=p;
+ $("fixture-warning").hidden=x.synthetic_ui_fixture!==true;
+ $("context").replaceChildren();$("phases").replaceChildren();$("flags").replaceChildren();$("summary").replaceChildren();
+ [["3 / 3","Phases source déclarées"],["0","Écriture pendant la réconciliation"],["NON","Diagnostic IA qualifié"],["NON","Action exécutée"]].forEach(([value,label])=>{const box=document.createElement("div");box.className="metric";item(box,"b",value);item(box,"span",label);$("summary").append(box);});
+ item($("context"),"p","Tenant : "+p.tenant_id+" · Run : "+p.core_run_id);
+ const distinctDigests=new Set(p.observations.map(o=>o.source_sha256));
+ item($("source-comparison"),"p","Identifiants source distincts : 3 / 3 · Empreintes SHA-256 distinctes : "+distinctDigests.size+" / 3");
+ for(let i=1;i<p.observations.length;i++){
+   const before=p.observations[i-1],after=p.observations[i];
+   item($("source-comparison"),"p",phaseLabels[before.phase]+" → "+phaseLabels[after.phase]+" : "+(before.source_sha256===after.source_sha256?"empreinte identique":"empreinte différente")+" (contenu source non interprété)");
+ }
+ p.observations.forEach((o,i)=>{
+ const box=document.createElement("article");box.className="phase";box.dataset.phase=o.phase;
+ item(box,"strong",(i+1)+". "+phaseLabels[o.phase]+" · "+o.phase);
+ item(box,"p","Paquet : "+o.external_id);
+ item(box,"code","SHA-256 : "+o.source_sha256);
+ item(box,"p","Comparaison des octets déclarée par le reçu (non vérifiée par le navigateur)","muted");
+ const action=document.createElement("button");action.type="button";action.textContent="Examiner cette phase";action.setAttribute("aria-label","Examiner "+phaseLabels[o.phase]);
+ action.addEventListener("click",()=>{for(const node of $("phases").children)node.removeAttribute("aria-current");box.setAttribute("aria-current","step");activePhase=o.phase;$("phase-focus").textContent=describePhase(o.phase);});box.append(action);
+ $("phases").append(box);
+ });
+ Object.entries(labels).forEach(([key,label])=>{
+ const box=document.createElement("div");box.className="flag";
+ item(box,"b",label);item(box,"span",p[key]===true?"Déclaré par le reçu — non authentifié ici":"Non qualifié",p[key]===true?"ok":"no");
+ $("flags").append(box);
+ });
+ $("error").textContent="";$("content").hidden=false;
+ }catch(err){if(generation===loadGeneration)$("error").textContent="Impossible d'afficher ce reçu : "+err.message;}
+}
+$("receipt").addEventListener("change",loadReceipt);
+$("bundle-file").addEventListener("change",async e=>{
+ ++loadGeneration;const generation=loadGeneration;let ownedGeneration=generation;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;
+ try{
+ const file=e.target.files?.[0];e.target.value="";if(!file||file.size>524288)throw Error("Parcours absent ou trop volumineux.");
+ const bundle=JSON.parse(await file.text());if(generation!==loadGeneration)return;
+ if(bundle?.schema!=="aiops.demo.ontap-operator-bundle.v1"||bundle.synthetic_ui_fixture!==true||
+ !valid(bundle.receipt)||!validSymptoms(bundle.symptoms,bundle.receipt.presentation))throw Error("Parcours incomplet ou non conforme.");
+ const receiptTask=loadReceipt(null,bundle.receipt);
+ const receiptGeneration=loadGeneration;ownedGeneration=receiptGeneration;
+ await receiptTask;if(receiptGeneration!==loadGeneration)return;
+ if($("content").hidden)throw Error("Reçu rejeté.");
+ await loadSymptoms(null,bundle.symptoms);
+ if(receiptGeneration!==loadGeneration)return;
+ if($("symptoms").children.length!==3)throw Error("Symptômes rejetés.");
+ }catch(err){if(ownedGeneration===loadGeneration){resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("error").textContent="Impossible d’afficher le parcours : "+err.message;}}
+});
+</script>
+</body></html>
