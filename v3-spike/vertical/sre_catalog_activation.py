@@ -97,3 +97,29 @@ def approved_excerpts(clock, resource, historical_tick):
             "historical_tick":historical_tick,"candidate_projection_sha256":projection["sha256"],
             "references":refs,"runtime_registered":False,
             "production_authorized":False,"operational_decision":"DENY"}
+
+
+def record_approval(clock, resource):
+    """Offline maintainer operation; no runtime endpoint or caller approval flag."""
+    import json
+    from contextlib import closing
+    row = candidate(resource)
+    key = (resource,row["id"],row["version"],row["sha256"])
+    with closing(clock.connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        latest = db.execute("SELECT tick,step,step_hash,receipt FROM journal ORDER BY tick DESC LIMIT 1").fetchone()
+        if latest is None or clock.decode(latest)["publication"] is None:
+            raise ValueError("committed approval tick required")
+        effective = latest[0]+1
+        from enterprise_clock import MAX_TICK
+        if effective > MAX_TICK or key+(effective,) not in APPROVED_EXCERPTS:
+            raise ValueError("explicit next-tick approval required")
+        saved = db.execute("SELECT activation_tick,payload,payload_hash FROM sre_candidate_activation WHERE resource=? AND doc_id=? AND version=?",key[:3]).fetchone()
+        if saved is None or saved[0]>latest[0] or json.loads(saved[1])!=row or saved[2]!=digest(row):
+            raise ValueError("active intact candidate required")
+        receipt = {"resource":resource,"reference_id":row["id"],"version":row["version"],
+                   "candidate_sha256":row["sha256"],"registered_tick":latest[0],
+                   "effective_tick":effective,"production_authorized":False,"operational_decision":"DENY"}
+        db.execute("CREATE TABLE IF NOT EXISTS sre_approval_receipt(resource TEXT NOT NULL, doc_id TEXT NOT NULL, version INTEGER NOT NULL, registered_tick INTEGER NOT NULL REFERENCES journal(tick), payload TEXT NOT NULL, payload_hash TEXT NOT NULL, PRIMARY KEY(resource,doc_id,version))")
+        db.execute("INSERT INTO sre_approval_receipt VALUES(?,?,?,?,?,?)",(*key[:3],latest[0],json.dumps(receipt,sort_keys=True),digest(receipt)))
+    return {**receipt,"sha256":digest(receipt)}
