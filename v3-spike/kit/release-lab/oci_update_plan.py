@@ -12,5 +12,8 @@ def plan(baseline_raw, target_raw, baseline_sha, target_sha):
     return dict(classification='V3_ENTERPRISE_IMAGE_DELTA_ONLY',
                 baseline_bom_sha256=baseline_sha, target_bom_sha256=target_sha,
                 changed_images=changed, unchanged_images=sorted(FULL_ENTERPRISE_SERVICES-set(changed)),
+                baseline_source_sha=old['source_sha'], target_source_sha=new['source_sha'],
+                changed_image_count=len(changed), unchanged_image_count=len(FULL_ENTERPRISE_SERVICES)-len(changed),
+                image_changes_required=bool(changed),
                 service_restart_plan_qualified=False, support_delta_qualified=False,
                 schema_compatibility_qualified=False, production_authorized=False)
