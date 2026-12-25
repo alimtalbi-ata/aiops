@@ -40,7 +40,7 @@ class VMwareObservationTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             self.check()
 
-    def bind(self, payload_hash="a"*64, root=None):
+    def bind(self, payload_hash="a"*64, root=None, stamp="2026-12-25T12:00:00Z"):
         from sre_vmware_observation import bind_context
         self.check()
         core = {"production_authorized": False, "run": {
@@ -49,6 +49,8 @@ class VMwareObservationTests(unittest.TestCase):
             "policy": "DENY", "run_id": self.scope["run_id"],
             "root": root or self.scope["asset_id"],
             "evidence": [{"evidence_id": "EV-TEST", "payload_hash": payload_hash}]}
+        context["verified_signals"] = [{**context["evidence"][0], "signal": {"enterprise": {
+            "asset_id": self.scope["asset_id"], "occurred_at": stamp}}}]
         return bind_context(self.raw, lambda _: (core, context), **self.scope,
                             now=self.now, expected_incident="ESXI_HOST_DOWN")
 
@@ -62,3 +64,7 @@ class VMwareObservationTests(unittest.TestCase):
     def test_foreign_context(self):
         with self.assertRaises(ContractError):
             self.bind(root="FOREIGN")
+
+    def test_independent_timestamp_mismatch(self):
+        with self.assertRaises(ContractError):
+            self.bind(stamp="2026-12-25T11:59:59Z")
