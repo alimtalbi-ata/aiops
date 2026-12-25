@@ -10,6 +10,8 @@ on:
       - 'v3-spike/kit/release-lab/oci_import.py'
       - 'v3-spike/kit/release-lab/oci_release_pointer.py'
       - 'v3-spike/kit/release-lab/oci_update_plan.py'
+      - 'v3-spike/kit/release-lab/oci_image_lineage.py'
+      - 'v3-spike/kit/release-lab/oci_core_build_impact.py'
       - 'v3-spike/kit/release-lab/test_oci_update_plan.py'
       - 'v3-spike/kit/release-lab/test_oci_release_pointer.py'
       - 'v3-spike/kit/release-lab/test_oci_import.py'
@@ -19,6 +21,9 @@ on:
       - 'v3-spike/kit/release-lab/sbom_contract.py'
       - '.github/workflows/v3-oci-envelope-contract.yml'
   workflow_dispatch:
+concurrency:
+  group: v3-oci-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
