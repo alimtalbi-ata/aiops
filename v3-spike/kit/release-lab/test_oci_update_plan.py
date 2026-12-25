@@ -56,6 +56,31 @@ class UpdatePlanTests(unittest.TestCase):
         self.assertFalse(result['target_signature_verified'])
         self.assertFalse(result['production_authorized'])
 
+    def test_activation_preview_running_and_inactive(self):
+        from oci_update_plan import activation_preview
+        new = json.loads(raw(self.old))
+        for role in ("gamma", "mattermost"):
+            d = digest(role.encode())
+            new["images"][role].update(manifest_digest=d,
+                reference="127.0.0.1:15080/aiops-v3/"+role+"@"+d)
+        a,b = raw(self.old),raw(new)
+        running = {role:self.old["images"][role]["reference"] for role in ("gamma","core")}
+        result = activation_preview(a,b,digest(a),digest(b),running)
+        self.assertEqual(result["running_changed_roles"], ["gamma"])
+        self.assertEqual(result["inactive_changed_roles"], ["mattermost"])
+        self.assertEqual(result["running_unchanged_roles"], ["core"])
+        self.assertEqual(set(result["candidate_image_replacements"]), {"gamma"})
+        self.assertTrue(result["observed_inventory_matches_baseline"])
+        self.assertFalse(result["activation_performed"])
+        self.assertFalse(result["service_restart_plan_qualified"])
+        running["gamma"] = new["images"]["gamma"]["reference"]
+        result = activation_preview(a,b,digest(a),digest(b),running)
+        self.assertEqual(result["baseline_drift"], ["gamma"])
+        self.assertFalse(result["observed_inventory_matches_baseline"])
+        self.assertEqual(result["candidate_image_replacements"], {})
+        with self.assertRaises(ValueError):
+            activation_preview(a,b,digest(a),digest(b),{"unknown":"foreign"})
+
     def test_missing_role(self):
         new = json.loads(raw(self.old))
         del new['images']['gamma']
