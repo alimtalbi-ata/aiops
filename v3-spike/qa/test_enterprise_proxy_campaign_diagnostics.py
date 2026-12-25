@@ -1,5 +1,5 @@
 import unittest
-from enterprise_proxy_campaign_diagnostics import failure_details, invocation_statuses
+from enterprise_proxy_campaign_diagnostics import failure_details, invocation_statuses, invocation_rejection_codes
 
 
 class HTTPRejection(ValueError):
@@ -43,6 +43,26 @@ class InvocationDiagnosticsTests(unittest.TestCase):
 
     def test_invocation_statuses_empty(self):
         self.assertEqual(invocation_statuses([]), [])
+
+
+class RejectionDiagnosticsTests(unittest.TestCase):
+    def test_rejection_codes_preserve_order(self):
+        codes = ["TRANSPORT_OR_ENVELOPE_INVALID", "SCHEMA_FIELDS_INVALID",
+                 "ABSTAIN_WITH_SELECTION", "CANDIDATE_OR_CITATION_TYPE_INVALID",
+                 "CITATION_SET_MISMATCH", "ANALYST_VERDICT_INVALID",
+                 "CRITIC_SELECTION_OR_VERDICT_INVALID"]
+        self.assertEqual(invocation_rejection_codes(
+            [{"rejection_code": code} for code in codes]), codes)
+
+    def test_rejection_codes_redact_unknown_and_payload(self):
+        self.assertEqual(invocation_rejection_codes([
+            {"rejection_code": "private token", "response": "secret"},
+            {"rejection_code": "SCHEMA_FIELDS_INVALID", "response": "secret"},
+            {}, {"rejection_code": None}, {"rejection_code": 403},
+        ]), ["OTHER", "SCHEMA_FIELDS_INVALID", None, None, "OTHER"])
+
+    def test_rejection_codes_empty(self):
+        self.assertEqual(invocation_rejection_codes([]), [])
 
 
 if __name__ == "__main__":
