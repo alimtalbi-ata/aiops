@@ -411,6 +411,31 @@ def verify_backup(destination):
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY":
         return verify_configuration_backup(destination)
+    if manifest["classification"] == "V3_ENTERPRISE_APPLICATION_FILES_CAPTURE_ONLY":
+        import gzip
+        import tarfile
+        expected = {name+".tar.gz" for name in ("gamma", "grafana", "n8n", "alertmanager", "glpi")}
+        for entry in manifest["files"]:
+            name = entry["file"]
+            require(name in expected, "unexpected application archive")
+            expected.remove(name)
+            path = root / name
+            require(path.is_file() and not path.is_symlink(), "invalid archive file")
+            require(path.stat().st_size == entry["bytes"] and entry["bytes"] > 0,
+                    "archive size mismatch")
+            with path.open("rb") as stream:
+                require(hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"],
+                        "archive digest mismatch")
+            with gzip.open(path, "rb") as stream:
+                while stream.read(1024*1024):
+                    pass
+            with tarfile.open(path, "r:gz") as archive:
+                require(bool(archive.getmembers()), "empty archive")
+        require(not expected, "missing application archives")
+        return {"classification": "V3_ENTERPRISE_APPLICATION_FILES_INTEGRITY_ONLY",
+                "verified_files": len(manifest["files"]), "integrity_verified": True,
+                "consistency_qualified": False, "restore_verified": False,
+                "backup_performed": False}
     if manifest["classification"] == "V3_ENTERPRISE_SQLITE_BACKUP_ONLY":
         import sqlite3
         from contextlib import closing
