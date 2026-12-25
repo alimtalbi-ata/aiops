@@ -86,3 +86,7 @@ git fetch origin
 git switch --detach 04874322d52ee5c4fbe03e006e3b42134b39d867
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v
 ```
+
+## Ubuntu Run ownership index qualification — operator evidence
+
+Exact checkout `8c7494ce52bf9273892bdb4230cb42e1ebf97441`. Operator ran `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v`; seven named tests all `ok`; `Ran 7 tests in 0.012s`, `OK`. **Ownership index 7/7 local PASS**. Across four separate focused local executions: 7/7 dossier read, 7/7 grant ledger, 5/5 private composition and 7/7 ownership index = historical 26/26, not one CI run. The ownership index remains unpopulated by an authoritative Enterprise ingestion path; no OIDC/HTTP/prod qualification inferred.
