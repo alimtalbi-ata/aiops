@@ -79,6 +79,26 @@ PY
  compose=(docker compose --project-name v3-console-build -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
  "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
  "${compose[@]}" pull postgres temporal
+ if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+   # Mutable upstream tags must still be resolved; report identity, never
+   # silently replace them with a historical image.
+   python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$root/proof/base-vendor-identity.json" <<'PY'
+import json,subprocess,sys
+from pathlib import Path
+bom=json.loads(Path(sys.argv[1]).read_text())
+rows={}
+for role,ref in (("postgres","postgres:16-alpine"),("temporal-postgres","postgres:16-alpine"),("temporal","temporalio/auto-setup:1.29.7")):
+    info,=json.loads(subprocess.check_output(["docker","image","inspect",ref],text=True))
+    old=bom["images"][role]
+    rows[role]={"upstream_reference":ref,"baseline_manifest_digest":old["manifest_digest"],
+                "resolved_repo_digests":info.get("RepoDigests",[]),
+                "engine_identity_matches":info["Id"]==old["engine_image_id"],
+                "platform_matches":(info["Os"],info["Architecture"])==("linux","amd64"),
+                "upstream_pull_performed":True}
+with Path(sys.argv[2]).open("x") as f:
+    json.dump({"images":rows,"production_authorized":False},f,sort_keys=True)
+PY
+ fi
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/postgres:ci
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
  docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
