@@ -124,6 +124,17 @@ docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --
 
 This tests the unconfigured default only; an explicitly configured HTTPS GAMMA origin still requires separate validation. Ubuntu operator verified the effective Compose command on exact SHA `8539ff6ae9f643d7cf5e9d925a79756b4299c258` with `docker compose -f compose.ontap-demo-optional.yml config --format json` from `v3-spike/kit/san-sim`: **`OPTIONAL_DEMO_COMPOSE_COMMAND_PASS`**. This confirms YAML parsing and the default command only; it does not confirm container recreation or an HTTPS GAMMA link. No Enterprise change is required.
 
+## Optional OCI launcher integration acceptance (not yet run)
+
+`v3-spike/kit/san-sim/qualify_optional_ontap_gamma_navigation.py` validates the **running** optional Demo OCI's `/launch` link using `https://gamma.example.org` as a deliberately non-operational placeholder. It does **not** make a request to GAMMA, read Enterprise data, or validate any Enterprise integration. It checks the effective Compose command, recreates **only the optional Demo service** with the test URL, checks that the outbound link and synthetic-only warnings appear, then restores the default unconfigured service in `finally` and verifies the link disappears. It requires the optional image to be already built and Docker access; it does recreate the optional container twice. Do not run during a live presentation.
+
+```sh
+cd v3-spike/kit/san-sim
+python qualify_optional_ontap_gamma_navigation.py
+```
+
+Expected receipts: `OPTIONAL_DEMO_GAMMA_OUTBOUND_LINK_PASS` and `OPTIONAL_DEMO_DEFAULT_RESTORED_PASS`. **No operator result or CI proof yet** for this test. If service restoration fails, investigate before presenting Demo; do not infer success from the first receipt alone.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
