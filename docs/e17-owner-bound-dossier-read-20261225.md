@@ -101,3 +101,7 @@ git fetch origin
 git switch --detach 71a1b7c4193a6fa3cc60502a85b685d67c623d34
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
 ```
+
+## Ubuntu canonical owner resolver qualification — operator evidence
+
+Exact checkout `df557a038b399efd2bb0a46b1d3bd1de1a7f2e82`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v`; six named tests all `ok`, `Ran 6 tests in 0.002s`, `OK`. **Canonical owner resolver 6/6 local PASS**. Historical focused local results total 32/32 across five separate executions, not a single combined CI run. Still no qualified authoritative Enterprise ingestion/provisioning, OIDC or HTTP Run reader.
