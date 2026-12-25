@@ -105,7 +105,15 @@ class EnterpriseObservedHTTPAdapter:
                 or not isinstance(result.get("source_sha256"), str)
                 or not isinstance(result.get("source_base64"), str)):
             raise ValueError("foreign or malformed Enterprise readback")
-        raw = base64.b64decode(result["source_base64"], validate=True)
+        encoded = result["source_base64"]
+        if len(encoded) > 87384:
+            raise ValueError("oversized Enterprise source readback")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise ValueError("invalid Enterprise source readback encoding") from exc
+        if not raw or len(raw) > 65536:
+            raise ValueError("invalid Enterprise source readback size")
         if hashlib.sha256(raw).hexdigest() != result["source_sha256"]:
             raise ValueError("Enterprise readback digest mismatch")
         return {"tenant_id": tenant_id, "core_run_id": core_run_id,
