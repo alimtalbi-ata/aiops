@@ -31,3 +31,25 @@ class SreRagIntegrationTests(unittest.TestCase):
                 build(history,clock,approved_excerpts=True,include_sre=True)
         with self.assertRaises(ValueError):
             build(history,clock,include_sre=True)
+
+    def test_ledger_opt_in(self):
+        from ai_invocation_ledger import InvocationLedger
+        ledger=InvocationLedger.__new__(InvocationLedger)
+        ledger.clock=Mock()
+        history={}
+        context={"context":"fixture"}
+        def review(*args,**kwargs):
+            kwargs["context_sink"](context)
+            return {"state":"UNKNOWN"}
+        def execute(history,perform,*,rag_context):
+            result=perform()
+            self.assertEqual(rag_context,[context])
+            return result
+        with patch.object(ledger,"_execute",side_effect=execute), patch("rag_model_advisory.review_with_rag",side_effect=review) as model:
+            ledger.execute_rag(history,{}, {})
+            self.assertNotIn("include_sre",model.call_args.kwargs)
+            ledger.execute_rag(history,{}, {},include_sre=True)
+            self.assertIs(model.call_args.kwargs["include_sre"],True)
+            with self.assertRaises(ValueError):
+                ledger.execute_rag(history,{}, {},include_sre="true")
+            self.assertEqual(model.call_count,2)
