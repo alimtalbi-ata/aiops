@@ -41,3 +41,18 @@ Exact checkout: `82728c6fd426424f83d7af37ba86d324a48f0266` (detached HEAD after 
 ## Exact-head CI gate
 
 Added `.github/workflows/v3-e17-owner-bound-read.yml` at `ae7793874564c98ce72fe9332a837833b299b7e4`. Its GitHub-hosted Ubuntu job verifies `git rev-parse HEAD == GITHUB_SHA` and runs only the seven isolated security tests with `python3` and no FastAPI installation. It triggers on relevant source/test/workflow changes to the integration branch or PR, plus manual dispatch. This is a **CI configuration commit, not a CI PASS**. Existing Ubuntu 7/7 local PASS remains the only executed proof until a GitHub runner completes.
+
+## Durable exact-scope read-grant ledger — incremental implementation
+
+Added `app/portal/e17_read_grant_store.py`: explicit SQLite connection supplied by server runtime, exact primary key `(issuer,audience,subject,tenant,run_id,incident_id,context_sha256,permission)`, default deny for missing grants, explicit trusted-only `grant()`, persistent `revoke()`, and `read()` returning the existing `ReadGrant` type. No automatic grant on login, no HTTP endpoint, no Core shared bearer, and no demo coupling. SQLite is an **isolated reference implementation**; not wired into the production Enterprise PostgreSQL ownership or grant source. An owner-bound transactional read is still missing, and this ledger by itself cannot authorize exposing a Run.
+
+Added `tests/test_e17_read_grant_store.py` with seven focused tests (missing grant, exact grant, foreign tenant/actor, changed context, revoke, invalid expiry, disk reopen), and extended `.github/workflows/v3-e17-owner-bound-read.yml` to execute both focused files on relevant changes. **These seven new tests have not yet been executed**, and GitHub CI PASS is not claimed. Existing seven dossier helper tests previously passed on Ubuntu at `82728c6fd4`.
+
+Focused Ubuntu command after fetching latest branch:
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach 6d5a3e1943942625c6e6c7bcc82b8d7f0ea90033
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
+```
