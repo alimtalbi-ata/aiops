@@ -9,6 +9,7 @@ on:
       - v3-spike/kit/san-sim/observed_source_timeline.html
       - v3-spike/kit/san-sim/test_serve_optional_ontap_walkthrough.py
       - v3-spike/kit/san-sim/qualify_optional_ontap_oci_chromium.py
+      - v3-spike/kit/san-sim/qualify_optional_ontap_gamma_navigation.py
       - v3-spike/kit/san-sim/make_synthetic_ontap_operator_bundle.py
       - .github/workflows/v3-demo-ontap-optional-oci.yml
   workflow_dispatch:
@@ -31,7 +32,7 @@ jobs:
       - name: Build and start independent optional OCI
         run: |
           set -euo pipefail
-          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --quiet
+          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin)["services"]["ontap-demo-optional"]["command"]; assert c==["--bind-host","0.0.0.0","--port","18773","--cockpit-url",""]; print("OPTIONAL_DEMO_COMPOSE_COMMAND_PASS")'
           docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d
       - name: Verify published loopback HTTP and denial of source JSON
         run: |
@@ -43,6 +44,11 @@ jobs:
           test "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' "$origin/ui_synthetic_ontap_operator_bundle.json")" = 404
           test "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --request POST "$origin/")" = 405
           echo "OPTIONAL_OCI_LOOPBACK_HTTP_PASS"
+      - name: Qualify reversible optional GAMMA navigation without contacting Enterprise
+        working-directory: v3-spike/kit/san-sim
+        run: |
+          set -euo pipefail
+          python3 qualify_optional_ontap_gamma_navigation.py
       - name: Install Chromium and qualify the real OCI browser flow
         working-directory: v3-spike/kit/san-sim
         run: |
