@@ -6,7 +6,7 @@ import json
 import unittest
 from urllib.error import HTTPError
 
-from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
+from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter, _RejectRedirects
 
 TENANT = "demo-ci"
 RUN = "RUN-ABCDEF0123456789"
@@ -145,6 +145,16 @@ class AdapterTests(unittest.TestCase):
             with self.subTest(timeout=timeout), self.assertRaises(ValueError):
                 EnterpriseObservedHTTPAdapter(base_url="https://example.test",
                     bearer_token="x", authorization=AUTH, timeout=timeout)
+
+    def test_redirect_is_rejected_before_forwarding_bearer(self):
+        handler = _RejectRedirects()
+        from urllib.request import Request
+        req = Request("https://enterprise.example.test/internal/observed-evidence",
+                      headers={"Authorization": "Bearer sensitive"})
+        with self.assertRaisesRegex(ValueError, "redirect forbidden"):
+            handler.redirect_request(req, None, 307, "Temporary Redirect",
+                                     {"Location": "https://foreign.example.test/steal"},
+                                     "https://foreign.example.test/steal")
 
     def test_requires_https_and_independent_authorization(self):
         with self.assertRaises(ValueError):
