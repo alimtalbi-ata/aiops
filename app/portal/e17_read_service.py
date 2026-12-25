@@ -31,3 +31,18 @@ def read_e17_dossier(request, run_id, *, resolve_scope, grant_store,
         return check_permission(req, rid, resolve_scope, grant_store.read)
 
     return read_dossier_checked(request, run_id, authorize, read_owner_bound)
+
+
+def read_e17_from_scoped_submission(request, run_id, *, scoped, owners,
+                                    grant_store, read_owner_bound):
+    """Private runtime entry point using the actual identity permission check.
+
+    No injected checker or tenant resolver. Ownership and grants must already
+    have been provisioned independently. No HTTP exposure or Core fallback.
+    """
+    from portal.e17_identity_binding import persisted_owner_resolver
+
+    resolver = persisted_owner_resolver(scoped, owners)
+    return read_e17_dossier(
+        request, run_id, resolve_scope=resolver, grant_store=grant_store,
+        read_owner_bound=read_owner_bound)
