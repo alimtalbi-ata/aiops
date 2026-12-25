@@ -30,6 +30,15 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 make_synthetic_ontap_operator_bundle.py
+          python3 -m py_compile make_synthetic_ontap_operator_bundle.py ontap_path_symptoms.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess
+          page = Path("observed_source_timeline.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+          assert len(scripts) == 1, "expected one inline script"
+          subprocess.run(["node", "--check", "-"], input=scripts[0], text=True, check=True)
+          PY
           python3 qualify_observed_source_timeline_chromium.py
       - name: Upload screenshots
         if: always()
