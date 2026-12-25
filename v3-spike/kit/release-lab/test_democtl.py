@@ -9,6 +9,29 @@ import democtl
 
 
 class DemoControllerTests(unittest.TestCase):
+    def test_catalog_delegates_to_existing_viewer(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            viewer = root / "serve_storage_catalog.py"
+            viewer.write_text("# viewer")
+            runner = Mock()
+            democtl.serve_catalog(root, 18084, runner)
+            runner.assert_called_once_with(
+                [sys.executable, str(viewer), "--directory", str(root),
+                 "--port", "18084"], check=True)
+
+    def test_catalog_missing_viewer_or_invalid_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runner = Mock()
+            with self.assertRaises(ValueError):
+                democtl.serve_catalog(root, runner=runner)
+            (root / "serve_storage_catalog.py").write_text("# viewer")
+            with self.assertRaises(ValueError):
+                democtl.serve_catalog(root, 80, runner)
+            runner.assert_not_called()
+
     def test_status_all_scoped_and_redacted(self):
         runner = Mock()
         runner.side_effect = [
