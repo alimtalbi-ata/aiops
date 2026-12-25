@@ -99,3 +99,17 @@ def bind_modeled_context(raw, load_context, *, tenant_id, asset_id, run_id, now,
             "incident_type": observation.incident_type,
             "action_authorized": False, "production_authorized": False,
             "operational_decision": "DENY"}
+
+
+def review_modeled_context(raw, load_context, *, tenant_id, asset_id, run_id, now, expected_incident):
+    """Offline deterministic review, not independent LLM or measured RCA."""
+    from analyst_critic import analyze, critique
+    core, context = load_context(run_id)
+    modeled = bind_modeled_context(raw, lambda _: (core, context),
+        tenant_id=tenant_id, asset_id=asset_id, run_id=run_id,
+        now=now, expected_incident=expected_incident)
+    analysis = analyze(context)
+    review = critique(analysis, context)
+    return {**modeled, "analyst": analysis, "critic": review,
+            "independent_review_performed": False, "causality_established": False,
+            "state": "UNKNOWN", "resolution_candidate": None, "worker_submission": None}
