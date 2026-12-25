@@ -26,3 +26,6 @@ Actions run https://github.com/alimtalbi-ata/aiops/actions/runs/51813855076, job
 - Approval allowlist remains empty. Effective tick checks are tested with mocks; persistent audited approval and anti-backdating are not yet qualified.
 - Modeled VMware review uses deterministic Analyst/Critic; no measured RCA, independent LLM review, runtime RAG integration or execution authority.
 - Remaining gates: audited approval, historical E25 integration, real dual-model replay and service qualification, broader CI and exact-head guard. No OCI rebuild, no merge, no LIVE; PR #1162 remains independent. L4 HOLD / production DENY.
+
+## Historical SRE integration checkpoint
+Run 51814488283, job 160186871226: 33 tests OK, source 00b34d8a50937f992c1ac3c08791ce5eec04a5ae, merge checkout 099239d. Persistent approval receipt checks and mocked historical RAG opt-in/collision test passed. E25 option remains disabled by default; no real dual-model experiment was run. Global source POC pending, production DENY, L4 HOLD. No OCI rebuild or changes to PR #1162.
