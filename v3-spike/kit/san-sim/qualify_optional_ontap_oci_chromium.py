@@ -1,0 +1,66 @@
+"""Qualify the actually running optional ONTAP OCI over host-loopback HTTP.
+
+Synthetic fixture is uploaded from disk by Playwright, never served by the OCI.
+No Enterprise/GAMMA access or authenticated readback is exercised.
+"""
+import argparse
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright, expect
+
+HERE = Path(__file__).resolve().parent
+BUNDLE = HERE / "ui_synthetic_ontap_operator_bundle.json"
+OUT = HERE / "timeline-screenshots"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--origin", default="http://127.0.0.1:18773")
+    args = parser.parse_args()
+    parsed = urlsplit(args.origin)
+    if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1"
+            or parsed.port != 18773 or parsed.username or parsed.password
+            or parsed.path or parsed.query or parsed.fragment):
+        parser.error("--origin must be exactly http://127.0.0.1:18773")
+    if not BUNDLE.is_file():
+        parser.error("generate the local synthetic bundle first")
+    OUT.mkdir(exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        for width, height in ((1920, 1080), (1440, 900)):
+            page = browser.new_page(viewport={"width": width, "height": height})
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            response = page.goto(args.origin + "/launch", wait_until="load")
+            assert response is not None and response.status == 200
+            expect(page.get_by_role("heading", name="Extension Demo ONTAP")).to_be_visible()
+            page.get_by_role("link", name="Ouvrir la chronologie ONTAP").click()
+            expect(page).to_have_url(args.origin + "/")
+            page.locator("#bundle-file").set_input_files(str(BUNDLE))
+            expect(page.locator("#content")).to_be_visible()
+            expect(page.locator("#symptoms .metric")).to_have_count(3)
+            assert page.locator(".phase").count() == 3
+            assert page.locator(".flag").count() == 8
+            assert page.locator("#fixture-warning").is_visible()
+            assert "synthétique" in page.locator("#symptoms-status").inner_text()
+            assert page.locator("#error").inner_text() == ""
+            page.locator('.phase[data-phase="DEGRADED"] button').click()
+            assert "1 chemin(s) actif(s) sur 2" in page.locator("#phase-focus").inner_text()
+            page.locator('.phase[data-phase="RESTORED"] button').click()
+            assert "2 chemin(s) actif(s) sur 2" in page.locator("#phase-focus").inner_text()
+            assert page.locator("body").evaluate("(e) => e.scrollWidth <= innerWidth")
+            assert not errors, errors
+            page.screenshot(path=str(OUT / f"oci-ontap-{width}x{height}.png"), full_page=True)
+            page.close()
+        browser.close()
+    print(json.dumps({"result": "OPTIONAL_OCI_HTTP_CHROMIUM_PASS",
+                      "sha_qualified": "runtime supplied by operator, not inferred",
+                      "viewports": ["1920x1080", "1440x900"],
+                      "synthetic_fixture_only": True,
+                      "enterprise_connected": False,
+                      "gamma_integration_qualified": False}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
