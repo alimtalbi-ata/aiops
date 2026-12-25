@@ -35,3 +35,6 @@ Run 51815062298: 34 tests OK (ledger forwarding with mocked dependencies). Run 5
 
 ## CI provenance recovery
 Run 51816257082: 36 tests OK including synthetic SQLite decision backup/restore. Quality gates 51816257045 PASS. Static run 51816257021 rejected event/checkout parents: PR API base cc9aedf5 differed from actual branch and signed merge parent e75b5c31. Updating PR #1170 to its existing base branch returned base e75b5c312e1548b31fd8bbea469947c4aebf3436, unchanged head 6e55b2b115308f139f1c4382bd931c088decc473 and merge 36c6fddab66d051597e2beaa11476fbd202b7c8f. New event qualification required; guard unchanged. Draft remains open, L4 HOLD / production DENY.
+
+## Packaging closure checkpoint
+Run 51816662610 passed exact event/checkout parent verification in all four applicable jobs, then config rejected unreviewed SRE imports. Commit cc340190b9ee47861beededebe0e76892f8cbd59 explicitly adds sre_catalog_activation and sre_skill_candidate to stage-e17-target.py VERTICAL allowlist. Run 51816898714 config passed isolated runtime support imports; full campaign and three clean LAB installs 51816898875 still pending at observation. SRE run 51816898750 succeeded. E25 remains skipped, no OCI rebuild requested, no production approval.
