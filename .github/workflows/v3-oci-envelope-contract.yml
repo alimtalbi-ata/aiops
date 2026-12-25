@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [v3-spike/central-integration, integration/v3-enterprise-keep-learn-20261223]
     paths:
+      - 'v3-spike/kit/release-lab/console-release-ci.sh'
+      - 'v3-spike/kit/release-lab/business-addon-build.sh'
       - 'v3-spike/kit/release-lab/oci_envelope.py'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
       - 'v3-spike/kit/release-lab/oci_transport.py'
@@ -41,6 +43,8 @@ jobs:
         run: |
           set -eu
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash -n console-release-ci.sh
+          bash -n business-addon-build.sh
           python3 --version
           python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_import test_full_enterprise_support_receiver test_oci_release_pointer test_oci_update_plan
           echo "qualification=synthetic_disk_archive real_oci_payload=NOT_RUN production_authorized=false"
