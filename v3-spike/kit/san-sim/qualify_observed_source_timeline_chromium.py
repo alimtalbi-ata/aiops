@@ -39,9 +39,11 @@ def main():
             page.locator('.phase[data-phase="DEGRADED"] button').click()
             assert page.locator('.phase[aria-current="step"]').count() == 1
             assert 'impact sur les applications reste à établir' in page.locator('#phase-focus').inner_text()
+            assert '1 chemin(s) actif(s) sur 2' in page.locator('#phase-focus').inner_text()
             page.locator('.phase[data-phase="RESTORED"] button').click()
             assert page.locator('.phase[aria-current="step"]').count() == 1
             assert 'retour effectif du service' in page.locator('#phase-focus').inner_text()
+            assert '2 chemin(s) actif(s) sur 2' in page.locator('#phase-focus').inner_text()
             assert page.locator('#fixture-warning').is_visible()
             page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
             # A foreign simulator Run must hide the entire one-file walkthrough.
