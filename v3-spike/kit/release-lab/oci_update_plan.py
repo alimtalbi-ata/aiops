@@ -357,3 +357,46 @@ def postgres_backup_inventory(project, *, docker=None):
     return {"classification": "V3_ENTERPRISE_POSTGRES_BACKUP_INVENTORY_ONLY",
             "project": project, "instances": instances,
             "backup_performed": False, "restore_verified": False}
+
+
+def backup_postgres(project, destination):
+    """Stream logical dumps from running rootless PostgreSQL instances."""
+    import hashlib
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from e17_lab_status import docker
+    inventory = postgres_backup_inventory(project)
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    socket = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/"+str(os.getuid()))) / "docker.sock"
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_RUNTIME_DIR") if k in os.environ}
+    prefix = ["docker", "--host", "unix://"+str(socket)]
+    entries = []
+    def capture(cid, relative, command, *args):
+        path = root / relative
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+            result = subprocess.run(prefix+["exec", cid, "sh", "-c", command, "sh", *args],
+                                    env=env, stdout=out, stderr=subprocess.PIPE, timeout=3600)
+            require(result.returncode == 0, "PostgreSQL backup failed: "+relative)
+        require(path.stat().st_size > 0, "empty PostgreSQL backup")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        entries.append({"file": relative, "bytes": path.stat().st_size, "sha256": digest})
+    for instance in inventory["instances"]:
+        service, cid = instance["service"], instance["container_id"]
+        (root / service).mkdir(mode=0o700)
+        capture(cid, service+"/globals.sql",
+                'exec pg_dumpall -U "$POSTGRES_USER" --globals-only')
+        for index, database in enumerate(instance["databases"]):
+            capture(cid, service+"/db-%04d.dump" % index,
+                    'exec pg_dump -U "$POSTGRES_USER" -Fc --dbname="$1"', database)
+            entries[-1]["database"] = database
+    require(postgres_backup_inventory(project) == inventory, "database inventory changed during backup")
+    receipt = {**inventory, "classification": "V3_ENTERPRISE_POSTGRES_BACKUP_ONLY",
+               "files": entries, "postgres_backup_performed": True,
+               "cross_store_consistency_qualified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
