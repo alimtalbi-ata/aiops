@@ -21,6 +21,7 @@ class ViewerTests(unittest.TestCase):
             thread.start()
             try:
                 for path, code in (("/", 200), ("/gamma-storage-view.json", 200),
+                                   ("/observed_source_timeline.html", 404),
                                    ("/not-found", 404), ("/../secrets", 404)):
                     with self.subTest(path=path):
                         connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
@@ -71,6 +72,33 @@ class ViewerTests(unittest.TestCase):
                         self.assertNotIn(b"Untrusted replacement", body)
                     else:
                         self.assertEqual(body, expected)
+                    connection.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+
+    def test_optional_ontap_timeline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gamma-storage-catalog.html").write_text("<h1>Storage</h1>")
+            (root / "gamma-storage-view.json").write_text(json.dumps(view(catalog())))
+            timeline = root / "observed_source_timeline.html"
+            original = b"<h1>ONTAP timeline</h1>"
+            timeline.write_bytes(original)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler_for(root))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                timeline.write_bytes(b"replacement")
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                try:
+                    connection.request("GET", "/observed_source_timeline.html")
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.getheader("Content-Type"), "text/html; charset=utf-8")
+                    self.assertEqual(response.read(), original)
+                finally:
                     connection.close()
             finally:
                 server.shutdown()
