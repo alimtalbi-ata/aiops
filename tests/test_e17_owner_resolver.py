@@ -49,6 +49,16 @@ class OwnerResolverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.resolve(lambda rid: (INC, "RUN-FFFFFFFFFFFFFFFF", "action", DIGEST))
 
+    def test_invalid_action_type_denies(self):
+        self.owners.record(RUN, INC, "tenant-a", DIGEST)
+        with self.assertRaises(ValueError):
+            self.resolve(lambda rid: (INC, RUN, {"action": "fake"}, DIGEST))
+
+    def test_invalid_context_digest_type_denies(self):
+        self.owners.record(RUN, INC, "tenant-a", DIGEST)
+        with self.assertRaises(ValueError):
+            self.resolve(lambda rid: (INC, RUN, "read-only-action", b"b"*64))
+
     def test_missing_trusted_snapshot_denies(self):
         with self.assertRaises(ValueError):
             owner_bound_context(RUN, snapshot=None, owners=self.owners)
