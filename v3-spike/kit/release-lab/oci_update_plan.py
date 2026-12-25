@@ -257,3 +257,46 @@ def backup_plan(inventory):
             "all_volumes_classified": bool(rows) and all(r["method"] != "manual-review" for r in rows),
             "configuration_backup_required": True,
             "cross_store_consistency_qualified": False}
+
+
+def backup_configuration(inventory, destination):
+    """Create a private configuration-only backup; never modify source files."""
+    import hashlib
+    import json
+    import os
+    import stat
+    from pathlib import Path
+    require(inventory["classification"] == "V3_ENTERPRISE_BACKUP_INVENTORY_ONLY",
+            "invalid backup inventory")
+    paths = inventory["configuration_paths"]
+    require(bool(paths), "no configuration paths discovered")
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    files = root / "configuration"
+    files.mkdir(mode=0o700)
+    entries = []
+    for index, name in enumerate(sorted(set(paths))):
+        source = Path(name)
+        require(source.is_absolute(), "configuration path must be absolute")
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as src:
+            before = os.fstat(src.fileno())
+            require(stat.S_ISREG(before.st_mode), "configuration must be a regular file")
+            raw = src.read(16 * 1024**2 + 1)
+            after = os.fstat(src.fileno())
+            require(len(raw) <= 16 * 1024**2 and before.st_size == len(raw)
+                    and before.st_mtime_ns == after.st_mtime_ns
+                    and before.st_ctime_ns == after.st_ctime_ns, "configuration changed or too large")
+        relative = "configuration/%04d" % index
+        with os.fdopen(os.open(root / relative, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+            out.write(raw)
+        entries.append({"source": name, "file": relative, "bytes": len(raw),
+                        "sha256": hashlib.sha256(raw).hexdigest(),
+                        "source_mode": stat.S_IMODE(before.st_mode)})
+    receipt = {"classification": "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY",
+               "project": inventory["project"], "files": entries,
+               "configuration_backup_performed": True, "backup_performed": False,
+               "restore_verified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
