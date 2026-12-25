@@ -111,7 +111,7 @@ This feature has been committed but **has not yet been operator-qualified** on t
 
 ## Navigation boundary regression checks
 
-The focused HTTP suite now includes CLI rejection tests for HTTP cockpit URLs, embedded credentials, non-root paths, query strings, fragments, non-HTTPS schemes, and privileged listening ports. Run `python -m unittest -v test_serve_optional_ontap_walkthrough.py` from `v3-spike/kit/san-sim`. These tests were committed at `a4da9ff9282f` but are **not yet locally or CI confirmed** on that SHA. The previously confirmed 5/5 suite predates these new tests. The optional Compose link remains an outbound navigation feature only, not native GAMMA integration.
+The focused HTTP suite now includes CLI rejection tests for HTTP cockpit URLs, embedded credentials, non-root paths, query strings, fragments, non-HTTPS schemes, and privileged listening ports. Run `python -m unittest -v test_serve_optional_ontap_walkthrough.py` from `v3-spike/kit/san-sim`. Ubuntu operator executed `python -m unittest -v test_serve_optional_ontap_walkthrough.py` at exact SHA `c0b80def9c1e316bab39139c45b6b719eb664ec4`: **7/7 PASS in 2.649s** (25 Dec 2026 21:56 UTC). This qualifies the local CLI validation and HTTP route boundary, not the optional Compose link in the running OCI or GitHub Actions. The optional Compose link remains an outbound navigation feature only, not native GAMMA integration.
 
 ## Avoid duplication
 
