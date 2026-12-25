@@ -90,6 +90,14 @@ class TimelinePageTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
+    def test_stale_receipt_and_bundle_completions_are_rejected(self):
+        for marker in ("++loadGeneration;const generation=loadGeneration;resetSymptoms();",
+                       "if(generation!==loadGeneration)return;if(!valid(x))",
+                       "const receiptGeneration=loadGeneration;",
+                       "if(receiptGeneration!==loadGeneration)return;"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
