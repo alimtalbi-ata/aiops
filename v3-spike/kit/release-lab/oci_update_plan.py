@@ -995,7 +995,7 @@ def restore_archive_stage(destination, new_directory):
     return receipt
 
 
-def restore_sql(destination, pg_image, maria_image):
+def restore_sql(destination, pg_image, maria_image, *, retain=False):
     """Qualify application SQL imports in disposable network-isolated containers."""
     import json
     import os
@@ -1030,6 +1030,7 @@ def restore_sql(destination, pg_image, maria_image):
         raise RuntimeError("SQL readiness timeout: "+cid)
     pg = json.loads((root / "postgres/manifest.json").read_text())
     rows = []
+    retained = []
     for service, databases in (("postgres", ["aiops"]), ("temporal-postgres", ["temporal", "temporal_visibility"]), ("mariadb", ["glpi"])):
         name = "aiops-restore-"+uuid.uuid4().hex[:16]
         maria = service == "mariadb"
@@ -1062,8 +1063,15 @@ def restore_sql(destination, pg_image, maria_image):
                     rows.append({"database": db, "tables": count})
         except Exception as exc:
             raise RuntimeError("isolated SQL restore failed; retained container: "+name) from exc
-        run("rm", "-fv", cid)
+        if retain:
+            run("stop", cid)
+            retained.append({"service": service, "container": name, "container_id": cid,
+                             "image_id": maria_image if maria else pg_image,
+                             "mounts": json.loads(run("inspect", "--format", "{{json .Mounts}}", cid))})
+        else:
+            run("rm", "-fv", cid)
     return {"classification": "V3_ENTERPRISE_ISOLATED_SQL_IMPORT_PROOF",
+            "retained_stopped_containers": retained,
             "source_project": plan["source_project"], "databases": rows,
             "restored_tables": sum(r["tables"] for r in rows),
             "sql_import_verified": True, "roles_and_grants_restored": False,
@@ -1092,6 +1100,22 @@ def restore_enterprise_proof(destination, new_directory, pg_image, maria_image):
                "roles_and_grants_restored": False, "runtime_qualified": False,
                "restore_verified": False, "restore_performed": False,
                "cross_store_consistency_qualified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
+
+
+def restore_sql_retain(destination, new_directory, pg_image, maria_image):
+    """Retain isolated restored database containers and their private volumes."""
+    import json
+    import os
+    from pathlib import Path
+    root = Path(new_directory)
+    restore_plan(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    receipt = restore_sql(destination, pg_image, maria_image, retain=True)
+    receipt["classification"] = "V3_ENTERPRISE_PERSISTENT_SQL_STAGE_ONLY"
+    receipt["persistent_sql_stage"] = True
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
