@@ -209,9 +209,23 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
     start=time.monotonic_ns()
     try:
         req=Request(provider["endpoint"],data=body,headers={"Content-Type":"application/json"})
-        with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
-            raw=response.read(MAX_RESPONSE_BYTES+1)
-            if len(raw)>MAX_RESPONSE_BYTES:raise ValueError("response too large")
+        deadline=time.monotonic()+timeout_seconds
+        try:
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
+                raw=response.read(MAX_RESPONSE_BYTES+1)
+        except (URLError,TimeoutError) as exc:
+            remaining=deadline-time.monotonic()
+            transient=(exc.code in (429,502,503,504) if isinstance(exc,HTTPError)
+                       else isinstance(exc,TimeoutError) or
+                       isinstance(getattr(exc,"reason",None),TimeoutError))
+            if domain!="ENTERPRISE_PROXY_PREACTION_V1" or not transient or remaining<1:
+                raise
+            if isinstance(exc,HTTPError):exc.close()
+            receipt["request_count"]=2
+            receipt["retry_count"]=1
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=remaining) as response:
+                raw=response.read(MAX_RESPONSE_BYTES+1)
+        if len(raw)>MAX_RESPONSE_BYTES:raise ValueError("response too large")
         payload=strict_json(raw)
         if payload.get("model")!=provider["model"]:raise ValueError("response model mismatch")
         receipt.update(usage(payload))
