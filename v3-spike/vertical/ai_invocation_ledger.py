@@ -12,7 +12,7 @@ from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
 from dual_model_advisory import review,MODELED_PROMPT_VERSION
-from learned_decision_projection import project_learned_references,validate_learned_projection
+from learned_decision_projection import project_learned_references,validate_learned_projection,project_sre_references,validate_sre_projection
 
 MAX_RECORDS=10000
 FIELDS={"role","model","prompt_version","request_bytes","request_count","retry_count","cost","ttft_ms",
@@ -933,6 +933,8 @@ class InvocationLedger:
         if rag_context is not None:
             if len(rag_context)!=1:raise ValueError("missing exact RAG context")
             decision['learned_references']=project_learned_references(record,out,rag_context[0],decision)
+            sre=project_sre_references(record,out,rag_context[0],decision)
+            if sre:decision['sre_references']=sre
         self._store(record,decision)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
@@ -959,6 +961,7 @@ class InvocationLedger:
                 or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
             raise ValueError("corrupt decision handoff")
         validate_learned_projection(decision)
+        validate_sre_projection(decision)
         return {"decision":decision,"decision_sha256":row[1]}
 
 
