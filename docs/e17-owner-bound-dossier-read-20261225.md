@@ -131,3 +131,7 @@ git fetch origin
 git switch --detach 6c4651f5af08843e7ab2b4ad85fc8ba678a8e3a2
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_read_integration.py' -v
 ```
+
+## Ubuntu E17 cross-component integration — operator evidence
+
+Exact checkout `910c399cd8a0c693d680a1ac4c9b1f83cf98d418`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_read_integration.py' -v`; all six named tests `ok`; `Ran 6 tests in 0.004s`, `OK`. **Cross-component private integration 6/6 local PASS**. Six focused suites now account for 39 distinct locally passing tests across separate runs (7+8+5+7+6+6). Not a single combined CI run; injected permission checker does not qualify real OIDC, authoritative Enterprise ownership provisioning, HTTP authorization or transactional owner-bound read.
