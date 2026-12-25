@@ -1,5 +1,9 @@
 name: Demo joined Enterprise Evidence OCI qualification (opt-in)
 on:
+  push:
+    branches: [integration/demo-observed-source-convergence-20261225]
+    paths:
+      - .github/workflows/v3-demo-joined-enterprise-evidence-oci.yml
   workflow_dispatch:
 permissions:
   contents: read
