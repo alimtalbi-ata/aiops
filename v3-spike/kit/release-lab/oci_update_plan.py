@@ -874,3 +874,37 @@ def backup_enterprise(project, destination):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def restore_plan(destination):
+    """Describe isolated restore inputs without touching a running deployment."""
+    import json
+    from pathlib import Path
+    root = Path(destination)
+    verified = verify_backup(root)
+    require(verified["classification"] == "V3_ENTERPRISE_BACKUP_SET_INTEGRITY_ONLY",
+            "Enterprise backup set required")
+    def manifest(name):
+        return json.loads((root / name / "manifest.json").read_text())
+    pg = manifest("postgres")
+    steps = [
+        {"component": "configuration", "method": "copy-to-new-lab-directory",
+         "files": len(manifest("configuration")["files"])},
+        {"component": "postgres", "method": "isolated-postgres-globals-and-pg-restore",
+         "instances": [{"service": i["service"], "databases": i["databases"]}
+                       for i in pg["instances"]]},
+        {"component": "mariadb", "method": "isolated-mariadb-logical-import",
+         "databases": manifest("mariadb")["databases"]},
+        {"component": "sqlite", "method": "restore-to-new-application-volumes",
+         "services": ["grafana", "n8n"]},
+        {"component": "application-files", "method": "extract-to-new-application-volumes",
+         "services": ["gamma", "grafana", "n8n", "alertmanager", "glpi"]},
+        {"component": "prometheus", "method": "restore-persisted-blocks-to-new-volume",
+         "blocks": manifest("prometheus")["block_count"], "wal_included": False,
+         "head_included": False},
+    ]
+    return {"classification": "V3_ENTERPRISE_ISOLATED_RESTORE_PLAN_ONLY",
+            "source_project": json.loads((root / "manifest.json").read_text())["project"],
+            "verified_files": verified["verified_files"], "steps": steps,
+            "requires_new_lab": True, "restore_performed": False,
+            "restore_verified": False, "cross_store_consistency_qualified": False}
