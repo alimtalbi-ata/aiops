@@ -84,6 +84,7 @@ def live_activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, 
                           if row["engine_image_id"] != old["images"][role]["engine_image_id"])
     for role in engine_drift:
         result["candidate_image_replacements"].pop(role, None)
+    result['candidate_engine_ids'] = {role: {'forward': read_bom(target_raw)['images'][role]['engine_image_id'], 'rollback': old['images'][role]['engine_image_id']} for role in result['candidate_image_replacements']}
     return {**result, "project": project, "observed_services": observed,
             "engine_image_drift": engine_drift,
             "observed_inventory_matches_baseline": bool(running) and not engine_drift and not result["baseline_drift"],
@@ -112,11 +113,12 @@ def compose_preview(report):
         key = (row["project"], paths, workdir, env_paths)
         group = groups.setdefault(key, {"project": row["project"], "compose_files": list(paths),
                                         "working_dir": workdir, "environment_files": list(env_paths),
-                                        "services": [], "forward_override": {"services": {}},
+                                        "services": [], "expected_engine_ids": {}, "forward_override": {"services": {}},
                                         "rollback_override": {"services": {}}})
         service = row["compose_service"]
         require(service not in group["services"], "duplicate Compose service")
         group["services"].append(service)
+        group["expected_engine_ids"][service] = report.get("candidate_engine_ids", {}).get(role, {})
         group["forward_override"]["services"][service] = {"image": replacement["after"]}
         group["rollback_override"]["services"][service] = {"image": replacement["before"]}
     return {"classification": "V3_ENTERPRISE_COMPOSE_OVERRIDE_PREVIEW_ONLY",
@@ -180,9 +182,12 @@ def local_image_readiness(preview, *, docker=None):
                     available = bool(image_id)
                 except subprocess.CalledProcessError:
                     image_id, available = None, False
-                rows.append({"project": group["project"], "service": service,
+                expected = group.get("expected_engine_ids", {}).get(service, {}).get(direction)
+                rows.append({"expected_engine_image_id": expected, "engine_identity_matches_bom": available and expected is not None and image_id == expected,
+                             "project": group["project"], "service": service,
                              "direction": direction, "reference": ref,
                              "engine_image_id": image_id, "available_locally": available})
     return {**preview, "local_image_checks": rows,
             "all_candidate_images_available_locally": all(r["available_locally"] for r in rows),
+            "all_candidate_engine_ids_match_bom": all(r["engine_identity_matches_bom"] for r in rows),
             "image_pull_performed": False}
