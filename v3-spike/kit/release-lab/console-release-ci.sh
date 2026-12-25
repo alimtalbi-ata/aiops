@@ -348,6 +348,26 @@ openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$auth/manifest.js
 keysha="sha256:$(sha256sum "$auth/public.der" | cut -d' ' -f1)"
 python3 "$kit/distribution_manifest.py" "verify-$signature_suffix" "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" > "$root/proof/signature.json"
 if python3 "$kit/distribution_manifest.py" verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" >/dev/null 2>&1; then echo "Foreign profile accepted"; exit 1; fi
+if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+  python3 - "$kit" "$root" "$V3_INCREMENTAL_BASELINE_ROOT" "$source_sha" "$daemon" "$expected" "$keydir/private.pem" "$keysha" <<'PY'
+import json,pathlib,subprocess,sys
+kit,root,baseline=map(pathlib.Path,sys.argv[1:4])
+source,daemon,target,key,keysha=sys.argv[4:]
+sys.path.insert(0,str(kit))
+from oci_delta_pack import pack_delta
+from oci_delta_signature import create,verify
+from distribution_manifest import sha
+base="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03"
+auth=root/"proof/auth"
+archive=root/"content-delta.tar"
+report=pack_delta(baseline/"full-receiver-content",root/"content",archive,base,target)
+pins=(source,daemon,base,target,report["archive_sha256"],report["delta_sha256"],sha((auth/"manifest.json").read_bytes()))
+create(auth/"delta.json",*pins)
+subprocess.run(["openssl","pkeyutl","-sign","-rawin","-inkey",key,"-in",str(auth/"delta.json"),"-out",str(auth/"delta.sig")],check=True,timeout=15)
+receipt=verify(auth/"delta.json",auth/"delta.sig",auth/"public.der",keysha,*pins)
+(root/"proof/delta-signature.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+PY
+fi
 cp "$bom" "$root/proof/image-bom.json"
 cp "$verifier_file" "$root/proof/"
 python3 - "$root" "$source_sha" "$expected" "$archive" "$keysha" <<'PY'
