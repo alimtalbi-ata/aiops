@@ -65,6 +65,14 @@ class TimelinePageTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
+    def test_source_comparison_does_not_claim_business_impact(self):
+        for marker in ('id="source-comparison"', 'distinctDigests.size',
+                       'empreinte différente', 'empreinte identique',
+                       'contenu source non interprété',
+                       '$("source-comparison").replaceChildren()'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
