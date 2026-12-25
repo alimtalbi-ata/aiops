@@ -1,0 +1,111 @@
+"""Opt-in Demo-to-Enterprise observed Evidence HTTP adapter.
+
+The caller supplies a trusted, independently obtained tenant/Core Run authorization
+and a short-lived Enterprise-issued Bearer token. Never infer authorization from
+the token or the Demo simulator. One HTTP request per submit, no retries.
+"""
+import base64
+import hashlib
+import json
+from urllib.parse import quote, urlsplit
+from urllib.request import Request, urlopen
+
+
+class EnterpriseObservedHTTPAdapter:
+    def __init__(self, *, base_url, bearer_token, authorization, timeout=5,
+                 transport=None):
+        parsed = urlsplit(base_url)
+        if (parsed.scheme != "https" or not parsed.netloc or parsed.username
+                or parsed.password or parsed.query or parsed.fragment):
+            raise ValueError("Enterprise receiver requires explicit HTTPS origin")
+        if not isinstance(bearer_token, str) or not bearer_token or any(
+                c.isspace() for c in bearer_token):
+            raise ValueError("invalid Enterprise bearer token")
+        if type(authorization) is not dict or set(authorization) != {
+                "tenant_id", "core_run_id", "authorized"} or authorization[
+                "authorized"] is not True:
+            raise ValueError("independent Enterprise authorization required")
+        if not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
+            raise ValueError("invalid finite timeout")
+        self.base_url = base_url.rstrip("/") + "/internal/observed-evidence"
+        self.token = bearer_token
+        self.authorization = dict(authorization)
+        self.timeout = timeout
+        self.transport = transport or urlopen
+
+    def authorize(self, tenant_id, core_run_id):
+        if (self.authorization["tenant_id"] != tenant_id
+                or self.authorization["core_run_id"] != core_run_id):
+            raise ValueError("Enterprise scope mismatch")
+        return dict(self.authorization)
+
+    def _request(self, method, path, body=None):
+        headers = {"Authorization": "Bearer " + self.token}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        request = Request(self.base_url + path, method=method, headers=headers,
+                          data=(json.dumps(body, separators=(",", ":")).encode()
+                                if body is not None else None))
+        with self.transport(request, timeout=self.timeout) as response:
+            if response.status not in (200, 201):
+                raise ValueError("Enterprise receiver rejected request")
+            raw = response.read(262145)
+        if len(raw) > 262144:
+            raise ValueError("oversized Enterprise response")
+        result = json.loads(raw)
+        if type(result) is not dict:
+            raise ValueError("invalid Enterprise response")
+        return result
+
+    def submit(self, tenant_id, core_run_id, idempotency_key, evidence_request):
+        self.authorize(tenant_id, core_run_id)
+        if not isinstance(evidence_request, dict):
+            raise ValueError("invalid observed draft")
+        payload = evidence_request.get("payload")
+        if not isinstance(payload, dict):
+            raise ValueError("invalid observed payload")
+        external_id = evidence_request.get("external_id")
+        digest = payload.get("input_sha256")
+        source = payload.get("source_packet_base64")
+        if (not isinstance(external_id, str) or not external_id
+                or not isinstance(digest, str) or len(digest) != 64
+                or not isinstance(source, str) or not source
+                or not isinstance(idempotency_key, str) or len(idempotency_key) != 64):
+            raise ValueError("invalid observed identity")
+        try:
+            raw = base64.b64decode(source, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise ValueError("invalid source encoding") from exc
+        if not raw or len(raw) > 65536 or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError("source digest mismatch")
+        result = self._request("POST", "", {
+            "tenant_id": tenant_id, "run_id": core_run_id,
+            "external_id": external_id, "source_base64": source,
+            "source_sha256": digest, "idempotency_key": idempotency_key})
+        if (not isinstance(result.get("evidence_id"), str)
+                or not result["evidence_id"]
+                or type(result.get("inserted")) is not bool):
+            raise ValueError("unverified Enterprise acknowledgement")
+        return {"tenant_id": tenant_id, "core_run_id": core_run_id,
+                "external_id": external_id, "source_sha256": digest,
+                "idempotency_key": idempotency_key,
+                "evidence_id": result["evidence_id"], "inserted": result["inserted"]}
+
+    def read(self, tenant_id, core_run_id, external_id):
+        self.authorize(tenant_id, core_run_id)
+        path = "/" + "/".join(quote(part, safe="") for part in
+                               (tenant_id, core_run_id, external_id))
+        result = self._request("GET", path)
+        if (result.get("tenant_id") != tenant_id
+                or result.get("run_id") != core_run_id
+                or result.get("external_id") != external_id
+                or not isinstance(result.get("source_sha256"), str)
+                or not isinstance(result.get("source_base64"), str)):
+            raise ValueError("foreign or malformed Enterprise readback")
+        raw = base64.b64decode(result["source_base64"], validate=True)
+        if hashlib.sha256(raw).hexdigest() != result["source_sha256"]:
+            raise ValueError("Enterprise readback digest mismatch")
+        # Enterprise stores original packet bytes; Demo expects the entire draft.
+        # The packet is not the draft, so a separate verified envelope store is
+        # required to reconstruct provenance. Never fabricate that envelope.
+        raise ValueError("Enterprise source packet lacks Demo draft provenance envelope")
