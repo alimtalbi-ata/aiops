@@ -28,7 +28,15 @@ class EnterpriseObservedHTTPAdapter:
         self.origin = base_url.rstrip("/")
         self.token = bearer_token
         self.timeout = timeout
-        self._submitted = {}\n        self._sources = {}\n        for item in source_items:\n            if not isinstance(item, dict) or not isinstance(item.get('external_id'), str):\n                raise ValueError('invalid original source binding')\n            key = item['external_id']\n            if key in self._sources:\n                raise ValueError('duplicate original source binding')\n            self._sources[key] = copy.deepcopy(item)
+        self._submitted = {}
+        self._sources = {}
+        for item in source_items:
+            if not isinstance(item, dict) or not isinstance(item.get('external_id'), str):
+                raise ValueError('invalid original source binding')
+            key = item['external_id']
+            if key in self._sources:
+                raise ValueError('duplicate original source binding')
+            self._sources[key] = copy.deepcopy(item)
 
     def authorize(self, tenant_id, core_run_id):
         # The real authorization check occurs on Enterprise for EVERY HTTP call.
