@@ -48,6 +48,19 @@ curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
 repo="$PWD"
 if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
   test "${V3_CONSOLE_PROFILE:-technical}" = full-enterprise
+  python3 - "$root/proof/build-impact.json" <<'PY'
+import json,pathlib,subprocess,sys
+sys.path.insert(0,"v3-spike/kit/release-lab")
+from oci_core_build_impact import enterprise_preview
+base="8fd050c67ed059822dc1efcad6e01b79d519ace1"
+target=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+subprocess.check_call(["git","cat-file","-e",base+"^{commit}"])
+paths=subprocess.check_output(["git","diff","--no-renames","--name-only","-z",base,target]).decode().split("\\0")
+report=enterprise_preview([p for p in paths if p])
+report.update(baseline_source_sha=base,target_source_sha=target,build_skipping_enabled=False)
+with pathlib.Path(sys.argv[1]).open("x") as f:
+    json.dump(report,f,sort_keys=True)
+PY
   python3 - "$V3_INCREMENTAL_BASELINE_ROOT" "$root/proof/baseline-stage.json" <<'PY'
 import importlib,json,pathlib,sys
 from types import SimpleNamespace
