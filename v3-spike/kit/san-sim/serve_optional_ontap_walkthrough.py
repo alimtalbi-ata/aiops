@@ -67,6 +67,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18773)
+    parser.add_argument("--bind-host", choices=(HOST, "0.0.0.0"), default=HOST,
+                        help="0.0.0.0 only inside an isolated container with host-loopback port publication")
     parser.add_argument("--cockpit-url", help="Optional absolute HTTPS cockpit URL (navigation only)")
     args = parser.parse_args()
     global COCKPIT_URL
@@ -79,8 +81,8 @@ def main():
         COCKPIT_URL = args.cockpit_url
     if not 1024 <= args.port <= 65535:
         parser.error("port must be 1024..65535")
-    with ThreadingHTTPServer((HOST, args.port), Handler) as server:
-        print(f"OPTIONAL_DEMO_ONLY http://{HOST}:{args.port}/", flush=True)
+    with ThreadingHTTPServer((args.bind_host, args.port), Handler) as server:
+        print(f"OPTIONAL_DEMO_ONLY bind={args.bind_host}:{args.port}", flush=True)
         server.serve_forever()
 
 
