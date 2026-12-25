@@ -24,6 +24,9 @@ def main():
             assert page.locator("#symptoms .metric").count() == 3
             assert "synthétique" in page.locator("#symptoms-status").inner_text()
             assert "1 / 2" in page.locator("#symptoms").inner_text()
+            assert page.locator("#symptoms .path-track").count() == 3
+            assert page.locator("#symptoms .path-segment.active").count() == 5
+            assert page.locator("#symptoms .path-segment.lost").count() == 1
             assert page.locator(".phase").count() == 3
             assert page.locator(".flag").count() == 8
             comparison = page.locator('#source-comparison')
