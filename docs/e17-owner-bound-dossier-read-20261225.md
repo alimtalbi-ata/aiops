@@ -135,3 +135,14 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu E17 cross-component integration — operator evidence
 
 Exact checkout `910c399cd8a0c693d680a1ac4c9b1f83cf98d418`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_read_integration.py' -v`; all six named tests `ok`; `Ran 6 tests in 0.004s`, `OK`. **Cross-component private integration 6/6 local PASS**. Six focused suites now account for 39 distinct locally passing tests across separate runs (7+8+5+7+6+6). Not a single combined CI run; injected permission checker does not qualify real OIDC, authoritative Enterprise ownership provisioning, HTTP authorization or transactional owner-bound read.
+
+## Canonical snapshot type hardening
+
+Review found that `owner_bound_context` validated the snapshot's tuple length and Run match but did not reject malformed `lab_action` types before returning a server-owned context. Added exact string/format checks for Run, incident, digest, and a nonempty string action before owner lookup. Two focused negative tests added (dictionary action, bytes digest); owner resolver suite now has eight tests **pending execution**. This does not make the prototype an authoritative Enterprise resolver: `_live_session` still binds explicitly to unqualified LAB identities and no trusted ingestion provisioning exists. Public Run route remains fail-closed.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach a61cfab9c4d515e06f052bc210342cd0d0ba8b37
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
+```
