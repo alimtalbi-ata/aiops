@@ -22,3 +22,9 @@ Pour une projection issue d'un véritable play du simulateur, appeler `project_o
 1. Déduire les dépendances d'infrastructure des données réelles du Twin, sans inventer d'applications impactées.
 2. Concevoir le pont GAMMA tenant/Run côté serveur après validation ACL.
 3. Enregistrer captures Chromium et reçus exact-SHA ; conserver la séparation des preuves synthétiques et Enterprise.
+
+## Standalone desktop distribution
+
+The Chromium workflow now stages the two existing HTML assets as the `demo-operator-ui` artifact after successful qualification. Download that artifact from the successful workflow run, extract both files into the same directory, and open `index.html` in Chromium. Select ONTAP and load the local operator bundle as described above. No Python runtime, Enterprise restart, registry or browser credentials are required to view the HTML. Bundle generation remains a separate operation.
+
+For updates, extract the new artifact into a new directory and open its index. Retain the previous directory for rollback. The HTML artifact is not an OCI package and is not yet integrated with democtl or native GAMMA. The new catalog navigation tests have been added but their results must be checked before declaring qualification.
