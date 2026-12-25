@@ -45,3 +45,9 @@ This is a concrete code-level dependency, not a claim that the currently blocked
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
+
+## Local desktop qualification update
+
+Operator terminal evidence on `srv-unu-07`, commit `b12264389b776d61de50d2a4833ab2feca14cf1c`: 26 Python tests passed and Chromium returned `CHROMIUM_OFFLINE_UI_PASS` at 1920×1080 and 1440×900. Same-file bundle re-selection is now functional. Synthetic fixture only; native GAMMA integration remains pending. See PR #1173 comment 8075897067. No Enterprise rebuild or restart was needed.
+
+For the next functional increment, expose a clearly separate optional Demo entry from the existing desktop cockpit, using the existing offline operator walkthrough. This must not depend on the blocked authenticated Run-detail route or imply native Evidence authorization. Identify the deployed GAMMA entry point and Demo asset delivery mechanism before changing application code.
