@@ -56,3 +56,7 @@ git fetch origin
 git switch --detach 6d5a3e1943942625c6e6c7bcc82b8d7f0ea90033
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
 ```
+
+## Ubuntu persistent-grant focused qualification — operator evidence
+
+Exact detached checkout: `985142c386a2010d455472d90bacc3b832668bc0`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v`. Seven named tests all `ok`; `Ran 7 tests in 0.019s`, `OK`. **New grant-ledger local 7/7 PASS**. Previous owner-bound dossier helper 7/7 PASS was executed separately at `82728c6fd4`; combined historical focused results 14/14, **not** a single-run full integration qualification. No GitHub CI PASS, PostgreSQL authority, transactional reader, HTTP route or OCI qualification inferred.
