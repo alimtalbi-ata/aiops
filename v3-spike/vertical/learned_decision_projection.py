@@ -92,6 +92,9 @@ def validate_sre_projection(decision):
                 and ref["run_id"] in decision["run_ids"] and ref["resource"] in ("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY")
                 and type(ref["version"]) is int and ref["version"]==1 and ref["observed_evidence"] is False
                 and cid=="REF-"+digest({"run_id":ref["run_id"],"reference_id":ident,"sha256":sha}) and cid not in seen)
+        from sre_skill_candidate import candidate
+        pinned = candidate(ref["resource"])
+        require(pinned["id"] == ident and pinned["version"] == ref["version"] and pinned["sha256"] == sha)
         seen.add(cid)
         reviews=ref["model_reviews"]
         require(type(reviews) is dict and bool(reviews) and set(reviews)<={"ANALYST","CRITIC"})
