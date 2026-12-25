@@ -1,0 +1,33 @@
+# GAMMA ↔ Demo ONTAP observed-source timeline — integration handoff
+
+Status: **DESIGN / NOT IMPLEMENTED / NOT QUALIFIED**. This document does not claim a native GAMMA integration.
+
+## Verified existing inputs
+
+- Optional Demo branch PR #1173: `v3-spike/kit/san-sim/reconcile_installed_enterprise_observed_https.py` produces a GET-only source-byte comparison receipt with a `presentation` projection, using three ONTAP phases BASELINE → DEGRADED → RESTORED.
+- Offline `observed_source_timeline.html` reads a local JSON file. It is **not GAMMA** and cannot authenticate the file, the server, or the bytes.
+- Enterprise Evidence HTTP receiver is separately pinned at `3154f39948172947d8bcae33abb981bcc6f05613`; do not modify or redeploy Enterprise to accommodate Demo.
+- Joint OCI POST-once/GET-only/restart test #51828865053 PASS; Chromium browser runs #51833561369 and #51834362603 PASS. Focused UI CI #51835619123 and #51836783415 PASS. These are **not** native GAMMA readback qualification.
+- The canonical architecture document `docs/ARCHITECTURE-AND-BOUNDARIES.md` assigns user-facing Run/evidence inspection to Portal/Command Center, forbids direct DB access, and requires explicit provenance.
+
+## Minimal native integration contract (proposed)
+
+1. **Owner:** existing GAMMA Run-detail/Evidence UI component and its authorized read model. Discover the actual source path, API and auth guard on the current GAMMA branch before implementation; do not copy the standalone HTML into the Enterprise image.
+2. **Data source:** Demo extension reads independently through its own scoped HTTPS service identity and produces a server-side **read-only** projection. Never send HMAC secret, bearer token, raw receiver credentials, or unrestricted source bytes to the browser. Do not have the browser fetch Enterprise Evidence directly.
+3. **Scope:** authorize the viewer's tenant and Core Run on the GAMMA side **before** exposing the projection. Reject missing/foreign Run, wrong tenant, duplicates, partial phases, mismatched source SHA, and stale or untrusted receipts. Do not trust tenant/Run supplied by a local JSON file as authorization.
+4. **Presentation:** render three ordered phases, source IDs/digests, timestamps only when backed by the authoritative contract, and explicit status labels: `source-only compared` vs `provenance not qualified`, `GAMMA readback not qualified`, `incident not admitted`, `AI diagnosis not qualified`, `action not executed`, `production not authorized by this receipt`.
+5. **Synthetic fixture:** show a persistent prominent **DONNÉES SYNTHÉTIQUES** marker on all fixture-derived data; never reuse fixture evidence in an authenticated production Run. Fail closed if fixture origin is ambiguous.
+6. **Architecture:** optional Demo OCI adapts to the existing Enterprise APIs; no Enterprise image dependency on Demo, Enterprise database write, new Enterprise endpoint, or Enterprise redeployment.
+7. **Isolation:** clear previous Run data immediately when viewer changes Run/tenant or validation fails. No cached cross-tenant receipts, no fabricated incident/AI/worker status.
+
+## Acceptance gates (all pending)
+
+- Identify and cite exact GAMMA source files and current branch owner; establish the existing read-only Run/Evidence component API and authorization tests.
+- Integrate the server-side Demo read model behind the existing GAMMA read API; verify zero writes on GET-only reconciliation.
+- Exercise authenticated same-tenant/Run success and foreign-tenant/Run, missing, duplicate, stale, forged-AI-status, synthetic-origin and restart negatives.
+- Capture actual GAMMA screenshots at 1920×1080 and 1440×900, not the standalone offline HTML.
+- Preserve exact source/commit SHA, CI run/job, artifact SHA and explicit `GAMMA_READBACK_QUALIFIED` status only after end-to-end authorization/readback passes.
+
+## Avoid duplication
+
+Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
