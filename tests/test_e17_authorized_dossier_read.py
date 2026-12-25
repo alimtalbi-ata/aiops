@@ -1,8 +1,7 @@
 """Focused negative tests for the private owner-bound E17 dossier read."""
 import unittest
-from unittest.mock import patch
 
-from portal.e17_read_permission import ReadOutcome, ReadScope
+from portal.e17_read_scope import ReadOutcome, ReadScope
 from portal.e17_authorized_dossier_read import (
     DossierReadState, read_dossier_checked,
 )
@@ -26,9 +25,8 @@ class AuthorizedDossierReadTests(unittest.TestCase):
         self.assertEqual(result.data, {"state": "READ_ONLY"})
 
     def test_foreign_tenant_denied_before_data_read(self):
-        with patch("builtins.print"):
-            result = self.call([(ReadOutcome.DENIED, None)],
-                               lambda scope: self.fail("reader must not run"))
+        result = self.call([(ReadOutcome.DENIED, None)],
+                           lambda scope: self.fail("reader must not run"))
         self.assertEqual(result.state, DossierReadState.DENIED)
         self.assertIsNone(result.data)
 
