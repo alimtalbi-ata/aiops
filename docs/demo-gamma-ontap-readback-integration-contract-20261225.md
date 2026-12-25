@@ -109,6 +109,10 @@ AIOPS_DEMO_GAMMA_HTTPS_ORIGIN=https://gamma.example.org \
 
 This feature has been committed but **has not yet been operator-qualified** on the installed OCI. In particular, the currently observed GAMMA service was accessed through HTTP on loopback; do not substitute that URL because the launcher intentionally requires HTTPS.
 
+## Navigation boundary regression checks
+
+The focused HTTP suite now includes CLI rejection tests for HTTP cockpit URLs, embedded credentials, non-root paths, query strings, fragments, non-HTTPS schemes, and privileged listening ports. Run `python -m unittest -v test_serve_optional_ontap_walkthrough.py` from `v3-spike/kit/san-sim`. These tests were committed at `a4da9ff9282f` but are **not yet locally or CI confirmed** on that SHA. The previously confirmed 5/5 suite predates these new tests. The optional Compose link remains an outbound navigation feature only, not native GAMMA integration.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
