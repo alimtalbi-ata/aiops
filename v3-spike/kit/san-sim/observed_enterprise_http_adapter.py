@@ -55,7 +55,7 @@ class EnterpriseObservedHTTPAdapter:
                           data=(json.dumps(body, separators=(",", ":")).encode()
                                 if body is not None else None))
         with self.transport(request, timeout=self.timeout) as response:
-            if response.status not in (200, 201):
+            if response.status not in ((200,) if method == "GET" else (200, 201)):
                 raise ValueError("Enterprise receiver rejected request")
             raw = response.read(262145)
         if len(raw) > 262144:
