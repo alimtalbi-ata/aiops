@@ -67,7 +67,7 @@ jobs:
               extract(archive,root/"valid",oci=True)
               assert (root/"valid/content.tar").read_bytes()==b"synthetic fixture"
           import ast
-          tree=ast.parse(Path("full_enterprise_campaign_execute.py").read_text())
+          tree=ast.parse(Path("full_enterprise_failure_summary.py").read_text())
           loop=next(n for n in ast.walk(tree) if isinstance(n,ast.For) and ast.unparse(n.target)=="(row, case)")
           code=compile(ast.Module(body=[loop],type_ignores=[]),"<diagnostic-export>","exec")
           for statuses,accepted in ((["VALIDATED","FAILED"],True),([],True),(["secret"],False),(["VALIDATED"]*3,False),("VALIDATED",False),([True],False)):
@@ -86,5 +86,17 @@ jobs:
               assert ("expected" in summary["cases"][0])==accepted
               if accepted: assert summary["cases"][0]["expected"]==expected
           print("PASS bounded expected episode verdict export")
+          from full_enterprise_failure_summary import failure_summary
+          for values,accepted in (([0,1234.6],True),([120000],True),([],True),
+                                  ([True],False),([-1],False),([120001],False),
+                                  ([float("nan")],False),([float("inf")],False),
+                                  (["123"],False),([1,2,3],False)):
+              case={"admission_diagnostics":{},"review":{"assessment":{"invocations":[
+                  {"latency_ms":v,"raw_prompt":"secret"} for v in values]}}}
+              result=failure_summary({"cases":[case]})["cases"][0]["admission_diagnostics"]
+              assert ("invocation_latency_ms" in result)==accepted
+              if accepted: assert result["invocation_latency_ms"]==[round(v) for v in values]
+              assert "secret" not in repr(result)
+          print("PASS bounded invocation latency export")
           print("PASS fail-closed receiver preflight and ZIP boundary")
           PY
