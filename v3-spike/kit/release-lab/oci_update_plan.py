@@ -993,3 +993,78 @@ def restore_archive_stage(destination, new_directory):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def restore_sql(destination, pg_image, maria_image):
+    """Qualify application SQL imports in disposable network-isolated containers."""
+    import json
+    import os
+    import re
+    import subprocess
+    import time
+    import uuid
+    from pathlib import Path
+    from e17_lab_status import docker
+    root = Path(destination)
+    plan = restore_plan(root)
+    require("rootless" in docker("info", "--format", "{{json .SecurityOptions}}"), "rootless Docker required")
+    for image in (pg_image, maria_image):
+        require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "exact local image ID required")
+        require(docker("image", "inspect", "--format", "{{.Id}}", image).strip() == image,
+                "local image mismatch")
+    socket = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/"+str(os.getuid()))) / "docker.sock"
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_RUNTIME_DIR") if k in os.environ}
+    prefix = ["docker", "--host", "unix://"+str(socket)]
+    def run(*args, stream=None):
+        return subprocess.run(prefix+list(args), env=env, stdin=stream,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=3600, check=True).stdout.decode().strip()
+    def ready(cid, args):
+        for _ in range(120):
+            try:
+                if run("exec", cid, *args) == "1":
+                    return
+            except subprocess.CalledProcessError:
+                pass
+            time.sleep(2)
+        raise RuntimeError("SQL readiness timeout: "+cid)
+    pg = json.loads((root / "postgres/manifest.json").read_text())
+    rows = []
+    for service, databases in (("postgres", ["aiops"]), ("temporal-postgres", ["temporal", "temporal_visibility"]), ("mariadb", ["glpi"])):
+        name = "aiops-restore-"+uuid.uuid4().hex[:16]
+        maria = service == "mariadb"
+        args = ["run", "-d", "--name", name, "--pull=never", "--network", "none"]
+        args += ["-e", "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1", maria_image] if maria else [
+            "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_USER=restore_admin", pg_image]
+        cid = run(*args)
+        try:
+            if maria:
+                ready(cid, ["mariadb", "--protocol=TCP", "-h", "127.0.0.1", "-u", "root", "-Nse", "SELECT 1"])
+                with (root / "mariadb/databases.sql").open("rb") as stream:
+                    run("exec", "-i", cid, "mariadb", "-u", "root", stream=stream)
+                run("exec", cid, "mariadb-check", "-u", "root", "--databases", "glpi")
+                count = int(run("exec", cid, "mariadb", "-u", "root", "-Nse",
+                                "SELECT count(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='glpi'"))
+                require(count > 0, "empty GLPI schema")
+                rows.append({"database": "glpi", "tables": count})
+            else:
+                ready(cid, ["psql", "-h", "127.0.0.1", "-U", "restore_admin", "-d", "postgres", "-Atc", "SELECT 1"])
+                for db in databases:
+                    matches = [f["file"] for f in pg["files"] if f.get("database") == db and f["file"].startswith(service+"/")]
+                    require(len(matches) == 1, "ambiguous PostgreSQL dump")
+                    run("exec", cid, "createdb", "-U", "restore_admin", db)
+                    with (root / "postgres" / matches[0]).open("rb") as stream:
+                        run("exec", "-i", cid, "pg_restore", "-U", "restore_admin", "-d", db,
+                            "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", stream=stream)
+                    count = int(run("exec", cid, "psql", "-U", "restore_admin", "-d", db, "-Atc",
+                                    "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"))
+                    require(count > 0, "empty PostgreSQL schema")
+                    rows.append({"database": db, "tables": count})
+        except Exception as exc:
+            raise RuntimeError("isolated SQL restore failed; retained container: "+name) from exc
+        run("rm", "-fv", cid)
+    return {"classification": "V3_ENTERPRISE_ISOLATED_SQL_IMPORT_PROOF",
+            "source_project": plan["source_project"], "databases": rows,
+            "restored_tables": sum(r["tables"] for r in rows),
+            "sql_import_verified": True, "roles_and_grants_restored": False,
+            "restore_verified": False, "runtime_qualified": False}
