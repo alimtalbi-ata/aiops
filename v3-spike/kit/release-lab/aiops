@@ -29,6 +29,7 @@ Usage:
   bash aiops compose-validate RECEIVER TARGET_BOM PROJECT
   bash aiops backup-inventory PROJECT
   bash aiops backup-plan PROJECT
+  bash aiops backup-postgres-inventory PROJECT
   bash aiops backup-config PROJECT NEW_DIRECTORY
   bash aiops backup-verify DIRECTORY
   bash aiops installed-update-plan RECEIVER TARGET_BOM
@@ -215,6 +216,10 @@ PY
   backup-config)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
     python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_inventory, backup_configuration; print(json.dumps(backup_configuration(backup_inventory(sys.argv[2]),sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup-postgres-inventory)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import postgres_backup_inventory; print(json.dumps(postgres_backup_inventory(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
     ;;
   backup-plan)
     [[ $# == 1 ]] || { usage >&2; exit 2; }
