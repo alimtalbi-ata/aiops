@@ -463,3 +463,39 @@ def mariadb_backup_inventory(project, *, docker=None):
             "project": project, "container_id": ids[0], "databases": names,
             "account_backup_required": True, "backup_performed": False,
             "restore_verified": False}
+
+
+def backup_mariadb(project, destination):
+    """Stream GLPI logical backup and account definitions to private files."""
+    import hashlib
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    inventory = mariadb_backup_inventory(project)
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    socket = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/"+str(os.getuid()))) / "docker.sock"
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_RUNTIME_DIR") if k in os.environ}
+    prefix = ["docker", "--host", "unix://"+str(socket), "exec", inventory["container_id"], "sh", "-c"]
+    auth = 'set -eu; export MYSQL_PWD="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}"; '
+    entries = []
+    def capture(name, command, *args):
+        path = root / name
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+            result = subprocess.run(prefix+[auth+command, "sh", *args], env=env,
+                                    stdout=out, stderr=subprocess.PIPE, timeout=3600)
+            require(result.returncode == 0, "MariaDB backup failed: "+name)
+        require(path.stat().st_size > 0, "empty MariaDB backup")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        entries.append({"file": name, "bytes": path.stat().st_size, "sha256": digest})
+    capture("databases.sql", 'exec mariadb-dump -u root --single-transaction --quick --routines --events --triggers --databases "$@"', *inventory["databases"])
+    capture("accounts.sql", 'exec mariadb-dump -u root --system=users')
+    require(mariadb_backup_inventory(project) == inventory, "MariaDB inventory changed during backup")
+    receipt = {**inventory, "classification": "V3_ENTERPRISE_MARIADB_BACKUP_ONLY",
+               "files": entries, "mariadb_backup_performed": True,
+               "cross_store_consistency_qualified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
