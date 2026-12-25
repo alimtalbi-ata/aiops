@@ -1,11 +1,13 @@
-# Linux Docker host networking retains the Python server's 127.0.0.1 bind.
+# Optional isolated Demo; published only on the Docker host's loopback interface.
+# Works with rootless Docker where network_mode: host has a separate network namespace.
 # No Enterprise service, volume, network or deployment dependency.
 services:
   ontap-demo-optional:
     build:
       context: ../../..
       dockerfile: v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile
-    network_mode: host
+    ports:
+      - "127.0.0.1:18773:18773"
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -14,4 +16,4 @@ services:
     pids_limit: 64
     mem_limit: 128m
     restart: "no"
-    command: ["--port", "18773"]
+    command: ["--bind-host", "0.0.0.0", "--port", "18773"]
