@@ -27,6 +27,7 @@ Usage:
   bash aiops installed-update-plan RECEIVER TARGET_BOM
   bash aiops delta-inventory BASELINE_CONTENT TARGET_CONTENT
   bash aiops delta-pack BASELINE_CONTENT TARGET_CONTENT NEW_ARCHIVE
+  bash aiops delta-stage TARGET_RECEIVER CONTENT REVIEWED_PINS_JSON PORT --authorized-lab
   bash aiops delta-admit BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON
   bash aiops delta-reconstruct BASELINE_CONTENT ARCHIVE NEW_CONTENT STATEMENT SIGNATURE PUBLIC_KEY KEY_SHA SOURCE DAEMON BASE_SHA TARGET_SHA ARCHIVE_SHA DELTA_SHA TARGET_STATEMENT_SHA
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
@@ -114,6 +115,25 @@ case "$op" in
   deploy)
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
+    ;;
+  delta-stage)
+    [[ $# == 5 && "$5" == --authorized-lab ]] || { usage >&2; exit 2; }
+    preflight
+    python3 - "$kit" "$1" "$2" "$3" "$4" <<'PY'
+import importlib, json, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from distribution_manifest import read_regular, require
+root, content, pins_path = map(Path, sys.argv[2:5])
+port = int(sys.argv[5])
+require(1024 <= port <= 65535, "invalid LAB registry port")
+row = json.loads(read_regular(pins_path, 8192))["target"]
+args = SimpleNamespace(**{k: row[k] for k in ("key_sha", "producer_daemon", "bom_sha", "archive_sha")})
+receiver = importlib.import_module("full-enterprise-cold-oci")
+result = receiver.stage_admitted_incremental(root, args, content, source=row["source"], port=port)
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
     ;;
   delta-admit)
     [[ $# == 7 ]] || { usage >&2; exit 2; }
