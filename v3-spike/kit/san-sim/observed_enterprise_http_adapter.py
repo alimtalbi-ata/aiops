@@ -14,7 +14,7 @@ from urllib.parse import quote, urlsplit
 
 
 class EnterpriseObservedHTTPAdapter:
-    def __init__(self, *, base_url, bearer_token, timeout=5):
+    def __init__(self, *, base_url, bearer_token, timeout=5, source_items=()):
         parsed = urlsplit(base_url)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username
                 or parsed.password or parsed.query or parsed.fragment
@@ -28,7 +28,7 @@ class EnterpriseObservedHTTPAdapter:
         self.origin = base_url.rstrip("/")
         self.token = bearer_token
         self.timeout = timeout
-        self._submitted = {}
+        self._submitted = {}\n        self._sources = {}\n        for item in source_items:\n            if not isinstance(item, dict) or not isinstance(item.get('external_id'), str):\n                raise ValueError('invalid original source binding')\n            key = item['external_id']\n            if key in self._sources:\n                raise ValueError('duplicate original source binding')\n            self._sources[key] = copy.deepcopy(item)
 
     def authorize(self, tenant_id, core_run_id):
         # The real authorization check occurs on Enterprise for EVERY HTTP call.
@@ -72,7 +72,7 @@ class EnterpriseObservedHTTPAdapter:
         path = "/internal/observed-evidence/" + "/".join(
             quote(v, safe="") for v in (tenant_id, core_run_id, external_id))
         result = self._call("GET", path)
-        expected = self._submitted.get((tenant_id, core_run_id, external_id))
+        expected = self._submitted.get((tenant_id, core_run_id, external_id)) or self._sources.get(external_id)
         if expected is None:
             raise ValueError("no locally bound source; cannot reconstruct readback")
         original = base64.b64decode(expected["payload"]["source_packet_base64"], validate=True)
