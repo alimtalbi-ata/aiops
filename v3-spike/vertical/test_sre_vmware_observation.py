@@ -112,3 +112,13 @@ class VMwareObservationTests(unittest.TestCase):
                 self.assertIs(row["measurement_performed"], False)
                 self.assertIs(row["action_authorized"], False)
                 self.assertEqual(row["operational_decision"], "DENY")
+
+    def test_modeled_signal_semantics(self):
+        from enterprise_datacenter_scenarios import batch
+        from sre_vmware_observation import validate_modeled_signal
+        for incident in ("ESXI_HOST_DOWN", "SAN_MULTIPATH_DEGRADED"):
+            for signal in batch(incident, 1, "2026-12-25T12:00:00Z"):
+                self.assertIs(validate_modeled_signal(signal, incident)["measurement_performed"], False)
+                signal["enterprise"]["scenario"]["metric"] = "unrelated_metric"
+                with self.assertRaises(ContractError):
+                    validate_modeled_signal(signal, incident)
