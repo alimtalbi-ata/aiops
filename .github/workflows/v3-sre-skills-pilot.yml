@@ -8,6 +8,9 @@ on:
       - 'v3-spike/vertical/enterprise_corpus.py'
       - 'v3-spike/vertical/datacenter_incident_catalog.py'
       - 'v3-spike/vertical/sre_vmware_crosswalk.py'
+      - 'v3-spike/vertical/sre_vmware_observation.py'
+      - 'v3-spike/vertical/test_sre_vmware_observation.py'
+      - 'v3-spike/vertical/incident_adapter_contract.py'
       - 'v3-spike/vertical/test_sre_vmware_crosswalk.py'
       - 'v3-spike/vertical/sre_catalog_activation.py'
       - 'v3-spike/vertical/test_sre_catalog_activation.py'
@@ -26,4 +29,4 @@ jobs:
           persist-credentials: false
       - name: Test offline candidate
         working-directory: v3-spike/vertical
-        run: python3 -m unittest test_sre_skill_candidate test_sre_corpus_compatibility test_sre_catalog_activation test_sre_vmware_crosswalk -v
+        run: python3 -m unittest test_sre_skill_candidate test_sre_corpus_compatibility test_sre_catalog_activation test_sre_vmware_crosswalk test_sre_vmware_observation -v
