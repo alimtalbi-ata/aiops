@@ -26,6 +26,7 @@ Usage:
   bash aiops update-plan BASELINE_BOM TARGET_BOM
   bash aiops activation-preview RECEIVER TARGET_BOM PROJECT
   bash aiops compose-preview RECEIVER TARGET_BOM PROJECT
+  bash aiops compose-validate RECEIVER TARGET_BOM PROJECT
   bash aiops installed-update-plan RECEIVER TARGET_BOM
   bash aiops delta-inventory BASELINE_CONTENT TARGET_CONTENT
   bash aiops delta-pack BASELINE_CONTENT TARGET_CONTENT NEW_ARCHIVE
@@ -202,6 +203,11 @@ else:
     result = pack_delta(base, target, Path(sys.argv[5]), *pins)
 print(json.dumps(result, indent=2, sort_keys=True))
 PY
+    ;;
+  compose-validate)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    preview="$(bash "$kit/aiops" compose-preview "$@")" || exit 1
+    printf '%s\n' "$preview" | python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import validate_compose_preview; print(json.dumps(validate_compose_preview(json.load(sys.stdin)),indent=2,sort_keys=True))' "$kit"
     ;;
   compose-preview)
     [[ $# == 3 ]] || { usage >&2; exit 2; }
