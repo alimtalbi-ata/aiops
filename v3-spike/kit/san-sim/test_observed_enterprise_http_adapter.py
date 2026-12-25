@@ -52,6 +52,29 @@ class HTTPAdapterTests(unittest.TestCase):
             self.assertEqual(restarted.read("tenant","RUN-1234567890ABCDEF","source-1"),ITEM)
         self.assertEqual(seen,["POST","GET","GET"])
 
+    def test_uncertain_network_write_is_not_retried(self):
+        with patch("observed_enterprise_http_adapter.request.urlopen",
+                   side_effect=TimeoutError("unknown commit")) as http:
+            with self.assertRaises(TimeoutError):
+                self.adapter().submit("tenant", "RUN-1234567890ABCDEF", "a"*64, ITEM)
+            self.assertEqual(http.call_count, 1)
+
+    def test_malformed_write_ack_is_rejected(self):
+        with patch("observed_enterprise_http_adapter.request.urlopen",
+                   return_value=Reply({"evidence_id": "EVD-1", "inserted": 1})):
+            with self.assertRaisesRegex(ValueError, "unverified Enterprise write response"):
+                self.adapter().submit("tenant", "RUN-1234567890ABCDEF", "a"*64, ITEM)
+
+    def test_restart_binding_with_bad_local_digest_is_rejected(self):
+        bad = json.loads(json.dumps(ITEM))
+        bad["payload"]["input_sha256"] = "0"*64
+        with patch("observed_enterprise_http_adapter.request.urlopen",
+                   return_value=Reply({"tenant_id":"tenant","run_id":"RUN-1234567890ABCDEF",
+                       "external_id":"source-1","source_base64":base64.b64encode(RAW).decode(),
+                       "source_sha256":hashlib.sha256(RAW).hexdigest()})):
+            with self.assertRaisesRegex(ValueError, "local original source binding digest mismatch"):
+                self.adapter(source_items=[bad]).read("tenant", "RUN-1234567890ABCDEF", "source-1")
+
     def test_tampered_readback_rejected(self):
         with patch("observed_enterprise_http_adapter.request.urlopen",
                    return_value=Reply({"tenant_id":"tenant","run_id":"RUN-1234567890ABCDEF",
