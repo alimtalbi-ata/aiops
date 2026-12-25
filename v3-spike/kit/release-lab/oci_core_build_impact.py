@@ -37,7 +37,14 @@ def enterprise_preview(paths):
             affected.add('enterprise-owner')
         if p.startswith('v3-spike/kit/') or p.startswith('.github/workflows/'):
             affected.update(('gamma','e17-target','capacity-client','enterprise-owner','enterprise-browser'))
+        if p in ('integration/n8n/v3/gateway.py','v3-spike/kit/n8n/gateway.Dockerfile'):
+            affected.add('n8n-intake')
+        if p in ('v3-spike/kit/mattermost-native-callback.py','v3-spike/kit/mattermost-callback.Dockerfile') or p.startswith('v3-spike/vertical/'):
+            affected.add('mattermost-callback')
+        if p.startswith('v3-spike/kit/') or p.startswith('.github/workflows/') or p == '.dockerignore':
+            affected.update(('n8n-intake','mattermost-callback'))
     return {**core, 'classification':'V3_PARTIAL_ENTERPRISE_BUILD_IMPACT_PREVIEW',
             'directly_impacted':sorted(affected),
-            'source_sha_bound_roles':['capacity-client','enterprise-browser','enterprise-owner'],
+            'source_sha_bound_roles':['capacity-client','enterprise-browser','enterprise-owner','n8n-intake','mattermost-callback'],
+            'external_image_roles':sorted(__import__('oci_transport').FULL_ENTERPRISE_SERVICES - ROLES - {'gamma','e17-target','capacity-client','enterprise-owner','enterprise-browser','n8n-intake','mattermost-callback'}),
             'reuse_authorized':False}
