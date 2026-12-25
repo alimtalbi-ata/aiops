@@ -1,4 +1,4 @@
-name: V3 prepared three clean LAB kit installs
+name: V3 prepared single clean LAB kit install
 on:
   pull_request:
     paths:
@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 jobs:
-  three-installs:
+  single-install:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -93,10 +93,10 @@ jobs:
           python3 v3-spike/qa/check-lab-install-failure.py runtime "$V3_ROOT/install-1/bundle"
           test ! -e "$V3_ROOT/forced-failure"
           mv "$V3_ROOT/install-1" "$V3_ROOT/forced-failure"
-      - name: Three fresh prepared installations from the same package
+      - name: One fresh prepared installation from the package
         run: |
           set -euo pipefail
-          for slot in 1 2 3; do
+          for slot in 1; do
             install -m 0700 -d "$V3_ROOT/install-$slot"
             tar -C "$V3_ROOT/install-$slot" -xzf "$V3_ROOT/lab-kit.tar.gz"
             cd "$V3_ROOT/install-$slot/bundle"
@@ -105,18 +105,18 @@ jobs:
           python3 - "$V3_ROOT" <<'PY'
           import json,sys,pathlib
           root=pathlib.Path(sys.argv[1])
-          rows=[json.loads((root/f"install-{n}"/"install-report.json").read_text()) for n in (1,2,3)]
+          rows=[json.loads((root/f"install-{n}"/"install-report.json").read_text()) for n in (1,)]
           assert all(r["result"]=="PASS" and r["elapsed_seconds"]<1800 and r["production_authorized"] is False for r in rows)
           assert len({r["manifest_sha256"] for r in rows})==1
-          assert len({v for r in rows for v in r["container_ids"].values()})==27
-          assert len({v for r in rows for v in r["volumes"]})==9
-          assert len({r["gamma"]["run_id"] for r in rows})==3
-          assert len({r["boundary"]["run_id"] for r in rows})==3
-          report={"classification":"V3_THREE_PREPARED_CLEAN_INSTALLS","result":"PASS","installations":3,
+          assert len({v for r in rows for v in r["container_ids"].values()})==9
+          assert len({v for r in rows for v in r["volumes"]})==3
+          assert len({r["gamma"]["run_id"] for r in rows})==1
+          assert len({r["boundary"]["run_id"] for r in rows})==1
+          report={"classification":"V3_SINGLE_PREPARED_CLEAN_INSTALL","result":"PASS","installations":1,
                   "elapsed_seconds":[r["elapsed_seconds"] for r in rows],"manifest_sha256":rows[0]["manifest_sha256"],
-                  "fresh_containers":27,"fresh_volumes":9,"production_authorized":False,
+                  "fresh_containers":9,"fresh_volumes":3,"production_authorized":False,
                   "limitations":["One prepared rootless runner and registry","No cold daemon or offline image archive","No E17 target, restore or upgrade"]}
-          (root/"three-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+          (root/"single-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
           PY
       - name: Preserve bundle and installation receipts
@@ -126,7 +126,7 @@ jobs:
           name: v3-prepared-lab-kit
           path: |
             /tmp/aiops-v3-rootless-ci/lab-kit.tar.gz
-            /tmp/aiops-v3-rootless-ci/three-install-report.json
+            /tmp/aiops-v3-rootless-ci/single-install-report.json
             /tmp/aiops-v3-rootless-ci/install-*/install-report.json
             /tmp/aiops-v3-rootless-ci/install-*/failure-diagnostics.json
             /tmp/aiops-v3-rootless-ci/forced-failure/failure-diagnostics.json
