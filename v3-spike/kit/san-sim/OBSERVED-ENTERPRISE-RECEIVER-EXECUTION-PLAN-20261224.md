@@ -55,3 +55,10 @@ Packaging commit `d437923df9413e5ca7fd22e7a93269382822b17a` is not a signed pack
 - Added optional `observed_enterprise_http_adapter.py` and isolated `test_observed_enterprise_http_adapter.py`: explicit HTTPS origin and Bearer credential, bounded request timeout, one POST per packet, exact-byte GET verification, and read-only reconciliation after restart when the original source items are explicitly supplied. Server-side tenant/Core Run authorization remains exclusively an Enterprise responsibility; the adapter's local `authorize` is a configuration preflight, **not server authorization**.
 - Corrected workflow YAML paths at `af702568` and literal Python newline escapes at `c1f25347`; prior failed runs do not establish product qualification.
 - **Outstanding:** CI-proven installed OCI Demo to OCI Enterprise integration using the actual original three ONTAP source packets; independent server authorization and credential provisioning in the target deployment; GAMMA projection. Full Demo LAB addon run #51814607740 was still in progress at this documentation point.
+
+
+### Exact-head Demo addon receipt — 25 December 2026
+
+- Head `568e786f2bbd7e9b76bcb64b719b11563b0d12c6`: [focused HTTP adapter/preflight #51815125496 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815125496), [Demo LAB offline addon #51815125548 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815125548), [quality gates #51815131713 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815131713). Source POC static #51815131785 was still running when recorded.
+- HTTP adapter now rejects malformed write acknowledgements and verifies the local original-source SHA256 before reconciling a remote GET; the focused suite covers HTTPS requirement, one POST, exact source bytes, restart read-only reconciliation and tampered readback.
+- These receipts do **not** prove actual installed Enterprise-to-Demo connectivity, source-play ONTAP 3-packet end-to-end admission, GAMMA projection or production credential provisioning. The Demo addon remains optional and does not change Enterprise deployment.
