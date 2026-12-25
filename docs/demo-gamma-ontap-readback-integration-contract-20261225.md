@@ -135,6 +135,12 @@ python qualify_optional_ontap_gamma_navigation.py
 
 Expected receipts: `OPTIONAL_DEMO_GAMMA_OUTBOUND_LINK_PASS` and `OPTIONAL_DEMO_DEFAULT_RESTORED_PASS`. Ubuntu operator executed this test on exact SHA `3d5fdab5932eb00bf36645a737520f3ddefaf268`: **`OPTIONAL_DEMO_GAMMA_OUTBOUND_LINK_PASS`** and **`OPTIONAL_DEMO_DEFAULT_RESTORED_PASS`**. This confirms the reversible optional OCI navigation link using the synthetic HTTPS origin, **not** a real GAMMA connection. CI remains separately unconfirmed. If service restoration fails, investigate before presenting Demo; do not infer success from the first receipt alone.
 
+## Automated acceptance coverage after local operator proofs
+
+The optional OCI CI workflow now checks the **effective** default Compose command (not merely YAML syntax), verifies the host-loopback HTTP boundary, runs `qualify_optional_ontap_gamma_navigation.py` to exercise and restore the synthetic HTTPS outbound link, and finally runs Chromium against the running optional OCI with screenshot artifacts. These steps reuse the already operator-proven checks rather than inventing a second Enterprise integration. This CI change at `c1910a0191b8` is **pending runner execution**. Do not equate the queued workflow with a passing CI gate.
+
+Enterprise authorization remains a separate dependency: on PR #1162 `app/portal/acme_run_detail.py` still deliberately returns `503 TENANT_ACL_NOT_QUALIFIED` rather than disclosing Run details through a shared viewer bearer. PR #1168's observed-source receiver qualifies source exchange only. The optional Demo must not override these controls.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
