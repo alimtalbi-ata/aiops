@@ -4,6 +4,7 @@ A trusted runtime must supply a canonical context snapshot and independently
 provisioned ownership index. No session tenant or browser parameter is accepted.
 """
 from portal.e17_run_ownership_store import RunOwnershipStore
+import re
 
 
 def owner_bound_context(run_id, *, snapshot, owners):
@@ -18,6 +19,14 @@ def owner_bound_context(run_id, *, snapshot, owners):
     if type(first) is not tuple or len(first) != 4 or first[1] != run_id:
         raise ValueError("invalid canonical context")
     incident, rid, action, digest = first
+    if (type(run_id) is not str or type(rid) is not str
+            or not re.fullmatch(r"RUN-[A-F0-9]{16}", rid)
+            or type(incident) is not str
+            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", incident)
+            or type(digest) is not str
+            or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or type(action) is not str or not action):
+        raise ValueError("invalid canonical context fields")
     tenant = owners.resolve(incident, rid, digest)
     if tenant is None:
         raise ValueError("Run ownership unavailable")
