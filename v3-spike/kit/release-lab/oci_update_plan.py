@@ -806,3 +806,41 @@ def backup_prometheus_blocks(project, destination):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def backup_enterprise(project, destination):
+    """Orchestrate existing backup engines without claiming atomic recovery."""
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    engines = (
+        ("configuration", lambda p: backup_configuration(backup_inventory(project), p)),
+        ("postgres", lambda p: backup_postgres(project, p)),
+        ("mariadb", lambda p: backup_mariadb(project, p)),
+        ("sqlite", lambda p: backup_sqlite(project, p)),
+        ("application-files", lambda p: backup_application_files(project, p)),
+        ("prometheus", lambda p: backup_prometheus_blocks(project, p)),
+    )
+    components = []
+    for name, capture in engines:
+        child = root / name
+        capture(child)
+        verification = verify_backup(child)
+        require(verification["integrity_verified"], "component verification failed: "+name)
+        with (child / "manifest.json").open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        components.append({"directory": name, "manifest_sha256": digest,
+                           "verification": verification})
+    receipt = {"classification": "V3_ENTERPRISE_BACKUP_SET_PARTIAL",
+               "project": project, "components": components,
+               "component_count": len(components), "all_component_integrity_verified": True,
+               "verified_files": sum(c["verification"]["verified_files"] for c in components),
+               "backup_performed": False, "backup_set_created": True,
+               "cross_store_consistency_qualified": False, "restore_verified": False,
+               "prometheus_wal_included": False, "prometheus_head_included": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
