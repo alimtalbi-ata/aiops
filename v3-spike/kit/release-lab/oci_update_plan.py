@@ -86,3 +86,34 @@ def live_activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, 
             "engine_image_drift": engine_drift,
             "observed_inventory_matches_baseline": bool(running) and not engine_drift and not result["baseline_drift"],
             "live_snapshot_atomic": False}
+
+
+def compose_preview(report):
+    """Group candidate image overrides by observed Compose invocation; no file writes."""
+    from pathlib import Path
+    require(report["classification"] == "V3_ENTERPRISE_ACTIVATION_PREVIEW_ONLY"
+            and report["observed_inventory_matches_baseline"] is True,
+            "baseline inventory mismatch")
+    groups = {}
+    for role, replacement in sorted(report["candidate_image_replacements"].items()):
+        row = report["observed_services"][role]
+        files = row["compose_files"]
+        require(isinstance(files, str) and bool(files), "missing Compose files: "+role)
+        paths = tuple(files.split(","))
+        require(all(Path(p).is_absolute() for p in paths) and len(set(paths)) == len(paths),
+                "invalid observed Compose paths: "+role)
+        key = (row["project"], paths)
+        group = groups.setdefault(key, {"project": row["project"], "compose_files": list(paths),
+                                        "services": [], "forward_override": {"services": {}},
+                                        "rollback_override": {"services": {}}})
+        service = row["compose_service"]
+        require(service not in group["services"], "duplicate Compose service")
+        group["services"].append(service)
+        group["forward_override"]["services"][service] = {"image": replacement["after"]}
+        group["rollback_override"]["services"][service] = {"image": replacement["before"]}
+    return {"classification": "V3_ENTERPRISE_COMPOSE_OVERRIDE_PREVIEW_ONLY",
+            "baseline_bom_sha256": report["baseline_bom_sha256"],
+            "target_bom_sha256": report["target_bom_sha256"],
+            "groups": list(groups.values()), "activation_performed": False,
+            "compose_files_verified": False, "schema_compatibility_qualified": False,
+            "support_delta_qualified": False, "production_authorized": False}
