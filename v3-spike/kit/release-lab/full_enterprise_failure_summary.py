@@ -18,6 +18,16 @@ def failure_summary(doc):
             row["admission_diagnostics"].update({
                 k: diagnostics[k] for k in ("invocation_count", "validated_count")
                 if type(diagnostics.get(k)) is int and 0 <= diagnostics[k] <= 2})
+            # Existing signed report receipts already contain measured latency.
+            # Export integer milliseconds only, never provider payloads.
+            review = case.get("review")
+            assessment = review.get("assessment") if type(review) is dict else None
+            invocations = assessment.get("invocations") if type(assessment) is dict else None
+            if type(invocations) is list and len(invocations) <= 2 and all(
+                    type(i) is dict and type(i.get("latency_ms")) in (int, float)
+                    and 0 <= i["latency_ms"] <= 120000 for i in invocations):
+                row["admission_diagnostics"]["invocation_latency_ms"] = [
+                    round(i["latency_ms"]) for i in invocations]
             statuses = diagnostics.get("invocation_statuses")
             if type(statuses) is list and len(statuses) <= 2 and all(
                     type(status) is str and status in ("VALIDATED", "FAILED", "REJECTED",
