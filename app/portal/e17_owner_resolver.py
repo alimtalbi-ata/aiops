@@ -3,8 +3,10 @@
 A trusted runtime must supply a canonical context snapshot and independently
 provisioned ownership index. No session tenant or browser parameter is accepted.
 """
-from portal.e17_run_ownership_store import RunOwnershipStore
 import re
+
+from hitl_demo import DurableApprovalGate
+from portal.e17_run_ownership_store import RunOwnershipStore
 
 
 def owner_bound_context(run_id, *, snapshot, owners):
@@ -25,12 +27,15 @@ def owner_bound_context(run_id, *, snapshot, owners):
             or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", incident)
             or type(digest) is not str
             or not re.fullmatch(r"[a-f0-9]{64}", digest)
-            or type(action) is not str or not action):
+            or type(action) is not dict):
         raise ValueError("invalid canonical context fields")
+    # Validate and detach the action before the lookup. A reused mutable
+    # snapshot must not hide a change to the target between the two reads.
+    action = DurableApprovalGate.action_scope(action)
     tenant = owners.resolve(incident, rid, digest)
     if tenant is None:
         raise ValueError("Run ownership unavailable")
-    if snapshot(run_id) != first:
+    if snapshot(run_id) != (incident, rid, action, digest):
         raise ValueError("context changed during owner resolution")
     return {"tenant_id": tenant, "run_id": rid, "incident_id": incident,
             "mode": "DEMO", "lab_action": action, "context_sha256": digest}

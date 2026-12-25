@@ -18,7 +18,9 @@ RUN = "RUN-0123456789ABCDEF"
 INC = "INC-CI-INGEST-" + "a" * 32
 DIGEST = "b" * 64
 ACTOR = ("issuer", "audience", "actor")
-SNAPSHOT = (INC, RUN, "read-only-action", DIGEST)
+ACTION = {"action": "RESET_LAB_HTTP_DELAY", "resource": "NODE-CI-ROOT",
+          "target_id": "c" * 32}
+SNAPSHOT = (INC, RUN, ACTION, DIGEST)
 
 
 class OwnerReadIntegrationTests(unittest.TestCase):
@@ -70,7 +72,7 @@ class OwnerReadIntegrationTests(unittest.TestCase):
 
     def test_changed_canonical_context_denies(self):
         self.grant()
-        result = self.read(snapshot=lambda run: (INC, RUN, "read-only-action", "c"*64))
+        result = self.read(snapshot=lambda run: (INC, RUN, ACTION, "c"*64))
         self.assertEqual(result.state, DossierReadState.DENIED)
 
     def test_foreign_tenant_grant_denies(self):

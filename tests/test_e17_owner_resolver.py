@@ -8,7 +8,9 @@ from portal.e17_run_ownership_store import RunOwnershipStore
 RUN = "RUN-0123456789ABCDEF"
 INC = "INC-CI-INGEST-" + "a"*32
 DIGEST = "b"*64
-SNAPSHOT = (INC, RUN, "read-only-action", DIGEST)
+ACTION = {"action": "RESET_LAB_HTTP_DELAY", "resource": "NODE-CI-ROOT",
+          "target_id": "c" * 32}
+SNAPSHOT = (INC, RUN, ACTION, DIGEST)
 
 
 class OwnerResolverTests(unittest.TestCase):
@@ -36,28 +38,45 @@ class OwnerResolverTests(unittest.TestCase):
     def test_changed_digest_denies(self):
         self.owners.record(RUN, INC, "tenant-a", DIGEST)
         with self.assertRaises(ValueError):
-            self.resolve(lambda rid: (INC, RUN, "read-only-action", "c"*64))
+            self.resolve(lambda rid: (INC, RUN, ACTION, "c"*64))
 
     def test_changed_context_between_reads_denies(self):
         self.owners.record(RUN, INC, "tenant-a", DIGEST)
-        calls = iter((SNAPSHOT, (INC, RUN, "changed", DIGEST)))
+        calls = iter((SNAPSHOT, (INC, RUN, dict(ACTION, target_id="d"*32), DIGEST)))
         with self.assertRaises(ValueError):
             self.resolve(lambda rid: next(calls))
 
     def test_wrong_run_snapshot_denies(self):
         self.owners.record(RUN, INC, "tenant-a", DIGEST)
         with self.assertRaises(ValueError):
-            self.resolve(lambda rid: (INC, "RUN-FFFFFFFFFFFFFFFF", "action", DIGEST))
+            self.resolve(lambda rid: (INC, "RUN-FFFFFFFFFFFFFFFF", ACTION, DIGEST))
 
     def test_invalid_action_type_denies(self):
         self.owners.record(RUN, INC, "tenant-a", DIGEST)
         with self.assertRaises(ValueError):
             self.resolve(lambda rid: (INC, RUN, {"action": "fake"}, DIGEST))
 
+    def test_plain_action_label_is_not_a_scoped_target(self):
+        self.owners.record(RUN, INC, "tenant-a", DIGEST)
+        with self.assertRaises(ValueError):
+            self.resolve(lambda rid: (INC, RUN, "read-only-action", DIGEST))
+
+    def test_reused_action_mutated_between_reads_denies(self):
+        self.owners.record(RUN, INC, "tenant-a", DIGEST)
+        action = dict(ACTION)
+        targets = iter(("c" * 32, "d" * 32))
+
+        def snapshot(rid):
+            action["target_id"] = next(targets)
+            return INC, rid, action, DIGEST
+
+        with self.assertRaises(ValueError):
+            self.resolve(snapshot)
+
     def test_invalid_context_digest_type_denies(self):
         self.owners.record(RUN, INC, "tenant-a", DIGEST)
         with self.assertRaises(ValueError):
-            self.resolve(lambda rid: (INC, RUN, "read-only-action", b"b"*64))
+            self.resolve(lambda rid: (INC, RUN, ACTION, b"b"*64))
 
     def test_missing_trusted_snapshot_denies(self):
         with self.assertRaises(ValueError):

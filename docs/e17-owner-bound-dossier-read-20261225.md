@@ -173,3 +173,26 @@ Exact checkout `18fbd4355fefeb400547d4e121704fc600120285`. Operator executed `PY
 ## Private canonical runtime composition
 
 Added `persisted_owner_resolver(scoped, owners)` to the real identity binding module (commit `132e25ede73e4b29d1e836edf750576c31ac75a9`), using actual `ScopedSubmission._context(check_policy=False)` and the existing exact digest owner adapter. Added `read_e17_from_scoped_submission` (commit `4e830e2cac41e74f4bc6294719d012c84221da95`) as a private entry point using the actual permission checker, without an injectable checker or tenant resolver. No HTTP caller, trusted provisioning, transactional dossier source or real OIDC execution has been added. New composition remains untested; previous 43 local tests are historical evidence only. Next qualification must exercise real session and canonical context, not another fake checker.
+
+## Private read with signed LAB session and canonical target
+
+The stored owner resolver previously rejected the dictionary returned by
+`ScopedSubmission._context()`. A plain string used in early tests never
+represented a valid target. Resolve the same three fields as the approval
+gate via `DurableApprovalGate.action_scope` and copy them before the second
+snapshot. A changed target, wrong tenant, missing grant, changed evidence,
+revocation or logged-out session must prevent disclosure.
+
+From the repository root with FastAPI, httpx and cryptography installed:
+
+```sh
+export PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical:$PWD/tests"
+python3 -m unittest -v test_e17_scoped_read_runtime test_e17_identity_binding
+```
+
+The test provider replaces the external code exchange. The signed assertion,
+server session cookie, private permission checker, context calculation,
+SQLite owner and grant checks all execute. Tests explicitly seed ownership
+and grants. Reading never calls Policy, creates an approval or posts to a
+worker. This does not qualify an external IdP, production ACL, live ingestion
+or a public dossier route. No Demo module is required.
