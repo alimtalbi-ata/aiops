@@ -4,6 +4,8 @@ on:
     branches: [feat/v3-demo-lab-oci-addon-20261220]
     paths:
       - 'v3-spike/kit/san-sim/**'
+      - 'v3-spike/kit/release-lab/democtl.py'
+      - 'v3-spike/kit/release-lab/test_democtl.py'
       - '.github/workflows/v3-demo-storage-ontap-navigation.yml'
   workflow_dispatch:
 permissions:
@@ -25,3 +27,8 @@ jobs:
         run: |
           python3 -m unittest -v test_multivendor_catalog test_gamma_storage_catalog test_serve_storage_catalog
           python3 qualify_storage_ontap_navigation.py
+      - name: Qualify unified Demo controller
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 -m unittest -v test_democtl
+          python3 democtl.py catalog --help
