@@ -128,6 +128,35 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             run_cli("delta-reconstruct", self.bundle)
 
+        # Real detached Ed25519 signature, using disposable test-only keys.
+        from oci_delta_signature import create
+        key = self.root / "delta-key.pem"
+        pub = self.root / "delta-public.der"
+        stmt = self.root / "delta-statement.json"
+        sig = self.root / "delta.sig"
+        def openssl(*args):
+            subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
+        openssl("genpkey", "-algorithm", "ED25519", "-out", key)
+        openssl("pkey", "-in", key, "-pubout", "-outform", "DER", "-out", pub)
+        pins = ("b"*40, "a"*64, base_sha, target_sha,
+                packed["archive_sha256"], packed["delta_sha256"],
+                digest(b"synthetic target statement"))
+        create(stmt, *pins)
+        openssl("pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", stmt, "-out", sig)
+        signed_dest = self.root / "signed-restored"
+        args = (self.bundle, archive, signed_dest, stmt, sig, pub,
+                digest(pub.read_bytes()), *pins)
+        signed_receipt = json.loads(run_cli("delta-reconstruct", *args).stdout)
+        self.assertTrue(signed_receipt["signature_verified"])
+        self.assertFalse(signed_receipt["activated"])
+        self.assertFalse(signed_receipt["target_support_admitted"])
+        self.assertEqual(verify(signed_dest, target_sha), verify(target, target_sha))
+        bad_dest = self.root / "bad-signature"
+        sig.write_bytes(b"\x00"*64)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_cli("delta-reconstruct", *args[:2], bad_dest, *args[3:])
+        self.assertFalse(bad_dest.exists())
+
         from oci_delta_unpack import reconstruct
         restored = self.root / "restored"
         receipt = reconstruct(self.bundle, archive, restored, base_sha, target_sha, packed["archive_sha256"])
