@@ -28,6 +28,35 @@ class DiagnosticsTests(unittest.TestCase):
                          {"result": "REFUSED_OR_FAILED", "error_type": "ValueError"})
 
 
+class WorkflowFailureError(Exception):
+    pass
+
+
+class ActivityError(Exception):
+    pass
+
+
+class TemporalDiagnosticsTests(unittest.TestCase):
+    def test_nested_failure_without_private_payload(self):
+        outer = WorkflowFailureError("secret")
+        activity = ActivityError("secret")
+        outer.cause = activity
+        activity.__cause__ = HTTPRejection(409)
+        self.assertEqual(failure_details(outer, HTTPRejection)["temporal_failure_chain"],
+                         [{"type": "WorkflowFailureError"}, {"type": "ActivityError"},
+                          {"type": "OTHER", "http_status": 409}])
+
+    def test_cycle_and_depth_bound(self):
+        outer = WorkflowFailureError()
+        outer.cause = outer
+        self.assertEqual(len(failure_details(outer, HTTPRejection)["temporal_failure_chain"]), 1)
+        current = outer
+        for _ in range(12):
+            current.cause = ActivityError()
+            current = current.cause
+        self.assertEqual(len(failure_details(outer, HTTPRejection)["temporal_failure_chain"]), 8)
+
+
 class InvocationDiagnosticsTests(unittest.TestCase):
     def test_invocation_statuses_preserve_order(self):
         statuses = ["VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT",

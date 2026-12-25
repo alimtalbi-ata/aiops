@@ -7,6 +7,24 @@ def failure_details(exc, http_error_type):
         status = exc.status
         if type(status) is int and 100 <= status <= 599:
             details["http_status"] = status
+    if type(exc).__name__ == "WorkflowFailureError":
+        allowed = ("WorkflowFailureError", "ActivityError", "ApplicationError",
+                   "TimeoutError", "CancelledError", "TerminatedError",
+                   "ServerError", "ChildWorkflowError")
+        chain = []
+        seen = set()
+        current = exc
+        while isinstance(current, BaseException) and id(current) not in seen and len(chain) < 8:
+            seen.add(id(current))
+            name = type(current).__name__
+            item = {"type": name if name in allowed else "OTHER"}
+            if isinstance(current, http_error_type):
+                status = current.status
+                if type(status) is int and 100 <= status <= 599:
+                    item["http_status"] = status
+            chain.append(item)
+            current = getattr(current, "cause", None) or current.__cause__
+        details["temporal_failure_chain"] = chain
     return details
 
 
