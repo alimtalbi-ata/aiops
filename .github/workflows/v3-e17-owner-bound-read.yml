@@ -5,15 +5,19 @@ on:
     paths:
       - 'app/portal/e17_authorized_dossier_read.py'
       - 'app/portal/e17_read_scope.py'
+      - 'app/portal/e17_read_grant_store.py'
       - 'app/portal/e17_read_permission.py'
       - 'tests/test_e17_authorized_dossier_read.py'
+      - 'tests/test_e17_read_grant_store.py'
       - '.github/workflows/v3-e17-owner-bound-read.yml'
   pull_request:
     paths:
       - 'app/portal/e17_authorized_dossier_read.py'
       - 'app/portal/e17_read_scope.py'
+      - 'app/portal/e17_read_grant_store.py'
       - 'app/portal/e17_read_permission.py'
       - 'tests/test_e17_authorized_dossier_read.py'
+      - 'tests/test_e17_read_grant_store.py'
       - '.github/workflows/v3-e17-owner-bound-read.yml'
   workflow_dispatch:
 permissions:
@@ -33,3 +37,4 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m unittest discover -s tests -p 'test_e17_authorized_dossier_read.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
