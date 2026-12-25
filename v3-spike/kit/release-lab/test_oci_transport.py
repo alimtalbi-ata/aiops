@@ -112,6 +112,21 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             pack_delta(self.bundle, target, archive, base_sha, target_sha)
         self.assertFalse(packed["signature_verified"])
+        from oci_delta_unpack import reconstruct
+        restored = self.root / "restored"
+        receipt = reconstruct(self.bundle, archive, restored, base_sha, target_sha, packed["archive_sha256"])
+        self.assertFalse(receipt["activated"])
+        self.assertEqual(verify(restored, target_sha), verify(target, target_sha))
+        for p in (target / "blobs").iterdir():
+            self.assertEqual(p.read_bytes(), (restored / "blobs" / p.name).read_bytes())
+        rejected = self.root / "rejected-delta"
+        with self.assertRaises(ValueError):
+            reconstruct(self.bundle, archive, rejected, base_sha, target_sha, "sha256:" + "0"*64)
+        self.assertFalse(rejected.exists())
+        self.assertFalse(list(self.root.glob(".delta-stage-*")))
+        with self.assertRaises(ValueError):
+            reconstruct(self.bundle, archive, restored, base_sha, target_sha, packed["archive_sha256"])
+        verify(self.bundle, base_sha)
         with self.assertRaises(ValueError):
             inventory(self.bundle, target, target_sha, target_sha)
         self.store[ld] = b'corrupt'
