@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
+from qualify_storage_playback import check_playback
 
 HERE = Path(__file__).resolve().parent
 BUNDLE = HERE / "ui_synthetic_ontap_operator_bundle.json"
@@ -44,6 +45,11 @@ def main():
             response = page.goto(args.origin + "/launch", wait_until="load")
             assert response is not None and response.status == 200
             expect(page.get_by_role("heading", name="Extension Demo ONTAP")).to_be_visible()
+            page.get_by_role("link", name="Explorer les 42 scénarios de stockage").click()
+            expect(page).to_have_url(args.origin + "/storage")
+            check_playback(page, args.origin, OUT / f"oci-ontap-storage-{width}x{height}.png")
+            page.get_by_role("link", name="Accueil Demo").click()
+            expect(page).to_have_url(args.origin + "/launch")
             with page.expect_response(args.origin + "/") as navigation:
                 page.get_by_role("link", name="Ouvrir la chronologie ONTAP").click()
             verify_timeline(navigation.value, expected)

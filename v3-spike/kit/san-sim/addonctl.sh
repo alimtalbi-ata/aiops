@@ -58,7 +58,7 @@ case "${1:-}" in
   view)
     verify_bundle >&2
     test ! -e .env && test ! -L .env
-    for name in serve_storage_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html gamma-storage-view.json; do
+    for name in serve_storage_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html gamma-storage-view.json multivendor_catalog.py observed_source_timeline.html storage-playback.mjs array-model.mjs nas-model.mjs; do
       test -f "$name"
       test ! -L "$name"
       grep -Fqx "$(sha256sum "$name")" SHA256SUMS

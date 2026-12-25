@@ -3,6 +3,15 @@ on:
   push:
     branches: [integration/demo-observed-source-convergence-20261225]
     paths:
+      - v3-spike/kit/san-sim/array-model.mjs
+      - v3-spike/kit/san-sim/nas-model.mjs
+      - v3-spike/kit/san-sim/storage-playback.mjs
+      - v3-spike/kit/san-sim/gamma-storage-catalog.html
+      - v3-spike/kit/san-sim/gamma_storage_catalog.py
+      - v3-spike/kit/san-sim/multivendor_catalog.py
+      - v3-spike/kit/san-sim/serve_storage_catalog.py
+      - v3-spike/kit/san-sim/qualify_storage_playback.py
+      - v3-spike/kit/san-sim/test-gamma-storage-catalog-browser.mjs
       - v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile
       - v3-spike/kit/san-sim/compose.ontap-demo-optional.yml
       - v3-spike/kit/san-sim/serve_optional_ontap_walkthrough.py
@@ -29,6 +38,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m unittest -v test_serve_optional_ontap_walkthrough.py
+          node test-gamma-storage-catalog-browser.mjs
       - name: Build and start independent optional OCI
         run: |
           set -euo pipefail

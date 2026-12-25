@@ -200,7 +200,7 @@ Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendo
 
 ### Ouvrir le catalogue Demo hors ligne
 
-Après extraction du paquet OCI Demo, avec `DEMO_TRUSTED_PUBLIC_KEY` pointant vers une clé publique approuvée indépendamment, lancer `bash addonctl.sh view --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Cette commande vérifie la signature et les empreintes avant de démarrer le serveur ; `python3 serve_storage_catalog.py --port 18083` reste réservé à un usage de développement sans ce contrôle de paquet. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
+Après extraction du paquet OCI Demo, avec `DEMO_TRUSTED_PUBLIC_KEY` pointant vers une clé publique approuvée indépendamment, lancer `bash addonctl.sh view --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Cette commande vérifie la signature et les empreintes avant de démarrer le serveur ; `python3 serve_storage_catalog.py --port 18083` reste réservé à un usage de développement sans ce contrôle de paquet. Le serveur ne se lance pas par défaut, sert uniquement l’interface, son JSON, les trois modules du modèle et la chronologie ONTAP, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
 
 
 ### Jouer une sélection depuis le paquet Demo vérifié
@@ -255,3 +255,48 @@ Chaque exécution crée un Run distinct. L'instance conserve au plus 32 Run ;
 aucune suppression ou réinitialisation automatique. Après une erreur ou
 réponse ambiguë, noter le Run indiqué et inspecter l'état avant de
 rejouer ; aucune relance automatique et aucun rollback implicite.
+
+## Accès depuis l’OCI Demo autonome
+
+Depuis la racine du dépôt, sur un poste où le port local 18773 est libre,
+démarrer uniquement le service facultatif.
+
+```bash
+docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d
+```
+
+Ouvrir http://127.0.0.1:18773/launch puis « Explorer les 42 scénarios de stockage ».
+L’accès direct est http://127.0.0.1:18773/storage. La racine conserve la
+chronologie ONTAP pour les liens existants. Le lien GAMMA reste facultatif
+et n’accorde aucun droit de lecture. Le serveur ne publie pas les reçus locaux.
+Pour arrêter uniquement ce service, utiliser le même fichier Compose avec `down`.
+
+### Simuler une panne de stockage dans le navigateur
+
+Le catalogue utilise directement les transitions de `array-model.mjs` et
+`nas-model.mjs`. Les 24 scénarios bloc et 18 NAS sont jouables sans fichier
+d’entrée. Les profils d’une même famille partagent un modèle logique neutre.
+Le navigateur ne crée aucun Run sur le serveur et ne déclenche aucune action
+sur une baie, un NAS ou Enterprise.
+
+1. Rechercher un profil ou une panne, puis choisir une ligne. Le volet de
+   droite affiche la référence et conserve les valeurs de l’incident pendant
+   la reprise. Changer de scénario réinitialise les mesures.
+2. Sur **ONTAP · Perte de chemin**, simuler la panne puis la reprise.
+   Le nombre de chemins passe de 2 à 1 puis à 2. La chronologie ONTAP
+   s’ouvre dans un autre onglet et laisse la simulation en place.
+3. Sur **FlashBlade · Quota saturé**, le quota disponible passe de 35 à
+   0 puis à 25 Gio. Le modèle ne revient pas forcément à la valeur de départ.
+4. Sur **PowerMax · Rupture du lien de réplication**, le lien revient avant
+   que le retard respecte l’objectif RPO. Terminer le rattrapage pour
+   observer la convergence. Cette étape existe dans 18 scénarios.
+5. Pour comparer une archive locale ONTAP, ouvrir « Lire une archive ONTAP »
+   et sélectionner un fichier `observed-*.json` issu d’un parcours complet.
+   Cette lecture distincte vérifie la cohérence des paquets dans le navigateur.
+   Elle ne publie aucune donnée et ne prouve pas l’identité de l’émetteur.
+
+Les contrôles locaux couvrent les 42 parcours sous Node, les deux modes HTTP
+et le refus d’un module modifié dans un paquet de test signé avec une clé
+éphémère. Le contrôle Chromium couvre les deux familles et le passage dans
+la chronologie en 1920×1080, 1600×1000 et 1440×900. La validation du rendu
+et de l’image construite dépend des résultats de la CI correspondante.
