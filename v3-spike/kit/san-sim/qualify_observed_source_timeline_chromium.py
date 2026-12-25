@@ -17,7 +17,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
-        for width, height in ((1920, 1080), (1440, 900)):
+        for width, height in ((1920, 1080), (1600, 1000), (1440, 900)):
             page = browser.new_page(viewport={"width": width, "height": height})
             print(f"Qualifying {width}x{height}: {PAGE}", flush=True)
             page.on("pageerror", lambda error: print("JS_ERROR:", error, flush=True))
@@ -75,6 +75,29 @@ def main():
             page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
             # A manual reload of the same simulator file must remain possible.
             bundle_data = json.loads(BUNDLE.read_text(encoding="utf-8"))
+            # Force both completion orders for two imports on the same receipt.
+            page.evaluate("""
+                async symptoms => {
+                    const delayed = () => {
+                        let finish;
+                        const text = new Promise(resolve => { finish = resolve; });
+                        const task = loadSymptoms({target: {files: [{size: 100, text: () => text}]}});
+                        return {finish, task};
+                    };
+                    const first = delayed();
+                    await loadSymptoms(null, {});
+                    first.finish(JSON.stringify(symptoms));
+                    await first.task;
+                    if ($("symptoms").children.length || !$("symptoms-status").textContent.includes("Impossible"))
+                        throw Error("Earlier telemetry replaced the latest rejection");
+                    const second = delayed();
+                    await loadSymptoms(null, symptoms);
+                    second.finish("invalid JSON");
+                    await second.task;
+                    if ($("symptoms").children.length !== 3 || !$("symptoms-status").textContent.includes("synthétique"))
+                        throw Error("Earlier failure replaced the latest telemetry");
+                }
+            """, bundle_data["symptoms"])
             manual_symptoms = HERE / "ui_synthetic_manual_symptoms.json"
             manual_symptoms.write_text(json.dumps(bundle_data["symptoms"]), encoding="utf-8")
             try:
@@ -151,8 +174,8 @@ def main():
             page.close()
         browser.close()
     print(json.dumps({"result": "CHROMIUM_OFFLINE_UI_PASS",
-                      "screenshots": ["catalog-1920x1080.png", "catalog-1440x900.png",
-                                      "ontap-1920x1080.png", "ontap-1440x900.png"],
+                      "screenshots": ["catalog-1920x1080.png", "catalog-1600x1000.png", "catalog-1440x900.png",
+                                      "ontap-1920x1080.png", "ontap-1600x1000.png", "ontap-1440x900.png"],
                       "catalog_navigation_qualified": True,
                       "synthetic_fixture_only": True,
                       "gamma_integration_qualified": False}))
