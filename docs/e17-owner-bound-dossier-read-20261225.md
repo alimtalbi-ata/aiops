@@ -146,3 +146,7 @@ git fetch origin
 git switch --detach a61cfab9c4d515e06f052bc210342cd0d0ba8b37
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
 ```
+
+## Ubuntu canonical snapshot hardening — operator evidence
+
+Exact checkout `e6b4842c58a17852dd0cf9883c0043aa5bd5b36a`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v`; eight named tests all `ok`; `Ran 8 tests in 0.003s`, `OK`. Both new malformed action and digest type tests passed. Six focused suites now account for 41 distinct locally passing tests (7 dossier + 8 grants + 5 composition + 7 ownership + 8 resolver + 6 integration), across separate runs. Not combined CI, OIDC, trusted Enterprise ingestion, or production qualification.
