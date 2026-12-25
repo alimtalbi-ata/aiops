@@ -20,7 +20,7 @@ input{max-width:100%}#error{color:#ffb1b1}#content[hidden],#fixture-warning[hidd
 <body>
 <header><div><small>AIOps V3 · Extension Demo optionnelle</small><h1>Chronologie des preuves ONTAP</h1></div>
 <label>Charger un reçu JSON local <input id="receipt" type="file" accept=".json,application/json"></label></header>
-<p class="muted">Vue autonome de consultation, hors ligne et sans écriture Enterprise. Elle ne constitue pas l'interface GAMMA intégrée.</p>
+<p class="muted">Vue autonome de consultation, hors ligne et sans écriture Enterprise. Elle ne constitue pas l'interface GAMMA intégrée. Le navigateur vérifie seulement la structure du fichier : il ne peut authentifier ni la provenance Enterprise ni les octets source.</p>
 <p id="fixture-warning" role="status" hidden>DONNÉES SYNTHÉTIQUES — Fixture UI locale : aucune preuve de lecture Enterprise réelle.</p>
 <p id="error" role="alert" aria-live="polite">Aucun reçu chargé. Exécuter d'abord la réconciliation HTTPS GET-only.</p>
 <div id="content" hidden>
@@ -76,12 +76,12 @@ $("receipt").addEventListener("change",async e=>{
  item(box,"strong",(i+1)+". "+o.phase);
  item(box,"p","Paquet : "+o.external_id);
  item(box,"code","SHA-256 : "+o.source_sha256);
- item(box,"p","Octets source vérifiés uniquement","ok");
+ item(box,"p","Comparaison des octets déclarée par le reçu (non vérifiée par le navigateur)","muted");
  $("phases").append(box);
  });
  Object.entries(labels).forEach(([key,label])=>{
  const box=document.createElement("div");box.className="flag";
- item(box,"b",label);item(box,"span",p[key]===true?"Vérifié":"Non qualifié",p[key]===true?"ok":"no");
+ item(box,"b",label);item(box,"span",p[key]===true?"Déclaré par le reçu — non authentifié ici":"Non qualifié",p[key]===true?"ok":"no");
  $("flags").append(box);
  });
  $("error").textContent="";$("content").hidden=false;
