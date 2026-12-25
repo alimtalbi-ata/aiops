@@ -7,6 +7,8 @@ on:
       - 'v3-spike/vertical/enterprise_proxy_preaction*.py'
       - 'v3-spike/vertical/dual_model_advisory.py'
       - 'v3-spike/vertical/enterprise_proxy_policy_preflight.py'
+      - 'v3-spike/vertical/enterprise_proxy_resolution_memory.py'
+      - 'v3-spike/qa/test_enterprise_proxy_admission.py'
       - 'v3-spike/qa/test_enterprise_proxy_preaction*.py'
       - 'v3-spike/qa/enterprise_proxy_campaign_diagnostics.py'
       - 'v3-spike/kit/release-lab/full_enterprise_campaign_execute.py'
@@ -26,3 +28,4 @@ jobs:
       - run: python3 -m pip install 'jsonschema==4.23.0' 'PyYAML==6.0.2'
       - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_preaction*.py' -v
       - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_campaign_diagnostics.py' -v
+      - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_admission.py' -v
