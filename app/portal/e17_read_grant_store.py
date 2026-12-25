@@ -44,7 +44,7 @@ class ReadGrantStore:
                 scope.run_id, scope.incident_id, scope.context_sha256, READ_PERMISSION)
 
     def grant(self, scope, expires_at):
-        """Trusted provisioning only; never called by the viewer read path."""
+        """Trusted provisioning only; revoked scopes cannot be reactivated."""
         key = self._key(scope)
         if type(expires_at) is not int or expires_at <= int(time.time()):
             raise ValueError("future integer expiry required")
@@ -52,7 +52,8 @@ class ReadGrantStore:
             self.db.execute("""INSERT INTO e17_read_grants
                 VALUES (?,?,?,?,?,?,?,?,?,0)
                 ON CONFLICT DO UPDATE SET
-                    expires_at=excluded.expires_at, revoked=0""",
+                    expires_at=excluded.expires_at
+                WHERE e17_read_grants.revoked=0""",
                 (*key, expires_at))
 
     def revoke(self, scope):
