@@ -53,6 +53,22 @@ class SourceReadbackTests(unittest.TestCase):
             verify_enterprise_source_packets(
                 self.receipt, self.scenario_id, TENANT, RUN, adapter=adapter)
 
+    def test_mismatched_original_phase_identity_prevents_read(self):
+        from unittest.mock import patch
+        import observed_enterprise_source_verification as verification
+        adapter = Reader(self.receipt, self.scenario_id)
+        original = verification.prepare_observed_evidence_handoff
+        def tampered_handoff(receipt, scenario_id):
+            result = original(receipt, scenario_id)
+            result["evidence_requests"][0]["external_id"] = "FOREIGN"
+            return result
+        with patch.object(verification, "prepare_observed_evidence_handoff",
+                          side_effect=tampered_handoff):
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                verify_enterprise_source_packets(
+                    self.receipt, self.scenario_id, TENANT, RUN, adapter=adapter)
+        self.assertEqual(adapter.calls, [])
+
     def test_denied_scope_prevents_read(self):
         adapter = Reader(self.receipt, self.scenario_id, deny=True)
         with self.assertRaisesRegex(ValueError, "authorization denied"):
