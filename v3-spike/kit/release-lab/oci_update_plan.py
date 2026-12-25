@@ -74,6 +74,8 @@ def live_activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, 
             running[role] = row["Config"]["Image"]
             observed[role] = {"project": name, "compose_service": service, "container_id": cid,
                               "engine_image_id": row["Image"],
+                              "compose_working_dir": labels.get("com.docker.compose.project.working_dir"),
+                              "compose_environment_files": labels.get("com.docker.compose.project.environment_file"),
                               "compose_files": labels.get("com.docker.compose.project.config_files")}
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
     result = activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, running)
@@ -102,8 +104,14 @@ def compose_preview(report):
         paths = tuple(files.split(","))
         require(all(Path(p).is_absolute() for p in paths) and len(set(paths)) == len(paths),
                 "invalid observed Compose paths: "+role)
-        key = (row["project"], paths)
+        workdir = row.get("compose_working_dir")
+        env = row.get("compose_environment_files")
+        env_paths = tuple(env.split(",")) if env else ()
+        require(isinstance(workdir, str) and Path(workdir).is_absolute(), "missing Compose working directory: "+role)
+        require(all(Path(p).is_absolute() for p in env_paths), "invalid environment file paths: "+role)
+        key = (row["project"], paths, workdir, env_paths)
         group = groups.setdefault(key, {"project": row["project"], "compose_files": list(paths),
+                                        "working_dir": workdir, "environment_files": list(env_paths),
                                         "services": [], "forward_override": {"services": {}},
                                         "rollback_override": {"services": {}}})
         service = row["compose_service"]
