@@ -28,6 +28,14 @@ def main():
             ), "horizontal overflow"
             assert page.locator(".phase").all_inner_texts()[0].find("BASELINE") >= 0
             assert page.locator(".phase").all_inner_texts()[2].find("RESTORED") >= 0
+            # Exercise the actual operator walkthrough, not just static markup.
+            page.locator('.phase[data-phase="DEGRADED"] button').click()
+            assert page.locator('.phase[aria-current="step"]').count() == 1
+            assert 'impact sur les applications reste à établir' in page.locator('#phase-focus').inner_text()
+            page.locator('.phase[data-phase="RESTORED"] button').click()
+            assert page.locator('.phase[aria-current="step"]').count() == 1
+            assert 'retour effectif du service' in page.locator('#phase-focus').inner_text()
+            assert page.locator('#fixture-warning').is_visible()
             page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
             # A forged qualification must hide previously verified-looking data.
             bad = json.loads(RECEIPT.read_text(encoding="utf-8"))
@@ -37,6 +45,7 @@ def main():
             try:
                 page.locator("#receipt").set_input_files(str(invalid))
                 assert page.locator("#content").is_hidden()
+                assert page.locator('#phase-focus').inner_text() == 'Choisir une phase pour expliquer la séquence.'
                 assert "Impossible" in page.locator("#error").inner_text()
             finally:
                 invalid.unlink(missing_ok=True)
