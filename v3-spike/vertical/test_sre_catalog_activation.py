@@ -33,3 +33,25 @@ class ActivationTests(unittest.TestCase):
         changed["source_revision"] = "0"*40
         self.assertNotEqual(ref["sha256"], digest(changed))
         self.assertEqual(project(self.resource, 4, 5)["references"], [])
+
+    def test_persistent_registration(self):
+        from tempfile import TemporaryDirectory
+        from contextlib import closing
+        from enterprise_clock import EnterpriseClock
+        from sre_catalog_activation import persist_candidate
+        with TemporaryDirectory() as root:
+            clock = EnterpriseClock(root)
+            with self.assertRaises(ValueError):
+                persist_candidate(clock, self.resource)
+            clock.advance(1, lambda _: self.fail("unexpected publication"))
+            before = clock.document_catalog()
+            first = persist_candidate(clock, self.resource)
+            self.assertEqual(first["activation_tick"], 2)
+            self.assertFalse(first["runtime_registered"])
+            reopened = EnterpriseClock(root)
+            self.assertEqual(persist_candidate(reopened, self.resource), first)
+            self.assertEqual(reopened.document_catalog(), before)
+            with closing(reopened.connect()) as db, db:
+                db.execute("UPDATE sre_candidate_activation SET payload_hash=?", ("0"*64,))
+            with self.assertRaises(ValueError):
+                persist_candidate(reopened, self.resource)
