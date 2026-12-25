@@ -31,6 +31,7 @@ Usage:
   bash aiops backup-plan PROJECT
   bash aiops backup-app-inventory PROJECT
   bash aiops backup-app-readiness PROJECT
+  bash aiops backup-sqlite PROJECT NEW_DIRECTORY
   bash aiops backup-postgres-inventory PROJECT
   bash aiops backup-mariadb-inventory PROJECT
   bash aiops backup-mariadb PROJECT NEW_DIRECTORY
@@ -237,6 +238,10 @@ PY
   backup-postgres-inventory)
     [[ $# == 1 ]] || { usage >&2; exit 2; }
     python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import postgres_backup_inventory; print(json.dumps(postgres_backup_inventory(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-sqlite)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_sqlite; print(json.dumps(backup_sqlite(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
     ;;
   backup-app-readiness)
     [[ $# == 1 ]] || { usage >&2; exit 2; }
