@@ -29,6 +29,25 @@ class UpdatePlanTests(unittest.TestCase):
         self.assertEqual(result['changed_images'], ['gamma'])
         self.assertEqual(len(result['unchanged_images']),23)
         self.assertFalse(result['service_restart_plan_qualified'])
+    def test_lineage_no_fabricated_attestation(self):
+        from oci_image_lineage import lineage
+        new = json.loads(raw(self.old))
+        new['source_sha'] = 'b'*40
+        d = digest(b'new gamma')
+        new['images']['gamma'].update(manifest_digest=d,
+            reference='127.0.0.1:15080/aiops-v3/gamma@'+d)
+        a,b = raw(self.old),raw(new)
+        result = lineage(a,b,digest(a),digest(b))
+        self.assertEqual(len(result['images']),24)
+        self.assertEqual(result['images']['gamma']['identity_status'],'CHANGED')
+        self.assertEqual(result['images']['core']['identity_status'],'IDENTICAL_TO_BASELINE')
+        for row in result['images'].values():
+            self.assertIsNone(row['build_source_sha'])
+            self.assertFalse(row['build_attested'])
+        self.assertFalse(result['baseline_signature_verified'])
+        self.assertFalse(result['target_signature_verified'])
+        self.assertFalse(result['production_authorized'])
+
     def test_missing_role(self):
         new = json.loads(raw(self.old))
         del new['images']['gamma']
