@@ -1,0 +1,17 @@
+# Linux Docker host networking retains the Python server's 127.0.0.1 bind.
+# No Enterprise service, volume, network or deployment dependency.
+services:
+  ontap-demo-optional:
+    build:
+      context: ../../..
+      dockerfile: v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile
+    network_mode: host
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 128m
+    restart: "no"
+    command: ["--port", "18773"]
