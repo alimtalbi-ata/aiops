@@ -1,87 +1,183 @@
-"""Focused optional HTTPS adapter tests; no external network."""
+"""Focused offline contract tests; no Enterprise deployment or network calls."""
 import base64
 import hashlib
+import io
 import json
 import unittest
-from unittest.mock import patch
-from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
+from urllib.error import HTTPError
 
-RAW = b'{"phase":"BASELINE","source":"synthetic"}'
-ITEM = {"external_id":"source-1","payload":{"source_packet_base64":base64.b64encode(RAW).decode(),
-        "input_sha256":hashlib.sha256(RAW).hexdigest()}}
+from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter, _RejectRedirects
+
+TENANT = "demo-ci"
+RUN = "RUN-ABCDEF0123456789"
+RAW = b'{"phase":"DEGRADED","synthetic":true}'
+DIGEST = hashlib.sha256(RAW).hexdigest()
+AUTH = {"tenant_id": TENANT, "core_run_id": RUN, "authorized": True}
+DRAFT = {"external_id": "sim:1:2", "payload": {
+    "input_sha256": DIGEST,
+    "source_packet_base64": base64.b64encode(RAW).decode()}}
 
 
-class Reply:
+class Response:
     status = 200
     def __init__(self, value):
-        self.value = value
+        self.body = io.BytesIO(json.dumps(value).encode())
     def __enter__(self):
         return self
     def __exit__(self, *args):
         return False
     def read(self, n):
-        return json.dumps(self.value).encode()
+        return self.body.read(n)
 
 
-class HTTPAdapterTests(unittest.TestCase):
-    def adapter(self, **kw):
-        return EnterpriseObservedHTTPAdapter(base_url="https://enterprise.example",
-            bearer_token="fixture-token", **kw)
+class AdapterTests(unittest.TestCase):
+    def make(self, transport):
+        return EnterpriseObservedHTTPAdapter(
+            base_url="https://enterprise.example.test",
+            bearer_token="signed-token", authorization=AUTH, transport=transport)
 
-    def test_https_required(self):
+    def test_post_once_and_ack_contract(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append((req, timeout))
+            return Response({"evidence_id": "EVD-1", "inserted": True})
+        adapter = self.make(transport)
+        ack = adapter.submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0][0].get_method(), "POST")
+        self.assertEqual(requests[0][1], 5)
+        body = json.loads(requests[0][0].data)
+        self.assertEqual(body["source_sha256"], DIGEST)
+        self.assertEqual(body["run_id"], RUN)
+        self.assertEqual(ack["core_run_id"], RUN)
+        self.assertEqual(ack["external_id"], DRAFT["external_id"])
+
+    def test_rejects_bad_ack_without_retry(self):
+        attempts = []
+        def transport(req, timeout):
+            attempts.append(req)
+            return Response({"evidence_id": "EVD-1", "inserted": "true"})
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(attempts), 1)
+
+    def test_http_conflict_no_retry(self):
+        attempts = []
+        def transport(req, timeout):
+            attempts.append(req)
+            raise HTTPError(req.full_url, 409, "Conflict", {}, None)
+        with self.assertRaises(HTTPError):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(attempts), 1)
+
+    def test_scope_and_digest_fail_before_io(self):
+        attempts = []
+        def transport(req, timeout):
+            attempts.append(req)
+            raise AssertionError("must not send")
+        adapter = self.make(transport)
         with self.assertRaises(ValueError):
-            EnterpriseObservedHTTPAdapter(base_url="http://enterprise.example",bearer_token="x")
+            adapter.submit("foreign", RUN, "a" * 64, DRAFT)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            adapter.submit(TENANT, RUN, "a" * 64, {
+                **DRAFT, "payload": {**DRAFT["payload"], "input_sha256": "0" * 64}})
+        self.assertEqual(attempts, [])
 
-    def test_one_write_and_original_byte_readback(self):
-        seen = []
-        def server(req, timeout):
-            seen.append(req.get_method())
-            if req.get_method() == "POST":
-                body = json.loads(req.data)
-                self.assertEqual(base64.b64decode(body["source_base64"]), RAW)
-                return Reply({"evidence_id":"EVD-1","inserted":True})
-            return Reply({"tenant_id":"tenant","run_id":"RUN-1234567890ABCDEF",
-                "external_id":"source-1","source_base64":base64.b64encode(RAW).decode(),
-                "source_sha256":hashlib.sha256(RAW).hexdigest()})
-        with patch("observed_enterprise_http_adapter.request.urlopen",side_effect=server):
-            adapter=self.adapter()
-            ack=adapter.submit("tenant","RUN-1234567890ABCDEF","a"*64,ITEM)
-            self.assertEqual(ack["source_sha256"],ITEM["payload"]["input_sha256"])
-            self.assertEqual(adapter.read("tenant","RUN-1234567890ABCDEF","source-1"),ITEM)
-            restarted=self.adapter(source_items=[ITEM])
-            self.assertEqual(restarted.read("tenant","RUN-1234567890ABCDEF","source-1"),ITEM)
-        self.assertEqual(seen,["POST","GET","GET"])
+    def test_get_packet_does_not_forge_provenance(self):
+        def transport(req, timeout):
+            self.assertEqual(req.get_method(), "GET")
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"]})
+        with self.assertRaisesRegex(ValueError, "lacks Demo draft provenance"):
+            self.make(transport).read(TENANT, RUN, DRAFT["external_id"])
 
-    def test_uncertain_network_write_is_not_retried(self):
-        with patch("observed_enterprise_http_adapter.request.urlopen",
-                   side_effect=TimeoutError("unknown commit")) as http:
-            with self.assertRaises(TimeoutError):
-                self.adapter().submit("tenant", "RUN-1234567890ABCDEF", "a"*64, ITEM)
-            self.assertEqual(http.call_count, 1)
+    def test_source_only_readback_is_independently_verified(self):
+        def transport(req, timeout):
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"],
+                             "evidence_id": "EVD-1"})
+        result = self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+        self.assertEqual(result["source_bytes"], RAW)
+        self.assertEqual(result["source_sha256"], DIGEST)
+        self.assertNotIn("provenance", result)
 
-    def test_malformed_write_ack_is_rejected(self):
-        with patch("observed_enterprise_http_adapter.request.urlopen",
-                   return_value=Reply({"evidence_id": "EVD-1", "inserted": 1})):
-            with self.assertRaisesRegex(ValueError, "unverified Enterprise write response"):
-                self.adapter().submit("tenant", "RUN-1234567890ABCDEF", "a"*64, ITEM)
+    def test_get_rejects_creation_status_even_with_valid_packet(self):
+        calls = []
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            response = Response({"tenant_id": TENANT, "run_id": RUN,
+                                 "external_id": DRAFT["external_id"],
+                                 "source_sha256": DIGEST,
+                                 "source_base64": DRAFT["payload"]["source_packet_base64"]})
+            response.status = 201
+            return response
+        with self.assertRaisesRegex(ValueError, "rejected request"):
+            self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+        self.assertEqual(calls, ["GET"])
 
-    def test_restart_binding_with_bad_local_digest_is_rejected(self):
-        bad = json.loads(json.dumps(ITEM))
-        bad["payload"]["input_sha256"] = "0"*64
-        with patch("observed_enterprise_http_adapter.request.urlopen",
-                   return_value=Reply({"tenant_id":"tenant","run_id":"RUN-1234567890ABCDEF",
-                       "external_id":"source-1","source_base64":base64.b64encode(RAW).decode(),
-                       "source_sha256":hashlib.sha256(RAW).hexdigest()})):
-            with self.assertRaisesRegex(ValueError, "local original source binding digest mismatch"):
-                self.adapter(source_items=[bad]).read("tenant", "RUN-1234567890ABCDEF", "source-1")
+    def test_source_only_rejects_tampered_bytes(self):
+        def transport(req, timeout):
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": base64.b64encode(b"tampered").decode()})
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
 
-    def test_tampered_readback_rejected(self):
-        with patch("observed_enterprise_http_adapter.request.urlopen",
-                   return_value=Reply({"tenant_id":"tenant","run_id":"RUN-1234567890ABCDEF",
-                       "external_id":"source-1","source_base64":base64.b64encode(b"tampered").decode(),
-                       "source_sha256":hashlib.sha256(RAW).hexdigest()})):
-            with self.assertRaisesRegex(ValueError,"readback mismatch"):
-                self.adapter(source_items=[ITEM]).read("tenant","RUN-1234567890ABCDEF","source-1")
+    def test_rejects_oversized_submit_encoding_before_network(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            raise AssertionError("oversized draft must not be sent")
+        draft = {**DRAFT, "payload": {
+            **DRAFT["payload"], "source_packet_base64": "A" * 87385}}
+        with self.assertRaisesRegex(ValueError, "oversized source encoding"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, draft)
+        self.assertEqual(requests, [])
+
+    def test_source_only_rejects_malformed_and_oversized_readback(self):
+        for encoded in ("!", base64.b64encode(b"x" * 65537).decode(), ""):
+            with self.subTest(encoded_length=len(encoded)):
+                def transport(req, timeout):
+                    return Response({"tenant_id": TENANT, "run_id": RUN,
+                        "external_id": DRAFT["external_id"],
+                        "source_sha256": DIGEST, "source_base64": encoded})
+                with self.assertRaises(ValueError):
+                    self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+
+    def test_rejects_non_origin_url_and_nonfinite_timeout(self):
+        for url in ("https://example.test/foreign", "https://example.test/foreign/",
+                    "https://example.test?route=foreign", "https://user@example.test"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                EnterpriseObservedHTTPAdapter(base_url=url,
+                    bearer_token="x", authorization=AUTH)
+        for timeout in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                EnterpriseObservedHTTPAdapter(base_url="https://example.test",
+                    bearer_token="x", authorization=AUTH, timeout=timeout)
+
+    def test_redirect_is_rejected_before_forwarding_bearer(self):
+        handler = _RejectRedirects()
+        from urllib.request import Request
+        req = Request("https://enterprise.example.test/internal/observed-evidence",
+                      headers={"Authorization": "Bearer sensitive"})
+        with self.assertRaisesRegex(ValueError, "redirect forbidden"):
+            handler.redirect_request(req, None, 307, "Temporary Redirect",
+                                     {"Location": "https://foreign.example.test/steal"},
+                                     "https://foreign.example.test/steal")
+
+    def test_requires_https_and_independent_authorization(self):
+        with self.assertRaises(ValueError):
+            EnterpriseObservedHTTPAdapter(base_url="http://localhost:8000",
+                bearer_token="x", authorization=AUTH)
+        with self.assertRaises(ValueError):
+            EnterpriseObservedHTTPAdapter(base_url="https://example.test",
+                bearer_token="x", authorization={**AUTH, "authorized": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
