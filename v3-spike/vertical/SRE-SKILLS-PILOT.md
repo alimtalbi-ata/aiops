@@ -13,3 +13,7 @@ Ten offline tests passed at 326e65f2 (Actions run 51808805245). The source POC s
 - Existing dynamic_context reader is wired but only mocked service wiring is qualified.
 - Source POC checkout correction 010d5a0caf5f234a98273b4cc13fab5edc92a50b: static run 51810968936 queued; parent guard remains mandatory.
 - No end-to-end service qualification, runtime registration, collector authentication, OCI rebuild or production authorization.
+
+
+## Semantic validation boundary
+The modeled signal validator accepts raw datacenter batch records (kind, tenant, synthetic, enterprise.scenario). The persisted normalized signal reader uses a different representation (including source). Do not wire the raw validator directly into bind_context or infer measured VMware health from modeled metadata. A verified normalization/readback mapping and independent incident-specific measured contract are prerequisites. Current 24-test campaign 51811560288 queued; no runtime qualification.
