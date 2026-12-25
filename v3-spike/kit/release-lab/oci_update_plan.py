@@ -17,3 +17,26 @@ def plan(baseline_raw, target_raw, baseline_sha, target_sha):
                 image_changes_required=bool(changed),
                 service_restart_plan_qualified=False, support_delta_qualified=False,
                 schema_compatibility_qualified=False, production_authorized=False)
+
+
+def activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, running):
+    """Compare observed role-to-reference inventory; never execute Compose."""
+    result = plan(baseline_raw, target_raw, baseline_sha, target_sha)
+    old, new = read_bom(baseline_raw), read_bom(target_raw)
+    require(isinstance(running, dict) and set(running) <= FULL_ENTERPRISE_SERVICES,
+            'unknown running role')
+    drift = sorted(role for role, ref in running.items()
+                   if ref != old['images'][role]['reference'])
+    changed = set(result['changed_images'])
+    return {**result, 'classification': 'V3_ENTERPRISE_ACTIVATION_PREVIEW_ONLY',
+            'baseline_drift': drift,
+            'running_changed_roles': sorted(changed & set(running)),
+            'inactive_changed_roles': sorted(changed - set(running)),
+            'running_unchanged_roles': sorted(set(running) - changed),
+            'candidate_image_replacements': {
+                role: {'before': old['images'][role]['reference'],
+                       'after': new['images'][role]['reference']}
+                for role in sorted(changed & set(running))
+                if role not in drift and old['images'][role]['reference'] != new['images'][role]['reference']},
+            'observed_inventory_matches_baseline': not drift,
+            'activation_performed': False}
