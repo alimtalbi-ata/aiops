@@ -79,6 +79,28 @@ class SignedSupportTest(unittest.TestCase):
         return gate.validate(self.bundle, self.verifier, self.statement, self.signature, self.public,
                              keysha or self.keysha, SOURCE, DAEMON)
 
+    def test_delta_signature_scope(self):
+        import oci_delta_signature as delta
+        pins = [SOURCE, DAEMON] + [transport.digest(bytes([i])) for i in range(5)]
+        statement = self.root / "delta.json"
+        signature = self.root / "delta.sig"
+        delta.create(statement, *pins)
+        self.openssl("pkeyutl", "-sign", "-rawin", "-inkey", self.private,
+                     "-in", statement, "-out", signature)
+        result = delta.verify(statement, signature, self.public, self.keysha, *pins)
+        self.assertEqual(result["result"], "PASS")
+        self.assertFalse(result["production_authorized"])
+        with self.assertRaises(ValueError):
+            delta.verify(statement, signature, self.public, "sha256:" + "0"*64, *pins)
+        for i in range(2, 7):
+            changed = pins.copy()
+            changed[i] = transport.digest(b"substitution")
+            with self.assertRaises(ValueError):
+                delta.verify(statement, signature, self.public, self.keysha, *changed)
+        statement.write_bytes(statement.read_bytes() + b" ")
+        with self.assertRaises(ValueError):
+            delta.verify(statement, signature, self.public, self.keysha, *pins)
+
     def test_exact_signed_support_only(self):
         result = self.check()
         self.assertEqual((result["images"], result["business_profiles"]), (24, 3))
