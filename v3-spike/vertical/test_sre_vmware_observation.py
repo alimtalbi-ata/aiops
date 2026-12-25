@@ -80,3 +80,22 @@ class VMwareObservationTests(unittest.TestCase):
             reader.assert_called_once_with(18001, "synthetic-test", self.scope["run_id"],
                 18002, 18003, self.scope["asset_id"], include_signals=True)
             self.assertEqual(bind.call_args.kwargs["tenant_id"], "synthetic-demo")
+
+    def test_three_incident_envelopes(self):
+        for incident, asset in (("VCENTER_API_DOWN", "NODE-CI-ENT-VCENTER-PAR"),
+                                ("ESXI_HOST_DOWN", "NODE-CI-ENT-ESXI-PAR"),
+                                ("SAN_MULTIPATH_DEGRADED", "NODE-CI-ENT-SAN-PAR")):
+            with self.subTest(incident=incident):
+                self.setUp()
+                self.scope["asset_id"] = asset
+                self.raw["asset_id"] = asset
+                self.raw["evidence"][0]["asset_id"] = asset
+                self.raw["incident_type"] = incident
+                self.raw["observation_sha256"] = _digest({k:v for k,v in self.raw.items() if k != "observation_sha256"})
+                self.assertEqual(validate_lab(self.raw, **self.scope, now=self.now,
+                    expected_incident=incident).incident_type, incident)
+
+    def test_cross_incident_replay(self):
+        self.check()
+        with self.assertRaises(ContractError):
+            validate_lab(self.raw, **self.scope, now=self.now, expected_incident="VCENTER_API_DOWN")
