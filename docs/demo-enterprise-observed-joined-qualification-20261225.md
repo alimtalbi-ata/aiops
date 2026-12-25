@@ -37,9 +37,12 @@ authorize production, assert GAMMA readback, or establish full provenance.
    reconciliation GETs with a fresh adapter. Capture server-side write counts
    and PostgreSQL evidence rows. **Do not rerun the probe** after an uncertain
    POST outcome: reconcile using GET-only tools instead.
-6. Restart Evidence OCI, issue a fresh valid token if needed, and perform
-   **GET-only** reconciliation of the same three external IDs. Compare all
-   original SHA-256 values and confirm zero additional writes.
+6. Restart Evidence OCI, issue a fresh valid token if needed, and run
+   `python3 reconcile_installed_enterprise_observed_https.py` with the same
+   HTTPS origin, tenant and Core Run variables. This executable has no submit
+   method and performs **GET-only** reconciliation of the same three external
+   IDs. Compare all original SHA-256 values and confirm zero additional writes.
+   Do not rerun the write probe after restart.
 7. Test a foreign tenant/Run and a tampered source in the installed environment.
    Record exact OCI digest, source commit, workflow/job URLs, DB schema version,
    TLS certificate chain, three SHA-256 values, and redacted results.
