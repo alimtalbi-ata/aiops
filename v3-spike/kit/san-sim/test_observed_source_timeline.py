@@ -36,6 +36,13 @@ class TimelinePageTests(unittest.TestCase):
         self.assertNotIn('bearer_token', self.page)
         self.assertIn('file.size>262144', self.page)
 
+    def test_synthetic_fixture_is_visibly_disclosed(self):
+        fixture = pathlib.Path(__file__).with_name("make_synthetic_timeline_fixture.py").read_text(encoding="utf-8")
+        self.assertIn('"synthetic_ui_fixture": True', fixture)
+        self.assertIn("DONNÉES SYNTHÉTIQUES", self.page)
+        self.assertIn('$("fixture-warning").hidden=x.synthetic_ui_fixture!==true', self.page)
+        self.assertIn("x.synthetic_ui_fixture!==true", self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
