@@ -559,3 +559,52 @@ def application_backup_readiness(project, *, docker=None):
     return {"classification": "V3_ENTERPRISE_APPLICATION_BACKUP_READINESS_ONLY",
             "project": project, "services": rows, "backup_performed": False,
             "consistency_qualified": False, "restore_verified": False}
+
+
+def backup_sqlite(project, destination, *, docker=None):
+    """Online SQLite database backups; does not cover other application files."""
+    import hashlib
+    import json
+    import os
+    import sqlite3
+    from pathlib import Path
+    if docker is None:
+        from e17_lab_status import docker
+    inventory = application_backup_inventory(project, docker=docker)
+    sources = {}
+    for volume in inventory["volumes"]:
+        for mount in volume["mounts"]:
+            service = mount["service"]
+            if service not in ("grafana", "n8n"):
+                continue
+            require(service not in sources, "ambiguous SQLite volume")
+            detail, = json.loads(docker("volume", "inspect", volume["volume"]))
+            require(detail["Driver"] == "local", "local volume required")
+            filename = "grafana.db" if service == "grafana" else "database.sqlite"
+            sources[service] = Path(detail["Mountpoint"]) / filename
+    require(set(sources) == {"grafana", "n8n"}, "missing SQLite application volume")
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    entries = []
+    for service, source in sorted(sources.items()):
+        require(source.is_file(), "missing SQLite source: "+service)
+        name = service+".sqlite"
+        path = root / name
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        from contextlib import closing
+        with closing(sqlite3.connect(source.as_uri()+"?mode=ro", uri=True, timeout=30)) as src:
+            with closing(sqlite3.connect(path)) as dst:
+                src.backup(dst, pages=256, sleep=0.1)
+                require(dst.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                        "SQLite integrity check failed")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        entries.append({"file": name, "service": service, "bytes": path.stat().st_size,
+                        "sha256": digest, "sqlite_integrity_verified": True})
+    receipt = {"classification": "V3_ENTERPRISE_SQLITE_BACKUP_ONLY", "project": project,
+               "files": entries, "sqlite_backup_performed": True,
+               "backup_performed": False, "application_files_included": False,
+               "cross_store_consistency_qualified": False, "restore_verified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
