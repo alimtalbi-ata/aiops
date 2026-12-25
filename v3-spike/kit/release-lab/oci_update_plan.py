@@ -328,3 +328,32 @@ def verify_configuration_backup(destination):
     return {"classification": "V3_ENTERPRISE_CONFIGURATION_INTEGRITY_ONLY",
             "verified_files": len(entries), "integrity_verified": True,
             "restore_verified": False, "backup_performed": False}
+
+
+def postgres_backup_inventory(project, *, docker=None):
+    """Discover connectable non-template databases without exposing credentials."""
+    import re
+    if docker is None:
+        from e17_lab_status import docker
+    require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project), "invalid LAB project")
+    require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
+            "rootless daemon required")
+    instances = []
+    for service in ("postgres", "temporal-postgres"):
+        ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                     "label=com.docker.compose.project="+project, "--filter",
+                     "label=com.docker.compose.service="+service).splitlines()
+        require(len(ids) == 1, "expected one running database service: "+service)
+        raw = docker("exec", ids[0], "sh", "-c",
+                     'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -At -c "$1"',
+                     "sh", "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname;")
+        names = raw.splitlines()
+        require(bool(names) and len(names) == len(set(names)), "invalid database inventory")
+        require(all(re.fullmatch(r"[A-Za-z0-9_.-]+", n) for n in names),
+                "database name requires manual review")
+        instances.append({"service": service, "container_id": ids[0],
+                          "databases": names, "dump_format": "custom",
+                          "globals_required": True})
+    return {"classification": "V3_ENTERPRISE_POSTGRES_BACKUP_INVENTORY_ONLY",
+            "project": project, "instances": instances,
+            "backup_performed": False, "restore_verified": False}
