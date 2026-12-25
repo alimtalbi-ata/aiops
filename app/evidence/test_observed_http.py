@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 from fastapi import HTTPException
 from observed_http import _credentials, publish_observed, get_observed, ObservedInput
+from test_observed_http_transport import signed
 
 
 class ObservedHttpTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class ObservedHttpTests(unittest.TestCase):
                        return_value={"source_bytes": b"original",
                                      "source_sha256": "a"*64, "evidence_id": "EVD-1"}):
                 result = get_observed("tenant-a", "RUN-1234567890ABCDEF",
-                                      "baseline", authorization="Bearer signed")
+                                      "baseline", authorization=signed())
                 self.assertEqual(result["source_base64"], "b3JpZ2luYWw=")
                 self.assertNotIn("source_bytes", result)
 
