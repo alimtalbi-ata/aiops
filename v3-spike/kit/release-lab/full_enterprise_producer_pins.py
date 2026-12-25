@@ -108,6 +108,15 @@ def verify_qualified_gamma_oci(pins, run, listing, *, zip_dir=None, now=None):
         zip_dir=zip_dir, now=now)
 
 
+def verify_enterprise_learn_producer(pins, run, listing, *, zip_dir=None, now=None):
+    """Exact LAB candidate; never authorizes production or retained mode."""
+    reviewed = read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/enterprise-learn-20261224.json")
+    require(pins == reviewed, "Enterprise Learn pins mismatch")
+    return _verify_for_exact_producer(pins, run, listing,
+        ("ab3b5c51a12eb9b7513b8b597f621678e33de6c9", 51614934718,
+         "int/enterprise-learn-final-20261224"), zip_dir=zip_dir, now=now)
+
+
 def verify_gamma_status_producer(pins, run, listing, *, reviewed_run, zip_dir=None, now=None):
     """New transport profile; independent of all historical retained modes."""
     require(positive(reviewed_run), "reviewed producer run required")
