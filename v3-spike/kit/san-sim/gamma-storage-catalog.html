@@ -33,6 +33,7 @@ const allowed={block:['powermax','powerstore','flasharray','ontap'],nas:['ontap-
 const faults={block:['capacity','path-loss','replication-link','replication-lag','snapshot-failure','snapshot-copy-lag'],nas:['nfs-unavailable','smb-unavailable','quota-saturated','snapshot-failure','replication-link','replication-lag']};
 const APPROVED_SOURCE_BLOB='e67515adb6d0f4dfa9317d919e9ac17eb69b4018';
 let records=[];
+let timelineAvailable=false;
 function expectedEngineKey(r){return r.family==='nas'&&r.scenario==='quota-saturated'?'quota-exhaustion':r.scenario;}
 function validate(doc){
  if(!doc||doc.source_blob_sha!==APPROVED_SOURCE_BLOB||doc.schema!=='aiops.gamma.demo-storage-view.v1'||doc.source_schema!=='aiops.demo.storage-catalog.v1'||doc.read_only!==true||doc.connected_to_enterprise!==false||doc.production_authorized!==false||doc.enterprise_evidence_qualified!==false||doc.enterprise_verify_qualified!==false||doc.real_io_qualified!==false||doc.classification!=='MODEL_GENERATED'||!Array.isArray(doc.scenarios)||doc.scenarios.length!==42)throw Error('Contrat de catalogue incompatible');
@@ -55,12 +56,17 @@ function render(){
   const tr=document.createElement('tr');
   for(const value of [r.family==='block'?'Baie bloc':'NAS',r.profile,r.scenario,r.simulator_scenario,'Modèle uniquement']){
    const td=document.createElement('td');td.textContent=value;tr.appendChild(td);
-  }body.appendChild(tr);
+  }
+  if(timelineAvailable&&r.id==="storage.block.ontap.path-loss"){
+   const link=document.createElement("a");link.href="./observed_source_timeline.html";link.textContent="Ouvrir la chronologie ONTAP";link.style.color="#a9caff";link.style.display="block";tr.lastElementChild.appendChild(link);
+  }
+  body.appendChild(tr);
  }
  document.getElementById('status').textContent=`${subset.length} scénario(s) affiché(s) sur ${records.length}`;
 }
 document.getElementById('search').addEventListener('input',render);
 document.getElementById('family').addEventListener('change',render);
+fetch('./observed_source_timeline.html',{cache:'no-store'}).then(r=>{timelineAvailable=r.ok;render();}).catch(()=>{});
 fetch('./gamma-storage-view.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Fichier absent');return r.json()}).then(doc=>{
  records=validate(doc);
  document.getElementById('block').textContent=records.filter(r=>r.family==='block').length;
