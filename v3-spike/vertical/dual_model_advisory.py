@@ -213,11 +213,14 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
         try:
             with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
                 raw=response.read(MAX_RESPONSE_BYTES+1)
-        except HTTPError as exc:
+        except (URLError,TimeoutError) as exc:
             remaining=deadline-time.monotonic()
-            if domain!="ENTERPRISE_PROXY_PREACTION_V1" or exc.code not in (429,502,503,504) or remaining<1:
+            transient=(exc.code in (429,502,503,504) if isinstance(exc,HTTPError)
+                       else isinstance(exc,TimeoutError) or
+                       isinstance(getattr(exc,"reason",None),TimeoutError))
+            if domain!="ENTERPRISE_PROXY_PREACTION_V1" or not transient or remaining<1:
                 raise
-            exc.close()
+            if isinstance(exc,HTTPError):exc.close()
             receipt["request_count"]=2
             receipt["retry_count"]=1
             with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=remaining) as response:
