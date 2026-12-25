@@ -133,7 +133,7 @@ cd v3-spike/kit/san-sim
 python qualify_optional_ontap_gamma_navigation.py
 ```
 
-Expected receipts: `OPTIONAL_DEMO_GAMMA_OUTBOUND_LINK_PASS` and `OPTIONAL_DEMO_DEFAULT_RESTORED_PASS`. **No operator result or CI proof yet** for this test. If service restoration fails, investigate before presenting Demo; do not infer success from the first receipt alone.
+Expected receipts: `OPTIONAL_DEMO_GAMMA_OUTBOUND_LINK_PASS` and `OPTIONAL_DEMO_DEFAULT_RESTORED_PASS`. Ubuntu operator executed this test on exact SHA `3d5fdab5932eb00bf36645a737520f3ddefaf268`: **`OPTIONAL_DEMO_GAMMA_OUTBOUND_LINK_PASS`** and **`OPTIONAL_DEMO_DEFAULT_RESTORED_PASS`**. This confirms the reversible optional OCI navigation link using the synthetic HTTPS origin, **not** a real GAMMA connection. CI remains separately unconfirmed. If service restoration fails, investigate before presenting Demo; do not infer success from the first receipt alone.
 
 ## Avoid duplication
 
