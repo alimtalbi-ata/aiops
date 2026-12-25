@@ -169,3 +169,7 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu persistent grant validation — operator evidence
 
 Exact checkout `18fbd4355fefeb400547d4e121704fc600120285`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v`; all ten tests `ok`; `Ran 10 tests in 0.020s`, `OK`. New malformed identifier and oversized identity regression tests both passed. Six focused suites now account for 43 distinct locally passing tests (7 dossier + 10 grants + 5 composition + 7 ownership + 8 resolver + 6 integration) across separate executions. No combined GitHub Actions PASS, real OIDC, authoritative Enterprise ownership provisioning, or production qualification inferred.
+
+## Private canonical runtime composition
+
+Added `persisted_owner_resolver(scoped, owners)` to the real identity binding module (commit `132e25ede73e4b29d1e836edf750576c31ac75a9`), using actual `ScopedSubmission._context(check_policy=False)` and the existing exact digest owner adapter. Added `read_e17_from_scoped_submission` (commit `4e830e2cac41e74f4bc6294719d012c84221da95`) as a private entry point using the actual permission checker, without an injectable checker or tenant resolver. No HTTP caller, trusted provisioning, transactional dossier source or real OIDC execution has been added. New composition remains untested; previous 43 local tests are historical evidence only. Next qualification must exercise real session and canonical context, not another fake checker.
