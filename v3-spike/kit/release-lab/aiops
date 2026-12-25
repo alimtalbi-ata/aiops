@@ -37,6 +37,7 @@ Usage:
   bash aiops restore-plan DIRECTORY
   bash aiops restore-proof DIRECTORY NEW_DIRECTORY PG_IMAGE_ID MARIADB_IMAGE_ID
   bash aiops restore-sql DIRECTORY PG_IMAGE_ID MARIADB_IMAGE_ID
+  bash aiops restore-sql-retain DIRECTORY NEW_DIRECTORY PG_IMAGE_ID MARIADB_IMAGE_ID
   bash aiops restore-stage DIRECTORY NEW_DIRECTORY
   bash aiops restore-archives DIRECTORY NEW_DIRECTORY
   bash aiops backup-prometheus PROJECT NEW_DIRECTORY
@@ -262,6 +263,10 @@ PY
   restore-stage)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
     python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_stage; print(json.dumps(restore_stage(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  restore-sql-retain)
+    [[ $# == 4 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_sql_retain; print(json.dumps(restore_sql_retain(*sys.argv[2:]),indent=2,sort_keys=True))' "$kit" "$@"
     ;;
   restore-sql)
     [[ $# == 3 ]] || { usage >&2; exit 2; }
