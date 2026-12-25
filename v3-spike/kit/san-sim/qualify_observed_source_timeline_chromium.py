@@ -29,6 +29,17 @@ def main():
             assert page.locator(".phase").all_inner_texts()[0].find("BASELINE") >= 0
             assert page.locator(".phase").all_inner_texts()[2].find("RESTORED") >= 0
             page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
+            # A forged qualification must hide previously verified-looking data.
+            bad = json.loads(RECEIPT.read_text(encoding="utf-8"))
+            bad["presentation"]["diagnostic_ai_qualified"] = True
+            invalid = HERE / "ui_synthetic_invalid_receipt.json"
+            invalid.write_text(json.dumps(bad), encoding="utf-8")
+            try:
+                page.locator("#receipt").set_input_files(str(invalid))
+                assert page.locator("#content").is_hidden()
+                assert "Impossible" in page.locator("#error").inner_text()
+            finally:
+                invalid.unlink(missing_ok=True)
             page.close()
         browser.close()
     print(json.dumps({"result": "CHROMIUM_OFFLINE_UI_PASS",
