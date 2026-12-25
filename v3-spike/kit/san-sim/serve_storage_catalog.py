@@ -53,10 +53,14 @@ def handler_for(directory):
     if seen != expected:
         raise ValueError("missing storage scenario")
     # Snapshot validated assets once: never serve a file swapped after validation.
-    assets = {route: (root / name).read_bytes() for route, (name, _) in FILES.items()}
+    routes = dict(FILES)
+    timeline = root / "observed_source_timeline.html"
+    if timeline.is_file() and not timeline.is_symlink() and timeline.stat().st_size <= MAX_BYTES:
+        routes["/observed_source_timeline.html"] = (timeline.name, "text/html; charset=utf-8")
+    assets = {route: (root / name).read_bytes() for route, (name, _) in routes.items()}
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            entry = FILES.get(self.path)
+            entry = routes.get(self.path)
             if entry is None:
                 self.send_error(404)
                 return
