@@ -411,6 +411,39 @@ def verify_backup(destination):
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY":
         return verify_configuration_backup(destination)
+    if manifest["classification"] == "V3_ENTERPRISE_PROMETHEUS_BLOCK_CAPTURE_ONLY":
+        import gzip
+        import re
+        import tarfile
+        blocks = set(manifest["blocks"])
+        require(bool(blocks) and len(blocks) == manifest["block_count"] == len(manifest["blocks"])
+                and all(re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", b) for b in blocks),
+                "invalid TSDB block inventory")
+        require(len(manifest["files"]) == 1, "expected one TSDB archive")
+        entry = manifest["files"][0]
+        require(entry["file"] == "prometheus-blocks.tar.gz", "unexpected TSDB archive")
+        path = root / entry["file"]
+        require(path.is_file() and not path.is_symlink(), "invalid TSDB archive")
+        require(path.stat().st_size == entry["bytes"] and entry["bytes"] > 0,
+                "archive size mismatch")
+        with path.open("rb") as stream:
+            require(hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"],
+                    "archive digest mismatch")
+        with gzip.open(path, "rb") as stream:
+            while stream.read(1024*1024):
+                pass
+        with tarfile.open(path, "r:gz") as archive:
+            members = archive.getmembers()
+            require({m.name.split("/")[0] for m in members} == blocks, "block coverage mismatch")
+            names = {m.name for m in members if m.isfile()}
+            for block in blocks:
+                require(block+"/meta.json" in names and block+"/index" in names
+                        and any(n.startswith(block+"/chunks/") for n in names),
+                        "incomplete TSDB block")
+        return {"classification": "V3_ENTERPRISE_PROMETHEUS_BLOCK_INTEGRITY_ONLY",
+                "verified_files": 1, "verified_blocks": len(blocks), "integrity_verified": True,
+                "wal_included": False, "head_included": False, "restore_verified": False,
+                "backup_performed": False}
     if manifest["classification"] == "V3_ENTERPRISE_APPLICATION_FILES_CAPTURE_ONLY":
         import gzip
         import tarfile
