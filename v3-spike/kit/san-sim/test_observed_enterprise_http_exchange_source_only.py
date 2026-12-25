@@ -91,5 +91,60 @@ class ThreePhaseHTTPTests(unittest.TestCase):
         self.assertEqual(methods, ["POST"] * 3 + ["GET"] * 9)
 
 
+    def test_partial_publication_failure_never_retries_or_reads(self):
+        from observed_enterprise_exchange import UnknownPublicationOutcome
+        fixture = BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        calls = []
+
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            if len(calls) == 2:
+                raise TimeoutError("ambiguous second POST")
+            return Response({"evidence_id": "EVD-1", "inserted": True})
+
+        adapter = EnterpriseObservedHTTPAdapter(
+            base_url="https://enterprise.example.test",
+            bearer_token="fixture-token",
+            authorization={"tenant_id": TENANT, "core_run_id": RUN,
+                           "authorized": True},
+            transport=transport)
+        with self.assertRaises(UnknownPublicationOutcome):
+            publish_observed_sources_once(
+                receipt, scenario, TENANT, RUN, adapter=adapter)
+        self.assertEqual(calls, ["POST", "POST"])
+
+    def test_ack_scope_mismatch_prevents_next_packet(self):
+        from observed_enterprise_exchange import UnknownPublicationOutcome
+        fixture = BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        calls = []
+
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            return Response({"evidence_id": "EVD-1", "inserted": True})
+
+        class ForeignAckAdapter(EnterpriseObservedHTTPAdapter):
+            def submit(self, tenant_id, core_run_id, idempotency_key, draft):
+                ack = super().submit(tenant_id, core_run_id, idempotency_key, draft)
+                ack["tenant_id"] = "foreign"
+                return ack
+
+        adapter = ForeignAckAdapter(
+            base_url="https://enterprise.example.test",
+            bearer_token="fixture-token",
+            authorization={"tenant_id": TENANT, "core_run_id": RUN,
+                           "authorized": True},
+            transport=transport)
+        with self.assertRaises(UnknownPublicationOutcome):
+            publish_observed_sources_once(
+                receipt, scenario, TENANT, RUN, adapter=adapter)
+        self.assertEqual(calls, ["POST"])
+
+
 if __name__ == "__main__":
     unittest.main()
