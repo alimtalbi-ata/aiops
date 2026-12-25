@@ -32,3 +32,6 @@ Run 51814488283, job 160186871226: 33 tests OK, source 00b34d8a50937f992c1ac3c08
 
 ## SRE decision projection checkpoint
 Run 51815062298: 34 tests OK (ledger forwarding with mocked dependencies). Run 51815992504, job 160191700947: 35 tests OK at source 36f2b865f289da9c1135d5e26e8d57603bc020d4. SRE decision projection retains negative verdicts and rejects tested hash, scope, Evidence and verdict alterations. Existing ledger write/read hooks are connected; end-to-end SQLite persistence/restore and real model comparison remain unqualified. Receipt hashes are not signatures or actor authentication. No runtime skill approved, no production authority, no OCI rebuild, no changes to PR #1162. L4 HOLD / DENY.
+
+## CI provenance recovery
+Run 51816257082: 36 tests OK including synthetic SQLite decision backup/restore. Quality gates 51816257045 PASS. Static run 51816257021 rejected event/checkout parents: PR API base cc9aedf5 differed from actual branch and signed merge parent e75b5c31. Updating PR #1170 to its existing base branch returned base e75b5c312e1548b31fd8bbea469947c4aebf3436, unchanged head 6e55b2b115308f139f1c4382bd931c088decc473 and merge 36c6fddab66d051597e2beaa11476fbd202b7c8f. New event qualification required; guard unchanged. Draft remains open, L4 HOLD / production DENY.
