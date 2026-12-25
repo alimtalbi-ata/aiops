@@ -93,7 +93,10 @@ class ActivationTests(unittest.TestCase):
             self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
             with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key+(6,)})):
                 self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
-                result = approved_excerpts(None,self.resource,6)
+                with patch("sre_catalog_activation.verified_approval", return_value=False):
+                    self.assertEqual(approved_excerpts(None,self.resource,6)["references"], [])
+                with patch("sre_catalog_activation.verified_approval", return_value=True):
+                    result = approved_excerpts(None,self.resource,6)
                 self.assertEqual(len(result["references"]),1)
                 self.assertFalse(result["references"][0]["observed_evidence"])
                 self.assertEqual(result["operational_decision"],"DENY")
@@ -103,3 +106,37 @@ class ActivationTests(unittest.TestCase):
                         approved_excerpts(None,self.resource,6)
             with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key[:3]+("0"*64,5)})):
                 self.assertEqual(approved_excerpts(None,self.resource,6)["references"], [])
+
+    def test_audited_approval(self):
+        from tempfile import TemporaryDirectory
+        from contextlib import closing
+        from unittest.mock import patch
+        from enterprise_clock import EnterpriseClock
+        from sre_catalog_activation import persist_candidate, record_approval, approved_excerpts
+        from sre_skill_candidate import candidate
+        row = candidate(self.resource)
+        key = (self.resource,row["id"],row["version"],row["sha256"],3)
+        with TemporaryDirectory() as root:
+            clock = EnterpriseClock(root)
+            clock.advance(1, lambda _: self.fail("unexpected publication"))
+            persist_candidate(clock,self.resource)
+            clock.advance(2, lambda _: self.fail("unexpected publication"))
+            with self.assertRaises(ValueError):
+                record_approval(clock,self.resource)
+            with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key})):
+                receipt = record_approval(clock,self.resource)
+                self.assertEqual(receipt["effective_tick"],3)
+                self.assertEqual(approved_excerpts(clock,self.resource,2)["references"],[])
+                def publish(_):
+                    return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+"A"*16,"incident_id":"INC-CI-INGEST-"+"a"*32}},
+                            "stored_evidence":[{"evidence_id":str(i),"payload_hash":"a"*64} for i in range(4)]}
+                clock.advance(3,publish)
+                reader = EnterpriseClock.open_historical(root)
+                self.assertEqual(len(approved_excerpts(reader,self.resource,3)["references"]),1)
+                with closing(clock.connect()) as db, db:
+                    db.execute("UPDATE sre_approval_receipt SET payload_hash=?",("0"*64,))
+                with self.assertRaises(ValueError):
+                    approved_excerpts(reader,self.resource,3)
+                with closing(clock.connect()) as db, db:
+                    db.execute("DELETE FROM sre_approval_receipt")
+                self.assertEqual(approved_excerpts(reader,self.resource,3)["references"],[])
