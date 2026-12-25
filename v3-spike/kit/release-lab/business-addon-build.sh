@@ -32,8 +32,13 @@ publish_local() {
   if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
     local pinned
     pinned="$(python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$role" "$ref" <<'PY'
-import json,sys
-row=json.load(open(sys.argv[1]))["images"][sys.argv[2]]
+import sys
+from pathlib import Path
+sys.path.insert(0,"v3-spike/kit/release-lab")
+from oci_transport import read_bom,digest,require
+raw=Path(sys.argv[1]).read_bytes()
+require(digest(raw)=="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03","foreign baseline BOM")
+row=read_bom(raw)["images"][sys.argv[2]]
 if row["manifest_digest"]==sys.argv[3].split("@")[1]:
     print(row["reference"])
 PY
