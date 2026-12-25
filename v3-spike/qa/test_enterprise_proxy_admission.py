@@ -324,8 +324,8 @@ class AdmissionTests(unittest.TestCase):
                                         self.assertEqual(post({"run_id":RID}),(200,body))
                                         for payload in ({"run_id":compare_id},{"run_id":RID,"command":"bad"},{"run_id":RID,"path":"/tmp"}):
                                             self.assertEqual(post(payload)[0],503)
-                                        self.assertEqual(post({"run_id":RID},host="foreign.invalid")[0],503)
-                                        self.assertEqual(post({"run_id":RID},origin="http://foreign.invalid")[0],503)
+                                        self.assertEqual(post({"run_id":RID},host="foreign.invalid")[0],403)
+                                        self.assertEqual(post({"run_id":RID},origin="http://foreign.invalid")[0],403)
                                     finally:http.shutdown();t.join(2)
                                 self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()})
                             import json
