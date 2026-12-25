@@ -184,5 +184,30 @@ class ThreePhaseHTTPTests(unittest.TestCase):
         self.assertEqual(calls, ["POST"] * 3 + ["GET"] * 2)
 
 
+    def test_enterprise_admission_denial_stops_without_retry(self):
+        from urllib.error import HTTPError
+        from observed_enterprise_exchange import UnknownPublicationOutcome
+        fixture = BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        calls = []
+
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            raise HTTPError(req.full_url, 403, "tenant denied", {}, None)
+
+        adapter = EnterpriseObservedHTTPAdapter(
+            base_url="https://enterprise.example.test",
+            bearer_token="fixture-token",
+            authorization={"tenant_id": TENANT, "core_run_id": RUN,
+                           "authorized": True},
+            transport=transport)
+        with self.assertRaises(UnknownPublicationOutcome):
+            publish_observed_sources_once(
+                receipt, scenario, TENANT, RUN, adapter=adapter)
+        self.assertEqual(calls, ["POST"])
+
+
 if __name__ == "__main__":
     unittest.main()
