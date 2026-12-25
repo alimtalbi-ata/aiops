@@ -16,10 +16,12 @@ dependency is introduced.
 
 ## Qualification
 
-From repository root:
+From repository root, the HTTP-only check requires no Playwright or Chromium.
+For desktop qualification, install Playwright in the active Python environment:
 
 ```bash
 python3 v3-spike/qa/gamma_ontap_navigation.py --http-only
+python3 -m pip install playwright==1.58.0
 python3 -m playwright install chromium
 python3 v3-spike/qa/gamma_ontap_navigation.py
 ```
