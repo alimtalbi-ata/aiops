@@ -116,3 +116,7 @@ git fetch origin
 git switch --detach 385f5720c1f25d70c6b356a62047c6f3a8a3763b
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
 ```
+
+## Ubuntu terminal revocation qualification — operator evidence
+
+Exact checkout `708d90b03a473624fb46618bc70e76d7c2d29364`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v`; eight named tests all `ok`, `Ran 8 tests in 0.019s`, `OK`. The new `test_revoked_scope_cannot_be_regranted` passed. Current focused E17 suites contain 33 distinct tests (7 dossier read + 8 ledger + 5 composition + 7 ownership + 6 resolver), validated across separate local executions; no combined CI/Enterprise qualification inferred. The real authoritative provisioning and HTTP/OIDC ownership integration remain pending.
