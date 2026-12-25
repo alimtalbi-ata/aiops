@@ -19,6 +19,11 @@ class UpdatePlanTests(unittest.TestCase):
         result = self.compare(new)
         self.assertEqual(result['changed_images'], [])
         self.assertEqual(len(result['unchanged_images']),24)
+        self.assertEqual(result['changed_image_count'],0)
+        self.assertEqual(result['unchanged_image_count'],24)
+        self.assertFalse(result['image_changes_required'])
+        self.assertEqual(result['baseline_source_sha'],self.old['source_sha'])
+        self.assertEqual(result['target_source_sha'],'b'*40)
         self.assertFalse(result['production_authorized'])
     def test_gamma_only(self):
         new = json.loads(raw(self.old))
@@ -28,6 +33,9 @@ class UpdatePlanTests(unittest.TestCase):
         result = self.compare(new)
         self.assertEqual(result['changed_images'], ['gamma'])
         self.assertEqual(len(result['unchanged_images']),23)
+        self.assertEqual(result['changed_image_count'],1)
+        self.assertEqual(result['unchanged_image_count'],23)
+        self.assertTrue(result['image_changes_required'])
         self.assertFalse(result['service_restart_plan_qualified'])
     def test_lineage_no_fabricated_attestation(self):
         from oci_image_lineage import lineage
