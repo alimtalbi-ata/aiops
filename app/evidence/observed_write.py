@@ -40,7 +40,7 @@ def write_observed_once(*, conn, principal, tenant_id, run_id, external_id,
             "insert into aiops.observed_evidence "
             "(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes) "
             "values (%s,%s,%s,%s,%s,%s,%s) "
-            "on conflict (tenant_id,run_id,idempotency_key) do nothing "
+            "on conflict do nothing "
             "returning evidence_id,external_id,source_sha256,source_bytes",
             (evidence_id, tenant_id, run_id, external_id, idempotency_key,
              source_sha256, checked["source_bytes"]),
