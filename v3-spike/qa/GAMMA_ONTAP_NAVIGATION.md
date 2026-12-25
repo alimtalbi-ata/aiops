@@ -1,0 +1,38 @@
+# GAMMA / ONTAP — navigation LAB source
+
+The optional Storage LAB navigation opens a standalone ONTAP timeline from
+GAMMA. The native SAN/NAS receipt reader remains unchanged. The HTML is an exact
+copy of the qualified Demo source at commit
+`b12264389b776d61de50d2a4833ab2feca14cf1c`, blob
+`ca8ba6aa6b9e54e2df4cc3b148e52368a69fb744` (PR #1173).
+The QA JSON is the output of that commit's
+`make_synthetic_ontap_operator_bundle.py`, explicitly synthetic.
+
+The server allows only the exact GET path `/observed_source_timeline.html`;
+existing normal/container/historical boundary rules remain in effect, with
+that single read-only page added to the historical allowlist. No arbitrary
+static directory, service connection, new action, Core write, or Demo runtime
+dependency is introduced.
+
+## Qualification
+
+From repository root:
+
+```bash
+python3 v3-spike/qa/gamma_ontap_navigation.py --http-only
+python3 -m playwright install chromium
+python3 v3-spike/qa/gamma_ontap_navigation.py
+```
+
+Source HTTP tests cover route bytes, response headers, operator navigation
+anchor, rejection of query paths and POST, and hostile Origin in guarded
+handlers. They passed in the isolated LAB. JS syntax checks passed for both
+HTML files. The desktop browser test checks popup navigation, empty state,
+synthetic import with three phases (2/1/2 paths), foreign Run rejection and
+return to the GAMMA reader (1920x1080 and 1440x900). A dedicated job in the
+existing source POC workflow exercises this without launching Docker. The
+local Chromium executable was missing; browser result is pending CI.
+
+This is source LAB only, not an installed OCI qualification, not an authenticated
+Evidence readback, not a physical storage test, and not production authorization.
+The parent Enterprise OCI is not modified or deployed by this change.

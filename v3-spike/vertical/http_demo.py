@@ -356,6 +356,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        if self.path == "/observed_source_timeline.html":
+            self.reply(200, Path(__file__).with_name("observed_source_timeline.html").read_bytes(),
+                       "text/html; charset=utf-8")
+            return
         from enterprise_status_portal import dispatch as enterprise_dispatch, with_link as enterprise_link
         if enterprise_dispatch(self):
             return
@@ -803,7 +807,7 @@ class HistoricalLabHandler(Handler):
         return self.headers.get("Host")==host and self.headers.get("Origin","http://"+host)=="http://"+host
 
     def do_GET(self):
-        if not self.trusted_origin() or (self.path not in ("/","/api/v1/incident-catalog") and not re.fullmatch(
+        if not self.trusted_origin() or (self.path not in ("/","/observed_source_timeline.html","/api/v1/incident-catalog") and not re.fullmatch(
                 r"/api/v1/(?:incident-context/dynamic|resolution-memory)\?run_id=RUN-[A-F0-9]{16}",self.path)):
             self.reply(403,b'{"policy":"DENY","production_authorized":false}')
             return

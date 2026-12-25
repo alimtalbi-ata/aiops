@@ -20,6 +20,14 @@ on:
       - '.github/workflows/v3-poc-source-kit.yml'
       - '.github/scripts/**'
 jobs:
+  gamma-ontap-navigation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 .github/scripts/verify_v3_ci_checkout.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - run: python3 v3-spike/qa/gamma_ontap_navigation.py
   config:
     if: github.ref != 'refs/heads/v3-spike/po-dns-live-integration-20261201' && github.ref != 'refs/heads/v3-spike/po-multiowner-20261201'
     runs-on: ubuntu-24.04
