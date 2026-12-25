@@ -75,3 +75,14 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu private E17 composition qualification — operator evidence
 
 Exact checkout `3aee89725eaaac9525fb126915625a652eb7eab5`. Operator ran `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v`; five named tests all `ok`, `Ran 5 tests in 0.002s`, `OK`. **Private composition 5/5 local PASS**. Prior isolated 7/7 dossier read and 7/7 grant ledger passed on separate earlier commits: historical 19/19 focused assertions across three separate runs, not a single combined CI run. The composition test uses injected fake permission/ownership, so OIDC, authoritative tenant ownership, real owner-bound transactional reader, HTTP authorization and production readiness remain **unqualified**.
+
+## Private immutable Run ownership index (25 Dec)
+
+Added `app/portal/e17_run_ownership_store.py`: SQLite exact-key Run ownership table with `run_id` primary key, immutable `(incident_id,tenant,context_sha256)` binding, no implicit owner, and exact incident/Run/context lookup. Trusted `record` cannot transfer ownership; conflicts roll back. Seven negative/persistence tests added in `tests/test_e17_run_ownership_store.py` and focused CI extended. This is **only a private reference store**: no trusted Enterprise ingestion path currently populates it, no production PostgreSQL migration, no authenticated OIDC/tenant binding or public Run readback. A database row provisioned by an untrusted caller would not establish authority; do not connect this index to public routes until trusted provenance and transaction boundaries are qualified. New tests are pending execution.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach 04874322d52ee5c4fbe03e006e3b42134b39d867
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v
+```
