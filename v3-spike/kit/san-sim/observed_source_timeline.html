@@ -27,6 +27,7 @@ input{max-width:100%}#error{color:#ffb1b1}#content[hidden],#fixture-warning[hidd
 <section class="panel"><h2>Lecture opérationnelle du scénario</h2><p class="muted">Séquence ONTAP attendue : état initial → dégradation → retour à l’état restauré. Les phases décrivent des paquets source ; elles ne prouvent ni un diagnostic IA ni une remédiation exécutée.</p><div class="summary" id="summary" aria-live="polite"></div></section>
 <section class="panel"><h2>Contexte déclaré par le reçu</h2><div id="context"></div></section>
 <section class="panel"><h2>Observations chronologiques · source uniquement</h2><div class="grid" id="phases"></div></section>
+<section class="panel"><h2>Comparaison des observations source</h2><p class="muted">Comparaison des identifiants et empreintes déclarés dans le reçu ; aucune mesure de latence, de disponibilité ou d'impact métier n'est disponible ici.</p><div id="source-comparison" role="status" aria-live="polite"></div></section>
 <section class="panel"><h2>Lecture guidée de l'incident</h2><p id="phase-focus" role="status" aria-live="polite">Choisir une phase pour expliquer la séquence.</p><p class="muted">Aucune cause racine, dépendance métier ou action de remédiation n'est inférée de ces seuls reçus source.</p></section>
 <section class="panel"><h2>État des qualifications</h2><div class="grid" id="flags"></div></section>
 </div>
@@ -67,7 +68,7 @@ function item(parent,tag,value,cls){
  const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
 }
 $("receipt").addEventListener("change",async e=>{
- $("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
+ $("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
  try{
  const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
  const x=JSON.parse(await file.text());if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
@@ -76,6 +77,12 @@ $("receipt").addEventListener("change",async e=>{
  $("context").replaceChildren();$("phases").replaceChildren();$("flags").replaceChildren();$("summary").replaceChildren();
  [["3 / 3","Phases source déclarées"],["0","Écriture pendant la réconciliation"],["NON","Diagnostic IA qualifié"],["NON","Action exécutée"]].forEach(([value,label])=>{const box=document.createElement("div");box.className="metric";item(box,"b",value);item(box,"span",label);$("summary").append(box);});
  item($("context"),"p","Tenant : "+p.tenant_id+" · Run : "+p.core_run_id);
+ const distinctDigests=new Set(p.observations.map(o=>o.source_sha256));
+ item($("source-comparison"),"p","Identifiants source distincts : 3 / 3 · Empreintes SHA-256 distinctes : "+distinctDigests.size+" / 3");
+ for(let i=1;i<p.observations.length;i++){
+   const before=p.observations[i-1],after=p.observations[i];
+   item($("source-comparison"),"p",phaseLabels[before.phase]+" → "+phaseLabels[after.phase]+" : "+(before.source_sha256===after.source_sha256?"empreinte identique":"empreinte différente")+" (contenu source non interprété)");
+ }
  p.observations.forEach((o,i)=>{
  const box=document.createElement("article");box.className="phase";box.dataset.phase=o.phase;
  item(box,"strong",(i+1)+". "+phaseLabels[o.phase]+" · "+o.phase);
