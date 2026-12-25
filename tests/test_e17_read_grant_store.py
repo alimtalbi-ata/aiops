@@ -61,6 +61,25 @@ class ReadGrantStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.grant(SCOPE, True)
 
+    def test_malformed_run_and_context_rejected_before_persistence(self):
+        for run, digest in (("bad", SCOPE.context_sha256),
+                            (SCOPE.run_id, "not-a-digest")):
+            invalid = ReadScope(SCOPE.issuer, SCOPE.audience, SCOPE.subject,
+                                SCOPE.tenant, run, SCOPE.incident_id, digest)
+            with self.assertRaises(ValueError):
+                self.store.grant(invalid, int(time.time()) + 600)
+            with self.assertRaises(ValueError):
+                self.store.read(invalid)
+
+    def test_oversized_actor_or_tenant_rejected(self):
+        for subject, tenant in (("x" * 256, SCOPE.tenant),
+                                (SCOPE.subject, "x" * 129)):
+            invalid = ReadScope(SCOPE.issuer, SCOPE.audience, subject,
+                                tenant, SCOPE.run_id, SCOPE.incident_id,
+                                SCOPE.context_sha256)
+            with self.assertRaises(ValueError):
+                self.store.grant(invalid, int(time.time()) + 600)
+
     def test_restart_reuses_durable_file(self):
         import tempfile
         from pathlib import Path
