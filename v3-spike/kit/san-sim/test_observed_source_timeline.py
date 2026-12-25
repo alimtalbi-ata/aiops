@@ -73,6 +73,16 @@ class TimelinePageTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
+    def test_simulator_symptom_panel_requires_matching_source_run(self):
+        for marker in ('id="symptoms-file"', 'id="symptoms-status"',
+                       'validSymptoms(x,currentPresentation)',
+                       'o.external_id.startsWith(x.sim_run_id+":")',
+                       'o.active_paths===[2,1,2][i]',
+                       'resetSymptoms();$("content").hidden=true',
+                       'Télémétrie synthétique rapprochée par identifiant'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
