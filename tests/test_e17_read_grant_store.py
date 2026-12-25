@@ -49,6 +49,12 @@ class ReadGrantStoreTests(unittest.TestCase):
         self.store.revoke(SCOPE)
         self.assertTrue(self.store.read(SCOPE).revoked)
 
+    def test_revoked_scope_cannot_be_regranted(self):
+        self.store.grant(SCOPE, int(time.time()) + 600)
+        self.store.revoke(SCOPE)
+        self.store.grant(SCOPE, int(time.time()) + 1200)
+        self.assertTrue(self.store.read(SCOPE).revoked)
+
     def test_reject_expired_and_bool_expiry(self):
         with self.assertRaises(ValueError):
             self.store.grant(SCOPE, int(time.time()) - 1)
