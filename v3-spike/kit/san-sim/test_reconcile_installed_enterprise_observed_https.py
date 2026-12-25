@@ -1,4 +1,6 @@
 """The restart reconciliation entrypoint never exposes a submit method."""
+import io
+import json
 import os
 import unittest
 from unittest.mock import patch, MagicMock
@@ -41,7 +43,12 @@ class RestartReconciliationTests(unittest.TestCase):
                 patch("reconcile_installed_enterprise_observed_https.reconcile_observed_sources_read_only",
                       return_value=result) as reconcile:
             fixture.return_value.receipt = receipt
-            main()
+            with patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                main()
+            output = json.loads(stdout.getvalue())
+            self.assertIs(output["synthetic_ui_fixture"], True)
+            self.assertFalse(output["presentation"]["canonical_incident_admitted"])
+            self.assertNotIn("short-lived-test-token", stdout.getvalue())
         args, kwargs = reconcile.call_args
         facade = kwargs["adapter"]
         self.assertFalse(hasattr(facade, "submit"))

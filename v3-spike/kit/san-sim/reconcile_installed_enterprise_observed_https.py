@@ -36,7 +36,8 @@ def main():
 
     result = reconcile_observed_sources_read_only(
         receipt, receipt["scenario_id"], tenant, run, adapter=ReadOnly())
-    if (result["matched_count"] != 3 or result["write_attempts"] != 0
+    if (result.get("tenant_id") != tenant or result.get("core_run_id") != run
+            or result["matched_count"] != 3 or result["write_attempts"] != 0
             or not result["source_packet_bytes_verified"]
             or result["full_provenance_envelope_verified"]
             or result["authenticated_server_readback_qualified"]
@@ -45,7 +46,8 @@ def main():
         raise ValueError("Enterprise source-only reconciliation invariant failed")
     plan = prepare_receiver_batch_from_play(receipt, receipt["scenario_id"], tenant, run)
     projection = project_observed_source_status(result, plan["observations"])
-    print(json.dumps({"result": "SOURCE_BYTES_VERIFIED_ONLY",
+    print(json.dumps({"synthetic_ui_fixture": True,
+                      "result": "SOURCE_BYTES_VERIFIED_ONLY",
                       "matched_count": 3, "write_attempts": 0,
                       "full_provenance_envelope_verified": False,
                       "authenticated_server_readback_qualified": False,
