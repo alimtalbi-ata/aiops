@@ -93,6 +93,27 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lacks Demo draft provenance"):
             self.make(transport).read(TENANT, RUN, DRAFT["external_id"])
 
+    def test_source_only_readback_is_independently_verified(self):
+        def transport(req, timeout):
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"],
+                             "evidence_id": "EVD-1"})
+        result = self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+        self.assertEqual(result["source_bytes"], RAW)
+        self.assertEqual(result["source_sha256"], DIGEST)
+        self.assertNotIn("provenance", result)
+
+    def test_source_only_rejects_tampered_bytes(self):
+        def transport(req, timeout):
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": base64.b64encode(b"tampered").decode()})
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+
     def test_requires_https_and_independent_authorization(self):
         with self.assertRaises(ValueError):
             EnterpriseObservedHTTPAdapter(base_url="http://localhost:8000",
