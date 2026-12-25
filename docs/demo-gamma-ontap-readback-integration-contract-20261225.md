@@ -42,12 +42,22 @@ This is a concrete code-level dependency, not a claim that the currently blocked
 - Capture actual GAMMA screenshots at 1920×1080 and 1440×900, not the standalone offline HTML.
 - Preserve exact source/commit SHA, CI run/job, artifact SHA and explicit `GAMMA_READBACK_QUALIFIED` status only after end-to-end authorization/readback passes.
 
+## Verified GAMMA cockpit entry point and safe optional delivery
+
+Source inspection on `feat/gamma-convergence-1152-20261223-121333` confirms that `app/portal/main.py` renders the `Operations Command Center` home page with a navigation bar containing existing synthetic routes `/demo/acme-impact` and `/demo/explore-story`. The same page contains `#run-detail-id`, `#run-detail-open` and loads `/assets/portal-run-link.js`. This is the concrete **desktop cockpit entry point**, not the KEEP `#overview-content` lineage.
+
+**Safe incremental path:** deliver the ONTAP offline walkthrough as an explicitly labelled **optional Demo-owned page or asset** and add a cockpit navigation link only when that optional asset is installed. It must remain distinct from `/runs/{rid}` and the disabled `/api/portal/run-session` flow. A navigation link is not evidence of Enterprise readback, and must not silently ship synthetic fixture data in the Enterprise image. A missing Demo extension must leave the Enterprise cockpit operational, with no broken mandatory dependency.
+
+**Implementation ownership:** confirm the actual deployed cockpit image/branch and optional Demo asset routing before wiring a link; `app/portal/main.py` on this historical GAMMA branch is evidence of an available entry point, **not** evidence that this branch is the current production deployment. Do not edit the Enterprise runtime to serve Demo assets until the independent extension delivery contract is agreed.
+
+**Authorization remains closed:** `app/portal/acme_run_detail.py` returns `TENANT_ACL_NOT_QUALIFIED` and `portal_run_link_client.js` refuses navigation even on HTTP 2xx. Do not bypass these protections to display ONTAP receipts.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
 
 ## Local desktop qualification update
 
-Operator terminal evidence on `srv-unu-07`, commit `b12264389b776d61de50d2a4833ab2feca14cf1c`: 26 Python tests passed and Chromium returned `CHROMIUM_OFFLINE_UI_PASS` at 1920×1080 and 1440×900. Same-file bundle re-selection is now functional. Synthetic fixture only; native GAMMA integration remains pending. See PR #1173 comment 8075897067. No Enterprise rebuild or restart was needed.
+Operator terminal evidence on `srv-unu-07`: 26 Python tests passed on `c39604a2182a01fe8a73c1060f8134578a1d86a1`; separately, Chromium on `b12264389b776d61de50d2a4833ab2feca14cf1c` returned `CHROMIUM_OFFLINE_UI_PASS` at 1920×1080 and 1440×900. Same-file bundle re-selection is now functional. Synthetic fixture only; native GAMMA integration remains pending. See PR #1173 comment 8075897067. No Enterprise rebuild or restart was needed.
 
 For the next functional increment, expose a clearly separate optional Demo entry from the existing desktop cockpit, using the existing offline operator walkthrough. This must not depend on the blocked authenticated Run-detail route or imply native Evidence authorization. Identify the deployed GAMMA entry point and Demo asset delivery mechanism before changing application code.
