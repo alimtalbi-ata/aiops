@@ -207,6 +207,10 @@ jobs:
                   assert doc["read_only"] is True
                   assert doc["connected_to_enterprise"] is False
                   assert len(doc["scenarios"])==42
+              with urllib.request.urlopen(root+"/observed_source_timeline.html",timeout=5) as response:
+                  assert response.status==200
+                  assert response.headers.get_content_type()=="text/html"
+                  assert response.read()==__import__("pathlib").Path("observed_source_timeline.html").read_bytes()
               for path in ("/missing", "/../SHA256SUMS"):
                   try: urllib.request.urlopen(root+path,timeout=5)
                   except urllib.error.HTTPError as error: assert error.code==404
