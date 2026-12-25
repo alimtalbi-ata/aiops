@@ -41,3 +41,8 @@ Run 51816662610 passed exact event/checkout parent verification in all four appl
 
 ## Incremental OCI delivery (2026-12-25)
 User-directed change: one nominal prepared LAB install, retain negative cleanup fixture; cancel superseded per-PR LAB campaigns. dc53500, a906ebcc. Existing OCI transport now stages a separate archive with verified baseline and target BOM digests, copies reusable blobs locally, downloads missing blobs, verifies and fsyncs before rename. Single writer/private parent required; not service activation. 2126fcea, 1cb9d4c5. Synthetic incremental archive test passed in 51818009515 (31/32 overall; stale 17-image bound corrected to 24-image bound in 69df82f2). Registry staging by immutable digest, no active tag changes, activated=false: 56036b1, 88773c04. Unified contract CI c9d59695; latest 51818376144 queued at observation. Remaining: authenticated release envelope binding, actual registry qualification, selective build dependency closure, atomic release pointer and service health/rollback with persistent data compatibility. No real Enterprise OCI replacement, no LIVE, no Critic bypass, L4 HOLD / production DENY.
+
+## Operator qualification — 2026-12-25
+
+Exact tested checkout: `73cc7a8ceccbe9a2c4d2f81a3bf4cc57ab78e381`.
+Six OCI unittest modules: 79 executions PASS in 27.134s (62 distinct tests; transport suite discovered twice). Operator evidence: https://github.com/alimtalbi-ata/aiops/pull/1170#issuecomment-8072260034 . This is not a GitHub Actions attestation or real Enterprise runtime qualification. Preserve this baseline when integrating selective builds, signed lineage and incremental activation. One nominal LAB installation; no unnecessary full rebuild; L4 HOLD; production DENY.
