@@ -26,7 +26,13 @@ def verify_enterprise_source_packets(receipt, scenario_id, tenant_id, core_run_i
     if (handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
             or handoff["observations_sha256"] != plan["observations_sha256"]):
         raise ValueError("original play changed")
+    if (len(plan["observations"]) != 3 or len(handoff["evidence_requests"]) != 3):
+        raise ValueError("expected three original phases")
     for expected, draft in zip(plan["observations"], handoff["evidence_requests"]):
+        if (draft.get("external_id") != expected["external_id"]
+                or draft.get("payload", {}).get("input_sha256")
+                   != expected["source_sha256"]):
+            raise ValueError("original handoff identity mismatch")
         result = adapter.read_source(tenant_id, core_run_id, expected["external_id"])
         if (type(result) is not dict or result.get("tenant_id") != tenant_id
                 or result.get("core_run_id") != core_run_id
