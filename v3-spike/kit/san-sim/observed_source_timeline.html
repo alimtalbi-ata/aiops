@@ -98,10 +98,10 @@ function item(parent,tag,value,cls){
  const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
 }
 async function loadReceipt(e){
- ++loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
+ ++loadGeneration;const generation=loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
  try{
  const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
- const x=JSON.parse(await file.text());if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
+ const x=JSON.parse(await file.text());if(generation!==loadGeneration)return;if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
  const p=x.presentation;currentPresentation=p;
  $("fixture-warning").hidden=x.synthetic_ui_fixture!==true;
  $("context").replaceChildren();$("phases").replaceChildren();$("flags").replaceChildren();$("summary").replaceChildren();
@@ -133,17 +133,19 @@ async function loadReceipt(e){
 }
 $("receipt").addEventListener("change",loadReceipt);
 $("bundle-file").addEventListener("change",async e=>{
- ++loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;
+ ++loadGeneration;const generation=loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;
  try{
  const file=e.target.files?.[0];if(!file||file.size>524288)throw Error("Parcours absent ou trop volumineux.");
- const bundle=JSON.parse(await file.text());
+ const bundle=JSON.parse(await file.text());if(generation!==loadGeneration)return;
  if(bundle?.schema!=="aiops.demo.ontap-operator-bundle.v1"||bundle.synthetic_ui_fixture!==true||
  !valid(bundle.receipt)||!validSymptoms(bundle.symptoms,bundle.receipt.presentation))throw Error("Parcours incomplet ou non conforme.");
  await loadReceipt({target:{files:[new File([JSON.stringify(bundle.receipt)],"receipt.json",{type:"application/json"})]}});
+ const receiptGeneration=loadGeneration;
  if($("content").hidden)throw Error("Reçu rejeté.");
  await loadSymptoms({target:{files:[new File([JSON.stringify(bundle.symptoms)],"symptoms.json",{type:"application/json"})]}});
+ if(receiptGeneration!==loadGeneration)return;
  if($("symptoms").children.length!==3)throw Error("Symptômes rejetés.");
- }catch(err){resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("error").textContent="Impossible d’afficher le parcours : "+err.message;}
+ }catch(err){if(generation===loadGeneration||generation+1===loadGeneration){resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("error").textContent="Impossible d’afficher le parcours : "+err.message;}}
 });
 </script>
 </body></html>
