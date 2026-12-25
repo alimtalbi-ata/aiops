@@ -262,8 +262,15 @@ Depuis la racine du dépôt, sur un poste où le port local 18773 est libre,
 démarrer uniquement le service facultatif.
 
 ```bash
-docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d
+docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d --wait --wait-timeout 45 ontap-demo-optional &&
+curl --noproxy '*' -fsS http://127.0.0.1:18773/healthz
 ```
+
+La construction fixe les fichiers publics de l’image en lecture seule (0444)
+et teste leur lecture sous l’UID 65534. Les droits du dépôt local restent
+inchangés. Compose attend la réponse HTTP interne, puis curl vérifie le port
+publié sur l’hôte. En cas d’échec, consulter les journaux avant toute recréation
+avec `docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml logs --tail 40 ontap-demo-optional`.
 
 Ouvrir http://127.0.0.1:18773/launch puis « Explorer les 42 scénarios de stockage ».
 L’accès direct est http://127.0.0.1:18773/storage. La racine conserve la

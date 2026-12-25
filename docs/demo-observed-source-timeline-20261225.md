@@ -70,3 +70,11 @@ python3 qualify_optional_ontap_oci_chromium.py
 ```
 
 Look for `OPTIONAL_OCI_HTTP_CHROMIUM_PASS`. The browser exercises representative ONTAP, FlashBlade and PowerMax paths at all three viewport sizes. The full 42-case check is the separate Node controller test.
+
+### Follow-up on 792837882d · startup failed
+
+The next host GET to /healthz returned curl exit 7. The operator reported Docker state exited, exit code 1, OOMKilled false. Python raised PermissionError while loading /opt/ontap-demo/array-model.mjs before binding the port. The earlier Started event is not a successful deployment.
+
+The Dockerfile now sets mode 0444 on the nine explicitly copied public files. It imports the application and reads the timeline as UID 65534 during the build. Compose checks /healthz on the container loopback. CI uses private checkout permissions on all three model modules, waits for health, then checks the published host port.
+
+A temporary staging directory with Python 3.13 reproduced PermissionError on an unreadable array-model.mjs. Applying the declared modes made the import succeed. The Compose probe failed when stopped and passed when running. The catalog, array model and timeline matched the source over HTTP. This local test ran outside Docker. Actual image build and operator Chromium verification remain pending.

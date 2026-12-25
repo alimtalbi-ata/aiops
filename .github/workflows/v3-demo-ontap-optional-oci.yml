@@ -43,7 +43,9 @@ jobs:
         run: |
           set -euo pipefail
           docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin)["services"]["ontap-demo-optional"]["command"]; assert c==["--bind-host","0.0.0.0","--port","18773","--cockpit-url",""]; print("OPTIONAL_DEMO_COMPOSE_COMMAND_PASS")'
-          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d
+          # Reproduce a private checkout. The final image runs as UID 65534.
+          chmod 0600 v3-spike/kit/san-sim/{array-model,nas-model,storage-playback}.mjs
+          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d --wait --wait-timeout 45 ontap-demo-optional
       - name: Verify published loopback HTTP and denial of source JSON
         run: |
           set -euo pipefail
