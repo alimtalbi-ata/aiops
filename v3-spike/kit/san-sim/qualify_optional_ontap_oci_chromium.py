@@ -4,6 +4,7 @@ Synthetic fixture is uploaded from disk by Playwright, never served by the OCI.
 No Enterprise/GAMMA access or authenticated readback is exercised.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,7 +12,14 @@ from playwright.sync_api import sync_playwright, expect
 
 HERE = Path(__file__).resolve().parent
 BUNDLE = HERE / "ui_synthetic_ontap_operator_bundle.json"
+TIMELINE = HERE / "observed_source_timeline.html"
+VIEWPORTS = ((1920, 1080), (1600, 1000), (1440, 900))
 OUT = HERE / "timeline-screenshots"
+
+
+def verify_timeline(response, expected):
+    if response.status != 200 or response.body() != expected:
+        raise AssertionError("Running timeline differs from the checked-out HTML")
 
 
 def main():
@@ -25,17 +33,20 @@ def main():
         parser.error("--origin must be exactly http://127.0.0.1:18773")
     if not BUNDLE.is_file():
         parser.error("generate the local synthetic bundle first")
+    expected = TIMELINE.read_bytes()
     OUT.mkdir(exist_ok=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
-        for width, height in ((1920, 1080), (1440, 900)):
+        for width, height in VIEWPORTS:
             page = browser.new_page(viewport={"width": width, "height": height})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             response = page.goto(args.origin + "/launch", wait_until="load")
             assert response is not None and response.status == 200
             expect(page.get_by_role("heading", name="Extension Demo ONTAP")).to_be_visible()
-            page.get_by_role("link", name="Ouvrir la chronologie ONTAP").click()
+            with page.expect_response(args.origin + "/") as navigation:
+                page.get_by_role("link", name="Ouvrir la chronologie ONTAP").click()
+            verify_timeline(navigation.value, expected)
             expect(page).to_have_url(args.origin + "/")
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
             expect(page.locator("#content")).to_be_visible()
@@ -56,7 +67,8 @@ def main():
         browser.close()
     print(json.dumps({"result": "OPTIONAL_OCI_HTTP_CHROMIUM_PASS",
                       "sha_qualified": "runtime supplied by operator, not inferred",
-                      "viewports": ["1920x1080", "1440x900"],
+                      "viewports": [f"{w}x{h}" for w, h in VIEWPORTS],
+                      "timeline_sha256": hashlib.sha256(expected).hexdigest(),
                       "synthetic_fixture_only": True,
                       "enterprise_connected": False,
                       "gamma_integration_qualified": False}, ensure_ascii=False))

@@ -32,3 +32,9 @@ python qualify_observed_source_timeline_chromium.py
 ```
 
 The result covers offline synthetic fixtures only (`catalog_navigation_qualified=true`, `synthetic_fixture_only=true`, `gamma_integration_qualified=false`). Separate checks for [Chromium CI](https://github.com/alimtalbi-ata/aiops/actions/runs/51860439643) and [optional OCI runtime](https://github.com/alimtalbi-ata/aiops/actions/runs/51860439659) were queued when this evidence was recorded. Native GAMMA navigation and the deployed OCI runtime require their own acceptance evidence.
+
+## Optional OCI timeline identity
+
+The Playwright check compares the actual timeline navigation response with the checked-out HTML at 1920×1080, 1600×1000 and 1440×900. It reports the HTML SHA-256 separately from image identity. A matching page alone cannot establish the image revision. The local HTTP handler with Playwright's request client accepted the expected bytes and rejected a mismatch against the previous GAMMA page. Docker and browser navigation remain separate CI checks.
+
+From the san-sim directory with the matching optional OCI already serving loopback port 18773, run `python3 make_synthetic_ontap_operator_bundle.py && python3 qualify_optional_ontap_oci_chromium.py`. Expect `OPTIONAL_OCI_HTTP_CHROMIUM_PASS` and the three viewport sizes. For this revision the expected HTML SHA-256 is `2c8edd4c48fce0399494f47343e18711ff352839c3280274505f787eeda4217d`.
