@@ -29,7 +29,13 @@ for ref in "$GLPI_LAB_IMAGE" "$MM_LAB_IMAGE" "$GLPI_DB_IMAGE" "$MM_LAB_DB_IMAGE"
 done
 publish_local() {
   local role="$1" ref="$2"
-  docker pull --platform linux/amd64 "$ref"
+  # Reuse only an exact digest already present in this isolated daemon.
+  # A mutable tag or a different platform never qualifies.
+  if docker image inspect "$ref" --format '{{json .}}' 2>/dev/null | python3 -c 'import json,sys; x=json.load(sys.stdin); d=sys.argv[1].split("@")[1]; sys.exit(0 if x["Os"]=="linux" and x["Architecture"]=="amd64" and any(r.endswith("@"+d) for r in x.get("RepoDigests",[])) else 1)' "$ref"; then
+    printf 'OCI vendor cache hit: %s\n' "$role"
+  else
+    docker pull --platform linux/amd64 "$ref"
+  fi
   docker tag "$ref" "127.0.0.1:15080/aiops-v3/$role:ci"
 }
 publish_local glpi "$GLPI_LAB_IMAGE"
