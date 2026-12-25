@@ -154,3 +154,14 @@ Exact checkout `e6b4842c58a17852dd0cf9883c0043aa5bd5b36a`. Operator executed `PY
 ## CI dependency trigger gap — fixed
 
 The E17 focused workflow previously triggered on its own helper modules/tests but **not** on upstream identity binding, OIDC identity/session, or the canonical `ScopedSubmission` context implementation. Added these upstream source paths to both push and PR path filters so security contract checks are scheduled when those dependencies change. This is a workflow-only change: the existing 41 locally observed distinct tests remain historical evidence, **not** an observed GitHub Actions PASS. The focused tests mock the OIDC checker in composition and cannot qualify real authentication. Do not equate path-trigger coverage with runtime/production qualification.
+
+## Persistent grant input validation
+
+The persistent E17 grant ledger previously accepted any nonempty strings for Run, incident, digest, subject, issuer, audience and tenant. Hardened the store's key validation with exact canonical Run/incident/digest patterns and maximum lengths on identity fields. Two negative regression tests added for malformed Run/digest and oversized subject/tenant. **Pending Ubuntu execution**, so prior 41 local PASS remain the last observed count; expected grant suite 10 tests. This is still a private SQLite prototype, not an Enterprise-authoritative ACL or qualified HTTP read.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach 4199f3c8ab2f2be93bafca428b418b01fd625498
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
+```
