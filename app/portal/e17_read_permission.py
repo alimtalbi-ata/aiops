@@ -3,38 +3,10 @@
 The caller supplies the existing trusted owner resolver and a separate store
 for explicit dossier read grants. This module does not provision either.
 """
-from dataclasses import dataclass, field
-from enum import Enum
 import time
 
 from portal.e17_identity_binding import _live_session, bind, revalidate
-
-READ_PERMISSION = "e17:read"
-
-
-class ReadOutcome(Enum):
-    DENIED = "DENIED"
-    UNAVAILABLE = "UNAVAILABLE"
-    ALLOWED = "ALLOWED"
-
-
-@dataclass(frozen=True)
-class ReadScope:
-    issuer: str = field(repr=False)
-    audience: str = field(repr=False)
-    subject: str = field(repr=False)
-    tenant: str
-    run_id: str
-    incident_id: str
-    context_sha256: str
-
-
-@dataclass(frozen=True)
-class ReadGrant:
-    scope: ReadScope
-    permission: str
-    expires_at: int
-    revoked: bool
+from portal.e17_read_scope import READ_PERMISSION, ReadOutcome, ReadScope, ReadGrant
 
 
 def _valid(grant, scope):
