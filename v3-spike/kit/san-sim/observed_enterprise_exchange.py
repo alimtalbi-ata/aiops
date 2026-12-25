@@ -122,3 +122,20 @@ def reconcile_observed_read_only(receipt, scenario_id, tenant_id, core_run_id, *
             "adapter_authentication_independently_qualified": False,
             "gamma_readback_qualified": False,
             "production_authorized": False}
+
+
+def reconcile_observed_sources_read_only(receipt, scenario_id, tenant_id,
+                                         core_run_id, *, adapter):
+    """Reconcile original packet bytes only; never claim full provenance.
+
+    This is the explicit path for the optional HTTP adapter. The legacy
+    reconcile_observed_read_only requires a complete stored draft envelope and
+    must not be used to fabricate one from local simulator state.
+    """
+    from observed_enterprise_source_verification import verify_enterprise_source_packets
+    try:
+        return verify_enterprise_source_packets(
+            receipt, scenario_id, tenant_id, core_run_id, adapter=adapter)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise UnknownPublicationOutcome(
+            "Enterprise source-only reconciliation incomplete; no write attempted") from exc
