@@ -9,6 +9,7 @@ on:
       - v3-spike/kit/san-sim/test_observed_enterprise_source_verification.py
       - v3-spike/kit/san-sim/observed_enterprise_exchange.py
       - v3-spike/kit/san-sim/test_observed_enterprise_http_exchange_source_only.py
+      - v3-spike/kit/san-sim/test_observed_enterprise_http_exchange.py
       - .github/workflows/v3-demo-observed-http-adapter.yml
   workflow_dispatch:
 permissions:
@@ -26,4 +27,4 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -m unittest -v test_observed_enterprise_http_adapter test_observed_enterprise_source_verification test_observed_enterprise_http_exchange_source_only
+          python3 -m unittest -v test_observed_enterprise_http_adapter test_observed_enterprise_source_verification test_observed_enterprise_http_exchange_source_only test_observed_enterprise_http_exchange
