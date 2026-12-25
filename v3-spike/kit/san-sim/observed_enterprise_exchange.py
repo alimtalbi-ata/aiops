@@ -192,6 +192,15 @@ def publish_observed_sources_once(receipt, scenario_id, tenant_id, core_run_id,
     except Exception as exc:
         raise UnknownPublicationOutcome(
             "source-only readback unavailable; reconcile without writes") from exc
+    try:
+        final_handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise UnknownPublicationOutcome(
+            "source-only play invalidated during publication; reconcile without writes") from exc
+    if (final_handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
+            or final_handoff["observations_sha256"] != plan["observations_sha256"]):
+        raise UnknownPublicationOutcome(
+            "source-only play changed during publication; reconcile without writes")
     return {"schema": "aiops.demo.observed-enterprise-source-exchange.v1",
             "tenant_id": tenant_id, "core_run_id": core_run_id,
             "packet_count": 3, "acknowledgements": acknowledgements,
