@@ -1,0 +1,136 @@
+name: Enterprise observed Evidence OCI signed HTTP integration
+on:
+  push:
+    branches: [feat/enterprise-observed-evidence-contract-20261224]
+    paths:
+      - app/evidence/**
+      - app/shared/**
+      - app/requirements.txt
+      - db/migrations/014_observed_evidence_storage.sql
+      - db/migrations/014_observed_evidence_roles_optional.sql
+      - .github/workflows/v3-enterprise-observed-oci-http.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-http-oci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: aiops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aiops_test"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_ci_only
+      PGDATABASE: aiops_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare disposable schema and restricted identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          psql -v ON_ERROR_STOP=1 -f db/migrations/001_schema.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/002_integrity.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_roles_optional.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          insert into aiops.runs(run_id,mode,scenario_id,status,idempotency_key)
+          values('RUN-ABCDEF0123456789','DEMO','storage','CREATED','oci-http-ci-run');
+          insert into aiops.observed_run_owners(run_id,tenant_id)
+          values('RUN-ABCDEF0123456789','observed-ci');
+          create role observed_http_writer LOGIN PASSWORD 'ci_writer_only';
+          create role observed_http_reader LOGIN PASSWORD 'ci_reader_only';
+          grant aiops_observed_writer to observed_http_writer;
+          grant aiops_observed_reader to observed_http_reader;
+          SQL
+      - name: Build actual Enterprise Evidence image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --pull -f app/evidence/Dockerfile -t aiops-observed-http:"$GITHUB_SHA" app
+      - name: Start actual OCI HTTP service with restricted DB credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name observed-evidence-ci --network host \
+            -e AIOPS_OBSERVED_HTTP_ENABLED=1 \
+            -e AIOPS_OBSERVED_SERVICE_HMAC_SECRET=ci-only-signing-secret-not-for-deployment-0001 \
+            -e AIOPS_OBSERVED_WRITER_DATABASE_URL=postgresql://observed_http_writer:ci_writer_only@127.0.0.1:5432/aiops_test \
+            -e AIOPS_OBSERVED_READER_DATABASE_URL=postgresql://observed_http_reader:ci_reader_only@127.0.0.1:5432/aiops_test \
+            aiops-observed-http:"$GITHUB_SHA"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:812/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs observed-evidence-ci
+          exit 1
+      - name: Signed HTTP write commit independent readback and negative cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'requests>=2.32,<3'
+          python3 - <<'PY'
+          import base64,hashlib,hmac,json,time,requests
+          url='http://127.0.0.1:812/internal/observed-evidence'
+          raw=b'{"phase":"DEGRADED","source":"synthetic"}'
+          body={'tenant_id':'observed-ci','run_id':'RUN-ABCDEF0123456789','external_id':'oci-degraded',
+                'source_base64':base64.b64encode(raw).decode(),'source_sha256':hashlib.sha256(raw).hexdigest(),
+                'idempotency_key':hashlib.sha256(b'oci-http-degraded').hexdigest()}
+          def token(tenant):
+              claims={'sub':'ci-oci','tenant_id':tenant,'aud':'aiops-observed-evidence','exp':int(time.time())+60}
+              encoded=base64.urlsafe_b64encode(json.dumps(claims,sort_keys=True,separators=(',',':')).encode()).decode().rstrip('=')
+              mac=hmac.new(b'ci-only-signing-secret-not-for-deployment-0001',encoded.encode(),hashlib.sha256).digest()
+              return {'Authorization':'Bearer '+encoded+'.'+base64.urlsafe_b64encode(mac).decode().rstrip('=')}
+          assert requests.post(url,json=body,timeout=5).status_code==401
+          assert requests.post(url,json=body,headers=token('foreign'),timeout=5).status_code==403
+          assert requests.get(url+'/observed-ci/RUN-ABCDEF0123456789/oci-degraded',headers=token('foreign'),timeout=5).status_code==403
+          assert requests.post(url,json={**body,'run_id':'RUN-FFFFFFFFFFFFFFFF'},headers=token('observed-ci'),timeout=5).status_code==403
+          assert requests.get(url+'/observed-ci/RUN-FFFFFFFFFFFFFFFF/oci-degraded',headers=token('observed-ci'),timeout=5).status_code==403
+          assert requests.post(url,json={**body,'source_sha256':'0'*64},headers=token('observed-ci'),timeout=5).status_code==422
+          headers=token('observed-ci')
+          created=requests.post(url,json=body,headers=headers,timeout=5)
+          assert created.status_code==200,created.text
+          assert created.json()['inserted'] is True
+          read=requests.get(url+'/observed-ci/RUN-ABCDEF0123456789/oci-degraded',headers=headers,timeout=5)
+          assert read.status_code==200,read.text
+          assert base64.b64decode(read.json()['source_base64'])==raw
+          replay=requests.post(url,json=body,headers=headers,timeout=5)
+          assert replay.status_code==200,replay.text
+          assert replay.json()['inserted'] is False
+          conflict=requests.post(url,json={**body,'external_id':'changed'},headers=headers,timeout=5)
+          assert conflict.status_code==409,conflict.text
+          # Three distinct observed phases remain separate, never collapsed into modeled alerts.
+          for phase in ('BASELINE','DEGRADED','RESTORED'):
+              original=json.dumps({'phase':phase,'source':'synthetic','revision':('BASELINE','DEGRADED','RESTORED').index(phase)+1},sort_keys=True,separators=(',',':')).encode()
+              phase_body={**body,'external_id':'oci-phase-'+phase.lower(),
+                          'source_base64':base64.b64encode(original).decode(),
+                          'source_sha256':hashlib.sha256(original).hexdigest(),
+                          'idempotency_key':hashlib.sha256(('oci-phase-'+phase).encode()).hexdigest()}
+              phase_created=requests.post(url,json=phase_body,headers=headers,timeout=5)
+              assert phase_created.status_code==200 and phase_created.json()['inserted'] is True,phase_created.text
+              phase_read=requests.get(url+'/observed-ci/RUN-ABCDEF0123456789/'+phase_body['external_id'],headers=headers,timeout=5)
+              assert phase_read.status_code==200,phase_read.text
+              assert base64.b64decode(phase_read.json()['source_base64'])==original
+              assert phase_read.json()['source_sha256']==phase_body['source_sha256']
+          print('OCI three-phase synthetic observed source-byte persistence PASS')
+          print('OCI signed HTTP commit/readback/replay/conflict/tenant fence PASS')
+          PY
+      - name: Diagnostics and cleanup
+        if: always()
+        shell: bash
+        run: |
+          docker logs observed-evidence-ci 2>&1 | tail -100 || true
+          docker rm -f observed-evidence-ci || true
