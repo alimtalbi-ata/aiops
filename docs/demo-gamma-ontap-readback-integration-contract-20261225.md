@@ -97,6 +97,18 @@ The Ubuntu operator **executed and passed** this test at exact Git SHA `bc025ec5
 
 The dedicated `.github/workflows/v3-demo-ontap-optional-oci.yml` workflow now builds and starts the optional container, checks host-loopback `/healthz`, `/launch`, `/`, denial of JSON and writes, then runs the real OCI HTTP Chromium walkthrough at 1920×1080 and 1440×900. It uploads `oci-ontap-*.png` screenshots and tears down the optional service even after failure. The first workflow run `51852695373` was observed **queued** on `3531c49cb814`; this later workflow update requires a new exact-head CI result. A successful local Ubuntu browser run at `bc025ec56e05` is separate from GitHub Actions qualification.
 
+## Optional outbound GAMMA navigation via Compose
+
+The optional Demo Compose file accepts `AIOPS_DEMO_GAMMA_HTTPS_ORIGIN` **only** to display an outbound cockpit hyperlink on `/launch`. The server validates an HTTPS origin without credentials, path, query or fragment. No reverse link from GAMMA, no Enterprise API call, no authentication, no tenant/Run authorization and no image rebuild are implied. The variable is optional and defaults to empty.
+
+```sh
+# Example only: replace with the actual reachable HTTPS origin of GAMMA.
+AIOPS_DEMO_GAMMA_HTTPS_ORIGIN=https://gamma.example.org \
+  docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up -d --force-recreate
+```
+
+This feature has been committed but **has not yet been operator-qualified** on the installed OCI. In particular, the currently observed GAMMA service was accessed through HTTP on loopback; do not substitute that URL because the launcher intentionally requires HTTPS.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
