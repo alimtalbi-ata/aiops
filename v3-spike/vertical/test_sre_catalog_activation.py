@@ -20,3 +20,16 @@ class ActivationTests(unittest.TestCase):
 
     def test_deterministic(self):
         self.assertEqual(project(self.resource, 5, 5), project(self.resource, 5, 5))
+
+    def test_pinned_provenance(self):
+        from enterprise_context import digest
+        ref = project(self.resource, 5, 5)["references"][0]
+        self.assertEqual(ref["source_revision"], "22aeaa9a0ee1c0ad96a34e54c868872f15473e65")
+        self.assertEqual(ref["source_blob_sha1"], "c71c9358d20efb2127205ca59247c73df1e9f363")
+        self.assertEqual(ref["source_path"], "skills/k8s-pod-crash-triage/SKILL.md")
+        self.assertFalse(ref["observed_evidence"])
+        self.assertEqual(ref["sha256"], digest({k:v for k,v in ref.items() if k != "sha256"}))
+        changed = {k:v for k,v in ref.items() if k != "sha256"}
+        changed["source_revision"] = "0"*40
+        self.assertNotEqual(ref["sha256"], digest(changed))
+        self.assertEqual(project(self.resource, 4, 5)["references"], [])
