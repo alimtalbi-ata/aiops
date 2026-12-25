@@ -60,7 +60,7 @@ class TimelinePageTests(unittest.TestCase):
     def test_interactive_walkthrough_is_read_only_and_resets_on_new_receipt(self):
         for marker in ('id="phase-focus"', 'phaseNarratives={BASELINE:',
                        'Examiner cette phase', 'aria-current',
-                       'phaseNarratives[o.phase]',
+                       'describePhase(o.phase)',
                        '$("phase-focus").textContent="Choisir une phase'):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
@@ -86,7 +86,7 @@ class TimelinePageTests(unittest.TestCase):
     def test_stale_symptoms_are_ignored_after_receipt_change(self):
         for marker in ("let loadGeneration=0;", "const generation=loadGeneration;",
                        "if(generation!==loadGeneration)return;",
-                       "++loadGeneration;resetSymptoms();"):
+                       "++loadGeneration;const generation=loadGeneration;resetSymptoms();"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
