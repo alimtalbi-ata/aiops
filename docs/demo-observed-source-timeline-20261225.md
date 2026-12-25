@@ -17,3 +17,18 @@ The two reported Ubuntu assertions referenced older source markers. At b2a4d308d
 For a single receipt, concurrent symptom imports used to share the same receipt generation. Now each selection also has its own sequence number. Only the latest selection may display telemetry or report an error. The browser test holds an earlier read pending while a newer import completes, then releases the earlier success or parse failure.
 
 Local check with Node 24.24.0 and a minimal DOM harness reproduced stale telemetry after a later rejection before the change. Both cases passed after the change, along with the same 26 tests. Browser execution is delegated to the Chromium workflow at 1920×1080, 1600×1000 and 1440×900. This check uses synthetic fixtures only.
+
+## Ubuntu operator acceptance at a3d69e2f3a2d8cc8199c1f1df8507ab3688b666f
+
+The operator supplied the terminal output from a detached checkout of [a3d69e2f3a](https://github.com/alimtalbi-ata/aiops/commit/a3d69e2f3a2d8cc8199c1f1df8507ab3688b666f). All 26 tests passed in 0.010 s. Both synthetic JSON files were generated. Chromium returned `CHROMIUM_OFFLINE_UI_PASS` after exercising catalogue navigation, phase selection and superseded symptom imports at 1920×1080, 1600×1000 and 1440×900. The result listed six local screenshots, one catalogue and one ONTAP view per size. The images were not independently reviewed.
+
+Reproduce from the repository root with the Python environment activated and Playwright Chromium installed.
+
+```bash
+cd v3-spike/kit/san-sim &&
+python -m unittest -v test_observed_source_timeline test_ontap_path_symptoms &&
+python make_synthetic_ontap_operator_bundle.py &&
+python qualify_observed_source_timeline_chromium.py
+```
+
+The result covers offline synthetic fixtures only (`catalog_navigation_qualified=true`, `synthetic_fixture_only=true`, `gamma_integration_qualified=false`). Separate checks for [Chromium CI](https://github.com/alimtalbi-ata/aiops/actions/runs/51860439643) and [optional OCI runtime](https://github.com/alimtalbi-ata/aiops/actions/runs/51860439659) were queued when this evidence was recorded. Native GAMMA navigation and the deployed OCI runtime require their own acceptance evidence.
