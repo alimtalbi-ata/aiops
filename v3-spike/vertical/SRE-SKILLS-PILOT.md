@@ -1,2 +1,7 @@
 # SRE Skills pilot (#1169)
 Offline candidate only, independently authored advisory summary inspired by https://github.com/alimtalbi-ata/sre-agent-skills. No upstream text imported; exact upstream revision and license verification required before vendoring. No runtime registration, historical catalog changes, model invocation or execution authority. Existing Analyst/Critic/Policy contracts unchanged. Run `cd v3-spike/vertical && python -m unittest test_sre_skill_candidate -v`. Tests authored, not yet executed. Next: verify historical tick compatibility and compare baseline before registering approved excerpts. L4 HOLD / production DENY.
+
+
+## Qualification checkpoint
+
+Ten offline tests passed at 326e65f2 (Actions run 51808805245). The source POC static run 51808805244 failed checkout parent binding before functional tests. Keep the guard unchanged. This documentation commit requests a fresh PR event; it does not establish runtime qualification. VMware crosswalk remains discovery-only; activation ticks remain prototype inputs. L4 HOLD / production DENY.
