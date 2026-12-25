@@ -126,13 +126,17 @@ jobs:
         run: |
           set -euo pipefail
           docker restart joined-evidence
+          ready=0
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:812/health >/dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:812/health >/dev/null; then ready=1; break; fi
             sleep 1
           done
+          test "$ready" = 1
           export AIOPS_DEMO_OBSERVED_ENTERPRISE_SERVICE_TOKEN="$(cat "$RUNNER_TEMP/joined_token")"
           python3 reconcile_installed_enterprise_observed_https.py
-          psql -v ON_ERROR_STOP=1 -Atc "select count(*) from aiops.observed_evidence" || true
+          count="$(psql -v ON_ERROR_STOP=1 -Atc "select count(*) from aiops.observed_evidence where tenant_id = 'observed-ci' and run_id = 'RUN-ABCDEF0123456789'")"
+          test "$count" = 3
+          echo "Enterprise PostgreSQL persisted exactly three original observed packets after restart"
       - name: Cleanup and bounded diagnostics
         if: always()
         shell: bash
