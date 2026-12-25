@@ -5,6 +5,7 @@ E18 is the trusted deterministic baseline; a model cannot establish causation.
 import json
 import re
 import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from enterprise_context import digest
 from historical_analyst_critic import assess
@@ -224,10 +225,19 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
         if not isinstance(raw_content,str):raise ValueError("JSON text required")
         result=strict_json(raw_content)
         receipt["status"]="RECEIVED"
-    except Exception:
+    except Exception as exc:
         result=None
         receipt["status"]="UNAVAILABLE_OR_INVALID"
         receipt["rejection_code"]="TRANSPORT_OR_ENVELOPE_INVALID"
+        # Preserve the existing receipt contract; distinguish failures in LAB logs.
+        if domain=="ENTERPRISE_PROXY_PREACTION_V1":
+            import logging
+            reason=("HTTP_"+str(exc.code) if isinstance(exc,HTTPError) and type(exc.code) is int
+                    else "TIMEOUT" if isinstance(exc,TimeoutError) or
+                    (isinstance(exc,URLError) and isinstance(exc.reason,TimeoutError))
+                    else "TRANSPORT" if isinstance(exc,URLError)
+                    else "ENVELOPE")
+            logging.getLogger(__name__).warning("Enterprise model %s failed: %s",role,reason)
     receipt["latency_ms"]=round((time.monotonic_ns()-start)/1e6,3)
     return result,receipt
 
