@@ -212,7 +212,7 @@ PY
     ;;
   backup-verify)
     [[ $# == 1 ]] || { usage >&2; exit 2; }
-    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import verify_configuration_backup; print(json.dumps(verify_configuration_backup(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import verify_backup; print(json.dumps(verify_backup(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
     ;;
   backup-config)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
