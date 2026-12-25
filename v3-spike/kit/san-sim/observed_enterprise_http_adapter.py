@@ -9,7 +9,12 @@ import hashlib
 import json
 import math
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class _RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Enterprise receiver redirect forbidden")
 
 
 class EnterpriseObservedHTTPAdapter:
@@ -34,7 +39,7 @@ class EnterpriseObservedHTTPAdapter:
         self.token = bearer_token
         self.authorization = dict(authorization)
         self.timeout = timeout
-        self.transport = transport or urlopen
+        self.transport = transport or build_opener(_RejectRedirects()).open
 
     def authorize(self, tenant_id, core_run_id):
         if (self.authorization["tenant_id"] != tenant_id
