@@ -1,0 +1,27 @@
+name: Demo Storage ONTAP navigation
+on:
+  push:
+    branches: [feat/v3-demo-lab-oci-addon-20261220]
+    paths:
+      - 'v3-spike/kit/san-sim/**'
+      - '.github/workflows/v3-demo-storage-ontap-navigation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Chromium
+        run: |
+          python3 -m pip install --break-system-packages playwright==1.58.0
+          python3 -m playwright install --with-deps chromium
+      - name: Qualify existing Storage viewer and ONTAP navigation
+        working-directory: v3-spike/kit/san-sim
+        run: |
+          python3 -m unittest -v test_multivendor_catalog test_gamma_storage_catalog test_serve_storage_catalog
+          python3 qualify_storage_ontap_navigation.py
