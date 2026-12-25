@@ -28,7 +28,8 @@ def main():
         for i, phase in enumerate(phases, 1)
     ]
     presentation = project_observed_source_status(readback, observations)
-    output = {"result": "SOURCE_BYTES_VERIFIED_ONLY",
+    output = {"synthetic_ui_fixture": True,
+              "result": "SOURCE_BYTES_VERIFIED_ONLY",
               "matched_count": 3, "write_attempts": 0,
               "full_provenance_envelope_verified": False,
               "authenticated_server_readback_qualified": False,
