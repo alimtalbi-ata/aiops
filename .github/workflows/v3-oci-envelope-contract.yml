@@ -45,6 +45,16 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash -n console-release-ci.sh
           bash -n business-addon-build.sh
+          python3 - <<'PY'
+          import pathlib,re
+          for name in ("console-release-ci.sh","business-addon-build.sh"):
+              source=pathlib.Path(name).read_text()
+              blocks=re.findall(r"<<'PY'[^\n]*\n(.*?)^PY$",source,re.M|re.S)
+              assert blocks, name
+              for i,block in enumerate(blocks):
+                  compile(block,f"{name}:heredoc:{i+1}","exec")
+              print(f"{name}: {len(blocks)} embedded Python blocks compiled")
+          PY
           python3 --version
           python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_import test_full_enterprise_support_receiver test_oci_release_pointer test_oci_update_plan
           echo "qualification=synthetic_disk_archive real_oci_payload=NOT_RUN production_authorized=false"
