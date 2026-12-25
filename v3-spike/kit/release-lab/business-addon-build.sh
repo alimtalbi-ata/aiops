@@ -29,6 +29,22 @@ for ref in "$GLPI_LAB_IMAGE" "$MM_LAB_IMAGE" "$GLPI_DB_IMAGE" "$MM_LAB_DB_IMAGE"
 done
 publish_local() {
   local role="$1" ref="$2"
+  if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+    local pinned
+    pinned="$(python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$role" "$ref" <<'PY'
+import json,sys
+row=json.load(open(sys.argv[1]))["images"][sys.argv[2]]
+if row["manifest_digest"]==sys.argv[3].split("@")[1]:
+    print(row["reference"])
+PY
+)"
+    if [[ -n "$pinned" ]]; then
+      docker pull --platform linux/amd64 "$pinned"
+      docker tag "$pinned" "127.0.0.1:15080/aiops-v3/$role:ci"
+      printf 'OCI admitted baseline hit: %s\n' "$role"
+      return
+    fi
+  fi
   # Reuse only an exact digest already present in this isolated daemon.
   # A mutable tag or a different platform never qualifies.
   if docker image inspect "$ref" --format '{{json .}}' 2>/dev/null | python3 -c 'import json,sys; x=json.load(sys.stdin); d=sys.argv[1].split("@")[1]; sys.exit(0 if x["Os"]=="linux" and x["Architecture"]=="amd64" and any(r.endswith("@"+d) for r in x.get("RepoDigests",[])) else 1)' "$ref"; then
