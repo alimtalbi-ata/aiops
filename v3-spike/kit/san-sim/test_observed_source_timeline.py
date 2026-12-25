@@ -83,6 +83,13 @@ class TimelinePageTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
+    def test_stale_symptoms_are_ignored_after_receipt_change(self):
+        for marker in ("let loadGeneration=0;", "const generation=loadGeneration;",
+                       "if(generation!==loadGeneration)return;",
+                       "++loadGeneration;resetSymptoms();"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
