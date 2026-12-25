@@ -46,6 +46,20 @@ def main():
             assert '2 chemin(s) actif(s) sur 2' in page.locator('#phase-focus').inner_text()
             assert page.locator('#fixture-warning').is_visible()
             page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
+            # A manual reload of the same simulator file must remain possible.
+            bundle_data = json.loads(BUNDLE.read_text(encoding="utf-8"))
+            manual_symptoms = HERE / "ui_synthetic_manual_symptoms.json"
+            manual_symptoms.write_text(json.dumps(bundle_data["symptoms"]), encoding="utf-8")
+            try:
+                page.locator("#receipt").set_input_files(str(RECEIPT))
+                assert page.locator("#symptoms .metric").count() == 0
+                page.locator("#symptoms-file").set_input_files(str(manual_symptoms))
+                assert page.locator("#symptoms .metric").count() == 0, "foreign Run must not attach"
+                # Restore matching receipt through the complete bundle.
+                page.locator("#bundle-file").set_input_files(str(BUNDLE))
+                assert page.locator("#symptoms .metric").count() == 3
+            finally:
+                manual_symptoms.unlink(missing_ok=True)
             # A foreign simulator Run must hide the entire one-file walkthrough.
             foreign = json.loads(BUNDLE.read_text(encoding="utf-8"))
             foreign["symptoms"]["sim_run_id"] = "RUN-FFFFFFFFFFFFFFFF"
