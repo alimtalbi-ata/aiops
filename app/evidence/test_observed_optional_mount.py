@@ -17,7 +17,7 @@ class OptionalMountTests(unittest.TestCase):
         with patch.dict(os.environ, {"AIOPS_OBSERVED_HTTP_ENABLED": "1"}):
             from evidence import main
             module = importlib.reload(main)
-            paths = [route.path for route in module.app.routes]
+            paths = [route.path for route in module.app.routes if hasattr(route, 'path')]
             self.assertIn("/internal/observed-evidence", paths)
             self.assertIn("/internal/observed-evidence/{tenant_id}/{run_id}/{external_id}", paths)
 
