@@ -19,7 +19,7 @@ input{max-width:100%}#error{color:#ffb1b1}#content[hidden],#fixture-warning[hidd
 </head>
 <body>
 <header><div><small>AIOps V3 · Extension Demo optionnelle</small><h1>Chronologie des preuves ONTAP</h1></div>
-<label>Charger un reçu JSON local <input id="receipt" type="file" accept=".json,application/json"></label></header>
+<label>Charger un parcours complet <input id="bundle-file" type="file" accept=".json,application/json"></label><label>Charger un reçu JSON local <input id="receipt" type="file" accept=".json,application/json"></label></header>
 <p class="muted">Vue autonome de consultation, hors ligne et sans écriture Enterprise. Elle ne constitue pas l'interface GAMMA intégrée. Le navigateur vérifie seulement la structure du fichier : il ne peut authentifier ni la provenance Enterprise ni les octets source.</p>
 <p id="fixture-warning" role="status" hidden>DONNÉES SYNTHÉTIQUES — Fixture UI locale : aucune preuve de lecture Enterprise réelle.</p>
 <p id="error" role="alert" aria-live="polite">Aucun reçu chargé. Exécuter d'abord la réconciliation HTTPS GET-only.</p>
@@ -75,18 +75,19 @@ function validSymptoms(x,p){
  if(!p.observations.every(o=>o.external_id.startsWith(x.sim_run_id+":")))return false;
  return x.observations.every((o,i)=>o?.phase===names[i]&&o.active_paths===[2,1,2][i]&&o.expected_paths===2&&o.redundancy_degraded===(i===1)&&o.service_availability_verified===false);
 }
-$("symptoms-file").addEventListener("change",async e=>{
+async function loadSymptoms(e){
  $("symptoms").replaceChildren();$("symptoms-status").textContent="Télémétrie non validée.";
  try{const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
  const x=JSON.parse(await file.text());if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
  x.observations.forEach(o=>{const box=document.createElement("div");box.className="metric";item(box,"b",o.active_paths+" / "+o.expected_paths);item(box,"span",phaseLabels[o.phase]+" · "+(o.redundancy_degraded?"Redondance dégradée":"Chemins actifs déclarés"));$("symptoms").append(box);});
  $("symptoms-status").textContent="Télémétrie synthétique rapprochée par identifiant — non authentifiée par le navigateur.";
  }catch(err){$("symptoms-status").textContent="Impossible d’afficher les symptômes : "+err.message;}
-});
+}
+$("symptoms-file").addEventListener("change",loadSymptoms);
 function item(parent,tag,value,cls){
  const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
 }
-$("receipt").addEventListener("change",async e=>{
+async function loadReceipt(e){
  resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
  try{
  const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
