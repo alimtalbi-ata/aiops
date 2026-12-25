@@ -222,6 +222,22 @@ jobs:
           # Exact original bytes; cold receiver remains a separate qualification.
           retention-days: 14
 
+      - name: Detect optional incremental OCI archive
+        id: delta
+        run: |
+          if test -f "$V3_ROOT/console-release/content-delta.tar"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Preserve incremental OCI content when produced
+        if: success() && steps.delta.outputs.available == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-full-enterprise-release-oci-delta
+          path: /tmp/aiops-v3-rootless-ci/console-release/content-delta.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
 # OCI rebuild: qualified GAMMA UX PR 1096
 # OCI rebuild: qualified GAMMA desktop convergence PR 1101
 # OCI rebuild: include vCenter admission diagnostics (5f45858, 9b49fea); LAB only.
