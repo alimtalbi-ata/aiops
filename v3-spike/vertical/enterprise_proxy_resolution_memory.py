@@ -71,7 +71,7 @@ def validate_reference(history,admission_id,*,read_workflow):
             and all(comparison[k] is False for k in ("worker_action_verified","learn_eligible",
                 "causality_established","production_authorized","action_authorized"))
             and len(a["invocations"])==2 and [i["role"] for i in a["invocations"]]==["ANALYST","CRITIC"]
-            and all(i["status"]=="VALIDATED" and i["prompt_version"]=="E33_V2" for i in a["invocations"]),
+            and all(i["status"]=="VALIDATED" and i["prompt_version"]=="E33_V4" for i in a["invocations"]),
             "no verified recovered reference")
     m=v["measurements"]
     require(count(m["baseline"],"SUCCESS")==5 and count(m["incident"],"UNAVAILABLE")==0
