@@ -5,6 +5,9 @@ on:
     paths:
       - 'v3-spike/kit/release-lab/console-release-ci.sh'
       - 'v3-spike/kit/release-lab/business-addon-build.sh'
+      - 'v3-spike/kit/release-lab/oci_delta_inventory.py'
+      - 'v3-spike/kit/release-lab/oci_delta_pack.py'
+      - 'v3-spike/kit/release-lab/oci_delta_unpack.py'
       - 'v3-spike/kit/release-lab/oci_envelope.py'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
       - 'v3-spike/kit/release-lab/oci_transport.py'
