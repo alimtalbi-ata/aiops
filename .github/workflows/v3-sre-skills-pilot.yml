@@ -1,0 +1,22 @@
+name: V3 SRE skills pilot
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/vertical/sre_skill_candidate.py'
+      - 'v3-spike/vertical/test_sre_skill_candidate.py'
+      - 'v3-spike/vertical/enterprise_context.py'
+      - '.github/workflows/v3-sre-skills-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test offline candidate
+        working-directory: v3-spike/vertical
+        run: python3 -m unittest test_sre_skill_candidate -v
