@@ -22,3 +22,14 @@ If `tests` is not a Python package, use `python -m unittest discover -s tests -p
 ## Unresolved and non-qualified
 
 The injected callbacks are **not implemented or wired** to a durable, authoritative tenant owner lookup and explicit grant store. The existing `app/portal/acme_run_detail.py` intentionally remains fail-closed at `503 TENANT_ACL_NOT_QUALIFIED`. This helper does not establish atomicity across an external read; production-grade owner-bound storage/transaction and server-side grant revocation are still necessary. No Enterprise OCI, GAMMA route, authenticated Evidence readback, production authorization or CI qualification is claimed from this change. Demo OCI remains separate and unchanged.
+
+## Ubuntu import failure and isolated fix
+
+Operator ran the seven-test discovery at `f51fab7cdc59572703d64e2d78f665691a3e326d` with system `python3`; collection failed before executing tests because importing `e17_read_permission` transitively imported FastAPI/OIDC and `fastapi` was not installed. This is **not** a failed security assertion. Extracted `ReadOutcome`, `ReadScope`, `ReadGrant` and `READ_PERMISSION` into dependency-free `app/portal/e17_read_scope.py`; the original `e17_read_permission.py` re-exports these exact same class objects to preserve its public Python interface. The private dossier helper and its tests now import the lightweight module directly. Focused re-execution pending; no PASS claim yet.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach f77baa4ca3931afeca714fa18c3f2f7f4402229f
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p test_e17_authorized_dossier_read.py -v
+```
