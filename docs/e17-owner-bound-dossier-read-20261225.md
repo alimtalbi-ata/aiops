@@ -105,3 +105,14 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu canonical owner resolver qualification — operator evidence
 
 Exact checkout `df557a038b399efd2bb0a46b1d3bd1de1a7f2e82`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v`; six named tests all `ok`, `Ran 6 tests in 0.002s`, `OK`. **Canonical owner resolver 6/6 local PASS**. Historical focused local results total 32/32 across five separate executions, not a single combined CI run. Still no qualified authoritative Enterprise ingestion/provisioning, OIDC or HTTP Run reader.
+
+## Revocation hardening — 25 Dec
+
+Review found that `ReadGrantStore.grant()` previously used `ON CONFLICT DO UPDATE ... revoked=0`, allowing a later provisioning call to resurrect a revoked exact-scope grant. Changed conflict update to extend expiry **only when existing `revoked=0`**; a revoked row is terminal for that exact identity/tenant/Run/incident/context tuple. Added `test_revoked_scope_cannot_be_regranted`; focused ledger suite now has eight tests. SQL conflict semantics separately smoke-checked using Python's built-in SQLite (revoked row stayed revoked), **not** a substitute for repository test execution. Production regrant policy requires a new explicitly versioned context/grant, not silent resurrection. No OIDC/HTTP route changes.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach 385f5720c1f25d70c6b356a62047c6f3a8a3763b
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
+```
