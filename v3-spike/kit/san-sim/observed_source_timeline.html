@@ -14,13 +14,14 @@ small,.muted{color:#a7b5ca}.panel{background:#172337;border:1px solid #35435b;bo
 .phase strong{display:block;font-size:16px}.phase code{overflow-wrap:anywhere;font-size:12px}
 .flag{padding:10px;border:1px solid #526079;border-radius:8px}.flag b{display:block}
 .ok{color:#8fe5bb}.no{color:#f3c58d}
-input{max-width:100%}#error{color:#ffb1b1}#content[hidden]{display:none}
+input{max-width:100%}#error{color:#ffb1b1}#content[hidden],#fixture-warning[hidden]{display:none}#fixture-warning{border:2px solid #f3c58d;padding:12px;border-radius:8px;color:#f3c58d;font-weight:700}
 </style>
 </head>
 <body>
 <header><div><small>AIOps V3 · Extension Demo optionnelle</small><h1>Chronologie des preuves ONTAP</h1></div>
 <label>Charger un reçu JSON local <input id="receipt" type="file" accept=".json,application/json"></label></header>
 <p class="muted">Vue autonome de consultation, hors ligne et sans écriture Enterprise. Elle ne constitue pas l'interface GAMMA intégrée.</p>
+<p id="fixture-warning" role="status" hidden>DONNÉES SYNTHÉTIQUES — Fixture UI locale : aucune preuve de lecture Enterprise réelle.</p>
 <p id="error" role="alert" aria-live="polite">Aucun reçu chargé. Exécuter d'abord la réconciliation HTTPS GET-only.</p>
 <div id="content" hidden>
 <section class="panel"><h2>Contexte autorisé</h2><div id="context"></div></section>
@@ -42,6 +43,7 @@ action_executed:"Action exécutée",
 production_authorized:"Autorisation production"};
 function valid(x){
  const p=x?.presentation;
+ if(x?.synthetic_ui_fixture!==undefined && x.synthetic_ui_fixture!==true)return false;
  if(x?.result!=="SOURCE_BYTES_VERIFIED_ONLY"||x.matched_count!==3||x.write_attempts!==0||
  p?.schema!=="aiops.demo.observed-source-presentation.v1"||
  !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(p.tenant_id||"")||
@@ -61,11 +63,12 @@ function item(parent,tag,value,cls){
  const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
 }
 $("receipt").addEventListener("change",async e=>{
- $("content").hidden=true;$("error").textContent="Reçu non validé.";
+ $("content").hidden=true;$("fixture-warning").hidden=true;$("error").textContent="Reçu non validé.";
  try{
  const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
  const x=JSON.parse(await file.text());if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
  const p=x.presentation;
+ $("fixture-warning").hidden=x.synthetic_ui_fixture!==true;
  $("context").replaceChildren();$("phases").replaceChildren();$("flags").replaceChildren();
  item($("context"),"p","Tenant : "+p.tenant_id+" · Run : "+p.core_run_id);
  p.observations.forEach((o,i)=>{
