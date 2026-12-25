@@ -1,7 +1,7 @@
 name: V3 Demo LAB offline addon
 on:
   push:
-    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221, fix/demo-storage-play-failure-diagnostics-20261221, feat/demo-storage-play-binding-20261223, integration/demo-enterprise-convergence-20261224]
+    branches: [feat/v3-demo-lab-oci-addon-20261220, qa/demo-storage-play-receiver-20261221, fix/demo-storage-play-failure-diagnostics-20261221, feat/demo-storage-play-binding-20261223, integration/demo-enterprise-convergence-20261224, docs/demo-observed-enterprise-receiver-plan-20261224]
     paths: ['.github/workflows/v3-demo-lab-addon.yml', 'v3-spike/kit/san-sim/**', 'v3-spike/kit/release-lab/demo_campaign_receipt.py', 'v3-spike/kit/release-lab/demo_physical_receipt.py', 'v3-spike/qa/novashop/**', 'v3-spike/qa/novashop_s3_campaign.py', 'v3-spike/qa/novashop_redis_campaign.py']
   workflow_dispatch:
 permissions:
@@ -38,13 +38,13 @@ jobs:
           cp compose.yml compose.mock.yml compose.observer.yml compose.offline.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md "$out/"
           mkdir -p "$out/tests"
           cp smoke.mjs nas-observer-seed.mjs nas-observer-check.mjs "$out/tests/"
-          cp test_storage_play_binding.py "$out/tests/"
+          cp test_storage_play_binding.py test_observed_receiver_preflight.py test_observed_enterprise_exchange.py "$out/tests/"
           cp acme_san_catalog.py "$out/"
-          cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py "$out/"
+          cp multivendor_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html serve_storage_catalog.py storage_ingestion_adapter.py storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py observed_receiver_preflight.py observed_enterprise_exchange.py "$out/"
           python3 "$out/acme_san_catalog.py" > "$out/acme-san.json"
           python3 "$out/multivendor_catalog.py" > "$out/multivendor-catalog.json"
           (cd .; python3 -m unittest -q test_multivendor_catalog.py test_gamma_storage_catalog.py test_serve_storage_catalog.py)
-          python3 -m unittest -q test_storage_ingestion_adapter.py test_storage_play.py test_storage_play_binding.py test_storage_play_publication.py test_storage_observed_archive.py
+          python3 -m unittest -q test_storage_ingestion_adapter.py test_storage_play.py test_storage_play_binding.py test_storage_play_publication.py test_storage_observed_archive.py test_observed_receiver_preflight.py test_observed_enterprise_exchange.py
           node test-gamma-storage-catalog-browser.mjs
           python3 "$out/gamma_storage_catalog.py" "$out/multivendor-catalog.json" > "$out/gamma-storage-view.json"
           cp demo_catalog.py ../../vertical/enterprise_scenarios.py ../../qa/scenario-matrix.csv "$out/"
@@ -70,7 +70,7 @@ jobs:
               rows.append({"name":p.name,"manifest":desc["digest"],"config":manifest["config"]["digest"],"layers":[x["digest"] for x in manifest["layers"]]})
           pathlib.Path("demo-bom.json").write_text(json.dumps({"source_sha":pathlib.Path("source-sha.txt").read_text().strip(),"signature_scope":"EPHEMERAL_LAB","images":rows},sort_keys=True)+"\n")
           PY
-          sha256sum storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py storage_ingestion_adapter.py acme_san_catalog.py acme-san.json multivendor_catalog.py multivendor-catalog.json gamma_storage_catalog.py gamma-storage-view.json gamma-storage-catalog.html serve_storage_catalog.py demo-bom.json images.tar compose*.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
+          sha256sum storage_play.py storage_play_binding.py storage_play_publication.py storage_observed_archive.py observed_receiver_preflight.py observed_enterprise_exchange.py storage_ingestion_adapter.py acme_san_catalog.py acme-san.json multivendor_catalog.py multivendor-catalog.json gamma_storage_catalog.py gamma-storage-view.json gamma-storage-catalog.html serve_storage_catalog.py demo-bom.json images.tar compose*.yml README.md addonctl.sh storage_image_identity.py enterprise_compat.py ENTERPRISE-DEMO-CONTRACT.md source-sha.txt image-ids.txt demo_catalog.py demo_campaign_receipt.py enterprise_scenarios.py scenario-matrix.csv catalog.json datacenter.json enterprise_datacenter_scenarios.py enterprise_context.py enterprise_catalog_v2.py enterprise_incident_portfolio.py incident_portfolio.py datacenter_incident_catalog.py > SHA256SUMS
           find reference oci tests -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
           openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/demo-signing.key"
           openssl pkey -in "$RUNNER_TEMP/demo-signing.key" -pubout -out demo-lab-public.pem
@@ -177,6 +177,10 @@ jobs:
           printf "\\n" >> "$RUNNER_TEMP/tampered-sums"
           if openssl pkeyutl -verify -rawin -pubin -inkey demo-lab-public.pem -in "$RUNNER_TEMP/tampered-sums" -sigfile SHA256SUMS.sig; then exit 1; fi
           sha256sum -c SHA256SUMS
+          for module in observed_receiver_preflight.py observed_enterprise_exchange.py; do
+            test -f "$module" && test ! -L "$module"
+            grep -Eq "^[0-9a-f]{64}  ${module//./\\.}$" SHA256SUMS
+          done
           test "$(cat source-sha.txt)" = "$GITHUB_SHA"
           # The verified entrypoint must refuse alternate, unsigned asset roots.
           if bash addonctl.sh view --directory "$RUNNER_TEMP"; then
