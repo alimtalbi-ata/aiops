@@ -81,3 +81,25 @@ class ActivationTests(unittest.TestCase):
                 db.execute("UPDATE sre_candidate_activation SET payload_hash=?", ("0"*64,))
             with self.assertRaises(ValueError):
                 read_candidates(reader, self.resource, 2)
+
+    def test_excerpt_approval(self):
+        from unittest.mock import patch
+        from sre_catalog_activation import approved_excerpts
+        from sre_skill_candidate import candidate
+        row = candidate(self.resource)
+        projection = {"references":[row],"sha256":"a"*64}
+        key = (self.resource,row["id"],row["version"],row["sha256"])
+        with patch("sre_catalog_activation.read_candidates", return_value=projection):
+            self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
+            with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key+(6,)})):
+                self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
+                result = approved_excerpts(None,self.resource,6)
+                self.assertEqual(len(result["references"]),1)
+                self.assertFalse(result["references"][0]["observed_evidence"])
+                self.assertEqual(result["operational_decision"],"DENY")
+            for entries in ({key+(0,)},{key+(5,),key+(6,)}):
+                with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset(entries)):
+                    with self.assertRaises(ValueError):
+                        approved_excerpts(None,self.resource,6)
+            with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key[:3]+("0"*64,5)})):
+                self.assertEqual(approved_excerpts(None,self.resource,6)["references"], [])
