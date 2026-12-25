@@ -48,6 +48,15 @@ class TimelinePageTests(unittest.TestCase):
         self.assertIn('$("fixture-warning").hidden=x.synthetic_ui_fixture!==true', self.page)
         self.assertIn("x.synthetic_ui_fixture!==true", self.page)
 
+    def test_operator_scenario_is_readable_without_invented_ai_or_remediation(self):
+        for marker in ('id="summary"', 'phaseLabels={BASELINE:',
+                       'Dégradation observée', 'État restauré déclaré',
+                       'Diagnostic IA qualifié', 'Action exécutée',
+                       'box.dataset.phase=o.phase',
+                       '$("summary").replaceChildren()'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
