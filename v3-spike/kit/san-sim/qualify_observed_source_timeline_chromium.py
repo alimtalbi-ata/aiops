@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright
 HERE = Path(__file__).resolve().parent
 RECEIPT = HERE / "ui_synthetic_source_only_receipt.json"
 PAGE = HERE / "observed_source_timeline.html"
+BUNDLE = HERE / "ui_synthetic_ontap_operator_bundle.json"
 OUT = HERE / "timeline-screenshots"
 
 
@@ -18,8 +19,10 @@ def main():
         for width, height in ((1920, 1080), (1440, 900)):
             page = browser.new_page(viewport={"width": width, "height": height})
             page.goto(PAGE.as_uri())
-            page.locator("#receipt").set_input_files(str(RECEIPT))
+            page.locator("#bundle-file").set_input_files(str(BUNDLE))
             page.locator("#content").wait_for(state="visible")
+            assert page.locator("#symptoms .metric").count() == 3
+            assert "1 / 2" in page.locator("#symptoms").inner_text()
             assert page.locator(".phase").count() == 3
             assert page.locator(".flag").count() == 8
             comparison = page.locator('#source-comparison')
