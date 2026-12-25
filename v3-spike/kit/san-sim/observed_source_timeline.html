@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIOps Demo — Preuves ONTAP observées</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;color:#e5eaf2;background:#0d1421}
+body{max-width:1180px;margin:0 auto;padding:30px}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+h1{font-size:27px;margin:0}h2{font-size:17px;margin:0 0 12px}
+small,.muted{color:#a7b5ca}.panel{background:#172337;border:1px solid #35435b;border-radius:12px;padding:22px;margin-top:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.phase{border-left:4px solid #7ba8ef;padding:12px;background:#1e2c42;border-radius:6px;min-width:0}
+.phase strong{display:block;font-size:16px}.phase code{overflow-wrap:anywhere;font-size:12px}
+.flag{padding:10px;border:1px solid #526079;border-radius:8px}.flag b{display:block}
+.ok{color:#8fe5bb}.no{color:#f3c58d}
+input{max-width:100%}#error{color:#ffb1b1}#content[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><div><small>AIOps V3 · Extension Demo optionnelle</small><h1>Chronologie des preuves ONTAP</h1></div>
+<label>Charger un reçu JSON local <input id="receipt" type="file" accept=".json,application/json"></label></header>
+<p class="muted">Vue autonome de consultation, hors ligne et sans écriture Enterprise. Elle ne constitue pas l'interface GAMMA intégrée.</p>
+<p id="error" role="alert" aria-live="polite">Aucun reçu chargé. Exécuter d'abord la réconciliation HTTPS GET-only.</p>
+<div id="content" hidden>
+<section class="panel"><h2>Contexte autorisé</h2><div id="context"></div></section>
+<section class="panel"><h2>Observations chronologiques · source uniquement</h2><div class="grid" id="phases"></div></section>
+<section class="panel"><h2>État des qualifications</h2><div class="grid" id="flags"></div></section>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const names=["BASELINE","DEGRADED","RESTORED"];
+const labels={
+source_packet_bytes_verified:"Octets source comparés",
+full_provenance_envelope_verified:"Provenance complète",
+authenticated_server_readback_qualified:"Lecture serveur qualifiée",
+gamma_readback_qualified:"Intégration GAMMA",
+canonical_incident_admitted:"Incident Core admis",
+diagnostic_ai_qualified:"Diagnostic IA qualifié",
+action_executed:"Action exécutée",
+production_authorized:"Autorisation production"};
+function valid(x){
+ const p=x?.presentation;
+ if(x?.result!=="SOURCE_BYTES_VERIFIED_ONLY"||x.matched_count!==3||x.write_attempts!==0||
+ p?.schema!=="aiops.demo.observed-source-presentation.v1"||
+ !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(p.tenant_id||"")||
+ !/^RUN-[A-F0-9]{16}$/.test(p.core_run_id||"")||
+ !Array.isArray(p.observations)||p.observations.length!==3||
+ p.source_packet_bytes_verified!==true||
+ Object.keys(labels).filter(k=>k!=="source_packet_bytes_verified").some(k=>p[k]!==false)||
+ ["full_provenance_envelope_verified","authenticated_server_readback_qualified","gamma_readback_qualified","production_authorized"].some(k=>x[k]!==false))return false;
+ const ids=new Set();
+ return p.observations.every((o,i)=>{
+ if(o?.phase!==names[i]||typeof o.external_id!=="string"||!o.external_id||
+ o.external_id.length>256||ids.has(o.external_id)||
+ !/^[0-9a-f]{64}$/.test(o.source_sha256||""))return false;
+ ids.add(o.external_id);return true;});
+}
+function item(parent,tag,value,cls){
+ const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
+}
+$("receipt").addEventListener("change",async e=>{
+ $("content").hidden=true;$("error").textContent="Reçu non validé.";
+ try{
+ const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
+ const x=JSON.parse(await file.text());if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
+ const p=x.presentation;
+ $("context").replaceChildren();$("phases").replaceChildren();$("flags").replaceChildren();
+ item($("context"),"p","Tenant : "+p.tenant_id+" · Run : "+p.core_run_id);
+ p.observations.forEach((o,i)=>{
+ const box=document.createElement("article");box.className="phase";
+ item(box,"strong",(i+1)+". "+o.phase);
+ item(box,"p","Paquet : "+o.external_id);
+ item(box,"code","SHA-256 : "+o.source_sha256);
+ item(box,"p","Octets source vérifiés uniquement","ok");
+ $("phases").append(box);
+ });
+ Object.entries(labels).forEach(([key,label])=>{
+ const box=document.createElement("div");box.className="flag";
+ item(box,"b",label);item(box,"span",p[key]===true?"Vérifié":"Non qualifié",p[key]===true?"ok":"no");
+ $("flags").append(box);
+ });
+ $("error").textContent="";$("content").hidden=false;
+ }catch(err){$("error").textContent="Impossible d'afficher ce reçu : "+err.message;}
+});
+</script>
+</body></html>
