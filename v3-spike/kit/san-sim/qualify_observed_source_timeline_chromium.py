@@ -82,6 +82,12 @@ def main():
                 expect(page.locator("#symptoms .metric")).to_have_count(3)
             finally:
                 manual_symptoms.unlink(missing_ok=True)
+            # Re-selecting the exact same bundle must still trigger a fresh load.
+            # Guard the file-input reset introduced after the local PASS.
+            page.locator("#bundle-file").set_input_files(str(BUNDLE))
+            expect(page.locator("#symptoms .metric")).to_have_count(3)
+            expect(page.locator("#symptoms-status")).to_contain_text("synthétique")
+            assert page.locator("#error").inner_text() == ""
             # Invalid manual symptom import must remove selected-phase metrics.
             page.locator('.phase[data-phase="DEGRADED"] button').click()
             assert "1 chemin(s) actif(s)" in page.locator("#phase-focus").inner_text()
