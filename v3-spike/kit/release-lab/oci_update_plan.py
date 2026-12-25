@@ -537,3 +537,25 @@ def application_backup_inventory(project, *, docker=None):
     return {"classification": "V3_ENTERPRISE_APPLICATION_BACKUP_INVENTORY_ONLY",
             "project": project, "volumes": rows, "backup_performed": False,
             "restore_verified": False}
+
+
+def application_backup_readiness(project, *, docker=None):
+    """Probe existing container tools without changing application state."""
+    if docker is None:
+        from e17_lab_status import docker
+    inventory = application_backup_inventory(project, docker=docker)
+    rows = []
+    for volume in inventory["volumes"]:
+        for mount in volume["mounts"]:
+            service = mount["service"]
+            ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                         "label=com.docker.compose.project="+mount["project"],
+                         "--filter", "label=com.docker.compose.service="+service).splitlines()
+            require(len(ids) == 1, "ambiguous application container")
+            raw = docker("exec", ids[0], "sh", "-c",
+                         'for tool in tar sqlite3 curl wget promtool; do if command -v "$tool" >/dev/null 2>&1; then printf "%s\\n" "$tool"; fi; done')
+            rows.append({"service": service, "volume": volume["volume"],
+                         "tools": raw.splitlines(), "method": volume["method"]})
+    return {"classification": "V3_ENTERPRISE_APPLICATION_BACKUP_READINESS_ONLY",
+            "project": project, "services": rows, "backup_performed": False,
+            "consistency_qualified": False, "restore_verified": False}
