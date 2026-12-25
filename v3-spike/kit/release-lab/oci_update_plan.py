@@ -631,3 +631,63 @@ def backup_sqlite(project, destination, *, docker=None):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def backup_application_files(project, destination):
+    """Capture live file archives, explicitly without consistency qualification."""
+    import hashlib
+    import json
+    import os
+    import subprocess
+    import tarfile
+    from pathlib import Path
+    from e17_lab_status import docker
+    inventory = application_backup_inventory(project)
+    roots = {"gamma": "/audit", "grafana": "/var/lib/grafana",
+             "n8n": "/home/node/.n8n", "alertmanager": "/alertmanager", "glpi": "/var/glpi"}
+    excludes = {"grafana": ["grafana.db", "grafana.db-wal", "grafana.db-shm", "grafana.db-journal"],
+                "n8n": ["database.sqlite", "database.sqlite-wal", "database.sqlite-shm", "database.sqlite-journal"]}
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    socket = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/"+str(os.getuid()))) / "docker.sock"
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_RUNTIME_DIR") if k in os.environ}
+    entries = []
+    seen = set()
+    for volume in inventory["volumes"]:
+        for mount in volume["mounts"]:
+            service = mount["service"]
+            if service not in roots:
+                continue
+            require(service not in seen and mount["destination"] == roots[service],
+                    "unexpected application mount")
+            seen.add(service)
+            ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                         "label=com.docker.compose.project="+mount["project"],
+                         "--filter", "label=com.docker.compose.service="+service).splitlines()
+            require(len(ids) == 1, "ambiguous application container")
+            name = service+".tar.gz"
+            path = root / name
+            command = ["docker", "--host", "unix://"+str(socket), "exec", ids[0],
+                       "tar", "-czf", "-", "-C", roots[service]]
+            command += ["--exclude=./"+item for item in excludes.get(service, [])]
+            command += ["."]
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                result = subprocess.run(command, env=env, stdout=out, stderr=subprocess.PIPE, timeout=3600)
+                require(result.returncode == 0, "application archive failed: "+service)
+            with tarfile.open(path, "r:gz") as archive:
+                members = archive.getmembers()
+                require(bool(members), "empty application archive")
+                require(not any(m.name.removeprefix("./") in excludes.get(service, []) for m in members),
+                        "SQLite exclusion failed")
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            entries.append({"file": name, "service": service, "bytes": path.stat().st_size,
+                            "sha256": digest, "excluded": excludes.get(service, [])})
+    require(seen == set(roots), "missing application volume")
+    receipt = {"classification": "V3_ENTERPRISE_APPLICATION_FILES_CAPTURE_ONLY",
+               "project": project, "files": entries, "application_files_captured": True,
+               "backup_performed": False, "consistency_qualified": False,
+               "restore_verified": False, "prometheus_included": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
