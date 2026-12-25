@@ -91,7 +91,7 @@ class EnterpriseObservedHTTPAdapter:
                 "idempotency_key": idempotency_key,
                 "evidence_id": result["evidence_id"], "inserted": result["inserted"]}
 
-    def read(self, tenant_id, core_run_id, external_id):
+    def read_source(self, tenant_id, core_run_id, external_id):
         self.authorize(tenant_id, core_run_id)
         path = "/" + "/".join(quote(part, safe="") for part in
                                (tenant_id, core_run_id, external_id))
@@ -105,7 +105,7 @@ class EnterpriseObservedHTTPAdapter:
         raw = base64.b64decode(result["source_base64"], validate=True)
         if hashlib.sha256(raw).hexdigest() != result["source_sha256"]:
             raise ValueError("Enterprise readback digest mismatch")
-        # Enterprise stores original packet bytes; Demo expects the entire draft.
+        return {"tenant_id": tenant_id, "core_run_id": core_run_id,\n                "external_id": external_id, "source_sha256": result["source_sha256"],\n                "source_bytes": raw, "evidence_id": result.get("evidence_id")}\n\n    def read(self, tenant_id, core_run_id, external_id):\n        self.read_source(tenant_id, core_run_id, external_id)\n        # Enterprise stores original packet bytes; Demo expects the entire draft.
         # The packet is not the draft, so a separate verified envelope store is
         # required to reconstruct provenance. Never fabricate that envelope.
         raise ValueError("Enterprise source packet lacks Demo draft provenance envelope")
