@@ -9,7 +9,8 @@ from oci_transport import verify, require, digest, valid_digest
 from oci_envelope import open_regular, sha_file, member_identity, MAX_ARCHIVE, MAX_MEMBERS, MAX_TOTAL, HashedReader
 from oci_delta_inventory import inventory
 
-def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archive_sha):
+def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archive_sha, *, expected_delta_sha=None):
+    require(expected_delta_sha is None or valid_digest(expected_delta_sha), "invalid inventory digest")
     verify(baseline, baseline_sha)
     require(valid_digest(target_sha) and valid_digest(archive_sha), "expected digests required")
     require(not destination.exists() and not destination.is_symlink(), "destination exists")
@@ -29,6 +30,7 @@ def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archiv
                     if not seen:
                         require(m.name == "delta.json" and 0 < m.size <= 2*1024**2, "invalid inventory")
                         raw = tar.extractfile(m).read()
+                        require(expected_delta_sha is None or digest(raw) == expected_delta_sha, "inventory digest mismatch")
                         delta = json.loads(raw)
                         require(delta["baseline_bom_sha256"] == baseline_sha and delta["target_bom_sha256"] == target_sha, "delta identity mismatch")
                     else:
@@ -60,3 +62,19 @@ def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archiv
         try: os.fsync(fd)
         finally: os.close(fd)
         return {**report, "archive_sha256": archive_sha, "activated": False, "signature_verified": False}
+
+
+def reconstruct_signed(baseline, archive, destination, statement_path, signature, public_key,
+                       expected_key_sha, source, daemon, baseline_sha, target_sha,
+                       archive_sha, delta_sha, target_statement_sha):
+    """Authenticate delta before reconstruction; full target support admission remains separate."""
+    from oci_delta_signature import verify as verify_signature
+    receipt = verify_signature(statement_path, signature, public_key, expected_key_sha,
+                               source, daemon, baseline_sha, target_sha, archive_sha,
+                               delta_sha, target_statement_sha)
+    report = reconstruct(baseline, archive, destination, baseline_sha, target_sha,
+                         archive_sha, expected_delta_sha=delta_sha)
+    return {**report, "signature_verified": True,
+            "delta_statement_sha256": receipt["statement_sha256"],
+            "target_statement_sha256": target_statement_sha,
+            "target_support_admitted": False, "production_authorized": False}
