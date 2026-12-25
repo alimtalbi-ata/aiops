@@ -995,7 +995,7 @@ def restore_archive_stage(destination, new_directory):
     return receipt
 
 
-def restore_sql(destination, pg_image, maria_image, *, retain=False):
+def restore_sql(destination, pg_image, maria_image, *, retain=False, identities=False):
     """Qualify application SQL imports in disposable network-isolated containers."""
     import json
     import os
@@ -1043,6 +1043,21 @@ def restore_sql(destination, pg_image, maria_image, *, retain=False):
                 ready(cid, ["mariadb", "--protocol=TCP", "-h", "127.0.0.1", "-u", "root", "-Nse", "SELECT 1"])
                 with (root / "mariadb/databases.sql").open("rb") as stream:
                     run("exec", "-i", cid, "mariadb", "-u", "root", stream=stream)
+                if identities:
+                    account = r"(?:`glpi`|'glpi')\s*@\s*(?:`%`|'%')"
+                    lines = (root / "mariadb/accounts.sql").read_text().splitlines()
+                    creates = [s.strip() for s in lines if re.match(r"^\s*CREATE USER\s+"+account+r"(?=\s|;|$)", s, re.I)]
+                    grants = [s.strip() for s in lines if re.match(r"^\s*GRANT\s+(?:USAGE\s+ON\s+\*\.\*|ALL PRIVILEGES\s+ON\s+`glpi`\.\*)\s+TO\s+"+account+r"(?=\s|;|$)", s, re.I)]
+                    require(len(creates) == 1 and len(grants) == 2, "GLPI identity selection mismatch")
+                    require(all(s.endswith(";") for s in creates+grants), "GLPI SQL terminator missing")
+                    import tempfile
+                    with tempfile.TemporaryFile() as stream:
+                        stream.write(("\n".join(creates+grants)+"\n").encode())
+                        stream.seek(0)
+                        run("exec", "-i", cid, "mariadb", "-u", "root", stream=stream)
+                    require(run("exec", cid, "mariadb", "-u", "root", "-Nse",
+                                "SELECT COUNT(*) FROM mysql.user WHERE User='glpi' AND Host='%'") == "1",
+                            "GLPI account missing")
                 run("exec", cid, "mariadb-check", "-u", "root", "--databases", "glpi")
                 count = int(run("exec", cid, "mariadb", "-u", "root", "-Nse",
                                 "SELECT count(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='glpi'"))
@@ -1050,16 +1065,25 @@ def restore_sql(destination, pg_image, maria_image, *, retain=False):
                 rows.append({"database": "glpi", "tables": count})
             else:
                 ready(cid, ["psql", "-h", "127.0.0.1", "-U", "restore_admin", "-d", "postgres", "-Atc", "SELECT 1"])
+                owner = "aiops" if service == "postgres" else "temporal"
+                if identities:
+                    with (root / "postgres" / service / "globals.sql").open("rb") as stream:
+                        run("exec", "-i", cid, "psql", "-X", "-U", "restore_admin", "-d", "postgres",
+                            "-v", "ON_ERROR_STOP=1", stream=stream)
                 for db in databases:
                     matches = [f["file"] for f in pg["files"] if f.get("database") == db and f["file"].startswith(service+"/")]
                     require(len(matches) == 1, "ambiguous PostgreSQL dump")
-                    run("exec", cid, "createdb", "-U", "restore_admin", db)
+                    run("exec", cid, "createdb", "-U", "restore_admin", *(["-O", owner] if identities else []), db)
                     with (root / "postgres" / matches[0]).open("rb") as stream:
                         run("exec", "-i", cid, "pg_restore", "-U", "restore_admin", "-d", db,
-                            "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", stream=stream)
+                            *([] if identities else ["--no-owner", "--no-privileges"]), "--exit-on-error", "--single-transaction", stream=stream)
                     count = int(run("exec", cid, "psql", "-U", "restore_admin", "-d", db, "-Atc",
                                     "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"))
                     require(count > 0, "empty PostgreSQL schema")
+                    if identities:
+                        owned = int(run("exec", cid, "psql", "-U", "restore_admin", "-d", db, "-Atc",
+                                        "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') AND tableowner='"+owner+"'"))
+                        require(owned == count, "historical table owner mismatch")
                     rows.append({"database": db, "tables": count})
         except Exception as exc:
             raise RuntimeError("isolated SQL restore failed; retained container: "+name) from exc
@@ -1074,7 +1098,8 @@ def restore_sql(destination, pg_image, maria_image, *, retain=False):
             "retained_stopped_containers": retained,
             "source_project": plan["source_project"], "databases": rows,
             "restored_tables": sum(r["tables"] for r in rows),
-            "sql_import_verified": True, "roles_and_grants_restored": False,
+            "sql_import_verified": True, "application_identities_restored": identities,
+            "roles_and_grants_restored": False,
             "restore_verified": False, "runtime_qualified": False}
 
 
@@ -1113,7 +1138,7 @@ def restore_sql_retain(destination, new_directory, pg_image, maria_image):
     root = Path(new_directory)
     restore_plan(destination)
     root.mkdir(mode=0o700, exist_ok=False)
-    receipt = restore_sql(destination, pg_image, maria_image, retain=True)
+    receipt = restore_sql(destination, pg_image, maria_image, retain=True, identities=True)
     receipt["classification"] = "V3_ENTERPRISE_PERSISTENT_SQL_STAGE_ONLY"
     receipt["persistent_sql_stage"] = True
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
