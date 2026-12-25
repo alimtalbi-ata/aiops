@@ -105,6 +105,20 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["source_sha256"], DIGEST)
         self.assertNotIn("provenance", result)
 
+    def test_get_rejects_creation_status_even_with_valid_packet(self):
+        calls = []
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            response = Response({"tenant_id": TENANT, "run_id": RUN,
+                                 "external_id": DRAFT["external_id"],
+                                 "source_sha256": DIGEST,
+                                 "source_base64": DRAFT["payload"]["source_packet_base64"]})
+            response.status = 201
+            return response
+        with self.assertRaisesRegex(ValueError, "rejected request"):
+            self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+        self.assertEqual(calls, ["GET"])
+
     def test_source_only_rejects_tampered_bytes(self):
         def transport(req, timeout):
             return Response({"tenant_id": TENANT, "run_id": RUN,
