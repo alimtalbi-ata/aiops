@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Any
 
+from portal.e17_read_scope import ReadOutcome, ReadScope
+
 
 class DossierReadState(Enum):
     DENIED = "DENIED"
@@ -37,8 +39,6 @@ def read_dossier_checked(
     ownership and explicit grant lookup. read_owner_bound must query by the
     entire authorized scope, not by a bare Run ID or internal Core bearer.
     """
-    from portal.e17_read_permission import ReadOutcome, ReadScope
-
     try:
         first_state, first_scope = authorize(request, run_id)
     except Exception:
