@@ -68,6 +68,7 @@ class TransportTests(unittest.TestCase):
         same = self.root / 'same'
         report = export_incremental(self.bom_path, same, self.bundle, base_sha, base_sha, self.server.server_port)
         self.assertEqual((report['reused_blobs'], report['downloaded_blobs'], report['changed_images']), (3, 0, []))
+        self.assertEqual((report['reused_bytes'], report['downloaded_bytes']), (report['bytes'], 0))
         self.assertEqual(self.requests, [])
         layer = b'new gamma layer'
         ld = digest(layer)
@@ -85,6 +86,9 @@ class TransportTests(unittest.TestCase):
         report = export_incremental(self.bom_path, target, self.bundle, base_sha, target_sha, self.server.server_port)
         self.assertEqual((report['reused_blobs'], report['downloaded_blobs'], report['changed_images']), (3, 2, ['gamma']))
         self.assertEqual(len(self.requests), 2)
+        self.assertEqual(report['downloaded_bytes'], len(layer) + len(raw))
+        self.assertEqual(report['reused_bytes'], verify(self.bundle, base_sha)['bytes'])
+        self.assertEqual(report['bytes'], report['reused_bytes'] + report['downloaded_bytes'])
         verify(target, target_sha)
         verify(self.bundle, base_sha)
         self.store[ld] = b'corrupt'
