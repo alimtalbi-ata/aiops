@@ -28,4 +28,4 @@ jobs:
       - run: python3 -m pip install 'jsonschema==4.23.0' 'PyYAML==6.0.2'
       - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_preaction*.py' -v
       - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_campaign_diagnostics.py' -v
-      - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_admission.py' -v
+      - run: PYTHONPATH="$GITHUB_WORKSPACE/app:$GITHUB_WORKSPACE/v3-spike/vertical" python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_admission.py' -v
