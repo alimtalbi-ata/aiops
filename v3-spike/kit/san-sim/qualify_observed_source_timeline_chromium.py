@@ -22,6 +22,7 @@ def main():
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
             page.locator("#content").wait_for(state="visible")
             assert page.locator("#symptoms .metric").count() == 3
+            assert "synthétique" in page.locator("#symptoms-status").inner_text()
             assert "1 / 2" in page.locator("#symptoms").inner_text()
             assert page.locator(".phase").count() == 3
             assert page.locator(".flag").count() == 8
@@ -43,6 +44,21 @@ def main():
             assert 'retour effectif du service' in page.locator('#phase-focus').inner_text()
             assert page.locator('#fixture-warning').is_visible()
             page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
+            # A foreign simulator Run must hide the entire one-file walkthrough.
+            foreign = json.loads(BUNDLE.read_text(encoding="utf-8"))
+            foreign["symptoms"]["sim_run_id"] = "RUN-FFFFFFFFFFFFFFFF"
+            invalid_bundle = HERE / "ui_synthetic_invalid_bundle.json"
+            invalid_bundle.write_text(json.dumps(foreign), encoding="utf-8")
+            try:
+                page.locator("#bundle-file").set_input_files(str(invalid_bundle))
+                assert page.locator("#content").is_hidden()
+                assert page.locator("#symptoms .metric").count() == 0
+                assert "Impossible" in page.locator("#error").inner_text()
+            finally:
+                invalid_bundle.unlink(missing_ok=True)
+            # Reload valid data before checking forged AI qualification.
+            page.locator("#bundle-file").set_input_files(str(BUNDLE))
+            page.locator("#content").wait_for(state="visible")
             # A forged qualification must hide previously verified-looking data.
             bad = json.loads(RECEIPT.read_text(encoding="utf-8"))
             bad["presentation"]["diagnostic_ai_qualified"] = True
