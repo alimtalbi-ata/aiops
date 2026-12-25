@@ -9,6 +9,10 @@ on:
       - 'v3-spike/kit/release-lab/test_oci_transport.py'
       - 'v3-spike/kit/release-lab/oci_import.py'
       - 'v3-spike/kit/release-lab/test_oci_import.py'
+      - 'v3-spike/kit/release-lab/full-enterprise-cold-oci.py'
+      - 'v3-spike/kit/release-lab/test_full_enterprise_support_receiver.py'
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/sbom_contract.py'
       - '.github/workflows/v3-oci-envelope-contract.yml'
   workflow_dispatch:
 permissions:
@@ -29,5 +33,5 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 --version
-          python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_import
+          python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_import test_full_enterprise_support_receiver
           echo "qualification=synthetic_disk_archive real_oci_payload=NOT_RUN production_authorized=false"
