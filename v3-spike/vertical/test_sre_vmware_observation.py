@@ -166,3 +166,22 @@ class VMwareObservationTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             bind_modeled_context(self.raw, reader, **self.scope,
                 now=self.now, expected_incident="ESXI_HOST_DOWN")
+
+    def test_modeled_review_abstains(self):
+        from unittest.mock import patch
+        from sre_vmware_observation import review_modeled_context
+        context = {"classification": "SYNTHETIC_LAB_CONTEXT", "production_authorized": False,
+                   "evidence": [{"evidence_id": "EV-TEST", "payload_hash": "a"*64}]}
+        modeled = {"classification": "MODEL_GENERATED", "measurement_performed": False,
+                   "operational_decision": "DENY", "action_authorized": False,
+                   "production_authorized": False}
+        with patch("sre_vmware_observation.bind_modeled_context", return_value=modeled):
+            result = review_modeled_context(self.raw, lambda _: ({}, context),
+                **self.scope, now=self.now, expected_incident="ESXI_HOST_DOWN")
+        self.assertTrue(result["critic"]["evidence_supported"])
+        self.assertFalse(result["independent_review_performed"])
+        self.assertFalse(result["causality_established"])
+        self.assertEqual(result["state"], "UNKNOWN")
+        self.assertEqual(result["operational_decision"], "DENY")
+        self.assertIsNone(result["resolution_candidate"])
+        self.assertIsNone(result["worker_submission"])
