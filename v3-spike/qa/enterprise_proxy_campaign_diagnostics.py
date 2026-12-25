@@ -14,3 +14,16 @@ def invocation_statuses(invocations):
     """Export only bounded status labels, in original invocation order."""
     allowed = ("VALIDATED", "FAILED", "REJECTED", "INVALID", "TIMEOUT", "RECEIVED", "UNAVAILABLE_OR_INVALID")
     return [i["status"] if i["status"] in allowed else "OTHER" for i in invocations]
+
+
+def invocation_rejection_codes(invocations):
+    """Preserve invocation order without exporting arbitrary rejection text."""
+    allowed = (
+        "TRANSPORT_OR_ENVELOPE_INVALID", "SCHEMA_FIELDS_INVALID",
+        "ABSTAIN_WITH_SELECTION", "CANDIDATE_OR_CITATION_TYPE_INVALID",
+        "CITATION_SET_MISMATCH", "ANALYST_VERDICT_INVALID",
+        "CRITIC_SELECTION_OR_VERDICT_INVALID",
+    )
+    return [None if i.get("rejection_code") is None else
+            i["rejection_code"] if i["rejection_code"] in allowed else "OTHER"
+            for i in invocations]
