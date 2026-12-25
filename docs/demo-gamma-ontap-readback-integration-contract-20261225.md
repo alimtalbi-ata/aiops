@@ -91,7 +91,7 @@ python make_synthetic_ontap_operator_bundle.py
 python qualify_optional_ontap_oci_chromium.py
 ```
 
-This new test has **not yet been executed by the Ubuntu operator**. It qualifies neither native GAMMA integration nor Enterprise readback. Its screenshots are synthetic and must not be presented as production evidence.
+The Ubuntu operator **executed and passed** this test at exact Git SHA `bc025ec56e05d91483b540cab88071974f785087`: `OPTIONAL_OCI_HTTP_CHROMIUM_PASS`, viewports `1920x1080` and `1440x900`, `synthetic_fixture_only=true`, `enterprise_connected=false`, `gamma_integration_qualified=false`. The operator generated `ui_synthetic_source_only_receipt.json` and `ui_synthetic_ontap_operator_bundle.json` immediately before testing. Screenshots were written on the Ubuntu server under `timeline-screenshots/`; they have not been independently reviewed or uploaded as CI artifacts. It qualifies neither native GAMMA integration nor Enterprise readback. Its screenshots are synthetic and must not be presented as production evidence.
 
 ## Avoid duplication
 
