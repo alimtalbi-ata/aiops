@@ -3,6 +3,7 @@ on:
   push:
     branches: [integration/demo-observed-source-convergence-20261225]
     paths:
+      - v3-spike/kit/san-sim/index.html
       - v3-spike/kit/san-sim/observed_source_timeline.html
       - v3-spike/kit/san-sim/observed_source_presentation.py
       - v3-spike/kit/san-sim/make_synthetic_timeline_fixture.py
@@ -40,6 +41,18 @@ jobs:
           subprocess.run(["node", "--check", "-"], input=scripts[0], text=True, check=True)
           PY
           python3 qualify_observed_source_timeline_chromium.py
+      - name: Stage qualified standalone Demo UI
+        working-directory: v3-spike/kit/san-sim
+        run: |
+          mkdir -p demo-operator-ui
+          cp index.html observed_source_timeline.html demo-operator-ui/
+      - name: Publish standalone Demo UI
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-operator-ui
+          path: v3-spike/kit/san-sim/demo-operator-ui/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
