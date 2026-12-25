@@ -60,6 +60,19 @@ def main():
                 assert page.locator("#symptoms .metric").count() == 3
             finally:
                 manual_symptoms.unlink(missing_ok=True)
+            # Invalid manual symptom import must remove selected-phase metrics.
+            page.locator('.phase[data-phase="DEGRADED"] button').click()
+            assert "1 chemin(s) actif(s)" in page.locator("#phase-focus").inner_text()
+            malformed_symptoms = HERE / "ui_synthetic_invalid_symptoms.json"
+            malformed_symptoms.write_text(json.dumps({"schema": "forged"}), encoding="utf-8")
+            try:
+                page.locator("#symptoms-file").set_input_files(str(malformed_symptoms))
+                assert page.locator("#symptoms .metric").count() == 0
+                assert "Aucune télémétrie simulée rapprochée" in page.locator("#phase-focus").inner_text()
+            finally:
+                malformed_symptoms.unlink(missing_ok=True)
+            page.locator("#bundle-file").set_input_files(str(BUNDLE))
+            assert page.locator("#symptoms .metric").count() == 3
             # A foreign simulator Run must hide the entire one-file walkthrough.
             foreign = json.loads(BUNDLE.read_text(encoding="utf-8"))
             foreign["symptoms"]["sim_run_id"] = "RUN-FFFFFFFFFFFFFFFF"
