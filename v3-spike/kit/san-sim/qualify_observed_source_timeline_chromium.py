@@ -1,7 +1,7 @@
 """Chromium desktop qualification of the optional offline ONTAP timeline."""
 import json
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 HERE = Path(__file__).resolve().parent
 RECEIPT = HERE / "ui_synthetic_source_only_receipt.json"
@@ -21,7 +21,7 @@ def main():
             page.goto(PAGE.as_uri())
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
             page.locator("#content").wait_for(state="visible")
-            assert page.locator("#symptoms .metric").count() == 3
+            expect(page.locator("#symptoms .metric")).to_have_count(3)
             assert "synthétique" in page.locator("#symptoms-status").inner_text()
             assert "1 / 2" in page.locator("#symptoms").inner_text()
             assert page.locator("#symptoms .path-track").count() == 3
@@ -57,10 +57,11 @@ def main():
                 page.locator("#receipt").set_input_files(str(RECEIPT))
                 assert page.locator("#symptoms .metric").count() == 0
                 page.locator("#symptoms-file").set_input_files(str(manual_symptoms))
+                expect(page.locator("#symptoms-status")).to_contain_text("Impossible")
                 assert page.locator("#symptoms .metric").count() == 0, "foreign Run must not attach"
                 # Restore matching receipt through the complete bundle.
                 page.locator("#bundle-file").set_input_files(str(BUNDLE))
-                assert page.locator("#symptoms .metric").count() == 3
+                expect(page.locator("#symptoms .metric")).to_have_count(3)
             finally:
                 manual_symptoms.unlink(missing_ok=True)
             # Invalid manual symptom import must remove selected-phase metrics.
@@ -75,7 +76,7 @@ def main():
             finally:
                 malformed_symptoms.unlink(missing_ok=True)
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
-            assert page.locator("#symptoms .metric").count() == 3
+            expect(page.locator("#symptoms .metric")).to_have_count(3)
             # A foreign simulator Run must hide the entire one-file walkthrough.
             foreign = json.loads(BUNDLE.read_text(encoding="utf-8"))
             foreign["symptoms"]["sim_run_id"] = "RUN-FFFFFFFFFFFFFFFF"
@@ -85,7 +86,7 @@ def main():
                 page.locator("#bundle-file").set_input_files(str(invalid_bundle))
                 assert page.locator("#content").is_hidden()
                 assert page.locator("#symptoms .metric").count() == 0
-                assert "Impossible" in page.locator("#error").inner_text()
+                expect(page.locator("#error")).to_contain_text("Impossible")
             finally:
                 invalid_bundle.unlink(missing_ok=True)
             # Reload valid data before checking forged AI qualification.
@@ -101,7 +102,7 @@ def main():
                 assert page.locator("#content").is_hidden()
                 assert page.locator('#phase-focus').inner_text() == 'Choisir une phase pour expliquer la séquence.'
                 assert comparison.inner_text() == ''
-                assert "Impossible" in page.locator("#error").inner_text()
+                expect(page.locator("#error")).to_contain_text("Impossible")
             finally:
                 invalid.unlink(missing_ok=True)
             page.close()
