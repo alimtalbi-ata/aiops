@@ -411,6 +411,29 @@ def verify_backup(destination):
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY":
         return verify_configuration_backup(destination)
+    if manifest["classification"] == "V3_ENTERPRISE_SQLITE_BACKUP_ONLY":
+        import sqlite3
+        from contextlib import closing
+        expected = {"grafana.sqlite", "n8n.sqlite"}
+        for entry in manifest["files"]:
+            name = entry["file"]
+            require(name in expected, "unexpected SQLite backup entry")
+            expected.remove(name)
+            path = root / name
+            require(path.is_file() and not path.is_symlink(), "invalid SQLite backup file")
+            require(path.stat().st_size == entry["bytes"] and entry["bytes"] > 0,
+                    "backup size mismatch")
+            with path.open("rb") as stream:
+                require(hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"],
+                        "backup digest mismatch")
+            with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro&immutable=1", uri=True)) as db:
+                require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                        "SQLite integrity check failed")
+        require(not expected, "missing SQLite backup entries")
+        return {"classification": "V3_ENTERPRISE_SQLITE_INTEGRITY_ONLY",
+                "verified_files": len(manifest["files"]), "integrity_verified": True,
+                "sqlite_integrity_verified": True, "restore_verified": False,
+                "backup_performed": False}
     if manifest["classification"] == "V3_ENTERPRISE_MARIADB_BACKUP_ONLY":
         expected = {"databases.sql", "accounts.sql"}
         for entry in manifest["files"]:
