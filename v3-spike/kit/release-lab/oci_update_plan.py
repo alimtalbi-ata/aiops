@@ -300,3 +300,31 @@ def backup_configuration(inventory, destination):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def verify_configuration_backup(destination):
+    """Verify local configuration backup integrity, not authenticity or restoration."""
+    import hashlib
+    import json
+    from pathlib import Path
+    root = Path(destination)
+    manifest = json.loads((root / "manifest.json").read_text())
+    require(manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY",
+            "invalid configuration backup")
+    entries = manifest["files"]
+    require(isinstance(entries, list) and bool(entries), "empty configuration backup")
+    seen = set()
+    for index, entry in enumerate(entries):
+        relative = "configuration/%04d" % index
+        require(entry["file"] == relative and entry["source"] not in seen,
+                "invalid backup entry")
+        seen.add(entry["source"])
+        path = root / relative
+        require(path.is_file() and not path.is_symlink(), "missing or invalid backup file")
+        require(path.stat().st_size == entry["bytes"] and entry["bytes"] <= 16 * 1024**2,
+                "backup size mismatch")
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == entry["sha256"],
+                "backup digest mismatch")
+    return {"classification": "V3_ENTERPRISE_CONFIGURATION_INTEGRITY_ONLY",
+            "verified_files": len(entries), "integrity_verified": True,
+            "restore_verified": False, "backup_performed": False}
