@@ -29,3 +29,6 @@ Actions run https://github.com/alimtalbi-ata/aiops/actions/runs/51813855076, job
 
 ## Historical SRE integration checkpoint
 Run 51814488283, job 160186871226: 33 tests OK, source 00b34d8a50937f992c1ac3c08791ce5eec04a5ae, merge checkout 099239d. Persistent approval receipt checks and mocked historical RAG opt-in/collision test passed. E25 option remains disabled by default; no real dual-model experiment was run. Global source POC pending, production DENY, L4 HOLD. No OCI rebuild or changes to PR #1162.
+
+## SRE decision projection checkpoint
+Run 51815062298: 34 tests OK (ledger forwarding with mocked dependencies). Run 51815992504, job 160191700947: 35 tests OK at source 36f2b865f289da9c1135d5e26e8d57603bc020d4. SRE decision projection retains negative verdicts and rejects tested hash, scope, Evidence and verdict alterations. Existing ledger write/read hooks are connected; end-to-end SQLite persistence/restore and real model comparison remain unqualified. Receipt hashes are not signatures or actor authentication. No runtime skill approved, no production authority, no OCI rebuild, no changes to PR #1162. L4 HOLD / DENY.
