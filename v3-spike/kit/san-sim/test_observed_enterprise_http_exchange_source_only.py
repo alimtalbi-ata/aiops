@@ -7,7 +7,8 @@ import unittest
 from urllib.parse import unquote
 
 from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
-from observed_enterprise_exchange import reconcile_observed_sources_read_only
+from observed_enterprise_exchange import (publish_observed_sources_once,
+                                          reconcile_observed_sources_read_only)
 from observed_receiver_preflight import prepare_receiver_batch_from_play
 from storage_play_publication import prepare_observed_evidence_handoff
 from test_storage_play_binding import BindingTests
@@ -70,23 +71,24 @@ class ThreePhaseHTTPTests(unittest.TestCase):
                                "authorized": True},
                 transport=transport)
 
-        writer = adapter()
-        for draft, planned in zip(handoff["evidence_requests"], plan["observations"]):
-            ack = writer.submit(TENANT, RUN, planned["idempotency_key"], draft)
-            self.assertEqual(ack["external_id"], draft["external_id"])
-        self.assertEqual(methods, ["POST"] * 3)
+        publication = publish_observed_sources_once(
+            receipt, scenario, TENANT, RUN, adapter=adapter())
+        self.assertEqual(publication["packet_count"], 3)
+        self.assertFalse(publication["full_provenance_envelope_verified"])
+        self.assertEqual(publication["source_readback"]["matched_count"], 3)
+        self.assertEqual(methods, ["POST"] * 3 + ["GET"] * 3)
         self.assertEqual(len(stored), 3)
         result = reconcile_observed_sources_read_only(
             receipt, scenario, TENANT, RUN, adapter=adapter())
         self.assertEqual(result["matched_count"], 3)
         self.assertEqual(result["write_attempts"], 0)
         self.assertFalse(result["full_provenance_envelope_verified"])
-        self.assertEqual(methods, ["POST"] * 3 + ["GET"] * 3)
+        self.assertEqual(methods, ["POST"] * 3 + ["GET"] * 6)
         restarted = reconcile_observed_sources_read_only(
             receipt, scenario, TENANT, RUN, adapter=adapter())
         self.assertEqual(restarted["matched_count"], 3)
         self.assertFalse(restarted["authenticated_server_readback_qualified"])
-        self.assertEqual(methods, ["POST"] * 3 + ["GET"] * 6)
+        self.assertEqual(methods, ["POST"] * 3 + ["GET"] * 9)
 
 
 if __name__ == "__main__":
