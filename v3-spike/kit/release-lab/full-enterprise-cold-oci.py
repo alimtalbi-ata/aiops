@@ -18,7 +18,7 @@ from oci_transport import read_bom, digest, require, FULL_ENTERPRISE_PROFILE, FU
 from oci_envelope import unpack
 from oci_import import restore
 from sbom_contract import verify as verify_sbom
-from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER
+from full_enterprise_producer_pins import NAMED_SOURCE, NAMED_RUN, NAMED_RECEIVER, read_json
 
 ROOT=Path("/tmp/aiops-v3-rootless-ci")
 BRANCH="archive/v3-full-enterprise-retained-receiver-prep-20261208"
@@ -66,7 +66,20 @@ def admit(root,args,*,source=SOURCE,named_e17=False):
                 and receipt.get("named_target_context_sealed") is True,"missing named producer proofs")
     return signed,checked,bom,sbom
 
+def enterprise_learn_identity(args):
+    pins=read_json(Path(__file__).resolve().parents[3] / ".github/lab-pins/enterprise-learn-20261224.json")
+    require((pins["source_sha"],pins["producer_checkout_sha"],pins["producer_run"])==
+            ("ab3b5c51a12eb9b7513b8b597f621678e33de6c9","ab3b5c51a12eb9b7513b8b597f621678e33de6c9",51614934718),"wrong Enterprise Learn identity")
+    require((args.key_sha,args.producer_daemon,args.bom_sha,args.archive_sha)==
+            tuple(pins[k] for k in ("public_der_sha256","producer_daemon_id","bom_sha256","content_tar_sha256")),"wrong Enterprise Learn tuple")
+    return pins["source_sha"],pins["producer_run"],"lab/enterprise-learn-cold-receiver-20261225"
+
+
 def main(args):
+    if getattr(args,"enterprise_learn",False):
+        require(not args.named_e17,"exclusive receiver profile")
+        source,producer_run,branch=enterprise_learn_identity(args)
+        return readback(args,source=source,producer_run=producer_run,branch=branch,named_e17=True)
     named_e17=args.named_e17
     source,producer_run,branch=(NAMED_SOURCE,NAMED_RUN,NAMED_RECEIVER) if named_e17 else (SOURCE,PRODUCER_RUN,BRANCH)
     readback(args, source=source, producer_run=producer_run, branch=branch, named_e17=named_e17)
@@ -143,4 +156,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("key_sha","producer_daemon","bom_sha","archive_sha"): p.add_argument(name)
     p.add_argument("--named-e17",action="store_true")
+    p.add_argument("--enterprise-learn",action="store_true")
     main(p.parse_args())
