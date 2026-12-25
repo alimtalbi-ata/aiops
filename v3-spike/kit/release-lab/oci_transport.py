@@ -219,6 +219,7 @@ def export_incremental(bom_path, destination, baseline, baseline_sha, target_sha
         report = export(pinned, stage, port, reuse=baseline)
         verify(stage, target_sha)
         reused = set(p.name for p in (baseline / 'blobs').iterdir()) & set(p.name for p in (stage / 'blobs').iterdir())
+        reused_bytes = sum((stage / 'blobs' / name).stat().st_size for name in reused)
         for path in [* (stage / 'blobs').iterdir(), stage / 'image-bom.json', stage / 'blobs', stage]:
             fd = os.open(path, os.O_RDONLY)
             try: os.fsync(fd)
@@ -230,6 +231,7 @@ def export_incremental(bom_path, destination, baseline, baseline_sha, target_sha
         finally: os.close(fd)
         return {**report, 'baseline_bom_sha256': baseline_sha,
                 'reused_blobs': len(reused), 'downloaded_blobs': report['blobs'] - len(reused),
+                'reused_bytes': reused_bytes, 'downloaded_bytes': report['bytes'] - reused_bytes,
                 'changed_images': sorted(k for k in new['images'] if old['images'][k] != new['images'][k])}
 
 
