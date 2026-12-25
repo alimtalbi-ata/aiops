@@ -77,4 +77,12 @@ The next host GET to /healthz returned curl exit 7. The operator reported Docker
 
 The Dockerfile now sets mode 0444 on the nine explicitly copied public files. It imports the application and reads the timeline as UID 65534 during the build. Compose checks /healthz on the container loopback. CI uses private checkout permissions on all three model modules, waits for health, then checks the published host port.
 
-A temporary staging directory with Python 3.13 reproduced PermissionError on an unreadable array-model.mjs. Applying the declared modes made the import succeed. The Compose probe failed when stopped and passed when running. The catalog, array model and timeline matched the source over HTTP. This local test ran outside Docker. Actual image build and operator Chromium verification remain pending.
+A temporary staging directory with Python 3.13 reproduced PermissionError on an unreadable array-model.mjs. Applying the declared modes made the import succeed. The Compose probe failed when stopped and passed when running. The catalog, array model and timeline matched the source over HTTP. This local test ran outside Docker. The subsequent Ubuntu check is recorded below.
+
+### Ubuntu acceptance after the permissions fix · 2026-12-26
+
+The operator reported a successful rebuild (2.3 s) and a healthy container (5.5 s) after the [permissions and readiness fix](https://github.com/alimtalbi-ata/aiops/commit/43b52ef730291e1c1d7a5a1aba85fc41c2d08d83). The host probe returned `OPTIONAL_DEMO_ONLY` with `enterprise_connected=false`. Chromium reported `OPTIONAL_OCI_HTTP_CHROMIUM_PASS` at 1920×1080, 1600×1000 and 1440×900.
+
+The reported timeline SHA-256, `2c8edd4c48fce0399494f47343e18711ff352839c3280274505f787eeda4217d`, matches the repository HTML at 43b52ef730. This identifies the timeline bytes only. The runtime image digest was not supplied. The previous failed build's image identifiers do not apply to this result.
+
+Scope: synthetic local playback with representative ONTAP, FlashBlade and PowerMax paths. The 42-scenario controller test is separate. Enterprise was disconnected and GAMMA integration remains unqualified. The [GitHub Actions check](https://github.com/alimtalbi-ata/aiops/actions/runs/51863097347) was queued when this operator result was recorded.
