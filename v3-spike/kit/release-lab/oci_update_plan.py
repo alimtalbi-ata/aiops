@@ -411,6 +411,23 @@ def verify_backup(destination):
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY":
         return verify_configuration_backup(destination)
+    if manifest["classification"] == "V3_ENTERPRISE_MARIADB_BACKUP_ONLY":
+        expected = {"databases.sql", "accounts.sql"}
+        for entry in manifest["files"]:
+            name = entry["file"]
+            require(name in expected, "unexpected MariaDB backup entry")
+            expected.remove(name)
+            path = root / name
+            require(path.is_file() and not path.is_symlink(), "invalid backup file")
+            require(path.stat().st_size == entry["bytes"] and entry["bytes"] > 0,
+                    "backup size mismatch")
+            with path.open("rb") as stream:
+                require(hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"],
+                        "backup digest mismatch")
+        require(not expected, "missing MariaDB backup entries")
+        return {"classification": "V3_ENTERPRISE_MARIADB_INTEGRITY_ONLY",
+                "verified_files": len(manifest["files"]), "integrity_verified": True,
+                "restore_verified": False, "backup_performed": False}
     require(manifest["classification"] == "V3_ENTERPRISE_POSTGRES_BACKUP_ONLY",
             "unsupported backup classification")
     expected = {}
