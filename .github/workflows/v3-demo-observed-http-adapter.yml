@@ -1,7 +1,7 @@
 name: Demo Enterprise observed HTTP adapter focused tests
 on:
   push:
-    branches: [feat/demo-enterprise-observed-http-adapter-20261225]
+    branches: [feat/demo-enterprise-observed-http-adapter-20261225, fix/demo-observed-http-origin-guard-20261225]
     paths:
       - v3-spike/kit/san-sim/observed_enterprise_http_adapter.py
       - v3-spike/kit/san-sim/test_observed_enterprise_http_adapter.py
