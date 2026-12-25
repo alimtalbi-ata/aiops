@@ -8,8 +8,6 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from threading import Thread
 
-from playwright.sync_api import sync_playwright, expect
-
 HERE = Path(__file__).resolve().parent
 VERTICAL = HERE.parent / "vertical"
 sys.path.insert(0, str(VERTICAL))
@@ -54,6 +52,8 @@ def serve(http, test):
 
 
 def verify_navigation(http):
+    from playwright.sync_api import sync_playwright, expect
+
     base = f"http://127.0.0.1:{http.server_port}"
     with sync_playwright() as pw:
         launch = {"headless": True}
