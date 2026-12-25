@@ -1,0 +1,48 @@
+name: Demo ONTAP optional OCI runtime qualification
+on:
+  push:
+    branches: [integration/demo-observed-source-convergence-20261225]
+    paths:
+      - v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile
+      - v3-spike/kit/san-sim/compose.ontap-demo-optional.yml
+      - v3-spike/kit/san-sim/serve_optional_ontap_walkthrough.py
+      - v3-spike/kit/san-sim/observed_source_timeline.html
+      - v3-spike/kit/san-sim/test_serve_optional_ontap_walkthrough.py
+      - .github/workflows/v3-demo-ontap-optional-oci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optional-oci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate source and local HTTP boundary
+        working-directory: v3-spike/kit/san-sim
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest -v test_serve_optional_ontap_walkthrough.py
+      - name: Build and start independent optional OCI
+        run: |
+          set -euo pipefail
+          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --quiet
+          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d
+      - name: Verify published loopback HTTP and denial of source JSON
+        run: |
+          set -euo pipefail
+          origin=http://127.0.0.1:18773
+          curl --noproxy '*' --fail --silent --show-error --retry 12 --retry-delay 1 --retry-connrefused "$origin/healthz" | grep -F '"enterprise_connected":false'
+          curl --noproxy '*' --fail --silent --show-error "$origin/launch" | grep -F 'Extension Demo ONTAP' >/dev/null
+          curl --noproxy '*' --fail --silent --show-error "$origin/" | grep -F 'Chronologie des preuves ONTAP' >/dev/null
+          test "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' "$origin/ui_synthetic_ontap_operator_bundle.json")" = 404
+          test "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --request POST "$origin/")" = 405
+          echo "OPTIONAL_OCI_LOOPBACK_HTTP_PASS"
+      - name: Container logs and teardown
+        if: always()
+        run: |
+          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml logs --no-color || true
+          docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml down || true
