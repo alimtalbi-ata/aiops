@@ -18,10 +18,28 @@ def main():
         browser = pw.chromium.launch(headless=True)
         for width, height in ((1920, 1080), (1440, 900)):
             page = browser.new_page(viewport={"width": width, "height": height})
+            print(f"Qualifying {width}x{height}: {PAGE}", flush=True)
+            page.on("pageerror", lambda error: print("JS_ERROR:", error, flush=True))
+            page.on("console", lambda msg: print("CONSOLE:", msg.type, msg.text, flush=True))
             page.goto(PAGE.as_uri())
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
             page.locator("#content").wait_for(state="visible")
-            expect(page.locator("#symptoms .metric")).to_have_count(3)
+            try:
+                expect(page.locator("#symptoms .metric")).to_have_count(3)
+            except AssertionError:
+                print(json.dumps(page.evaluate("""() => ({
+                    url: location.href,
+                    error: document.getElementById('error').textContent,
+                    symptoms_status: document.getElementById('symptoms-status').textContent,
+                    content_hidden: document.getElementById('content').hidden,
+                    generation: loadGeneration,
+                    presentation_loaded: currentPresentation !== null,
+                    symptoms_loaded: currentSymptoms !== null,
+                    phase_count: document.querySelectorAll('.phase').length,
+                    metric_count: document.querySelectorAll('#symptoms .metric').length
+                })"""), ensure_ascii=False, indent=2), flush=True)
+                page.screenshot(path=str(OUT / f"failure-{width}x{height}.png"), full_page=True)
+                raise
             assert "synthétique" in page.locator("#symptoms-status").inner_text()
             assert "1 / 2" in page.locator("#symptoms").inner_text()
             assert page.locator("#symptoms .path-track").count() == 3
