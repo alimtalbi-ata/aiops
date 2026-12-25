@@ -108,7 +108,37 @@ case "$op" in
       plan) exec bash "$kit/aiops" compose-preview "$@" ;;
       validate) exec bash "$kit/aiops" compose-validate "$@" ;;
       prepare) exec bash "$kit/aiops" update-prepare "$@" ;;
-      status) exec bash "$kit/aiops" enterprise-status "$@" ;;
+      status)
+        [[ $# == 2 ]] || { usage >&2; exit 2; }
+        python3 - "$kit" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_transport import digest
+from oci_update_plan import live_activation_preview, read_bom
+raw = (Path(sys.argv[2]) / "full-receiver-content/image-bom.json").read_bytes()
+sha = digest(raw)
+report = live_activation_preview(raw, raw, sha, sha, sys.argv[3])
+observed = report["observed_services"]
+drift = set(report["baseline_drift"]) | set(report["engine_image_drift"])
+result = {
+    "classification": "V3_ENTERPRISE_UPDATE_STATUS_ONLY",
+    "project": sys.argv[3],
+    "reference_bom_sha256": sha,
+    "reference_source_sha": report["baseline_source_sha"],
+    "running_service_count": len(observed),
+    "running_services": {role: {"state": "running", "matches_reference": role not in drift,
+                               "engine_image_id": row["engine_image_id"]}
+                         for role, row in sorted(observed.items())},
+    "inactive_roles": sorted(set(read_bom(raw)["images"]) - set(observed)),
+    "drift_roles": sorted(drift),
+    "observed_inventory_matches_reference": report["observed_inventory_matches_baseline"],
+    "functional_qualification": False,
+    "activation_performed": False,
+}
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
+        ;;
       *) usage >&2; exit 2 ;;
     esac
     ;;
