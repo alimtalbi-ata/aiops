@@ -201,3 +201,17 @@ Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendo
 ### Ouvrir le catalogue Demo hors ligne
 
 Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
+
+## Catalogue Storage et chronologie ONTAP
+
+Depuis le dépôt contenant `v3-spike/kit/release-lab/democtl.py`, lancer le catalogue du paquet Demo Storage déjà extrait et vérifié :
+
+```bash
+python3 v3-spike/kit/release-lab/democtl.py catalog storage /chemin/vers/demo
+```
+
+Ouvrir http://127.0.0.1:18083/ sur la machine qui héberge le serveur. Pour un serveur distant, utiliser un tunnel SSH local vers ce port. Le serveur reste au premier plan ; Ctrl+C l'arrête. Le port est configurable avec `--port 18084`.
+
+Rechercher `ontap path-loss`, puis sélectionner « Ouvrir la chronologie ONTAP ». Le lien apparaît uniquement si le paquet contient `observed_source_timeline.html`. Les anciens paquets restent consultables sans cette ressource. Aucun démarrage Docker ni accès Enterprise n'est nécessaire pour consulter le catalogue. La chronologie accepte les bundles locaux ; elle ne constitue pas une qualification native GAMMA ni une preuve de panne physique.
+
+Pour mettre à jour le catalogue, arrêter le serveur, extraire et vérifier le nouveau paquet dans un répertoire distinct, puis relancer la commande avec ce répertoire. Pour revenir en arrière, relancer avec le paquet précédent. La qualification combinée HTTP/Chromium reste à confirmer par la CI.
