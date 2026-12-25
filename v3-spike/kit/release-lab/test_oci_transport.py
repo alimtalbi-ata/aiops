@@ -91,6 +91,16 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(report['bytes'], report['reused_bytes'] + report['downloaded_bytes'])
         verify(target, target_sha)
         verify(self.bundle, base_sha)
+        from oci_delta_inventory import inventory
+        delta = inventory(self.bundle, target, base_sha, target_sha)
+        self.assertEqual(set(delta["added_blobs"]), {ld, md})
+        self.assertEqual(len(delta["reused_blobs"]), 3)
+        self.assertEqual(delta["removed_blobs"], [])
+        self.assertEqual(delta["added_bytes"], len(layer) + len(raw))
+        self.assertFalse(delta["signature_verified"])
+        self.assertFalse(delta["production_authorized"])
+        with self.assertRaises(ValueError):
+            inventory(self.bundle, target, target_sha, target_sha)
         self.store[ld] = b'corrupt'
         failed = self.root / 'failed'
         with self.assertRaises(ValueError):
