@@ -99,6 +99,31 @@ def stage_admitted_incremental(root, args, content, *, source, port=15080, named
             "production_authorized": False}
 
 
+
+def reconstruct_admitted_delta(baseline_root, baseline_args, target_root, target_args,
+                               archive, destination, delta_statement, delta_signature,
+                               *, baseline_source, source, delta_archive_sha, delta_sha):
+    """Offline admission of both releases before publishing reconstructed content."""
+    from oci_delta_unpack import reconstruct_signed
+    from oci_transport import verify as verify_content
+    admit(baseline_root, baseline_args, source=baseline_source, named_e17=True)
+    signed, checked, bom, sbom = admit(target_root, target_args, source=source,
+                                      named_e17=True, expanded_keep=True)
+    baseline = baseline_root / "full-receiver-content"
+    verify_content(baseline, baseline_args.bom_sha)
+    public = target_root / "receiver-inbox" / "proof" / "auth" / "public.der"
+    report = reconstruct_signed(baseline, archive, destination, delta_statement,
+                                delta_signature, public, target_args.key_sha, source,
+                                target_args.producer_daemon, baseline_args.bom_sha,
+                                target_args.bom_sha, delta_archive_sha, delta_sha,
+                                signed["statement_sha256"])
+    require(report["source_sha"] == source and report["images"] == 24,
+            "reconstructed Enterprise scope")
+    return {**report, "target_support_admitted": True, "baseline_admitted": True,
+            "sbom_verified": True, "runtime_qualified": False,
+            "production_authorized": False}
+
+
 def main(args):
     integration=getattr(args,"integration_keep",None)
     if integration is not None:
