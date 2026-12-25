@@ -37,3 +37,7 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Focused Ubuntu qualification — operator output, 25 Dec 2026
 
 Exact checkout: `82728c6fd426424f83d7af37ba86d324a48f0266` (detached HEAD after `git fetch origin`). Command: `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_authorized_dossier_read.py' -v`. Operator-provided terminal output: all seven named tests `ok`; `Ran 7 tests in 0.001s`; `OK`. **Focused local 7/7 PASS**; this does not establish GitHub Actions CI PASS or integration with durable owner/grant lookup, and does not qualify public Run readback, production, or an OCI release.
+
+## Exact-head CI gate
+
+Added `.github/workflows/v3-e17-owner-bound-read.yml` at `ae7793874564c98ce72fe9332a837833b299b7e4`. Its GitHub-hosted Ubuntu job verifies `git rev-parse HEAD == GITHUB_SHA` and runs only the seven isolated security tests with `python3` and no FastAPI installation. It triggers on relevant source/test/workflow changes to the integration branch or PR, plus manual dispatch. This is a **CI configuration commit, not a CI PASS**. Existing Ubuntu 7/7 local PASS remains the only executed proof until a GitHub runner completes.
