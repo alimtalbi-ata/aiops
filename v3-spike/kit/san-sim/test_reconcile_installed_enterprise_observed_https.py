@@ -14,7 +14,10 @@ class RestartReconciliationTests(unittest.TestCase):
             "AIOPS_DEMO_OBSERVED_AUTHORIZED_TENANT": "tenant-lab",
             "AIOPS_DEMO_OBSERVED_AUTHORIZED_CORE_RUN": "RUN-2222222222222222",
         }
-        receipt = {"scenario_id": "ONTAP"}
+        from test_storage_play_binding import BindingTests
+        source = BindingTests()
+        source.setUp()
+        receipt = source.receipt
         adapter = MagicMock()
         adapter.authorize.return_value = {
             "tenant_id": env["AIOPS_DEMO_OBSERVED_AUTHORIZED_TENANT"],
@@ -22,6 +25,9 @@ class RestartReconciliationTests(unittest.TestCase):
             "authorized": True}
         adapter.read_source.return_value = {"source_bytes": b"original"}
         result = {
+            "schema": "aiops.demo.enterprise-source-only-readback.v1",
+            "tenant_id": "tenant-lab",
+            "core_run_id": "RUN-2222222222222222",
             "matched_count": 3, "write_attempts": 0,
             "source_packet_bytes_verified": True,
             "full_provenance_envelope_verified": False,
@@ -39,7 +45,7 @@ class RestartReconciliationTests(unittest.TestCase):
         args, kwargs = reconcile.call_args
         facade = kwargs["adapter"]
         self.assertFalse(hasattr(facade, "submit"))
-        self.assertEqual(args[:4], (receipt, "ONTAP", "tenant-lab",
+        self.assertEqual(args[:4], (receipt, receipt["scenario_id"], "tenant-lab",
                                     "RUN-2222222222222222"))
         self.assertEqual(facade.authorize("tenant-lab", "RUN-2222222222222222"),
                          adapter.authorize.return_value)
