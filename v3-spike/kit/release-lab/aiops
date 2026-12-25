@@ -24,6 +24,7 @@ Usage:
   bash aiops preflight
   bash aiops doctor
   bash aiops update-plan BASELINE_BOM TARGET_BOM
+  bash aiops installed-update-plan RECEIVER TARGET_BOM
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
@@ -109,6 +110,10 @@ case "$op" in
   deploy)
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
+    ;;
+  installed-update-plan)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    bash "$kit/aiops" update-plan "$1/full-receiver-content/image-bom.json" "$2"
     ;;
   update-plan)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
