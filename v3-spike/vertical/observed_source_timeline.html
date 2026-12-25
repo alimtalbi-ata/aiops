@@ -39,6 +39,7 @@ let currentPresentation=null;
 let currentSymptoms=null;
 let activePhase=null;
 let loadGeneration=0;
+let symptomGeneration=0;
 function describePhase(phase){
  const o=currentSymptoms?.observations?.find(o=>o.phase===phase);
  return phaseNarratives[phase]+(o?" Télémétrie simulée : "+o.active_paths+" chemin(s) actif(s) sur "+o.expected_paths+". Disponibilité applicative non vérifiée.":" Aucune télémétrie simulée rapprochée.")+" Référence : "+currentPresentation.observations.find(o=>o.phase===phase).external_id;
@@ -84,16 +85,17 @@ function validSymptoms(x,p){
 }
 async function loadSymptoms(e, parsed=null){
  const generation=loadGeneration;
+ const selection=++symptomGeneration;
  currentSymptoms=null;
  if(activePhase&&currentPresentation)$("phase-focus").textContent=describePhase(activePhase);
  $("symptoms").replaceChildren();$("symptoms-status").textContent="Télémétrie non validée.";
  try{let x=parsed;
- if(x===null){const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux."); x=JSON.parse(await file.text());}if(generation!==loadGeneration)return;if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
+ if(x===null){const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux."); x=JSON.parse(await file.text());}if(generation!==loadGeneration||selection!==symptomGeneration)return;if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
  currentSymptoms=x;
  if(activePhase)$("phase-focus").textContent=describePhase(activePhase);
  x.observations.forEach(o=>{const box=document.createElement("div");box.className="metric";item(box,"b",o.active_paths+" / "+o.expected_paths);item(box,"span",phaseLabels[o.phase]+" · "+(o.redundancy_degraded?"Redondance dégradée":"Chemins actifs déclarés"));box.setAttribute("aria-label",phaseLabels[o.phase]+" : "+o.active_paths+" chemins actifs sur "+o.expected_paths+" ; télémétrie synthétique");const track=document.createElement("div");track.className="path-track";track.setAttribute("aria-hidden","true");for(let i=0;i<o.expected_paths;i++){const segment=document.createElement("span");segment.className="path-segment "+(i<o.active_paths?"active":"lost");track.append(segment);}box.append(track);$("symptoms").append(box);});
  $("symptoms-status").textContent="Télémétrie synthétique rapprochée par identifiant — non authentifiée par le navigateur.";
- }catch(err){if(generation===loadGeneration)$("symptoms-status").textContent="Impossible d’afficher les symptômes : "+err.message;}
+ }catch(err){if(generation===loadGeneration&&selection===symptomGeneration)$("symptoms-status").textContent="Impossible d’afficher les symptômes : "+err.message;}
 }
 $("symptoms-file").addEventListener("change",loadSymptoms);
 function item(parent,tag,value,cls){

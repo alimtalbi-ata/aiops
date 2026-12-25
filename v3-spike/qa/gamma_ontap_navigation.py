@@ -61,7 +61,7 @@ def verify_navigation(http):
             launch["executable_path"] = os.environ["GAMMA_CHROMIUM_EXECUTABLE"]
         browser = pw.chromium.launch(**launch)
         try:
-            for width, height in ((1920, 1080), (1440, 900)):
+            for width, height in ((1920, 1080), (1600, 1000), (1440, 900)):
                 page = browser.new_page(viewport={"width": width, "height": height})
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
@@ -90,6 +90,9 @@ def verify_navigation(http):
                 expect(timeline.locator("#symptoms .path-segment.lost")).to_have_count(1)
                 timeline.locator('.phase[data-phase="DEGRADED"] button').click()
                 expect(timeline.locator("#phase-focus")).to_contain_text("1 chemin(s) actif(s) sur 2")
+                timeline.locator('.phase[data-phase="RESTORED"] button').click()
+                expect(timeline.locator("#phase-focus")).to_contain_text("2 chemin(s) actif(s) sur 2")
+                assert timeline.locator("body").evaluate("(e) => e.scrollWidth <= innerWidth")
                 foreign = json.loads(BUNDLE.read_text())
                 foreign["symptoms"]["sim_run_id"] = "RUN-FFFFFFFFFFFFFFFF"
                 timeline.locator("#bundle-file").set_input_files({
