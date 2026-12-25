@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 HERE = Path(__file__).resolve().parent
 RECEIPT = HERE / "ui_synthetic_source_only_receipt.json"
 PAGE = HERE / "observed_source_timeline.html"
+CATALOG = HERE / "index.html"
 BUNDLE = HERE / "ui_synthetic_ontap_operator_bundle.json"
 OUT = HERE / "timeline-screenshots"
 
@@ -21,7 +22,12 @@ def main():
             print(f"Qualifying {width}x{height}: {PAGE}", flush=True)
             page.on("pageerror", lambda error: print("JS_ERROR:", error, flush=True))
             page.on("console", lambda msg: print("CONSOLE:", msg.type, msg.text, flush=True))
-            page.goto(PAGE.as_uri())
+            page.goto(CATALOG.as_uri())
+            expect(page.get_by_role("heading", name="Catalogue des démonstrations")).to_be_visible()
+            assert page.locator("body").evaluate("(e) => e.scrollWidth <= window.innerWidth")
+            page.screenshot(path=str(OUT / f"catalog-{width}x{height}.png"), full_page=True)
+            page.get_by_role("link", name="Ouvrir la chronologie ONTAP").click()
+            expect(page).to_have_url(PAGE.as_uri())
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
             page.locator("#content").wait_for(state="visible")
             try:
@@ -145,7 +151,9 @@ def main():
             page.close()
         browser.close()
     print(json.dumps({"result": "CHROMIUM_OFFLINE_UI_PASS",
-                      "screenshots": ["ontap-1920x1080.png", "ontap-1440x900.png"],
+                      "screenshots": ["catalog-1920x1080.png", "catalog-1440x900.png",
+                                      "ontap-1920x1080.png", "ontap-1440x900.png"],
+                      "catalog_navigation_qualified": True,
                       "synthetic_fixture_only": True,
                       "gamma_integration_qualified": False}))
 
