@@ -908,3 +908,46 @@ def restore_plan(destination):
             "verified_files": verified["verified_files"], "steps": steps,
             "requires_new_lab": True, "restore_performed": False,
             "restore_verified": False, "cross_store_consistency_qualified": False}
+
+
+def restore_stage(destination, new_directory):
+    """Stage verified configuration and SQLite copies in a new private directory."""
+    import hashlib
+    import json
+    import os
+    import shutil
+    import sqlite3
+    from contextlib import closing
+    from pathlib import Path
+    source = Path(destination)
+    plan = restore_plan(source)
+    root = Path(new_directory)
+    root.mkdir(mode=0o700, exist_ok=False)
+    staged = []
+    for component in ("configuration", "sqlite"):
+        base = source / component
+        manifest = json.loads((base / "manifest.json").read_text())
+        target = root / component
+        target.mkdir(mode=0o700)
+        for index, entry in enumerate(manifest["files"]):
+            name = "%04d" % index if component == "configuration" else entry["file"]
+            output = target / name
+            with (base / entry["file"]).open("rb") as src:
+                with os.fdopen(os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            with output.open("rb") as stream:
+                require(hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"],
+                        "staged file digest mismatch")
+            if component == "sqlite":
+                with closing(sqlite3.connect(output.resolve().as_uri()+"?mode=ro&immutable=1", uri=True)) as db:
+                    require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                            "staged SQLite integrity failure")
+            staged.append({"component": component, "file": component+"/"+name,
+                           "source": entry.get("source", entry["file"]), "sha256": entry["sha256"]})
+    receipt = {"classification": "V3_ENTERPRISE_ISOLATED_RESTORE_STAGE_ONLY",
+               "source_project": plan["source_project"], "staged_files": len(staged),
+               "files": staged, "sqlite_copies_verified": True,
+               "restore_performed": False, "restore_verified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
