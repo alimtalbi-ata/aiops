@@ -19,6 +19,7 @@ on:
       - 'v3-spike/vertical/enterprise_proxy_preaction_review.py'
       - 'v3-spike/vertical/enterprise_proxy_preaction_binding.py'
       - 'v3-spike/vertical/enterprise_proxy_policy_preflight.py'
+      - 'v3-spike/vertical/enterprise_proxy_resolution_memory.py'
       - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
       - 'v3-spike/qa/enterprise_proxy_campaign_diagnostics.py'
       - 'v3-spike/qa/enterprise_two_episode_contract.py'
