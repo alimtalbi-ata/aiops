@@ -27,6 +27,7 @@ Usage:
   bash aiops installed-update-plan RECEIVER TARGET_BOM
   bash aiops delta-inventory BASELINE_CONTENT TARGET_CONTENT
   bash aiops delta-pack BASELINE_CONTENT TARGET_CONTENT NEW_ARCHIVE
+  bash aiops delta-admit BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON
   bash aiops delta-reconstruct BASELINE_CONTENT ARCHIVE NEW_CONTENT STATEMENT SIGNATURE PUBLIC_KEY KEY_SHA SOURCE DAEMON BASE_SHA TARGET_SHA ARCHIVE_SHA DELTA_SHA TARGET_STATEMENT_SHA
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
@@ -113,6 +114,28 @@ case "$op" in
   deploy)
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
+    ;;
+  delta-admit)
+    [[ $# == 7 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$@" <<'PY'
+import importlib, json, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from distribution_manifest import read_regular
+base, target, archive, dest, statement, signature, pins_path = map(Path, sys.argv[2:])
+pins = json.loads(read_regular(pins_path, 8192))
+def release(name):
+    row = pins[name]
+    return SimpleNamespace(**{k: row[k] for k in ("key_sha", "producer_daemon", "bom_sha", "archive_sha")})
+receiver = importlib.import_module("full-enterprise-cold-oci")
+result = receiver.reconstruct_admitted_delta(
+    base, release("baseline"), target, release("target"),
+    archive, dest, statement, signature,
+    baseline_source=pins["baseline"]["source"], source=pins["target"]["source"],
+    delta_archive_sha=pins["delta_archive_sha"], delta_sha=pins["delta_sha"])
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
     ;;
   delta-reconstruct)
     [[ $# == 14 ]] || { usage >&2; exit 2; }
