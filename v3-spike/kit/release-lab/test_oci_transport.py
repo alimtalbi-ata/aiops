@@ -60,6 +60,44 @@ class TransportTests(unittest.TestCase):
     def verify_bundle(self):
         return verify(self.bundle, digest(self.bom_path.read_bytes()))
 
+    def test_incremental_archive(self):
+        from oci_transport import export_incremental
+        self.run_export()
+        base_sha = digest(self.bom_path.read_bytes())
+        self.requests.clear()
+        same = self.root / 'same'
+        report = export_incremental(self.bom_path, same, self.bundle, base_sha, base_sha, self.server.server_port)
+        self.assertEqual((report['reused_blobs'], report['downloaded_blobs'], report['changed_images']), (3, 0, []))
+        self.assertEqual(self.requests, [])
+        layer = b'new gamma layer'
+        ld = digest(layer)
+        self.store[ld] = layer
+        manifest = json.loads(self.store[self.md])
+        manifest['layers'][0].update(digest=ld, size=len(layer))
+        raw = encoded(manifest)
+        md = digest(raw)
+        self.store[md] = raw
+        self.bom['source_sha'] = 'b'*40
+        self.bom['images']['gamma'].update(manifest_digest=md, reference='127.0.0.1:15080/aiops-v3/gamma@'+md)
+        self.bom_path.write_bytes(encoded(self.bom))
+        target_sha = digest(self.bom_path.read_bytes())
+        target = self.root / 'updated'
+        report = export_incremental(self.bom_path, target, self.bundle, base_sha, target_sha, self.server.server_port)
+        self.assertEqual((report['reused_blobs'], report['downloaded_blobs'], report['changed_images']), (3, 2, ['gamma']))
+        self.assertEqual(len(self.requests), 2)
+        verify(target, target_sha)
+        verify(self.bundle, base_sha)
+        self.store[ld] = b'corrupt'
+        failed = self.root / 'failed'
+        with self.assertRaises(ValueError):
+            export_incremental(self.bom_path, failed, self.bundle, base_sha, target_sha, self.server.server_port)
+        self.assertFalse(failed.exists())
+        self.assertFalse(list(self.root.glob('.oci-stage-*')))
+        verify(self.bundle, base_sha)
+        with self.assertRaises(ValueError):
+            export_incremental(self.bom_path, target, self.bundle, base_sha, target_sha, self.server.server_port)
+        verify(target, target_sha)
+
     def test_roundtrip(self):
         r = self.run_export()
         self.assertEqual((r['images'], r['blobs'], len(self.requests)), (10, 3, 3))
