@@ -98,6 +98,12 @@ class TimelinePageTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
+    def test_stale_bundle_failure_does_not_clear_new_session(self):
+        self.assertIn("let ownedGeneration=generation;", self.page)
+        self.assertIn("ownedGeneration=receiptGeneration;", self.page)
+        self.assertIn("if(ownedGeneration===loadGeneration){resetSymptoms();", self.page)
+        self.assertNotIn("generation+1===loadGeneration", self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
