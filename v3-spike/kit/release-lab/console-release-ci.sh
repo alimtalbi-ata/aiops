@@ -64,6 +64,27 @@ PY
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
  docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
  python3 v3-spike/kit/poc-image-bom.py create-gamma "$root/base-bom" "$source_sha"
+ # Check the immutable GAMMA image recorded in the BOM, not a mutable tag.
+ # This reads a file only: no service startup, network, volume or host action.
+ python3 - "$root/base-bom/image-bom.json" "$source_sha" > "$root/proof/gamma-operator-image.json" <<'PY'
+import hashlib,json,pathlib,re,subprocess,sys
+bom=json.loads(pathlib.Path(sys.argv[1]).read_text())
+source=sys.argv[2]
+assert bom["source_sha"]==source and bom["production_authorized"] is False
+gamma=bom["images"]["gamma"]
+ref=gamma["reference"]
+assert re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/gamma@sha256:[a-f0-9]{64}",ref)
+assert ref.split("@")[1]==gamma["manifest_digest"]
+engine=subprocess.check_output(["docker","image","inspect","--format","{{.Id}}",ref],text=True).strip()
+assert engine==gamma["engine_image_id"]
+expected=hashlib.sha256(pathlib.Path("v3-spike/vertical/operator.html").read_bytes()).hexdigest()
+actual=subprocess.check_output(["docker","run","--rm","--pull=never","--network","none","--read-only","--entrypoint","python",ref,"-c",
+    "import hashlib,pathlib;print(hashlib.sha256(pathlib.Path('/lab/vertical/operator.html').read_bytes()).hexdigest())"],text=True).strip()
+assert actual==expected,"GAMMA operator HTML differs from exact candidate source"
+print(json.dumps({"classification":"GAMMA_OPERATOR_IMAGE_SOURCE_READBACK","result":"PASS","source_sha":source,
+    "image_reference":ref,"manifest_digest":gamma["manifest_digest"],"engine_image_id":engine,
+    "operator_html_sha256":actual,"network":"none","service_started":False,"production_authorized":False},sort_keys=True))
+PY
  python3 v3-spike/kit/release-lab/assemble.py "$root/base-bom/image-bom.json" "$root/base" --validate-v2 "${schema_args[@]}"
 )
 kit=v3-spike/kit/release-lab
