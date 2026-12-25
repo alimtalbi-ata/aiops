@@ -22,8 +22,8 @@ jobs:
     timeout-minutes: 35
     env:
       GH_TOKEN: ${{ github.token }}
-      REVIEWED_SOURCE: ${{ github.event_name == 'push' && '3a6982e48c10fc8485cc4ba142c0a25912f92d49' || inputs.source }}
-      REVIEWED_RUN: ${{ github.event_name == 'push' && '51607107502' || inputs.run }}
+      REVIEWED_SOURCE: ${{ github.event_name == 'push' && '9196163edb4eb72747a703ae22c8835a4d361aaf' || inputs.source }}
+      REVIEWED_RUN: ${{ github.event_name == 'push' && '51614017189' || inputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
