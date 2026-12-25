@@ -93,6 +93,10 @@ python qualify_optional_ontap_oci_chromium.py
 
 The Ubuntu operator **executed and passed** this test at exact Git SHA `bc025ec56e05d91483b540cab88071974f785087`: `OPTIONAL_OCI_HTTP_CHROMIUM_PASS`, viewports `1920x1080` and `1440x900`, `synthetic_fixture_only=true`, `enterprise_connected=false`, `gamma_integration_qualified=false`. The operator generated `ui_synthetic_source_only_receipt.json` and `ui_synthetic_ontap_operator_bundle.json` immediately before testing. Screenshots were written on the Ubuntu server under `timeline-screenshots/`; they have not been independently reviewed or uploaded as CI artifacts. It qualifies neither native GAMMA integration nor Enterprise readback. Its screenshots are synthetic and must not be presented as production evidence.
 
+## CI gate for optional OCI (pending)
+
+The dedicated `.github/workflows/v3-demo-ontap-optional-oci.yml` workflow now builds and starts the optional container, checks host-loopback `/healthz`, `/launch`, `/`, denial of JSON and writes, then runs the real OCI HTTP Chromium walkthrough at 1920×1080 and 1440×900. It uploads `oci-ontap-*.png` screenshots and tears down the optional service even after failure. The first workflow run `51852695373` was observed **queued** on `3531c49cb814`; this later workflow update requires a new exact-head CI result. A successful local Ubuntu browser run at `bc025ec56e05` is separate from GitHub Actions qualification.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
