@@ -99,3 +99,16 @@ class VMwareObservationTests(unittest.TestCase):
         self.check()
         with self.assertRaises(ContractError):
             validate_lab(self.raw, **self.scope, now=self.now, expected_incident="VCENTER_API_DOWN")
+
+    def test_existing_datacenter_models(self):
+        from enterprise_datacenter_scenarios import definitions
+        from sre_vmware_crosswalk import crosswalk
+        rows = {r["scenario_id"]: r for r in definitions()["items"]}
+        for incident in ("ESXI_HOST_DOWN", "SAN_MULTIPATH_DEGRADED"):
+            with self.subTest(incident=incident):
+                row = rows[incident]
+                self.assertEqual(row["metric"], crosswalk(incident)["signal"])
+                self.assertEqual(row["classification"], "MODEL_GENERATED")
+                self.assertIs(row["measurement_performed"], False)
+                self.assertIs(row["action_authorized"], False)
+                self.assertEqual(row["operational_decision"], "DENY")
