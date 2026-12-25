@@ -116,5 +116,35 @@ class SignedSupportTest(unittest.TestCase):
             self.check()
 
 
+class IncrementalAdmissionTest(unittest.TestCase):
+    def test_admission_failure_prevents_restore(self):
+        from unittest.mock import patch
+        receiver = import_module("full-enterprise-cold-oci")
+        with patch.object(receiver, "admit", side_effect=ValueError("untrusted")), \
+             patch.object(receiver, "restore") as restore:
+            with self.assertRaisesRegex(ValueError, "untrusted"):
+                receiver.stage_admitted_incremental(None, None, None, source=SOURCE)
+            restore.assert_not_called()
+
+    def test_exact_manifest_closure(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        receiver = import_module("full-enterprise-cold-oci")
+        full = bom(transport.FULL_ENTERPRISE_PROFILE, transport.FULL_ENTERPRISE_SERVICES)
+        args = SimpleNamespace(bom_sha="sha256:" + "a"*64)
+        receipt = dict(manifests={k:v["manifest_digest"] for k,v in full["images"].items()},
+                       source_sha=SOURCE, activated=False)
+        with patch.object(receiver, "admit", return_value=({}, {}, full, {})), \
+             patch.object(receiver, "restore", return_value=receipt) as restore:
+            result = receiver.stage_admitted_incremental(None, args, None, source=SOURCE)
+            restore.assert_called_once_with(None, args.bom_sha, port=15080, incremental=True)
+            self.assertTrue(result["signature_verified"])
+            self.assertFalse(result["production_authorized"])
+            self.assertFalse(result["runtime_qualified"])
+            receipt["manifests"] = {}
+            with self.assertRaisesRegex(ValueError, "manifest closure"):
+                receiver.stage_admitted_incremental(None, args, None, source=SOURCE)
+
+
 if __name__ == "__main__":
     unittest.main()
