@@ -90,3 +90,14 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu Run ownership index qualification — operator evidence
 
 Exact checkout `8c7494ce52bf9273892bdb4230cb42e1ebf97441`. Operator ran `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v`; seven named tests all `ok`; `Ran 7 tests in 0.012s`, `OK`. **Ownership index 7/7 local PASS**. Across four separate focused local executions: 7/7 dossier read, 7/7 grant ledger, 5/5 private composition and 7/7 ownership index = historical 26/26, not one CI run. The ownership index remains unpopulated by an authoritative Enterprise ingestion path; no OIDC/HTTP/prod qualification inferred.
+
+## Canonical E17 context ↔ persistent ownership adapter
+
+Added `app/portal/e17_owner_resolver.py` which requires a trusted `snapshot(run_id)` yielding the canonical `(incident,run,lab_action,digest)` and the explicit `RunOwnershipStore`. It performs an exact incident+Run+digest lookup and rechecks the full canonical snapshot before returning a server-owned context. No browser tenant, default tenant or fallback. Six isolated tests added in `tests/test_e17_owner_resolver.py`, CI path filter and command extended. **Not yet executed**. This adapter does not wire into the live OIDC route or the real `ScopedSubmission` owner pipeline; it is an integration seam only. Trusted provisioning, PostgreSQL migration, transactional owner-bound read and production qualifications remain open.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach 71a1b7c4193a6fa3cc60502a85b685d67c623d34
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
+```
