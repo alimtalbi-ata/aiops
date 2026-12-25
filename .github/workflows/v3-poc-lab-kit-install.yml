@@ -11,6 +11,9 @@ on:
       - '.github/workflows/v3-poc-lab-kit-install.yml'
       - 'v3-spike/qa/check-lab-install-failure.py'
   workflow_dispatch:
+concurrency:
+  group: v3-prepared-lab-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
