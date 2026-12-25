@@ -8,6 +8,8 @@ on:
       - v3-spike/kit/san-sim/serve_optional_ontap_walkthrough.py
       - v3-spike/kit/san-sim/observed_source_timeline.html
       - v3-spike/kit/san-sim/test_serve_optional_ontap_walkthrough.py
+      - v3-spike/kit/san-sim/qualify_optional_ontap_oci_chromium.py
+      - v3-spike/kit/san-sim/make_synthetic_ontap_operator_bundle.py
       - .github/workflows/v3-demo-ontap-optional-oci.yml
   workflow_dispatch:
 permissions:
@@ -41,6 +43,22 @@ jobs:
           test "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' "$origin/ui_synthetic_ontap_operator_bundle.json")" = 404
           test "$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --request POST "$origin/")" = 405
           echo "OPTIONAL_OCI_LOOPBACK_HTTP_PASS"
+      - name: Install Chromium and qualify the real OCI browser flow
+        working-directory: v3-spike/kit/san-sim
+        run: |
+          set -euo pipefail
+          python3 -m pip install --break-system-packages playwright==1.58.0
+          python3 -m playwright install --with-deps chromium
+          python3 make_synthetic_ontap_operator_bundle.py
+          python3 qualify_optional_ontap_oci_chromium.py
+      - name: Upload optional OCI browser screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: optional-ontap-oci-chromium
+          path: v3-spike/kit/san-sim/timeline-screenshots/oci-ontap-*.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Container logs and teardown
         if: always()
         run: |
