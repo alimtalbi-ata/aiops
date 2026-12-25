@@ -3,10 +3,12 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
-from threading import Thread
-from http.server import ThreadingHTTPServer
+import socket
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
-from serve_storage_catalog import handler_for
 from gamma_storage_catalog import view
 from multivendor_catalog import catalog
 
@@ -15,13 +17,28 @@ HERE = Path(__file__).resolve().parent
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("gamma-storage-catalog.html", "observed_source_timeline.html"):
+        for name in ("gamma-storage-catalog.html", "observed_source_timeline.html", "serve_storage_catalog.py"):
             shutil.copyfile(HERE / name, root / name)
         (root / "gamma-storage-view.json").write_text(json.dumps(view(catalog())), encoding="utf-8")
-        with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(root)) as server:
-            thread = Thread(target=server.serve_forever, daemon=True)
-            thread.start()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        controller = HERE.parent / "release-lab" / "democtl.py"
+        with subprocess.Popen([sys.executable, str(controller), "catalog", "storage",
+                               str(root), "--port", str(port)], start_new_session=True) as server:
             try:
+                for attempt in range(100):
+                    if server.poll() is not None:
+                        raise RuntimeError("democtl exited before readiness")
+                    try:
+                        with urlopen(base + "/", timeout=1) as response:
+                            if response.status == 200:
+                                break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError("democtl readiness timeout")
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch()
                     try:
@@ -29,7 +46,6 @@ def main():
                             page = browser.new_page(viewport={"width": width, "height": height})
                             errors = []
                             page.on("pageerror", lambda e: errors.append(str(e)))
-                            base = f"http://127.0.0.1:{server.server_port}"
                             page.goto(base + "/")
                             expect(page.locator("#total")).to_have_text("42")
                             page.locator("#search").fill("ontap path-loss")
@@ -45,8 +61,16 @@ def main():
                     finally:
                         browser.close()
             finally:
-                server.shutdown()
-                thread.join(timeout=5)
+                import os, signal
+                try:
+                    os.killpg(server.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(server.pid, signal.SIGKILL)
+                    server.wait(timeout=5)
     print(json.dumps({"result": "STORAGE_ONTAP_NAVIGATION_PASS", "gamma_integration_qualified": False}))
 
 if __name__ == "__main__":
