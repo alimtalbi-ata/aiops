@@ -165,3 +165,7 @@ git fetch origin
 git switch --detach 4199f3c8ab2f2be93bafca428b418b01fd625498
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
 ```
+
+## Ubuntu persistent grant validation — operator evidence
+
+Exact checkout `18fbd4355fefeb400547d4e121704fc600120285`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v`; all ten tests `ok`; `Ran 10 tests in 0.020s`, `OK`. New malformed identifier and oversized identity regression tests both passed. Six focused suites now account for 43 distinct locally passing tests (7 dossier + 10 grants + 5 composition + 7 ownership + 8 resolver + 6 integration) across separate executions. No combined GitHub Actions PASS, real OIDC, authoritative Enterprise ownership provisioning, or production qualification inferred.
