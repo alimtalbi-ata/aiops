@@ -6,7 +6,7 @@ import json
 import unittest
 from urllib.error import HTTPError
 
-from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
+from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter, _RejectRedirects
 
 TENANT = "demo-ci"
 RUN = "RUN-ABCDEF0123456789"
@@ -105,6 +105,20 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result["source_sha256"], DIGEST)
         self.assertNotIn("provenance", result)
 
+    def test_get_rejects_creation_status_even_with_valid_packet(self):
+        calls = []
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            response = Response({"tenant_id": TENANT, "run_id": RUN,
+                                 "external_id": DRAFT["external_id"],
+                                 "source_sha256": DIGEST,
+                                 "source_base64": DRAFT["payload"]["source_packet_base64"]})
+            response.status = 201
+            return response
+        with self.assertRaisesRegex(ValueError, "rejected request"):
+            self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+        self.assertEqual(calls, ["GET"])
+
     def test_source_only_rejects_tampered_bytes(self):
         def transport(req, timeout):
             return Response({"tenant_id": TENANT, "run_id": RUN,
@@ -113,6 +127,48 @@ class AdapterTests(unittest.TestCase):
                              "source_base64": base64.b64encode(b"tampered").decode()})
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+
+    def test_rejects_oversized_submit_encoding_before_network(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            raise AssertionError("oversized draft must not be sent")
+        draft = {**DRAFT, "payload": {
+            **DRAFT["payload"], "source_packet_base64": "A" * 87385}}
+        with self.assertRaisesRegex(ValueError, "oversized source encoding"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, draft)
+        self.assertEqual(requests, [])
+
+    def test_source_only_rejects_malformed_and_oversized_readback(self):
+        for encoded in ("!", base64.b64encode(b"x" * 65537).decode(), ""):
+            with self.subTest(encoded_length=len(encoded)):
+                def transport(req, timeout):
+                    return Response({"tenant_id": TENANT, "run_id": RUN,
+                        "external_id": DRAFT["external_id"],
+                        "source_sha256": DIGEST, "source_base64": encoded})
+                with self.assertRaises(ValueError):
+                    self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
+
+    def test_rejects_non_origin_url_and_nonfinite_timeout(self):
+        for url in ("https://example.test/foreign", "https://example.test/foreign/",
+                    "https://example.test?route=foreign", "https://user@example.test"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                EnterpriseObservedHTTPAdapter(base_url=url,
+                    bearer_token="x", authorization=AUTH)
+        for timeout in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                EnterpriseObservedHTTPAdapter(base_url="https://example.test",
+                    bearer_token="x", authorization=AUTH, timeout=timeout)
+
+    def test_redirect_is_rejected_before_forwarding_bearer(self):
+        handler = _RejectRedirects()
+        from urllib.request import Request
+        req = Request("https://enterprise.example.test/internal/observed-evidence",
+                      headers={"Authorization": "Bearer sensitive"})
+        with self.assertRaisesRegex(ValueError, "redirect forbidden"):
+            handler.redirect_request(req, None, 307, "Temporary Redirect",
+                                     {"Location": "https://foreign.example.test/steal"},
+                                     "https://foreign.example.test/steal")
 
     def test_requires_https_and_independent_authorization(self):
         with self.assertRaises(ValueError):

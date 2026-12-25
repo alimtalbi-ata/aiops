@@ -7,16 +7,23 @@ the token or the Demo simulator. One HTTP request per submit, no retries.
 import base64
 import hashlib
 import json
+import math
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class _RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Enterprise receiver redirect forbidden")
 
 
 class EnterpriseObservedHTTPAdapter:
     def __init__(self, *, base_url, bearer_token, authorization, timeout=5,
                  transport=None):
         parsed = urlsplit(base_url)
-        if (parsed.scheme != "https" or not parsed.netloc or parsed.username
-                or parsed.password or parsed.query or parsed.fragment):
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                or parsed.password or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment):
             raise ValueError("Enterprise receiver requires explicit HTTPS origin")
         if not isinstance(bearer_token, str) or not bearer_token or any(
                 c.isspace() for c in bearer_token):
@@ -25,13 +32,14 @@ class EnterpriseObservedHTTPAdapter:
                 "tenant_id", "core_run_id", "authorized"} or authorization[
                 "authorized"] is not True:
             raise ValueError("independent Enterprise authorization required")
-        if not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
+        if (type(timeout) not in (int, float) or not math.isfinite(timeout)
+                or not 0 < timeout <= 30):
             raise ValueError("invalid finite timeout")
         self.base_url = base_url.rstrip("/") + "/internal/observed-evidence"
         self.token = bearer_token
         self.authorization = dict(authorization)
         self.timeout = timeout
-        self.transport = transport or urlopen
+        self.transport = transport or build_opener(_RejectRedirects()).open
 
     def authorize(self, tenant_id, core_run_id):
         if (self.authorization["tenant_id"] != tenant_id
@@ -47,7 +55,7 @@ class EnterpriseObservedHTTPAdapter:
                           data=(json.dumps(body, separators=(",", ":")).encode()
                                 if body is not None else None))
         with self.transport(request, timeout=self.timeout) as response:
-            if response.status not in (200, 201):
+            if response.status not in ((200,) if method == "GET" else (200, 201)):
                 raise ValueError("Enterprise receiver rejected request")
             raw = response.read(262145)
         if len(raw) > 262144:
@@ -72,6 +80,8 @@ class EnterpriseObservedHTTPAdapter:
                 or not isinstance(source, str) or not source
                 or not isinstance(idempotency_key, str) or len(idempotency_key) != 64):
             raise ValueError("invalid observed identity")
+        if len(source) > 87384:
+            raise ValueError("oversized source encoding")
         try:
             raw = base64.b64decode(source, validate=True)
         except (ValueError, base64.binascii.Error) as exc:
@@ -102,7 +112,15 @@ class EnterpriseObservedHTTPAdapter:
                 or not isinstance(result.get("source_sha256"), str)
                 or not isinstance(result.get("source_base64"), str)):
             raise ValueError("foreign or malformed Enterprise readback")
-        raw = base64.b64decode(result["source_base64"], validate=True)
+        encoded = result["source_base64"]
+        if len(encoded) > 87384:
+            raise ValueError("oversized Enterprise source readback")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise ValueError("invalid Enterprise source readback encoding") from exc
+        if not raw or len(raw) > 65536:
+            raise ValueError("invalid Enterprise source readback size")
         if hashlib.sha256(raw).hexdigest() != result["source_sha256"]:
             raise ValueError("Enterprise readback digest mismatch")
         return {"tenant_id": tenant_id, "core_run_id": core_run_id,

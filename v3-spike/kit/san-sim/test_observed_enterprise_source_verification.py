@@ -47,6 +47,24 @@ class SourceReadbackTests(unittest.TestCase):
         self.assertFalse(result["full_provenance_envelope_verified"])
         self.assertFalse(result["production_authorized"])
 
+    def test_exchange_bridge_reconciles_source_only_without_writes(self):
+        from observed_enterprise_exchange import reconcile_observed_sources_read_only
+        adapter = Reader(self.receipt, self.scenario_id)
+        result = reconcile_observed_sources_read_only(
+            self.receipt, self.scenario_id, TENANT, RUN, adapter=adapter)
+        self.assertEqual(result["matched_count"], 3)
+        self.assertEqual(result["write_attempts"], 0)
+        self.assertFalse(result["full_provenance_envelope_verified"])
+        self.assertFalse(result["authenticated_server_readback_qualified"])
+
+    def test_exchange_bridge_rejects_tampered_source(self):
+        from observed_enterprise_exchange import (
+            UnknownPublicationOutcome, reconcile_observed_sources_read_only)
+        adapter = Reader(self.receipt, self.scenario_id, tamper=True)
+        with self.assertRaises(UnknownPublicationOutcome):
+            reconcile_observed_sources_read_only(
+                self.receipt, self.scenario_id, TENANT, RUN, adapter=adapter)
+
     def test_tampered_packet_fails_closed(self):
         adapter = Reader(self.receipt, self.scenario_id, tamper=True)
         with self.assertRaisesRegex(ValueError, "mismatch"):
