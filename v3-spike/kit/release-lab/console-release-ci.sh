@@ -251,6 +251,9 @@ old=(baseline/"full-receiver-content/image-bom.json").read_bytes()
 new=pathlib.Path(bom).read_bytes()
 delta=plan(old,new,args.bom_sha,expected)
 (root/"proof/image-delta.json").write_text(json.dumps(delta,sort_keys=True)+"\n")
+from oci_image_lineage import lineage
+identities=lineage(old,new,args.bom_sha,expected)
+(root/"proof/image-lineage.json").write_text(json.dumps(identities,sort_keys=True)+"\n")
 (root/"proof/export.json").write_text(json.dumps(verify(root/"content",expected),sort_keys=True)+"\n")
 PY
 else
