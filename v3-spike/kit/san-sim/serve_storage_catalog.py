@@ -10,13 +10,29 @@ FILES = {"/": ("gamma-storage-catalog.html", "text/html; charset=utf-8"),
          "/gamma-storage-view.json": ("gamma-storage-view.json", "application/json")}
 MAX_BYTES = 2_000_000
 
+MODULES = ("array-model.mjs", "nas-model.mjs", "storage-playback.mjs")
+CATALOG_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
+               "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def playback_modules(root):
+    assets = {}
+    for name in MODULES:
+        path = root / name
+        if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
+            raise ValueError(f"missing, symlinked or oversized module: {name}")
+        assets["/" + name] = path.read_bytes()
+    return assets
+
+
 def handler_for(directory):
     root = Path(directory).resolve()
     for name, _ in FILES.values():
         p = root / name
         if not p.is_file() or p.is_symlink() or p.stat().st_size > MAX_BYTES:
             raise ValueError(f"missing, symlinked or oversized asset: {name}")
-    doc = json.loads((root / "gamma-storage-view.json").read_text(encoding="utf-8"))
+    assets = {route: (root / name).read_bytes() for route, (name, _) in FILES.items()}
+    doc = json.loads(assets["/gamma-storage-view.json"].decode("utf-8"))
     if not isinstance(doc, dict) or doc.get("schema") != "aiops.gamma.demo-storage-view.v1":
         raise ValueError("invalid GAMMA storage view schema")
     if doc.get("source_blob_sha") != SOURCE_BLOB or doc.get("source_schema") != "aiops.demo.storage-catalog.v1":
@@ -57,7 +73,12 @@ def handler_for(directory):
     timeline = root / "observed_source_timeline.html"
     if timeline.is_file() and not timeline.is_symlink() and timeline.stat().st_size <= MAX_BYTES:
         routes["/observed_source_timeline.html"] = (timeline.name, "text/html; charset=utf-8")
-    assets = {route: (root / name).read_bytes() for route, (name, _) in routes.items()}
+        assets["/observed_source_timeline.html"] = timeline.read_bytes()
+    if any((root / name).exists() or (root / name).is_symlink() for name in MODULES):
+        assets.update(playback_modules(root))
+        for name in MODULES:
+            routes["/" + name] = (name, "text/javascript; charset=utf-8")
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             entry = routes.get(self.path)
@@ -74,7 +95,7 @@ def handler_for(directory):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", CATALOG_CSP)
             self.end_headers()
             self.wfile.write(data)
         def do_POST(self):

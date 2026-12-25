@@ -191,27 +191,56 @@ canonique concordant conserve un type candidat nul.
 Aucune publication Evidence ni activation dans le kit principal.
 
 
-## Catalogue multiconstructeur versionné pour GAMMA (métadonnées uniquement)
+## Catalogue multiconstructeur de l’extension Demo
 
-`python3 multivendor_catalog.py` produit `aiops.demo.storage-catalog.v1` avec 24 scénarios bloc et 18 NAS, et référence trois profils SAN. Chaque entrée est `LOGICAL_MODEL` et les qualifications I/O réelle, Evidence Enterprise, Verify Enterprise et lecture GAMMA sont `false`. Aucune panne ni Evidence n'est exécutée ou publiée par ce générateur ; GAMMA ne le charge pas encore.
-
-Test ciblé : `cd v3-spike/kit/san-sim && python3 -m unittest -v test_multivendor_catalog.py`.
-
-
-### Ouvrir le catalogue Demo hors ligne
-
-Après extraction et vérification de la signature du paquet OCI Demo, dans son répertoire : `python3 serve_storage_catalog.py --port 18083`, puis ouvrir `http://127.0.0.1:18083/` sur le poste local. Le serveur ne se lance pas par défaut, ne publie que l'interface et son JSON, et refuse POST/PUT/DELETE. Le fichier `gamma-storage-view.json` doit provenir du paquet vérifié ; ne pas lancer ce serveur sur un répertoire non fiable. Cette interface **n'est pas** encore un onglet de GAMMA Enterprise et ne constitue pas une preuve de qualification runtime.
-
-## Catalogue Storage et chronologie ONTAP
-
-Depuis le dépôt contenant `v3-spike/kit/release-lab/democtl.py`, lancer le catalogue du paquet Demo Storage déjà extrait et vérifié :
+Dans le répertoire du paquet Storage extrait, utiliser la clé publique
+approuvée indépendamment du paquet. La commande vérifie la signature et
+les empreintes avant d’ouvrir le catalogue sur la boucle locale.
 
 ```bash
-python3 v3-spike/kit/release-lab/democtl.py catalog storage /chemin/vers/demo
+DEMO_TRUSTED_PUBLIC_KEY=/chemin/vers/cle-publique.pem bash addonctl.sh view --port 18083
 ```
 
-Ouvrir http://127.0.0.1:18083/ sur la machine qui héberge le serveur. Pour un serveur distant, utiliser un tunnel SSH local vers ce port. Le serveur reste au premier plan ; Ctrl+C l'arrête. Le port est configurable avec `--port 18084`.
+Ouvrir http://127.0.0.1:18083/ sur le poste local. Le serveur lit uniquement
+la page, le catalogue, les trois modules du modèle et la chronologie ONTAP.
+Il ne dépend ni de Docker ni de l’OCI Enterprise. Le paquet doit être extrait
+dans un répertoire de confiance distinct, sans fichier .env.
 
-Rechercher `ontap path-loss`, puis sélectionner « Ouvrir la chronologie ONTAP ». Le lien apparaît uniquement si le paquet contient `observed_source_timeline.html`. Les anciens paquets restent consultables sans cette ressource. Aucun démarrage Docker ni accès Enterprise n'est nécessaire pour consulter le catalogue. La chronologie accepte les bundles locaux ; elle ne constitue pas une qualification native GAMMA ni une preuve de panne physique.
+La commande `python3 v3-spike/kit/release-lab/democtl.py catalog storage /chemin/vers/demo`
+reste disponible pour un paquet **déjà vérifié**. Arrêter le serveur avant
+de changer de paquet. Les anciens paquets conservent les fonctions de leur version.
 
-Pour mettre à jour le catalogue, arrêter le serveur, extraire et vérifier le nouveau paquet dans un répertoire distinct, puis relancer la commande avec ce répertoire. Pour revenir en arrière, relancer avec le paquet précédent. La qualification combinée HTTP/Chromium reste à confirmer par la CI.
+Le catalogue public `aiops.demo.storage-catalog.v1` conserve les identifiants
+historiques, y compris `quota-saturated` associé à `quota-exhaustion`.
+Les profils SAN Brocade FOS, Cisco MDS et iSCSI sont référencés séparément
+et ne font pas partie des 42 scénarios.
+
+### Simuler une panne de stockage dans le navigateur
+
+Le catalogue utilise directement les transitions de `array-model.mjs` et
+`nas-model.mjs`. Les 24 scénarios bloc et 18 NAS sont jouables sans fichier
+d’entrée. Les profils d’une même famille partagent un modèle logique neutre.
+Le navigateur ne crée aucun Run sur le serveur et ne déclenche aucune action
+sur une baie, un NAS ou Enterprise.
+
+1. Rechercher un profil ou une panne, puis choisir une ligne. Le volet de
+   droite affiche la référence et conserve les valeurs de l’incident pendant
+   la reprise. Changer de scénario réinitialise les mesures.
+2. Sur **ONTAP · Perte de chemin**, simuler la panne puis la reprise.
+   Le nombre de chemins passe de 2 à 1 puis à 2. La chronologie ONTAP
+   s’ouvre dans un autre onglet et laisse la simulation en place.
+3. Sur **FlashBlade · Quota saturé**, le quota disponible passe de 35 à
+   0 puis à 25 Gio. Le modèle ne revient pas forcément à la valeur de départ.
+4. Sur **PowerMax · Rupture du lien de réplication**, le lien revient avant
+   que le retard respecte l’objectif RPO. Terminer le rattrapage pour
+   observer la convergence. Cette étape existe dans 18 scénarios.
+5. Pour comparer une archive locale ONTAP, ouvrir « Lire une archive ONTAP »
+   et sélectionner un fichier `observed-*.json` issu d’un parcours complet.
+   Cette lecture distincte vérifie la cohérence des paquets dans le navigateur.
+   Elle ne publie aucune donnée et ne prouve pas l’identité de l’émetteur.
+
+Les contrôles locaux couvrent les 42 parcours sous Node, les deux modes HTTP
+et le refus d’un module modifié dans un paquet de test signé avec une clé
+éphémère. Le contrôle Chromium couvre les deux familles et le passage dans
+la chronologie en 1920×1080, 1600×1000 et 1440×900. La validation du rendu
+et de l’image construite dépend des résultats de la CI correspondante.

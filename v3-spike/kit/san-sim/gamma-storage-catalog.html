@@ -1,39 +1,91 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIOps — Catalogue Storage Demo</title>
+<title>AIOps · Simulateur de stockage</title>
 <style>
-:root{color-scheme:dark;font:15px system-ui,Arial,sans-serif;background:#0b1423;color:#edf4fc}
-*{box-sizing:border-box}body{margin:0 auto;padding:32px;max-width:1380px}
-header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
-h1{font-size:28px;margin:6px 0}h2{font-size:18px;margin:0 0 12px}
-small,.muted{color:#a7bad1}.tag{border:1px solid #53677d;border-radius:20px;padding:5px 12px;color:#c5d5e8}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:25px 0}
-.stat,.panel{background:#142338;border:1px solid #2a4059;border-radius:14px;padding:20px}
-.stat strong{font-size:30px;display:block;margin:8px 0}
-.toolbar{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-input,select{background:#0d1b2d;color:white;border:1px solid #526985;border-radius:8px;padding:11px;min-width:190px}
-table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px;border-bottom:1px solid #2a4059}
-th{color:#acc1d9;font-size:13px}tbody tr:hover{background:#1b3049}
-.note{margin-top:20px;color:#c3d3e6;line-height:1.6}
-@media(max-width:700px){body{padding:16px}.stats{grid-template-columns:1fr}table{font-size:12px}th,td{padding:8px}}
+:root{color-scheme:dark;font:15px/1.45 system-ui,sans-serif;background:#091320;color:#edf5ff;--line:#2c4157;--muted:#a5bbd2;--aqua:#63e2cf}
+*{box-sizing:border-box}body{margin:auto;max-width:1640px;padding:24px 3vw 36px}
+header,.bar,nav,.stats,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}nav{gap:20px}a{color:#93cdff;text-underline-offset:4px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,2vw,32px);letter-spacing:-.03em}
+h2{font-size:19px}h3{font-size:16px}p,small,th{color:var(--muted)}
+.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:var(--aqua);font-weight:700}
+.stats{border-block:1px solid var(--line);margin:18px 0;padding:12px 0;gap:28px;color:var(--muted)}
+.stats b{font-size:20px;color:white;margin-right:5px;font-variant-numeric:tabular-nums}
+.stats span:last-child{margin-left:auto;font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:18px;align-items:start}
+.panel{padding:20px;background:#101f31;border:1px solid var(--line);border-radius:14px;min-width:0}
+input,select,button{background:#0b1828;color:#edf5ff;border:1px solid #425d78;font:inherit;border-radius:8px;padding:9px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--aqua)}
+button:disabled{opacity:.55;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #96ceff;outline-offset:3px}
+#next{background:var(--aqua);border-color:var(--aqua);color:#082328}
+.tools{margin:14px 0}#search{flex:1;min-width:200px}#status{font-size:13px}
+.scroll{height:clamp(305px,48vh,640px);overflow:auto;scrollbar-color:#46647f transparent}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{font-size:12px;background:#152a42;position:sticky;top:0}
+td button{font-size:13px;white-space:nowrap;padding:6px 11px}
+tr[data-selected=true]{background:#16393f}tr[data-selected=true] button{border-color:var(--aqua);color:var(--aqua)}
+td small{display:block;font:12px/1.5 ui-monospace,monospace}
+#detail{border-top:3px solid var(--aqua)}#title{margin-top:5px;font-size:22px}
+#identity{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+#steps{display:flex;gap:5px;margin:18px 0 12px}
+#steps span{flex:1;border-top:4px solid #3b5068;padding-top:7px;color:var(--muted);font-size:13px}
+#steps [aria-current]{color:var(--aqua);border-color:currentColor;font-weight:700}
+#steps [aria-current][data-phase=DEGRADED]{color:#ffb573}
+#steps [aria-current][data-phase=CATCHING_UP]{color:#b4b1ff}
+#explanation{min-height:3em;color:#e3eefc;margin-bottom:12px}
+#metrics td:last-child{font-weight:700;color:var(--aqua)}
+#metrics td.changed{color:#ffc383}#metrics td:first-child{width:42%}
+#actions{margin-top:20px}#timeline{display:inline-block;margin:12px 0 0}
+[hidden]{display:none!important}
+#archive{margin-top:18px}#archive p{margin:10px 0}summary{cursor:pointer;font-weight:650}
+footer{color:var(--muted);font-size:13px;margin:16px 0}
+@media(max-width:1100px){main{grid-template-columns:1fr}.stats span:last-child{margin:0}}
 </style></head>
-<body><header><div><small>AIOps V3 · Extension optionnelle</small><h1>Catalogue Storage multiconstructeur</h1></div><span class="tag">Simulation logique · Lecture seule</span></header>
-<div class="stats"><div class="stat"><small>Baies bloc</small><strong id="block">—</strong><small>PowerMax · PowerStore · FlashArray · ONTAP</small></div>
-<div class="stat"><small>Stockage NAS</small><strong id="nas">—</strong><small>ONTAP NAS · FlashBlade · PowerScale</small></div>
-<div class="stat"><small>Scénarios référencés</small><strong id="total">—</strong><small>Evidence / Verify Enterprise non qualifiés</small></div></div>
-<section class="panel"><h2>Explorateur des scénarios</h2><div class="toolbar">
-<input id="search" type="search" placeholder="Rechercher un constructeur ou une panne" aria-label="Rechercher">
-<select id="family" aria-label="Famille"><option value="">Toutes les familles</option><option value="block">Baies bloc</option><option value="nas">NAS</option></select>
-</div><table><thead><tr><th>Famille</th><th>Profil</th><th>Incident simulé</th><th>Paramètre moteur</th><th>Qualification</th></tr></thead><tbody id="rows"><tr><td colspan="5">Chargement du catalogue signé…</td></tr></tbody></table>
-<p id="status" role="status" class="muted"></p></section>
-<p class="note">Ce panneau est une vue locale de l'OCI Demo, et non la console Enterprise GAMMA. Il ne pilote aucune panne et n'affiche aucune Evidence attestée. Les données sont chargées depuis un fichier JSON du paquet signé, sans appel réseau vers Enterprise.</p>
+<body>
+<header><div><div class="eyebrow">AIOps V3 · Demo locale</div><h1>Simulateur de stockage</h1></div>
+<nav><a id="home" href="/launch" hidden>Accueil Demo</a><a href="#archive" id="open-archive">Lire une archive ONTAP</a></nav></header>
+<div class="stats">
+<span><b id="total">—</b> scénarios</span><span><b id="block">—</b> bloc</span><span><b id="nas">—</b> NAS</span>
+<span>Modèles synthétiques · Aucune commande envoyée aux équipements ou à Enterprise</span>
+</div>
+<main>
+<section class="panel">
+<div class="bar"><h2>Catalogue multiconstructeur</h2><p id="status" role="status">Chargement…</p></div>
+<div class="tools">
+<input id="search" type="search" placeholder="Profil, panne ou clé du moteur" aria-label="Rechercher">
+<select id="family" aria-label="Famille"><option value="">Bloc et NAS</option><option value="block">Baies bloc</option><option value="nas">NAS</option></select>
+<button id="clear" type="button">Effacer</button>
+</div>
+<div class="scroll" id="list"><table><thead><tr><th>Famille</th><th>Profil</th><th>Incident simulé</th><th>Scénario</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="empty" hidden>Aucun résultat. Essayez un profil comme PowerStore ou FlashBlade.</p></div>
+</section>
+<section class="panel" id="detail" aria-labelledby="title">
+<div class="eyebrow">Simulation pas à pas</div>
+<h2 id="title">Sélectionnez un scénario</h2><p id="identity"></p>
+<div id="session" hidden>
+<div id="steps"></div>
+<p id="explanation" role="status"></p>
+<table><thead><tr><th>Indicateur</th><th>Référence</th><th>Incident</th><th>Étape active</th></tr></thead><tbody id="metrics"></tbody></table>
+<div class="tools" id="actions"><button id="next" type="button">Simuler la panne</button><button id="reset" type="button">Revenir au début</button></div>
+<p>Les mesures proviennent du modèle local. Elles ne confirment ni l’impact applicatif ni le rétablissement du service réel.</p>
+</div>
+<a id="timeline" target="_blank" rel="noopener noreferrer" href="./observed_source_timeline.html" hidden>Ouvrir la chronologie ONTAP</a>
+</section>
+</main>
+<details class="panel" id="archive"><summary>Archives ONTAP · Importer des observations locales</summary>
+<p>Choisissez un fichier observed-*.json produit par la commande archive pour la perte de chemin ONTAP. Le fichier reste dans le navigateur, séparé de la simulation ci-dessus.</p>
+<input id="observed-file" type="file" accept=".json,application/json" aria-label="Ouvrir une archive locale ONTAP">
+<p id="observed-status" role="status">Aucune archive chargée</p>
+<table><thead><tr><th>Phase</th><th>Chemins actifs</th><th>Source</th><th>Statut</th></tr></thead><tbody id="observed-rows"></tbody></table>
+</details>
+<footer>Lecture locale · Aucun accès aux dossiers Enterprise. Les empreintes vérifient la cohérence des paquets importés, sans authentifier leur émetteur.</footer>
 <script>
 'use strict';
 const allowed={block:['powermax','powerstore','flasharray','ontap'],nas:['ontap-nas','flashblade','powerscale']};
 const faults={block:['capacity','path-loss','replication-link','replication-lag','snapshot-failure','snapshot-copy-lag'],nas:['nfs-unavailable','smb-unavailable','quota-saturated','snapshot-failure','replication-link','replication-lag']};
 const APPROVED_SOURCE_BLOB='e67515adb6d0f4dfa9317d919e9ac17eb69b4018';
 let records=[];
-let timelineAvailable=false;
 function expectedEngineKey(r){return r.family==='nas'&&r.scenario==='quota-saturated'?'quota-exhaustion':r.scenario;}
 function validate(doc){
  if(!doc||doc.source_blob_sha!==APPROVED_SOURCE_BLOB||doc.schema!=='aiops.gamma.demo-storage-view.v1'||doc.source_schema!=='aiops.demo.storage-catalog.v1'||doc.read_only!==true||doc.connected_to_enterprise!==false||doc.production_authorized!==false||doc.enterprise_evidence_qualified!==false||doc.enterprise_verify_qualified!==false||doc.real_io_qualified!==false||doc.classification!=='MODEL_GENERATED'||!Array.isArray(doc.scenarios)||doc.scenarios.length!==42)throw Error('Contrat de catalogue incompatible');
@@ -48,29 +100,193 @@ function validate(doc){
  if(seen.size!==expected.size||[...expected].some(id=>!seen.has(id)))throw Error('Catalogue incomplet');
  return doc.scenarios.map(r=>({...r,simulator_scenario:expectedEngineKey(r)}));
 }
-function render(){
- const q=document.getElementById('search').value.toLowerCase(),family=document.getElementById('family').value;
- const subset=records.filter(r=>(!family||r.family===family)&&((`${r.profile} ${r.scenario}`.toLowerCase().includes(q)||`${r.profile} ${r.simulator_scenario}`.toLowerCase().includes(q))));
- const body=document.getElementById('rows');body.replaceChildren();
- for(const r of subset){
-  const tr=document.createElement('tr');
-  for(const value of [r.family==='block'?'Baie bloc':'NAS',r.profile,r.scenario,r.simulator_scenario,'Modèle uniquement']){
-   const td=document.createElement('td');td.textContent=value;tr.appendChild(td);
-  }
-  if(timelineAvailable&&r.id==="storage.block.ontap.path-loss"){
-   const link=document.createElement("a");link.href="./observed_source_timeline.html";link.textContent="Ouvrir la chronologie ONTAP";link.style.color="#a9caff";link.style.display="block";tr.lastElementChild.appendChild(link);
-  }
-  body.appendChild(tr);
- }
- document.getElementById('status').textContent=`${subset.length} scénario(s) affiché(s) sur ${records.length}`;
+const el = id => document.getElementById(id);
+const profiles = {powermax:'PowerMax',powerstore:'PowerStore',flasharray:'FlashArray',ontap:'ONTAP',
+ 'ontap-nas':'ONTAP NAS',flashblade:'FlashBlade',powerscale:'PowerScale'};
+const titles = {
+ capacity:'Manque de capacité', 'path-loss':'Perte de chemin', 'replication-link':'Rupture du lien de réplication',
+ 'replication-lag':'Retard de réplication', 'snapshot-failure':'Échec de l’instantané',
+ 'snapshot-copy-lag':'Retard de copie', 'nfs-unavailable':'NFS indisponible',
+ 'smb-unavailable':'SMB indisponible', 'quota-saturated':'Quota saturé'
+};
+const phases = {
+ BASELINE:['Référence','Simuler la panne','Observez les valeurs initiales. Simulez ensuite la panne pour comparer les indicateurs.'],
+ DEGRADED:['Dégradation','Simuler la reprise','Les valeurs en orange diffèrent de la référence. Vérifiez ce qui change lors de la reprise.'],
+ CATCHING_UP:['Rattrapage','Terminer le rattrapage','La reprise a commencé. Le retard dépasse encore l’objectif de perte de données (RPO).'],
+ RESTORED:['Restauration','Rejouer','Le modèle a atteint son état de restauration. Comparez les mesures finales aux valeurs initiales et à celles de l’incident.']
+};
+const ontapId = 'storage.block.ontap.path-loss';
+el('home').hidden = location.pathname !== '/storage';
+let simulateModel, playbackFrames = [], step = 0, selected = null, timelineAvailable = false;
+function cell(parent, tag, text) {
+ const node = document.createElement(tag);
+ node.textContent = text;
+ parent.appendChild(node);
+ return node;
 }
-document.getElementById('search').addEventListener('input',render);
-document.getElementById('family').addEventListener('change',render);
-fetch('./observed_source_timeline.html',{cache:'no-store'}).then(r=>{timelineAvailable=r.ok;render();}).catch(()=>{});
-fetch('./gamma-storage-view.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Fichier absent');return r.json()}).then(doc=>{
- records=validate(doc);
- document.getElementById('block').textContent=records.filter(r=>r.family==='block').length;
- document.getElementById('nas').textContent=records.filter(r=>r.family==='nas').length;
- document.getElementById('total').textContent=records.length;render();
-}).catch(e=>{document.getElementById('rows').replaceChildren();document.getElementById('status').textContent='Catalogue indisponible : '+e.message;});
-</script></body></html>
+function showStep(index) {
+ step = index;
+ const frame = playbackFrames[step];
+ el('steps').replaceChildren();
+ playbackFrames.forEach(({phase}, i) => {
+  const part = cell(el('steps'),'span',phases[phase][0]);
+  part.dataset.phase = phase;
+  if (i === step) part.setAttribute('aria-current','step');
+ });
+ el('metrics').replaceChildren();
+ for (const [label, value] of Object.entries(frame.metrics)) {
+  const tr = cell(el('metrics'),'tr','');
+  cell(tr,'td',label);
+  cell(tr,'td',playbackFrames[0].metrics[label]);
+  cell(tr,'td',step ? playbackFrames[1].metrics[label] : '—');
+  const current = cell(tr,'td',value);
+  if (value !== playbackFrames[0].metrics[label] && frame.phase !== 'RESTORED') current.className='changed';
+ }
+ el('explanation').textContent = phases[frame.phase][2];
+ el('next').textContent = phases[frame.phase][1];
+ el('reset').disabled = step === 0;
+}
+function updateTimeline() {
+ el('timeline').hidden = !(timelineAvailable && selected?.id === ontapId);
+}
+function selectRow(row) {
+ selected = row;
+ playbackFrames = [];
+ el('session').hidden = true;
+ el('title').textContent = row ? profiles[row.profile] + ' · ' + titles[row.scenario] : 'Sélectionnez un scénario';
+ el('identity').textContent = row ? row.id : '';
+ updateTimeline();
+ if (!row) return;
+ if (!simulateModel) {
+  el('identity').textContent = 'Catalogue en lecture seule. Moteur de simulation indisponible.';
+  return;
+ }
+ try {
+  playbackFrames = simulateModel(row);
+  showStep(0);
+  el('session').hidden = false;
+ } catch {
+  playbackFrames = [];
+  el('identity').textContent = 'Ce scénario ne correspond pas au moteur installé.';
+ }
+}
+function normalize(text) {
+ return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+}
+function render() {
+ const words = normalize(el('search').value).split(/\s+/);
+ const family = el('family').value;
+ const subset = records.filter(r => {
+  const fields = normalize([r.profile,profiles[r.profile],r.scenario,r.simulator_scenario,titles[r.scenario]].join(' '));
+  return (!family || r.family === family) && words.every(word => fields.includes(word));
+ });
+ if (!selected || !subset.includes(selected)) {
+  selectRow(subset.find(r => r.id === ontapId) || subset[0] || null);
+ }
+ const body = el('rows');
+ body.replaceChildren();
+ let active;
+ for (const r of subset) {
+  const tr = cell(body,'tr','');
+  cell(tr,'td',r.family === 'block' ? 'Bloc' : 'NAS');
+  cell(tr,'td',profiles[r.profile]);
+  const fault = cell(tr,'td',titles[r.scenario]);
+  cell(fault,'small',r.simulator_scenario);
+  const button = cell(cell(tr,'td',''),'button','Choisir');
+  button.setAttribute('aria-label','Choisir ' + profiles[r.profile] + ' · ' + titles[r.scenario]);
+  function mark(current) {
+   tr.dataset.selected = String(current);
+   button.setAttribute('aria-pressed',String(current));
+   button.textContent = current ? 'Sélectionné' : 'Choisir';
+  }
+  mark(r === selected);
+  if (r === selected) active = mark;
+  button.addEventListener('click',() => {
+   if (selected === r) return;
+   if (active) active(false);
+   active = mark;
+   mark(true);
+   selectRow(r);
+  });
+ }
+ el('status').textContent = subset.length + ' sur ' + records.length;
+ el('empty').hidden = subset.length !== 0;
+ el('list').scrollTop = 0;
+}
+function enablePlayback(model) {
+ simulateModel = model;
+ if (selected) selectRow(selected);
+}
+el('next').addEventListener('click',() => { if (playbackFrames.length) showStep((step + 1) % playbackFrames.length); });
+el('reset').addEventListener('click',() => { if (playbackFrames.length) showStep(0); });
+el('open-archive').addEventListener('click',() => { el('archive').open = true; });
+el('clear').addEventListener('click',() => {
+ el('search').value = '';
+ el('family').value = '';
+ render();
+});
+el('search').addEventListener('input',render);
+el('family').addEventListener('change',render);
+fetch('./observed_source_timeline.html',{cache:'no-store'}).then(response => {
+ timelineAvailable = response.ok;
+ updateTimeline();
+}).catch(() => { timelineAvailable = false; updateTimeline(); });
+fetch('./gamma-storage-view.json',{cache:'no-store'}).then(response => {
+ if (!response.ok) throw Error('Fichier absent');
+ return response.json();
+}).then(doc => {
+ records = validate(doc);
+ records.sort((a,b) => Number(b.id === ontapId) - Number(a.id === ontapId));
+ el('block').textContent = records.filter(r => r.family === 'block').length;
+ el('nas').textContent = records.filter(r => r.family === 'nas').length;
+ el('total').textContent = records.length;
+ render();
+}).catch(error => {
+ records = [];
+ selectRow(null);
+ el('rows').replaceChildren();
+ el('status').textContent = 'Catalogue indisponible · ' + error.message;
+});
+async function inspectObserved(doc){
+ if(!doc||doc.schema!=='aiops.demo.storage-observed-evidence-handoff.v1'||doc.classification!=='SYNTHETIC_LAB_OBSERVED_DRAFTS'||doc.scenario_id!=='storage.block.ontap.path-loss'||!Array.isArray(doc.evidence_requests)||doc.evidence_requests.length!==3)throw Error('Archive incompatible');
+ const phases=['BASELINE','DEGRADED','RESTORED'],counts=[2,1,2],rows=[];
+ if(doc.enterprise_publication_performed!==false||doc.observed_drafts_persisted!==false||doc.transport_contract_qualified!==false||doc.gamma_readback_qualified!==false||doc.production_authorized!==false)throw Error('Qualification non autorisée');
+ if(!globalThis.crypto||!crypto.subtle)throw Error('Vérification SHA-256 indisponible');
+ const seen=new Set();
+ for(let i=0;i<3;i++){
+  const item=doc.evidence_requests[i],payload=item&&item.payload,signals=payload&&payload.signals,provenance=item&&item.provenance;
+  if(!payload||!signals||!provenance||signals.active_paths!==counts[i]||typeof payload.source_packet_base64!=='string'||!payload.source_packet_base64||provenance.synthetic!==true||provenance.scope!=='LAB'||provenance.revision!==i+1||payload.revision!==i+1||payload.sim_run_id!==doc.sim_run_id||provenance.sim_run_id!==doc.sim_run_id||payload.scenario!=='path-loss'||payload.profile!=='ontap'||item.source!=='aiops-storage-sim-lab/v1')throw Error('Observation incomplète');
+  const encoded=payload.source_packet_base64;
+  if(encoded.length>131072||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('Paquet source invalide');
+  const binary=atob(encoded),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+  if(btoa(binary)!==encoded)throw Error('Encodage source non canonique');
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(hash!==payload.input_sha256||hash!==provenance.input_sha256)throw Error('Empreinte source incohérente');
+  const packet=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(packet.run_id!==doc.sim_run_id||packet.simulator_instance!==payload.simulator_instance||packet.revision!==i+1||packet.profile!=='ontap'||packet.scenario!=='path-loss'||packet.data?.paths?.active_paths!==counts[i]||packet.simulated!==true||packet.production_authorized!==false||packet.physical_io_verified!==false||packet.api_version!=='aiops-storage-mock/v1'||packet.vendor_api_compatible!==false||packet.data?.paths?.path_a_available!==true||packet.data?.paths?.path_b_available!==(i!==1)||provenance.source_contract!=='aiops-storage-mock/v1'||provenance.simulator_instance!==payload.simulator_instance||payload.physical_io_verified!==false||payload.production_authorized!==false)throw Error('Paquet source incohérent');
+  if(item.external_id!==doc.sim_run_id+':'+payload.simulator_instance+':'+(i+1)||seen.has(item.external_id))throw Error('Identité dupliquée ou invalide');
+  seen.add(item.external_id);
+  rows.push({phase:phases[i],paths:counts[i],source:'SHA-256 vérifié',status:'Non publié'});
+ }
+ return rows;
+}
+let observedSelectionVersion=0;
+document.getElementById('observed-file').addEventListener('change',async event=>{
+ const selectionVersion=++observedSelectionVersion;
+ const body=document.getElementById('observed-rows'),status=document.getElementById('observed-status');
+ body.replaceChildren();status.textContent='Archive non qualifiée';
+ const file=event.target.files&&event.target.files[0];if(!file)return;
+ if(file.size>393216){status.textContent='Archive trop volumineuse';return;}
+ try{
+  const rows=await inspectObserved(JSON.parse(await file.text()));
+  if(selectionVersion!==observedSelectionVersion)return;
+  for(const row of rows){const tr=document.createElement('tr');for(const value of [row.phase,String(row.paths),row.source,row.status]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}body.appendChild(tr);}
+  status.textContent='3 observations locales · Aucun readback Enterprise ou GAMMA authentifié';
+ }catch(_){if(selectionVersion!==observedSelectionVersion)return;status.textContent='Archive incompatible ou invalide · Aucune observation affichée';body.replaceChildren();}
+});
+</script>
+<script type="module">
+import {simulate} from './storage-playback.mjs';
+enablePlayback(simulate);
+</script>
+</body></html>

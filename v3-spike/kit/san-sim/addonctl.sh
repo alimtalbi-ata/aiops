@@ -32,8 +32,27 @@ case "${1:-}" in
     done
     "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 75
     ;;
+  view)
+    verify_bundle >&2
+    test ! -e .env && test ! -L .env
+    for name in serve_storage_catalog.py gamma_storage_catalog.py gamma-storage-catalog.html gamma-storage-view.json multivendor_catalog.py observed_source_timeline.html storage-playback.mjs array-model.mjs nas-model.mjs; do
+      test -f "$name"
+      test ! -L "$name"
+      grep -Fqx "$(sha256sum "$name")" SHA256SUMS
+    done
+    shift
+    # The signed viewer must not serve caller-selected, unverified assets.
+    if [[ $# -eq 0 ]]; then
+      exec python3 serve_storage_catalog.py
+    elif [[ $# -eq 2 && "$1" == "--port" && "$2" =~ ^[0-9]{4,5}$ ]]; then
+      exec python3 serve_storage_catalog.py --port "$2"
+    else
+      echo "Usage: bash addonctl.sh view [--port 18083] (no --directory override)" >&2
+      exit 2
+    fi
+    ;;
   status) "${compose[@]}" ps ;;
   stop) "${compose[@]}" stop ;;
   remove) "${compose[@]}" down ;;
-  *) echo "Usage: bash addonctl.sh {verify|install|status|stop|remove}" >&2; exit 2 ;;
+  *) echo "Usage: bash addonctl.sh {verify|install|view|status|stop|remove}" >&2; exit 2 ;;
 esac

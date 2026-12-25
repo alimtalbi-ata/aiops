@@ -105,6 +105,22 @@ class ViewerTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=3)
 
+    def test_playback_requires_complete_regular_modules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gamma-storage-catalog.html").write_text("<h1>Storage</h1>")
+            (root / "gamma-storage-view.json").write_text(json.dumps(view(catalog())))
+            (root / "storage-playback.mjs").write_text("export {}")
+            (root / "array-model.mjs").write_text("export {}")
+            with self.assertRaises(ValueError):
+                handler_for(root)
+            (root / "nas-model.mjs").symlink_to(root / "array-model.mjs")
+            with self.assertRaises(ValueError):
+                handler_for(root)
+            (root / "nas-model.mjs").unlink()
+            (root / "nas-model.mjs").write_text("export {}")
+            handler_for(root)
+
     def test_rejects_forged_view_before_bind(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
