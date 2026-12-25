@@ -411,6 +411,36 @@ def verify_backup(destination):
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY":
         return verify_configuration_backup(destination)
+    if manifest["classification"] == "V3_ENTERPRISE_BACKUP_SET_PARTIAL":
+        expected = {"configuration": "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY",
+                    "postgres": "V3_ENTERPRISE_POSTGRES_BACKUP_ONLY",
+                    "mariadb": "V3_ENTERPRISE_MARIADB_BACKUP_ONLY",
+                    "sqlite": "V3_ENTERPRISE_SQLITE_BACKUP_ONLY",
+                    "application-files": "V3_ENTERPRISE_APPLICATION_FILES_CAPTURE_ONLY",
+                    "prometheus": "V3_ENTERPRISE_PROMETHEUS_BLOCK_CAPTURE_ONLY"}
+        verified = []
+        for component in manifest["components"]:
+            name = component["directory"]
+            require(name in expected, "unexpected backup component")
+            child = root / name
+            child_manifest = child / "manifest.json"
+            require(child.is_dir() and not child.is_symlink() and child_manifest.is_file()
+                    and not child_manifest.is_symlink(), "invalid component manifest")
+            raw = child_manifest.read_bytes()
+            require(hashlib.sha256(raw).hexdigest() == component["manifest_sha256"],
+                    "component manifest digest mismatch")
+            require(json.loads(raw)["classification"] == expected.pop(name),
+                    "component classification mismatch")
+            result = verify_backup(child)
+            require(result["integrity_verified"], "component verification failed")
+            verified.append(result)
+        require(not expected, "missing backup components")
+        return {"classification": "V3_ENTERPRISE_BACKUP_SET_INTEGRITY_ONLY",
+                "verified_components": len(verified),
+                "verified_files": sum(v["verified_files"] for v in verified),
+                "integrity_verified": True, "backup_performed": False,
+                "cross_store_consistency_qualified": False, "restore_verified": False,
+                "prometheus_wal_included": False, "prometheus_head_included": False}
     if manifest["classification"] == "V3_ENTERPRISE_PROMETHEUS_BLOCK_CAPTURE_ONLY":
         import gzip
         import re
