@@ -79,3 +79,39 @@ class SreRagIntegrationTests(unittest.TestCase):
         bad=deepcopy(decision)
         bad["sre_references"][0]["model_reviews"]["CRITIC"]="APPLICABLE_CHECK"
         with self.assertRaises(ValueError):validate_sre_projection(bad)
+
+    def test_sre_sqlite_readback(self):
+        import tempfile,json
+        from contextlib import closing
+        from datetime import datetime,timezone
+        from ai_invocation_ledger import InvocationLedger
+        with tempfile.TemporaryDirectory() as root,tempfile.TemporaryDirectory() as restored:
+            ledger=InvocationLedger(root)
+            rid="RUN-"+"A"*16
+            review_id="AI-"+"a"*32
+            record={"classification":"SYNTHETIC_AI_INVOCATION_LEDGER_E23","review_id":review_id,
+                    "recorded_at":datetime.now(timezone.utc).isoformat(),"run_ids":[rid,"RUN-"+"B"*16],
+                    "correlation_sha256":"a"*64,"context_sha256":"b"*64,"state":"UNKNOWN",
+                    "invocations":[],"production_authorized":False,"operational_decision":"DENY"}
+            doc=candidate("NODE-CI-ENT-K8S-PAR")
+            cid="REF-"+digest({"run_id":rid,"reference_id":doc["id"],"sha256":doc["sha256"]})
+            ref={"citation_id":cid,"reference_id":doc["id"],"run_id":rid,"resource":"NODE-CI-ENT-K8S-PAR",
+                 "sha256":doc["sha256"],"version":1,"observed_evidence":False,"model_reviews":{"ANALYST":"UNCERTAIN"}}
+            # Storage fixture only: no claim of actual validated model invocation.
+            decision={"classification":"SYNTHETIC_AI_DECISION_HANDOFF","review_id":review_id,
+                      "receipt_sha256":digest(record),"run_ids":record["run_ids"],"context_sha256":record["context_sha256"],
+                      "state":"UNKNOWN","analyst":{"candidate_id":"C1","reference_ids":[]},"critic":None,
+                      "observed_evidence":[],"action_authorized":False,"production_authorized":False,
+                      "operational_decision":"DENY","sre_references":[ref]}
+            ledger._store(record,decision)
+            reopened=InvocationLedger(root)
+            expected=reopened.read_decision(review_id)
+            self.assertEqual(expected["decision"],decision)
+            backup=InvocationLedger(restored)
+            with closing(reopened.clock.connect()) as src,closing(backup.clock.connect()) as dest:src.backup(dest)
+            self.assertEqual(backup.read_decision(review_id),expected)
+            ref["observed_evidence"]=True
+            with closing(backup.clock.connect()) as db,db:
+                db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                           (json.dumps(decision),digest(decision),review_id))
+            with self.assertRaises(ValueError):backup.read_decision(review_id)
