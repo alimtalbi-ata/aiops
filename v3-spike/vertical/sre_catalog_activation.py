@@ -75,7 +75,7 @@ def read_candidates(clock, resource, historical_tick):
     return {**result,"sha256":digest(result)}
 
 
-# Maintainer-reviewed immutable entries only: (resource, id, version, sha256).
+# Maintainer-reviewed immutable entries: (resource, id, version, sha256, effective_tick).
 # Empty until documentary review and qualification are complete.
 APPROVED_EXCERPTS = frozenset()
 
@@ -85,10 +85,14 @@ def approved_excerpts(clock, resource, historical_tick):
     refs = []
     for row in projection["references"]:
         key = (resource, row["id"], row["version"], row["sha256"])
-        if key in APPROVED_EXCERPTS:
+        effective = [entry[4] for entry in APPROVED_EXCERPTS if entry[:4] == key]
+        if len(effective) > 1 or any(type(t) is not int or t < 1 for t in effective):
+            raise ValueError("invalid approval history")
+        if effective and effective[0] <= historical_tick:
             refs.append({"reference_id":row["id"],"version":row["version"],
                          "sha256":row["sha256"],"resource":resource,
-                         "approved_excerpt":row["text"],"observed_evidence":False})
+                         "approved_excerpt":row["text"],"approval_effective_tick":effective[0],
+                         "observed_evidence":False})
     return {"classification":"SRE_OFFLINE_APPROVED_EXCERPT_PROJECTION",
             "historical_tick":historical_tick,"candidate_projection_sha256":projection["sha256"],
             "references":refs,"runtime_registered":False,
