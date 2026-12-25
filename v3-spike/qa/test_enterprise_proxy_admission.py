@@ -311,7 +311,7 @@ class AdmissionTests(unittest.TestCase):
                                             self.assertEqual(opened["core"]["run"]["run_id"],RID)
                                             self.assertEqual(opened["context"]["evidence"],ctx[1]["evidence"])
                                             self.assertNotIn("verified_signals",opened["context"])
-                                            self.assertEqual(get_context(True)[0],503)
+                                            self.assertEqual(get_context(True)[0],403)
                                             simulate.assert_not_called()
                                         code,body=post({"run_id":RID})
                                         self.assertEqual(code,200)
