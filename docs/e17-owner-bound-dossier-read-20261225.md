@@ -60,3 +60,14 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu persistent-grant focused qualification — operator evidence
 
 Exact detached checkout: `985142c386a2010d455472d90bacc3b832668bc0`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v`. Seven named tests all `ok`; `Ran 7 tests in 0.019s`, `OK`. **New grant-ledger local 7/7 PASS**. Previous owner-bound dossier helper 7/7 PASS was executed separately at `82728c6fd4`; combined historical focused results 14/14, **not** a single-run full integration qualification. No GitHub CI PASS, PostgreSQL authority, transactional reader, HTTP route or OCI qualification inferred.
+
+## Private composition integration — 25 Dec
+
+Added `app/portal/e17_read_service.py` which composes the existing real `check_read_permission` (lazy-loaded in Enterprise runtime), an explicit `ReadGrantStore.read` and the twice-authorized `read_dossier_checked`. The caller must inject `resolve_scope` and `read_owner_bound`. No new route, default tenant, synthetic ownership, implicit grant or Core bearer fallback. Five new isolated integration tests in `tests/test_e17_read_service.py` exercise a real SQLite grant ledger with an injected permission checker, including revocation *during* the read, wrong-tenant reader response, absent grant and missing resolver. This does **not** exercise actual OIDC or authoritative owner resolver; those remain unqualified. Focused workflow extended to run this test file. New tests and CI **not yet executed**.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach d713b4e5f5d7be8a1fdf1879fb3934de1a8597cd
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v
+```
