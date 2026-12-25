@@ -46,6 +46,25 @@ trap cleanup EXIT
 for i in $(seq 1 30); do if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi; sleep 1; done
 curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
 repo="$PWD"
+if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+  test "${V3_CONSOLE_PROFILE:-technical}" = full-enterprise
+  python3 - "$V3_INCREMENTAL_BASELINE_ROOT" "$root/proof/baseline-stage.json" <<'PY'
+import importlib,json,pathlib,sys
+from types import SimpleNamespace
+sys.path.insert(0,"v3-spike/kit/release-lab")
+root=pathlib.Path(sys.argv[1])
+pins=json.loads(pathlib.Path(".github/lab-pins/gamma-status-v2-8fd050c6.json").read_text())
+assert pins["source_sha"]=="8fd050c67ed059822dc1efcad6e01b79d519ace1"
+assert pins["bom_sha256"]=="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03"
+args=SimpleNamespace(key_sha=pins["public_der_sha256"],producer_daemon=pins["producer_daemon_id"],
+                     bom_sha=pins["bom_sha256"],archive_sha=pins["content_tar_sha256"])
+report=importlib.import_module("full-enterprise-cold-oci").stage_admitted_incremental(
+    root,args,root/"full-receiver-content",source=pins["source_sha"],
+    port=15080,named_e17=True,expanded_keep=False)
+with pathlib.Path(sys.argv[2]).open("x") as f:
+    json.dump(report,f,sort_keys=True)
+PY
+fi
 (
  cd "$RUNNER_TEMP/console-source"
  mkdir -p "$V3_ROOT/data/postgres" "$V3_ROOT/data/temporal-postgres"
