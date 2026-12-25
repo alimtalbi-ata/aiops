@@ -55,10 +55,11 @@ class RestartReconciliationTests(unittest.TestCase):
             "AIOPS_DEMO_OBSERVED_AUTHORIZED_CORE_RUN": "RUN-2222222222222222",
         }
         adapter = MagicMock()
-        with patch.dict(os.environ, env), (
-                patch("reconcile_installed_enterprise_observed_https.BindingTests") as fixture), (
+        with (
+                patch.dict(os.environ, env),
+                patch("reconcile_installed_enterprise_observed_https.BindingTests") as fixture,
                 patch("reconcile_installed_enterprise_observed_https.EnterpriseObservedHTTPAdapter",
-                      return_value=adapter)), (
+                      return_value=adapter),
                 patch("reconcile_installed_enterprise_observed_https.reconcile_observed_sources_read_only",
                       return_value={
                           "matched_count": 2, "write_attempts": 0,
