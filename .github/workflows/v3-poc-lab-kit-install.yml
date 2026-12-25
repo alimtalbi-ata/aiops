@@ -18,6 +18,8 @@ permissions:
   contents: read
 jobs:
   single-install:
+    # Pilot commits run lightweight contracts; install once on explicit candidate dispatch.
+    if: github.event_name == 'workflow_dispatch' || github.head_ref != 'feat/v3-sre-skills-pilot'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
