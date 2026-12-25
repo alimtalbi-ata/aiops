@@ -48,6 +48,26 @@ class TransportRetryTests(unittest.TestCase):
                 validate_receipt(receipt)
 
 
+    def test_timeout_retry_respects_budget(self):
+        from urllib.error import URLError
+        from dual_model_advisory import call
+        from ai_invocation_ledger import validate_receipt
+        context={"candidates":[{"candidate_id":"C001","evidence_ids":["O001"]}]}
+        for error in (TimeoutError(),URLError(TimeoutError())):
+            for remaining,expected in ((5,2),(0,1)):
+                with patch("dual_model_advisory.build_opener") as opener:
+                    opener.return_value.open.side_effect=[error,TimeoutError()]
+                    with patch("dual_model_advisory.time.monotonic",side_effect=[100,110-remaining]):
+                        result,receipt=call("ANALYST",A,context,10,domain="ENTERPRISE_PROXY_PREACTION_V1")
+                    self.assertIsNone(result)
+                    self.assertEqual(opener.return_value.open.call_count,expected)
+                    self.assertEqual(receipt["request_count"],expected)
+                    self.assertEqual(receipt["retry_count"],expected-1)
+                    if expected==2:
+                        self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"],remaining)
+                    validate_receipt(receipt)
+
+
 class FreshReviewTests(unittest.TestCase):
     def test_three_families_exact_aliases_and_one_attempt(self):
         for kind in KINDS:
