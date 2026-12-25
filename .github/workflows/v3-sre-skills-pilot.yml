@@ -40,4 +40,4 @@ jobs:
           persist-credentials: false
       - name: Test offline candidate
         working-directory: v3-spike/vertical
-        run: python3 -m unittest test_sre_skill_candidate test_sre_corpus_compatibility test_sre_catalog_activation test_sre_vmware_crosswalk test_sre_vmware_observation -v
+        run: python3 -m unittest test_sre_skill_candidate test_sre_corpus_compatibility test_sre_catalog_activation test_sre_vmware_crosswalk test_sre_vmware_observation test_sre_rag_integration -v
