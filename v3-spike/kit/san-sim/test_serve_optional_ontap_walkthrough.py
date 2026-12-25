@@ -1,5 +1,6 @@
 """Focused unit and real-loopback HTTP tests for optional ONTAP delivery."""
 from contextlib import contextmanager
+from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 from threading import Thread
 import unittest
@@ -49,6 +50,24 @@ class DeliveryTests(unittest.TestCase):
                          "/../../etc/passwd", "/observed_source_timeline.html?token=abc"):
                 with self.subTest(path=path):
                     self.assertEqual(fetch(base + path)[0], 404)
+
+    def test_launcher_is_explicitly_synthetic_and_optional(self):
+        with patch("serve_optional_ontap_walkthrough.COCKPIT_URL", None):
+            with local_server() as base:
+                status, _, body = fetch(base + "/launch")
+                self.assertEqual(status, 200)
+                self.assertIn(b"Extension Demo ONTAP", body)
+                self.assertIn(b"chronologie ONTAP", body)
+                self.assertIn(b"non configur", body)
+                self.assertNotIn(b'href="https://', body)
+
+    def test_launcher_links_configured_https_cockpit_only(self):
+        with patch("serve_optional_ontap_walkthrough.COCKPIT_URL", "https://gamma.example.org"):
+            with local_server() as base:
+                status, _, body = fetch(base + "/launch")
+                self.assertEqual(status, 200)
+                self.assertIn(b'href="https://gamma.example.org"', body)
+                self.assertIn(b'rel="noopener noreferrer"', body)
 
     def test_real_http_rejects_writes(self):
         with local_server() as base:
