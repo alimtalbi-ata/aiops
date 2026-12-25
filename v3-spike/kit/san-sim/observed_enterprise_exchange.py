@@ -122,3 +122,81 @@ def reconcile_observed_read_only(receipt, scenario_id, tenant_id, core_run_id, *
             "adapter_authentication_independently_qualified": False,
             "gamma_readback_qualified": False,
             "production_authorized": False}
+
+
+def reconcile_observed_sources_read_only(receipt, scenario_id, tenant_id,
+                                         core_run_id, *, adapter):
+    """Reconcile original packet bytes only; never claim full provenance.
+
+    This is the explicit path for the optional HTTP adapter. The legacy
+    reconcile_observed_read_only requires a complete stored draft envelope and
+    must not be used to fabricate one from local simulator state.
+    """
+    from observed_enterprise_source_verification import verify_enterprise_source_packets
+    try:
+        return verify_enterprise_source_packets(
+            receipt, scenario_id, tenant_id, core_run_id, adapter=adapter)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise UnknownPublicationOutcome(
+            "Enterprise source-only reconciliation incomplete; no write attempted") from exc
+
+
+def publish_observed_sources_once(receipt, scenario_id, tenant_id, core_run_id,
+                                  *, adapter):
+    """Publish original source packets once and verify source-only readback.
+
+    No full provenance, authenticated server or production qualification is
+    inferred. Any ambiguous write/read outcome requires read-only reconciliation.
+    """
+    from observed_enterprise_source_verification import verify_enterprise_source_packets
+    plan = prepare_receiver_batch_from_play(receipt, scenario_id, tenant_id, core_run_id)
+    if adapter is None or any(not callable(getattr(adapter, method, None))
+                              for method in ("authorize", "submit", "read_source")):
+        raise ValueError("explicit authorized source-only Enterprise adapter required")
+    authorization = adapter.authorize(tenant_id, core_run_id)
+    if (type(authorization) is not dict
+            or set(authorization) != {"tenant_id", "core_run_id", "authorized"}
+            or authorization["authorized"] is not True
+            or authorization["tenant_id"] != tenant_id
+            or authorization["core_run_id"] != core_run_id):
+        raise ValueError("Enterprise tenant/Core Run authorization denied")
+    handoff = prepare_observed_evidence_handoff(receipt, scenario_id)
+    if (handoff["play_receipt_sha256"] != plan["play_receipt_sha256"]
+            or handoff["observations_sha256"] != plan["observations_sha256"]
+            or len(plan["observations"]) != 3
+            or len(handoff["evidence_requests"]) != 3
+            or [(item["external_id"], item["payload"]["input_sha256"])
+                for item in handoff["evidence_requests"]]
+               != [(item["external_id"], item["source_sha256"])
+                   for item in plan["observations"]]):
+        raise ValueError("observed source changed between preflight and publication")
+    acknowledgements = []
+    for draft, planned in zip(handoff["evidence_requests"], plan["observations"]):
+        try:
+            ack = adapter.submit(tenant_id, core_run_id,
+                                 planned["idempotency_key"], draft)
+        except Exception as exc:
+            raise UnknownPublicationOutcome(
+                "unknown Enterprise source publication outcome; no retry") from exc
+        if (type(ack) is not dict or ack.get("tenant_id") != tenant_id
+                or ack.get("core_run_id") != core_run_id
+                or ack.get("external_id") != planned["external_id"]
+                or ack.get("source_sha256") != planned["source_sha256"]
+                or ack.get("idempotency_key") != planned["idempotency_key"]):
+            raise UnknownPublicationOutcome(
+                "unverified Enterprise source acknowledgement; no retry")
+        acknowledgements.append(ack)
+    try:
+        readback = verify_enterprise_source_packets(
+            receipt, scenario_id, tenant_id, core_run_id, adapter=adapter)
+    except Exception as exc:
+        raise UnknownPublicationOutcome(
+            "source-only readback unavailable; reconcile without writes") from exc
+    return {"schema": "aiops.demo.observed-enterprise-source-exchange.v1",
+            "tenant_id": tenant_id, "core_run_id": core_run_id,
+            "packet_count": 3, "acknowledgements": acknowledgements,
+            "source_readback": readback,
+            "full_provenance_envelope_verified": False,
+            "authenticated_server_readback_qualified": False,
+            "gamma_readback_qualified": False,
+            "production_authorized": False}
