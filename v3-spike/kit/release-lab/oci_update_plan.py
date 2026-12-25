@@ -203,6 +203,7 @@ def backup_inventory(project, *, docker=None):
     require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
             "rootless daemon required")
     volumes, binds, services = {}, [], []
+    configuration_paths = set()
     for name in (project, project+"-glpi", project+"-mattermost"):
         ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
                      "label=com.docker.compose.project="+name).splitlines()
@@ -214,6 +215,8 @@ def backup_inventory(project, *, docker=None):
             service = labels["com.docker.compose.service"]
             owner = {"project": name, "service": service}
             services.append(owner)
+            for label in ("com.docker.compose.project.config_files", "com.docker.compose.project.environment_file"):
+                configuration_paths.update(p for p in (labels.get(label) or "").split(",") if p)
             for mount in row.get("Mounts", []):
                 entry = {**owner, "destination": mount["Destination"], "writable": mount["RW"]}
                 if mount["Type"] == "volume":
@@ -222,7 +225,8 @@ def backup_inventory(project, *, docker=None):
                     binds.append({**entry, "source": mount["Source"]})
     return {"classification": "V3_ENTERPRISE_BACKUP_INVENTORY_ONLY",
             "project": project, "services": services, "volumes": volumes,
-            "bind_mounts": binds, "backup_performed": False,
+            "bind_mounts": binds, "configuration_paths": sorted(configuration_paths | {b["source"] for b in binds if not b["writable"]}),
+            "backup_performed": False,
             "restore_verified": False}
 
 
