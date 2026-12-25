@@ -122,7 +122,7 @@ docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --
   | python3 -c 'import json,sys; c=json.load(sys.stdin)["services"]["ontap-demo-optional"]["command"]; assert c[:4]==["--bind-host","0.0.0.0","--port","18773"] and c[4]=="--cockpit-url" and c[5]==""; print("OPTIONAL_DEMO_COMPOSE_COMMAND_PASS")'
 ```
 
-This tests the unconfigured default only; an explicitly configured HTTPS GAMMA origin still requires separate validation. The Compose correction has **not yet been verified on the operator's Ubuntu host**. No Enterprise change is required.
+This tests the unconfigured default only; an explicitly configured HTTPS GAMMA origin still requires separate validation. Ubuntu operator verified the effective Compose command on exact SHA `8539ff6ae9f643d7cf5e9d925a79756b4299c258` with `docker compose -f compose.ontap-demo-optional.yml config --format json` from `v3-spike/kit/san-sim`: **`OPTIONAL_DEMO_COMPOSE_COMMAND_PASS`**. This confirms YAML parsing and the default command only; it does not confirm container recreation or an HTTPS GAMMA link. No Enterprise change is required.
 
 ## Avoid duplication
 
