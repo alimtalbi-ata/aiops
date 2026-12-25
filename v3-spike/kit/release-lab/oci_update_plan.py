@@ -40,3 +40,45 @@ def activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, runni
                 if role not in drift and old['images'][role]['reference'] != new['images'][role]['reference']},
             'observed_inventory_matches_baseline': not drift,
             'activation_performed': False}
+
+
+def live_activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, project, *, docker=None):
+    """Read-only snapshot of base and optional business Compose projects."""
+    import json
+    import re
+    if docker is None:
+        from e17_lab_status import docker
+    require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project), "invalid LAB project")
+    require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
+            "rootless daemon required")
+    daemon = docker("info", "--format", "{{.ID}}")
+    require(bool(daemon), "missing daemon identity")
+    running, observed = {}, {}
+    projects = (project, project+"-glpi", project+"-mattermost")
+    for name in projects:
+        ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                     "label=com.docker.compose.project="+name).splitlines()
+        for cid in ids:
+            require(re.fullmatch(r"[a-f0-9]{64}", cid), "invalid container ID")
+            row, = json.loads(docker("inspect", "--type", "container", cid))
+            labels = row["Config"]["Labels"]
+            role = labels.get("com.docker.compose.service")
+            require(row["Id"] == cid and labels.get("com.docker.compose.project") == name
+                    and row["State"]["Status"] == "running"
+                    and role in FULL_ENTERPRISE_SERVICES and role not in running,
+                    "foreign or ambiguous running service")
+            running[role] = row["Config"]["Image"]
+            observed[role] = {"project": name, "container_id": cid,
+                              "engine_image_id": row["Image"],
+                              "compose_files": labels.get("com.docker.compose.project.config_files")}
+    require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
+    result = activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, running)
+    old = read_bom(baseline_raw)
+    engine_drift = sorted(role for role, row in observed.items()
+                          if row["engine_image_id"] != old["images"][role]["engine_image_id"])
+    for role in engine_drift:
+        result["candidate_image_replacements"].pop(role, None)
+    return {**result, "project": project, "observed_services": observed,
+            "engine_image_drift": engine_drift,
+            "observed_inventory_matches_baseline": bool(running) and not engine_drift and not result["baseline_drift"],
+            "live_snapshot_atomic": False}
