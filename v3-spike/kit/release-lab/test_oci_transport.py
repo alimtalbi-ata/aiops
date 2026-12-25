@@ -112,6 +112,22 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             pack_delta(self.bundle, target, archive, base_sha, target_sha)
         self.assertFalse(packed["signature_verified"])
+
+        # Exercise the actual operator entrypoint against the same OCI fixture.
+        import subprocess
+        cli = Path(__file__).with_name("aiops")
+        def run_cli(*args):
+            return subprocess.run(["bash", str(cli), *map(str, args)],
+                                  capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(run_cli("delta-inventory", self.bundle, target).stdout), delta)
+        cli_archive = self.root / "cli-delta.tar"
+        self.assertEqual(json.loads(run_cli("delta-pack", self.bundle, target, cli_archive).stdout), packed)
+        self.assertEqual(cli_archive.read_bytes(), archive.read_bytes())
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_cli("delta-pack", self.bundle, target, cli_archive)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_cli("delta-reconstruct", self.bundle)
+
         from oci_delta_unpack import reconstruct
         restored = self.root / "restored"
         receipt = reconstruct(self.bundle, archive, restored, base_sha, target_sha, packed["archive_sha256"])
