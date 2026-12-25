@@ -191,3 +191,36 @@ def local_image_readiness(preview, *, docker=None):
             "all_candidate_images_available_locally": all(r["available_locally"] for r in rows),
             "all_candidate_engine_ids_match_bom": all(r["engine_identity_matches_bom"] for r in rows),
             "image_pull_performed": False}
+
+
+def backup_inventory(project, *, docker=None):
+    """Discover persistent mounts of running Enterprise services, without reading data."""
+    import json
+    import re
+    if docker is None:
+        from e17_lab_status import docker
+    require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project), "invalid LAB project")
+    require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
+            "rootless daemon required")
+    volumes, binds, services = {}, [], []
+    for name in (project, project+"-glpi", project+"-mattermost"):
+        ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                     "label=com.docker.compose.project="+name).splitlines()
+        for cid in ids:
+            row, = json.loads(docker("inspect", "--type", "container", cid))
+            labels = row["Config"]["Labels"]
+            require(row["Id"] == cid and labels.get("com.docker.compose.project") == name,
+                    "container identity mismatch")
+            service = labels["com.docker.compose.service"]
+            owner = {"project": name, "service": service}
+            services.append(owner)
+            for mount in row.get("Mounts", []):
+                entry = {**owner, "destination": mount["Destination"], "writable": mount["RW"]}
+                if mount["Type"] == "volume":
+                    volumes.setdefault(mount["Name"], []).append(entry)
+                elif mount["Type"] == "bind":
+                    binds.append({**entry, "source": mount["Source"]})
+    return {"classification": "V3_ENTERPRISE_BACKUP_INVENTORY_ONLY",
+            "project": project, "services": services, "volumes": volumes,
+            "bind_mounts": binds, "backup_performed": False,
+            "restore_verified": False}
