@@ -25,7 +25,7 @@ jobs:
       - name: Qualify existing Storage viewer and ONTAP navigation
         working-directory: v3-spike/kit/san-sim
         run: |
-          python3 -m unittest -v test_multivendor_catalog test_gamma_storage_catalog test_serve_storage_catalog
+          python3 -m unittest -v test_multivendor_catalog test_gamma_storage_catalog test_serve_storage_catalog test_storage_ingestion_adapter
           python3 qualify_storage_ontap_navigation.py
       - name: Qualify unified Demo controller
         working-directory: v3-spike/kit/release-lab
