@@ -10,7 +10,7 @@ class OptionalMountTests(unittest.TestCase):
         with patch.dict(os.environ, {"AIOPS_OBSERVED_HTTP_ENABLED": "0"}):
             from evidence import main
             module = importlib.reload(main)
-            paths = [route.path for route in module.app.routes if hasattr(route, 'path')]
+            paths = list(module.app.openapi()['paths'])
             self.assertNotIn("/internal/observed-evidence", paths)
 
     def test_explicit_opt_in_mounts_routes(self):
