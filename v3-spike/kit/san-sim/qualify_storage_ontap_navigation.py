@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for name in ("gamma-storage-catalog.html", "observed_source_timeline.html", "serve_storage_catalog.py"):
+        for name in ("gamma-storage-catalog.html", "observed_source_timeline.html", "serve_storage_catalog.py",
+                     "gamma_storage_catalog.py", "multivendor_catalog.py"):
             shutil.copyfile(HERE / name, root / name)
         (root / "gamma-storage-view.json").write_text(json.dumps(view(catalog())), encoding="utf-8")
         with socket.socket() as sock:
