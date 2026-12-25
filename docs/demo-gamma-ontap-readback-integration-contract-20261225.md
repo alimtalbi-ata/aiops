@@ -64,7 +64,7 @@ The installed source family is **`v3-spike/kit/gamma-container.py`** with HTML *
 
 ## Optional OCI packaging (not yet qualified on operator host)
 
-`v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile` and `compose.ontap-demo-optional.yml` package the **standalone synthetic ONTAP timeline only** as a separate Python image, without an Enterprise image, network, volume, service or runtime dependency. The Linux-only `network_mode: host` is intentional: the server still binds exclusively to `127.0.0.1:18773`; no remote interface is exposed. The container runs as UID/GID 65534, with read-only root filesystem, all Linux capabilities dropped, and no privilege escalation.
+`v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile` and `compose.ontap-demo-optional.yml` package the **standalone synthetic ONTAP timeline only** as a separate Python image, without an Enterprise image, network, volume, service or runtime dependency. The initial Linux `network_mode: host` packaging failed to expose the listener to the Ubuntu host despite the container remaining running, consistent with rootless Docker network isolation (not yet independently proven). The corrected Compose uses a default isolated container network, binds Python to `0.0.0.0` *inside that container only*, and publishes `127.0.0.1:18773:18773` on the host. The standalone Python default remains `127.0.0.1`. The container runs as UID/GID 65534, with read-only root filesystem, all Linux capabilities dropped, and no privilege escalation.
 
 From repository root, after stopping any manually started listener on 18773:
 
@@ -75,7 +75,7 @@ curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:18773/launch
 docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml down
 ```
 
-This image is **not** the complete Demo OCI distribution, is not wired into the installed GAMMA cockpit, and is not qualified merely by adding the Dockerfile. Validate image build and loopback requests on Ubuntu before claiming installability. No Enterprise restart or rebuild is required.
+The initial OCI image **built successfully** on Ubuntu at `7ffbfd1b77e1`, and the container stayed `running`, logging `OPTIONAL_DEMO_ONLY http://127.0.0.1:18773/`, but host `curl` failed with connection refused (`HTTP 000`). The revised port-published Compose is **not yet tested**. This image is **not** the complete Demo OCI distribution and is not wired into the installed GAMMA cockpit. No Enterprise restart or rebuild is required.
 
 ## Avoid duplication
 
