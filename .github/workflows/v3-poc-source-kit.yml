@@ -1383,8 +1383,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
-        with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
       - name: Record exact source and prepare receipt directory
@@ -1464,8 +1462,6 @@ jobs:
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
@@ -1547,8 +1543,6 @@ jobs:
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
