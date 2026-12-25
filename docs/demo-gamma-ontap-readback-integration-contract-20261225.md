@@ -16,6 +16,14 @@ Status: **DESIGN / NOT IMPLEMENTED / NOT QUALIFIED**. This document does not cla
 - Consequently the exact GAMMA deployment target and current Run-detail frontend need to be identified before implementation. Inspect `/assets/portal-run-link.js` route registration and source on the chosen integration SHA, as well as `#overview-content` implementation on the KEEP branch. Do not mount an ONTAP panel into a mismatched template or claim integration merely from a read-only HTML page.
 - This discrepancy is an explicit **integration blocker for source selection**, not a reason to block existing qualified Demo/Enterprise exchange. No new Enterprise dependency is authorized.
 
+## Exact Run-detail controller inspected — authorization gate is currently closed
+
+On `feat/gamma-convergence-1152-20261223-121333`, source `app/portal/acme_run_detail.py` explicitly states that an internal Core bearer **does not authorize viewer tenant access**. `_project()` returns a constant `_unqualified_run()` with `TENANT_ACL_NOT_QUALIFIED` even for a valid four-field Core Run identity. `app/portal/portal_run_link_client.js` exchanges a one-time token but deliberately does **not** navigate on HTTP 2xx because no positive server-derived exact-Run actor+tenant ACL exists. The real Run detail route therefore cannot be treated as an authorized ONTAP Evidence host today.
+
+**Implementation prerequisite:** qualify an independently authenticated viewer identity and exact actor+tenant+Run read permission in the existing Portal/Core authorization contract. Preserve fail-closed behavior until a security-reviewed positive server-side ACL exists. Demo must never weaken `_project`, infer ACL from an internal bearer, inject tenant identity from a JSON fixture, or expose Enterprise Evidence bytes through a browser token. Once qualified, mount a read-only Demo source projection as a separately labeled subpanel of the authorized Run detail; negative cross-tenant/foreign-Run tests are mandatory.
+
+This is a concrete code-level dependency, not a claim that the currently blocked Run-detail journey is usable. It does not block the separately qualified offline source-only UI or joined OCI readback.
+
 ## Minimal native integration contract (proposed)
 
 1. **Owner:** existing GAMMA Run-detail/Evidence UI component and its authorized read model. Discover the actual source path, API and auth guard on the current GAMMA branch before implementation; do not copy the standalone HTML into the Enterprise image.
