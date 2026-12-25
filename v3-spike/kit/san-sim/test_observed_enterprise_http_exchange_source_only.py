@@ -209,5 +209,41 @@ class ThreePhaseHTTPTests(unittest.TestCase):
         self.assertEqual(calls, ["POST"])
 
 
+    def test_play_mutation_during_http_exchange_never_reports_success(self):
+        from observed_enterprise_exchange import UnknownPublicationOutcome
+        fixture = BindingTests()
+        fixture.setUp()
+        receipt = fixture.receipt
+        scenario = receipt["scenario_id"]
+        calls = []
+        stored = {}
+
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            if req.get_method() == "POST":
+                body = json.loads(req.data)
+                stored[body["external_id"]] = body
+                return Response({"evidence_id": "EVD-1", "inserted": True})
+            external_id = unquote(req.full_url.rsplit("/", 1)[-1])
+            row = stored[external_id]
+            if calls.count("GET") == 3:
+                receipt["scenario_id"] = "mutated-during-exchange"
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": external_id,
+                             "source_base64": row["source_base64"],
+                             "source_sha256": row["source_sha256"]})
+
+        adapter = EnterpriseObservedHTTPAdapter(
+            base_url="https://enterprise.example.test",
+            bearer_token="fixture-token",
+            authorization={"tenant_id": TENANT, "core_run_id": RUN,
+                           "authorized": True},
+            transport=transport)
+        with self.assertRaises(UnknownPublicationOutcome):
+            publish_observed_sources_once(
+                receipt, scenario, TENANT, RUN, adapter=adapter)
+        self.assertEqual(calls, ["POST"] * 3 + ["GET"] * 3)
+
+
 if __name__ == "__main__":
     unittest.main()
