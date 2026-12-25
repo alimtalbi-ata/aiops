@@ -1068,3 +1068,30 @@ def restore_sql(destination, pg_image, maria_image):
             "restored_tables": sum(r["tables"] for r in rows),
             "sql_import_verified": True, "roles_and_grants_restored": False,
             "restore_verified": False, "runtime_qualified": False}
+
+
+def restore_enterprise_proof(destination, new_directory, pg_image, maria_image):
+    """Assemble existing restore qualification steps without activating services."""
+    import json
+    import os
+    from pathlib import Path
+    plan = restore_plan(destination)
+    root = Path(new_directory)
+    root.mkdir(mode=0o700, exist_ok=False)
+    stage = restore_stage(destination, root / "configuration-sqlite")
+    archives = restore_archive_stage(destination, root / "application-archives")
+    sql = restore_sql(destination, pg_image, maria_image)
+    require(sql["sql_import_verified"], "SQL import proof failed")
+    receipt = {"classification": "V3_ENTERPRISE_ISOLATED_RESTORE_PROOF_PARTIAL",
+               "source_project": plan["source_project"],
+               "verified_backup_files": plan["verified_files"],
+               "staged_configuration_sqlite_files": stage["staged_files"],
+               "staged_archives": archives["staged_archives"],
+               "extracted_files": sum(a["files"] for a in archives["archives"]),
+               "sql": sql, "sql_import_verified": True,
+               "roles_and_grants_restored": False, "runtime_qualified": False,
+               "restore_verified": False, "restore_performed": False,
+               "cross_store_consistency_qualified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
