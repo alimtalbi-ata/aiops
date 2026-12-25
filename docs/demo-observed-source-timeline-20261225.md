@@ -49,3 +49,24 @@ Local checks on these revisions:
 - Python passed 11 catalog/viewer tests on #1136 and 8 delivery tests on #1173.
 - Both test packages started on loopback with an ephemeral test signature and rejected a changed playback module. The HTTP server started from the exact Dockerfile COPY set in a temporary directory. No image was built in that local check.
 - [Offline packaging](https://github.com/alimtalbi-ata/aiops/actions/runs/51862528724), [Storage desktop](https://github.com/alimtalbi-ata/aiops/actions/runs/51862528695) and [optional OCI Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/51862532320) were queued when recorded. Verify the three desktop sizes on these revisions before claiming browser acceptance. Earlier ONTAP results cover the timeline only.
+
+## Ubuntu Compose build and start · 2026-12-26
+
+The operator supplied the BuildKit and Compose output for the detached checkout [792837882d](https://github.com/alimtalbi-ata/aiops/commit/792837882dcd83b95068845cc08e9f4e86de9997). Compose built `san-sim-ontap-demo-optional:latest` and reported `san-sim-ontap-demo-optional-1` started. The log shows the catalog, timeline, both storage models and the playback module copied into the image.
+
+| Local build output | SHA-256 |
+| --- | --- |
+| Image manifest | `77f2a4ff1b96ca0a53511dd2988a07e51641eace625b0088d38d4aa9b71c397b` |
+| Image config | `b26e72f9b95ba2f7babb204b1f5000b728199857e27199c935ac57a3a3f45977` |
+| Manifest list | `50ec153eba458c08f5a1d196125b372cc4075d7a1d815163a3936f355fd32d27` |
+
+These identifiers are specific to this build. The start event alone does not establish continued health or browser acceptance. From the same checkout and Python environment, verify the running service without rebuilding it.
+
+```bash
+cd v3-spike/kit/san-sim &&
+curl --noproxy '*' -fsS http://127.0.0.1:18773/healthz &&
+python3 make_synthetic_ontap_operator_bundle.py &&
+python3 qualify_optional_ontap_oci_chromium.py
+```
+
+Look for `OPTIONAL_OCI_HTTP_CHROMIUM_PASS`. The browser exercises representative ONTAP, FlashBlade and PowerMax paths at all three viewport sizes. The full 42-case check is the separate Node controller test.
