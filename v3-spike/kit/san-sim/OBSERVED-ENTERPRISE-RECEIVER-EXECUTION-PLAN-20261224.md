@@ -62,3 +62,10 @@ Packaging commit `d437923df9413e5ca7fd22e7a93269382822b17a` is not a signed pack
 - Head `568e786f2bbd7e9b76bcb64b719b11563b0d12c6`: [focused HTTP adapter/preflight #51815125496 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815125496), [Demo LAB offline addon #51815125548 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815125548), [quality gates #51815131713 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815131713). Source POC static #51815131785 was still running when recorded.
 - HTTP adapter now rejects malformed write acknowledgements and verifies the local original-source SHA256 before reconciling a remote GET; the focused suite covers HTTPS requirement, one POST, exact source bytes, restart read-only reconciliation and tampered readback.
 - These receipts do **not** prove actual installed Enterprise-to-Demo connectivity, source-play ONTAP 3-packet end-to-end admission, GAMMA projection or production credential provisioning. The Demo addon remains optional and does not change Enterprise deployment.
+
+
+### Original ONTAP source-play HTTP mapping — focused CI receipt
+
+- Exact head `03dae86b2ff6c76a139e699016ecd554764f5490`: [focused preflight and original three-packet HTTP exchange #51815823012 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815823012), [quality gates #51815828208 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51815828208).
+- The new `test_observed_enterprise_http_exchange.py` feeds the actual three source-play ONTAP packets through the concrete HTTPS adapter against a deterministic mocked HTTP server: 3 POST, 3 GET, then after a fresh adapter instance 3 GET and zero additional POST. The mock verifies SHA-256 and exact packet source bytes; it does not exercise Enterprise server-side authentication or database persistence.
+- Remaining acceptance: installed Enterprise OCI Evidence API with dedicated reader/writer DB roles, signed service identity and server-owned tenant/Core Run mapping, plus GAMMA readback. Do not mark the optional Demo addon production-integrated based on this mocked HTTP receipt.
