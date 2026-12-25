@@ -20,6 +20,12 @@ on:
       - 'v3-spike/vertical/sre_catalog_activation.py'
       - 'v3-spike/vertical/test_sre_catalog_activation.py'
       - 'v3-spike/vertical/test_sre_corpus_compatibility.py'
+      - 'v3-spike/vertical/enterprise_clock.py'
+      - 'v3-spike/vertical/historical_rag_context.py'
+      - 'v3-spike/vertical/rag_model_advisory.py'
+      - 'v3-spike/vertical/historical_analyst_critic.py'
+      - 'v3-spike/vertical/analyst_critic.py'
+      - 'v3-spike/vertical/test_sre_rag_integration.py'
       - '.github/workflows/v3-sre-skills-pilot.yml'
   workflow_dispatch:
 permissions:
