@@ -8,11 +8,13 @@ on:
       - 'app/portal/e17_read_grant_store.py'
       - 'app/portal/e17_read_service.py'
       - 'app/portal/e17_run_ownership_store.py'
+      - 'app/portal/e17_owner_resolver.py'
       - 'app/portal/e17_read_permission.py'
       - 'tests/test_e17_authorized_dossier_read.py'
       - 'tests/test_e17_read_grant_store.py'
       - 'tests/test_e17_read_service.py'
       - 'tests/test_e17_run_ownership_store.py'
+      - 'tests/test_e17_owner_resolver.py'
       - '.github/workflows/v3-e17-owner-bound-read.yml'
   pull_request:
     paths:
@@ -21,11 +23,13 @@ on:
       - 'app/portal/e17_read_grant_store.py'
       - 'app/portal/e17_read_service.py'
       - 'app/portal/e17_run_ownership_store.py'
+      - 'app/portal/e17_owner_resolver.py'
       - 'app/portal/e17_read_permission.py'
       - 'tests/test_e17_authorized_dossier_read.py'
       - 'tests/test_e17_read_grant_store.py'
       - 'tests/test_e17_read_service.py'
       - 'tests/test_e17_run_ownership_store.py'
+      - 'tests/test_e17_owner_resolver.py'
       - '.github/workflows/v3-e17-owner-bound-read.yml'
   workflow_dispatch:
 permissions:
@@ -48,3 +52,4 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
           python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v
           python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
