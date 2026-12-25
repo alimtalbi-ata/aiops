@@ -57,6 +57,14 @@ class TimelinePageTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.page)
 
+    def test_interactive_walkthrough_is_read_only_and_resets_on_new_receipt(self):
+        for marker in ('id="phase-focus"', 'phaseNarratives={BASELINE:',
+                       'Examiner cette phase', 'aria-current',
+                       'phaseNarratives[o.phase]',
+                       '$("phase-focus").textContent="Choisir une phase'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
     def test_refuses_partial_or_ambiguous_receipts(self):
         self.assertIn('x.matched_count!==3', self.page)
         self.assertIn('x.write_attempts!==0', self.page)
