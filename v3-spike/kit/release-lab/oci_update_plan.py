@@ -163,3 +163,26 @@ def validate_compose_preview(preview, *, docker=None):
                        "candidate_services_resolved": True,
                        "image_only_overrides_verified": True})
     return {**preview, "groups": groups, "compose_context_resolved": True}
+
+
+def local_image_readiness(preview, *, docker=None):
+    """Check local digest references without pulling or starting images."""
+    import subprocess
+    if docker is None:
+        from e17_lab_status import docker
+    rows = []
+    for group in preview["groups"]:
+        for direction in ("forward", "rollback"):
+            for service, value in sorted(group[direction+"_override"]["services"].items()):
+                ref = value["image"]
+                try:
+                    image_id = docker("image", "inspect", "--format", "{{.Id}}", ref)
+                    available = bool(image_id)
+                except subprocess.CalledProcessError:
+                    image_id, available = None, False
+                rows.append({"project": group["project"], "service": service,
+                             "direction": direction, "reference": ref,
+                             "engine_image_id": image_id, "available_locally": available})
+    return {**preview, "local_image_checks": rows,
+            "all_candidate_images_available_locally": all(r["available_locally"] for r in rows),
+            "image_pull_performed": False}
