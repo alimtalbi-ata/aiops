@@ -75,6 +75,8 @@ class EnterpriseObservedHTTPAdapter:
                 or not isinstance(source, str) or not source
                 or not isinstance(idempotency_key, str) or len(idempotency_key) != 64):
             raise ValueError("invalid observed identity")
+        if len(source) > 87384:
+            raise ValueError("oversized source encoding")
         try:
             raw = base64.b64decode(source, validate=True)
         except (ValueError, base64.binascii.Error) as exc:
