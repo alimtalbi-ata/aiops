@@ -96,6 +96,10 @@ jobs:
               return {'Authorization':'Bearer '+encoded+'.'+base64.urlsafe_b64encode(mac).decode().rstrip('=')}
           assert requests.post(url,json=body,timeout=5).status_code==401
           assert requests.post(url,json=body,headers=token('foreign'),timeout=5).status_code==403
+          assert requests.get(url+'/observed-ci/RUN-ABCDEF0123456789/oci-degraded',headers=token('foreign'),timeout=5).status_code==403
+          assert requests.post(url,json={**body,'run_id':'RUN-FFFFFFFFFFFFFFFF'},headers=token('observed-ci'),timeout=5).status_code==403
+          assert requests.get(url+'/observed-ci/RUN-FFFFFFFFFFFFFFFF/oci-degraded',headers=token('observed-ci'),timeout=5).status_code==403
+          assert requests.post(url,json={**body,'source_sha256':'0'*64},headers=token('observed-ci'),timeout=5).status_code==422
           headers=token('observed-ci')
           created=requests.post(url,json=body,headers=headers,timeout=5)
           assert created.status_code==200,created.text
