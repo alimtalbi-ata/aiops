@@ -113,6 +113,17 @@ This feature has been committed but **has not yet been operator-qualified** on t
 
 The focused HTTP suite now includes CLI rejection tests for HTTP cockpit URLs, embedded credentials, non-root paths, query strings, fragments, non-HTTPS schemes, and privileged listening ports. Run `python -m unittest -v test_serve_optional_ontap_walkthrough.py` from `v3-spike/kit/san-sim`. Ubuntu operator executed `python -m unittest -v test_serve_optional_ontap_walkthrough.py` at exact SHA `c0b80def9c1e316bab39139c45b6b719eb664ec4`: **7/7 PASS in 2.649s** (25 Dec 2026 21:56 UTC). This qualifies the local CLI validation and HTTP route boundary, not the optional Compose link in the running OCI or GitHub Actions. The optional Compose link remains an outbound navigation feature only, not native GAMMA integration.
 
+## Compose YAML regression and validation
+
+The opt-in GAMMA navigation Compose change initially contained literal `\\n` sequences in YAML comments, potentially commenting out the `command` override. Corrected at `d9f9e99ebcea`. This was **not covered** by the prior seven Python HTTP tests. Validate the effective Compose configuration before recreating the optional service:
+
+```sh
+docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml config --format json \
+  | python3 -c 'import json,sys; c=json.load(sys.stdin)["services"]["ontap-demo-optional"]["command"]; assert c[:4]==["--bind-host","0.0.0.0","--port","18773"] and c[4]=="--cockpit-url" and c[5]==""; print("OPTIONAL_DEMO_COMPOSE_COMMAND_PASS")'
+```
+
+This tests the unconfigured default only; an explicitly configured HTTPS GAMMA origin still requires separate validation. The Compose correction has **not yet been verified on the operator's Ubuntu host**. No Enterprise change is required.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
