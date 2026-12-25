@@ -84,6 +84,21 @@ def admit(root,args,*,source=SOURCE,named_e17=False,expanded_keep=False):
                 and receipt.get("named_target_context_sealed") is True,"missing named producer proofs")
     return signed,checked,bom,sbom
 
+def stage_admitted_incremental(root, args, content, *, source, port=15080, named_e17=True, expanded_keep=True):
+    """Stage an admitted full Enterprise archive; no service or tag activation.
+    Caller must provide isolated LAB registry and independently pinned identities.
+    """
+    signed, checked, bom, sbom = admit(root, args, source=source,
+                                      named_e17=named_e17, expanded_keep=expanded_keep)
+    restored = restore(content, args.bom_sha, port=port, incremental=True)
+    require(restored["manifests"] == {k:v["manifest_digest"] for k,v in bom["images"].items()}
+            and restored["source_sha"] == source and restored["activated"] is False,
+            "incremental manifest closure")
+    return {**restored, "signature_verified": True, "support_verified": True,
+            "sbom_verified": True, "runtime_qualified": False,
+            "production_authorized": False}
+
+
 def main(args):
     integration=getattr(args,"integration_keep",None)
     if integration is not None:
