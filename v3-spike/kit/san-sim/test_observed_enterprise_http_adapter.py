@@ -114,6 +114,17 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
 
+    def test_rejects_non_origin_url_and_nonfinite_timeout(self):
+        for url in ("https://example.test/foreign", "https://example.test/foreign/",
+                    "https://example.test?route=foreign", "https://user@example.test"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                EnterpriseObservedHTTPAdapter(base_url=url,
+                    bearer_token="x", authorization=AUTH)
+        for timeout in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                EnterpriseObservedHTTPAdapter(base_url="https://example.test",
+                    bearer_token="x", authorization=AUTH, timeout=timeout)
+
     def test_requires_https_and_independent_authorization(self):
         with self.assertRaises(ValueError):
             EnterpriseObservedHTTPAdapter(base_url="http://localhost:8000",
