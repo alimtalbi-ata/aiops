@@ -113,6 +113,19 @@ def main():
                 expect(page.locator("#error")).to_contain_text("Impossible")
             finally:
                 invalid_bundle.unlink(missing_ok=True)
+            # A forged AI-qualification flag inside a complete bundle must fail closed.
+            forged_bundle = json.loads(BUNDLE.read_text(encoding="utf-8"))
+            forged_bundle["receipt"]["presentation"]["diagnostic_ai_qualified"] = True
+            invalid_ai_bundle = HERE / "ui_synthetic_forged_ai_bundle.json"
+            invalid_ai_bundle.write_text(json.dumps(forged_bundle), encoding="utf-8")
+            try:
+                page.locator("#bundle-file").set_input_files(str(invalid_ai_bundle))
+                expect(page.locator("#content")).to_be_hidden()
+                expect(page.locator("#symptoms .metric")).to_have_count(0)
+                expect(page.locator("#error")).to_contain_text("Impossible")
+                assert page.locator("#fixture-warning").is_hidden()
+            finally:
+                invalid_ai_bundle.unlink(missing_ok=True)
             # Reload valid data before checking forged AI qualification.
             page.locator("#bundle-file").set_input_files(str(BUNDLE))
             page.locator("#content").wait_for(state="visible")
