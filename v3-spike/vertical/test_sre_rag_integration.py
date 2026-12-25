@@ -53,3 +53,29 @@ class SreRagIntegrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ledger.execute_rag(history,{}, {},include_sre="true")
             self.assertEqual(model.call_count,2)
+
+    def test_sre_decision_projection(self):
+        from learned_decision_projection import project_sre_references,validate_sre_projection
+        from copy import deepcopy
+        resource="NODE-CI-ENT-K8S-PAR"
+        rid="RUN-"+"A"*16
+        doc=candidate(resource)
+        cid="REF-"+digest({"run_id":rid,"reference_id":doc["id"],"sha256":doc["sha256"]})
+        ref={"citation_id":cid,"reference_id":doc["id"],"run_id":rid,"resource":resource,
+             "sha256":doc["sha256"],"version":1,"observed_evidence":False}
+        context={"production_authorized":False,"candidates":[{"candidate_id":"C1","reference_context":[ref]}]}
+        record={"context_sha256":digest(context)}
+        assessment={**record,"reference_reviews":{"ANALYST":{cid:"APPLICABLE_CHECK"},"CRITIC":{cid:"NOT_APPLICABLE"}}}
+        decision={"run_ids":[rid],"analyst":{"candidate_id":"C1","reference_ids":[cid]},
+                  "critic":{"candidate_id":"C1","reference_ids":[]}}
+        result=project_sre_references(record,assessment,context,decision)
+        self.assertEqual(result,[{**ref,"model_reviews":{"ANALYST":"APPLICABLE_CHECK","CRITIC":"NOT_APPLICABLE"}}])
+        decision["sre_references"]=result
+        validate_sre_projection(decision)
+        for key,value in (("sha256","b"*64),("observed_evidence",True),("resource","NODE-CI-ENT-FOREIGN")):
+            bad=deepcopy(decision)
+            bad["sre_references"][0][key]=value
+            with self.assertRaises(ValueError):validate_sre_projection(bad)
+        bad=deepcopy(decision)
+        bad["sre_references"][0]["model_reviews"]["CRITIC"]="APPLICABLE_CHECK"
+        with self.assertRaises(ValueError):validate_sre_projection(bad)
