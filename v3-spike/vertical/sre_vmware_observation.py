@@ -84,3 +84,18 @@ def validate_normalized_modeled_signal(signal, expected_incident):
             "enterprise": signal["enterprise"]}, expected_incident)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ContractError("invalid normalized modeled signal") from exc
+
+
+def bind_modeled_context(raw, load_context, *, tenant_id, asset_id, run_id, now, expected_incident):
+    """Separate modeled-only path; no measured RCA or operational handoff."""
+    core, context = load_context(run_id)
+    observation = bind_context(raw, lambda _: (core, context),
+        tenant_id=tenant_id, asset_id=asset_id, run_id=run_id,
+        now=now, expected_incident=expected_incident)
+    for row in context["verified_signals"]:
+        validate_normalized_modeled_signal(row["signal"], expected_incident)
+    return {"classification": "MODEL_GENERATED", "measurement_performed": False,
+            "observation_sha256": observation.observation_sha256,
+            "incident_type": observation.incident_type,
+            "action_authorized": False, "production_authorized": False,
+            "operational_decision": "DENY"}
