@@ -122,3 +122,20 @@ class VMwareObservationTests(unittest.TestCase):
                 signal["enterprise"]["scenario"]["metric"] = "unrelated_metric"
                 with self.assertRaises(ContractError):
                     validate_modeled_signal(signal, incident)
+
+    def test_normalized_modeled_signal(self):
+        from enterprise_datacenter_scenarios import batch
+        from enterprise_context import normalize
+        from sre_vmware_observation import validate_normalized_modeled_signal
+        raw = batch("ESXI_HOST_DOWN", 1, "2026-12-25T12:00:00Z")[0]
+        signal = {k: raw[k] for k in ("id", "resource", "severity", "tenant")}
+        signal["source"] = raw["kind"] + ":" + raw["source"]
+        signal["enterprise"] = normalize(raw["enterprise"], raw["kind"])
+        self.assertIs(validate_normalized_modeled_signal(signal, "ESXI_HOST_DOWN")["measurement_performed"], False)
+        signal["observation"] = {"metric": "latency_ms"}
+        with self.assertRaises(ContractError):
+            validate_normalized_modeled_signal(signal, "ESXI_HOST_DOWN")
+        del signal["observation"]
+        signal["source"] = "metric:foreign"
+        with self.assertRaises(ContractError):
+            validate_normalized_modeled_signal(signal, "ESXI_HOST_DOWN")
