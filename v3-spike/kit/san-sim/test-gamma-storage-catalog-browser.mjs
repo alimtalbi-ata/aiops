@@ -31,13 +31,19 @@ for(const r of aliases){
 }
 console.log('PASS: 42/42 bindings to existing model keys; 3/3 legacy quota IDs retain valid fault/restore transitions');
 function node(){
- return {value:'',textContent:'',children:[],listeners:{},addEventListener(event,fn){this.listeners[event]=fn},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)}};
+ return {value:'',textContent:'',children:[],style:{},listeners:{},
+  get lastElementChild(){return this.children.at(-1)??null},
+  addEventListener(event,fn){this.listeners[event]=fn},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)}};
 }
-async function run(payload){
+async function run(payload,timelineAvailable=true){
  const ids=['search','family','rows','status','block','nas','total'];
  const elements=Object.fromEntries(ids.map(id=>[id,node()]));
  const document={getElementById(id){assert.ok(elements[id]);return elements[id]},createElement(){return node()}};
- const sandbox={document,fetch:async()=>({ok:true,json:async()=>payload}),Object,Set,Error};
+ const sandbox={document,fetch:async url=>{
+  if(url==='./observed_source_timeline.html')return {ok:timelineAvailable};
+  if(url==='./gamma-storage-view.json')return {ok:true,json:async()=>payload};
+  throw Error('Unexpected catalog request');
+ },Object,Set,Error};
  vm.runInNewContext(match[1],sandbox,{timeout:1000});
  await new Promise(resolve=>setImmediate(resolve));
  await new Promise(resolve=>setImmediate(resolve));
@@ -48,6 +54,18 @@ assert.equal(good.total.textContent,42);
 assert.equal(good.block.textContent,24);
 assert.equal(good.nas.textContent,18);
 assert.equal(good.rows.children.length,42);
+// The optional timeline belongs only to the ONTAP block path-loss row.
+const linked=good.rows.children.filter(row=>row.lastElementChild.children.length);
+assert.equal(linked.length,1);
+assert.equal(linked[0].children[1].textContent,'ontap');
+assert.equal(linked[0].children[2].textContent,'path-loss');
+const links=linked[0].lastElementChild.children;
+assert.equal(links.length,1);
+assert.equal(links[0].href,'./observed_source_timeline.html');
+assert.equal(links[0].textContent,'Ouvrir la chronologie ONTAP');
+const withoutTimeline=await run(view,false);
+assert.equal(withoutTimeline.rows.children.length,42);
+assert.ok(withoutTimeline.rows.children.every(row=>row.lastElementChild.children.length===0));
 good.family.value='nas';good.family.listeners.change();
 assert.equal(good.rows.children.length,18);
 good.search.value='ontap-nas quota';good.search.listeners.input();
