@@ -36,6 +36,11 @@ class TimelinePageTests(unittest.TestCase):
         self.assertNotIn('bearer_token', self.page)
         self.assertIn('file.size>262144', self.page)
 
+    def test_local_json_never_claims_browser_authenticated_provenance(self):
+        self.assertIn("Le navigateur vérifie seulement la structure du fichier", self.page)
+        self.assertIn("non vérifiée par le navigateur", self.page)
+        self.assertIn("Déclaré par le reçu — non authentifié ici", self.page)
+
     def test_synthetic_fixture_is_visibly_disclosed(self):
         fixture = pathlib.Path(__file__).with_name("make_synthetic_timeline_fixture.py").read_text(encoding="utf-8")
         self.assertIn('"synthetic_ui_fixture": True', fixture)
