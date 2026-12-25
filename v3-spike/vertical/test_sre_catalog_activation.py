@@ -55,3 +55,29 @@ class ActivationTests(unittest.TestCase):
                 db.execute("UPDATE sre_candidate_activation SET payload_hash=?", ("0"*64,))
             with self.assertRaises(ValueError):
                 persist_candidate(reopened, self.resource)
+
+    def test_historical_readback(self):
+        from tempfile import TemporaryDirectory
+        from contextlib import closing
+        from enterprise_clock import EnterpriseClock
+        from sre_catalog_activation import persist_candidate, read_candidates
+        with TemporaryDirectory() as root:
+            clock = EnterpriseClock(root)
+            clock.advance(1, lambda _: self.fail("unexpected publication"))
+            before = read_candidates(clock, self.resource, 1)
+            self.assertEqual(before["references"], [])
+            persist_candidate(clock, self.resource)
+            self.assertEqual(read_candidates(clock, self.resource, 1), before)
+            with self.assertRaises(ValueError):
+                read_candidates(clock, self.resource, 2)
+            clock.advance(2, lambda _: self.fail("unexpected publication"))
+            reader = EnterpriseClock.open_historical(root)
+            after = read_candidates(reader, self.resource, 2)
+            self.assertEqual(len(after["references"]), 1)
+            self.assertEqual(after["operational_decision"], "DENY")
+            self.assertEqual(read_candidates(reader, self.resource, 1), before)
+            self.assertEqual(read_candidates(reader, "NODE-CI-ENT-K8S-PAR", 2)["references"], [])
+            with closing(clock.connect()) as db, db:
+                db.execute("UPDATE sre_candidate_activation SET payload_hash=?", ("0"*64,))
+            with self.assertRaises(ValueError):
+                read_candidates(reader, self.resource, 2)
