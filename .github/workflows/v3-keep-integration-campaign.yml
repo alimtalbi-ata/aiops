@@ -1,6 +1,6 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
-# LAB qualification after cc9aedf (34/34 source tests): reuse reviewed producer 51614017189; runtime diagnostics remain historical.
+# LAB qualification after cc9aedf (34/34 source tests): reuse reviewed producer 51816958047; runtime diagnostics remain historical.
 name: V3 Keep integration unified-two campaign
 on:
   push:
@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      REVIEWED_SOURCE: ${{ github.event_name == 'push' && '9196163edb4eb72747a703ae22c8835a4d361aaf' || inputs.source }}
-      REVIEWED_RUN: ${{ github.event_name == 'push' && '51614017189' || inputs.run }}
+      REVIEWED_SOURCE: ${{ github.event_name == 'push' && 'f6fb4a9509b737f4bf56b8dd2f610315029e609d' || inputs.source }}
+      REVIEWED_RUN: ${{ github.event_name == 'push' && '51816958047' || inputs.run }}
       V3_ROOT: /tmp/aiops-v3-rootless-ci
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
