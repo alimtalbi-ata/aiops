@@ -63,10 +63,13 @@ def live_activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, 
             row, = json.loads(docker("inspect", "--type", "container", cid))
             labels = row["Config"]["Labels"]
             role = labels.get("com.docker.compose.service")
-            require(row["Id"] == cid and labels.get("com.docker.compose.project") == name
-                    and row["State"]["Status"] == "running"
-                    and role in FULL_ENTERPRISE_SERVICES and role not in running,
-                    "foreign or ambiguous running service")
+            require(row["Id"] == cid, "container identity mismatch: "+cid)
+            require(labels.get("com.docker.compose.project") == name,
+                    "Compose project mismatch: "+cid)
+            require(row["State"]["Status"] == "running", "container state changed: "+cid)
+            require(role in FULL_ENTERPRISE_SERVICES,
+                    "unknown Compose service: "+repr(role)+" in "+name)
+            require(role not in running, "duplicate running role: "+role+" in "+name)
             running[role] = row["Config"]["Image"]
             observed[role] = {"project": name, "container_id": cid,
                               "engine_image_id": row["Image"],
