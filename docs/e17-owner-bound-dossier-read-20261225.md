@@ -120,3 +120,14 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu terminal revocation qualification — operator evidence
 
 Exact checkout `708d90b03a473624fb46618bc70e76d7c2d29364`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v`; eight named tests all `ok`, `Ran 8 tests in 0.019s`, `OK`. The new `test_revoked_scope_cannot_be_regranted` passed. Current focused E17 suites contain 33 distinct tests (7 dossier read + 8 ledger + 5 composition + 7 ownership + 6 resolver), validated across separate local executions; no combined CI/Enterprise qualification inferred. The real authoritative provisioning and HTTP/OIDC ownership integration remain pending.
+
+## Cross-component E17 owner-to-grant contract
+
+Added `tests/test_e17_owner_read_integration.py` (six cases) connecting real SQLite `RunOwnershipStore`, `owner_bound_context`, real `ReadGrantStore`, and `read_e17_dossier` in one execution. It covers missing grant, exact owner+grant, changed canonical context, foreign tenant grant, revocation during owner-bound read, and attempted regrant after revocation. A deliberately **fake** checker stands in for OIDC to keep this a private integration contract, not Enterprise authentication evidence. CI path filter and focused command updated. Tests **not yet executed**; do not claim PASS. Real trusted Enterprise ingestion, OIDC, transactional data reader and public HTTP route remain unqualified.
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach 6c4651f5af08843e7ab2b4ad85fc8ba678a8e3a2
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_read_integration.py' -v
+```
