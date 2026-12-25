@@ -5,3 +5,11 @@ Offline candidate only, independently authored advisory summary inspired by http
 ## Qualification checkpoint
 
 Ten offline tests passed at 326e65f2 (Actions run 51808805245). The source POC static run 51808805244 failed checkout parent binding before functional tests. Keep the guard unchanged. This documentation commit requests a fresh PR event; it does not establish runtime qualification. VMware crosswalk remains discovery-only; activation ticks remain prototype inputs. L4 HOLD / production DENY.
+
+
+## Qualification update
+- Exact source head 275e9123f462fc341778936f2325b82e82531ddd: SRE pilot PASS, 23 tests, run https://github.com/alimtalbi-ata/aiops/actions/runs/51810689628.
+- VMware envelopes cover vCenter, ESXi and SAN; modeled catalog compatibility is not measured vendor evidence.
+- Existing dynamic_context reader is wired but only mocked service wiring is qualified.
+- Source POC checkout correction 010d5a0caf5f234a98273b4cc13fab5edc92a50b: static run 51810968936 queued; parent guard remains mandatory.
+- No end-to-end service qualification, runtime registration, collector authentication, OCI rebuild or production authorization.
