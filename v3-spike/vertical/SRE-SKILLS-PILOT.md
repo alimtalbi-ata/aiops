@@ -17,3 +17,12 @@ Ten offline tests passed at 326e65f2 (Actions run 51808805245). The source POC s
 
 ## Semantic validation boundary
 The modeled signal validator accepts raw datacenter batch records (kind, tenant, synthetic, enterprise.scenario). The persisted normalized signal reader uses a different representation (including source). Do not wire the raw validator directly into bind_context or infer measured VMware health from modeled metadata. A verified normalization/readback mapping and independent incident-specific measured contract are prerequisites. Current 24-test campaign 51811560288 queued; no runtime qualification.
+
+
+## 2026-12-25 qualification checkpoint
+Actions run https://github.com/alimtalbi-ata/aiops/actions/runs/51813855076, job 160184835131: 31 tests OK. Logs confirm merge checkout 0c7dc8181c0ae6e82fb360e6fcab3f089990794b, source f382cd427cad9bec7bd59f8665e1bce75e3c6ee6, base e75b5c312e1548b31fd8bbea469947c4aebf3436.
+- Source pin: sre-agent-skills revision 22aeaa9a0ee1c0ad96a34e54c868872f15473e65, Kubernetes skill blob c71c9358d20efb2127205ca59247c73df1e9f363. Independently authored summary, not vendored text.
+- Offline candidate registration uses existing EnterpriseClock SQLite, future effective tick, separate table, immutable payload checks, read-only historical projection. Real temporary database tests passed; baseline corpus unchanged.
+- Approval allowlist remains empty. Effective tick checks are tested with mocks; persistent audited approval and anti-backdating are not yet qualified.
+- Modeled VMware review uses deterministic Analyst/Critic; no measured RCA, independent LLM review, runtime RAG integration or execution authority.
+- Remaining gates: audited approval, historical E25 integration, real dual-model replay and service qualification, broader CI and exact-head guard. No OCI rebuild, no merge, no LIVE; PR #1162 remains independent. L4 HOLD / production DENY.
