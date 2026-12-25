@@ -150,3 +150,7 @@ PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tes
 ## Ubuntu canonical snapshot hardening — operator evidence
 
 Exact checkout `e6b4842c58a17852dd0cf9883c0043aa5bd5b36a`. Operator executed `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v`; eight named tests all `ok`; `Ran 8 tests in 0.003s`, `OK`. Both new malformed action and digest type tests passed. Six focused suites now account for 41 distinct locally passing tests (7 dossier + 8 grants + 5 composition + 7 ownership + 8 resolver + 6 integration), across separate runs. Not combined CI, OIDC, trusted Enterprise ingestion, or production qualification.
+
+## CI dependency trigger gap — fixed
+
+The E17 focused workflow previously triggered on its own helper modules/tests but **not** on upstream identity binding, OIDC identity/session, or the canonical `ScopedSubmission` context implementation. Added these upstream source paths to both push and PR path filters so security contract checks are scheduled when those dependencies change. This is a workflow-only change: the existing 41 locally observed distinct tests remain historical evidence, **not** an observed GitHub Actions PASS. The focused tests mock the OIDC checker in composition and cannot qualify real authentication. Do not equate path-trigger coverage with runtime/production qualification.
