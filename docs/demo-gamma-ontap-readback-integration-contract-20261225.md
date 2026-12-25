@@ -77,6 +77,10 @@ docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml down
 
 The initial OCI image **built successfully** on Ubuntu at `7ffbfd1b77e1`, and the container stayed `running`, logging `OPTIONAL_DEMO_ONLY http://127.0.0.1:18773/`, but host `curl` failed with connection refused (`HTTP 000`). The revised port-published Compose is **not yet tested**. This image is **not** the complete Demo OCI distribution and is not wired into the installed GAMMA cockpit. No Enterprise restart or rebuild is required.
 
+## Operator qualification of corrected optional OCI — 25 December 2026
+
+At exact Git SHA `4a691f55b58b5e1e1d88def0f9b9b22c9d0449ce`, the Ubuntu operator rebuilt and recreated the independent `san-sim-ontap-demo-optional-1` container using `compose.ontap-demo-optional.yml`. Docker confirmed `127.0.0.1:18773->18773/tcp`. Initial immediate host requests produced `curl: (52) Empty reply from server`; subsequent checks confirmed that the container remained running with `RestartCount=0`, no Docker error and log `OPTIONAL_DEMO_ONLY bind=0.0.0.0:18773`. Python `urlopen` **inside** the container returned `GET /healthz = 200` with `{"state":"OPTIONAL_DEMO_ONLY","enterprise_connected":false}` and `GET /launch = 200`. Host `curl --noproxy '*' -v` then returned **HTTP/1.0 200 OK** on `/healthz` with `Cache-Control: no-store`, `X-Frame-Options: DENY` and CSP. Thus corrected OCI loopback access is **operator-verified PASS**; the transient initial empty reply is recorded, not silently erased. Host `/launch` has not been separately evidenced as 200 in the final check (only container-side). No native GAMMA integration, Enterprise readback or production admission is claimed.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
