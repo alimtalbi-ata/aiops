@@ -1,0 +1,106 @@
+"""Focused offline contract tests; no Enterprise deployment or network calls."""
+import base64
+import hashlib
+import io
+import json
+import unittest
+from urllib.error import HTTPError
+
+from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
+
+TENANT = "demo-ci"
+RUN = "RUN-ABCDEF0123456789"
+RAW = b'{"phase":"DEGRADED","synthetic":true}'
+DIGEST = hashlib.sha256(RAW).hexdigest()
+AUTH = {"tenant_id": TENANT, "core_run_id": RUN, "authorized": True}
+DRAFT = {"external_id": "sim:1:2", "payload": {
+    "input_sha256": DIGEST,
+    "source_packet_base64": base64.b64encode(RAW).decode()}}
+
+
+class Response:
+    status = 200
+    def __init__(self, value):
+        self.body = io.BytesIO(json.dumps(value).encode())
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+    def read(self, n):
+        return self.body.read(n)
+
+
+class AdapterTests(unittest.TestCase):
+    def make(self, transport):
+        return EnterpriseObservedHTTPAdapter(
+            base_url="https://enterprise.example.test",
+            bearer_token="signed-token", authorization=AUTH, transport=transport)
+
+    def test_post_once_and_ack_contract(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append((req, timeout))
+            return Response({"evidence_id": "EVD-1", "inserted": True})
+        adapter = self.make(transport)
+        ack = adapter.submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0][0].get_method(), "POST")
+        self.assertEqual(requests[0][1], 5)
+        body = json.loads(requests[0][0].data)
+        self.assertEqual(body["source_sha256"], DIGEST)
+        self.assertEqual(body["run_id"], RUN)
+        self.assertEqual(ack["core_run_id"], RUN)
+        self.assertEqual(ack["external_id"], DRAFT["external_id"])
+
+    def test_rejects_bad_ack_without_retry(self):
+        attempts = []
+        def transport(req, timeout):
+            attempts.append(req)
+            return Response({"evidence_id": "EVD-1", "inserted": "true"})
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(attempts), 1)
+
+    def test_http_conflict_no_retry(self):
+        attempts = []
+        def transport(req, timeout):
+            attempts.append(req)
+            raise HTTPError(req.full_url, 409, "Conflict", {}, None)
+        with self.assertRaises(HTTPError):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(attempts), 1)
+
+    def test_scope_and_digest_fail_before_io(self):
+        attempts = []
+        def transport(req, timeout):
+            attempts.append(req)
+            raise AssertionError("must not send")
+        adapter = self.make(transport)
+        with self.assertRaises(ValueError):
+            adapter.submit("foreign", RUN, "a" * 64, DRAFT)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            adapter.submit(TENANT, RUN, "a" * 64, {
+                **DRAFT, "payload": {**DRAFT["payload"], "input_sha256": "0" * 64}})
+        self.assertEqual(attempts, [])
+
+    def test_get_packet_does_not_forge_provenance(self):
+        def transport(req, timeout):
+            self.assertEqual(req.get_method(), "GET")
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"]})
+        with self.assertRaisesRegex(ValueError, "lacks Demo draft provenance"):
+            self.make(transport).read(TENANT, RUN, DRAFT["external_id"])
+
+    def test_requires_https_and_independent_authorization(self):
+        with self.assertRaises(ValueError):
+            EnterpriseObservedHTTPAdapter(base_url="http://localhost:8000",
+                bearer_token="x", authorization=AUTH)
+        with self.assertRaises(ValueError):
+            EnterpriseObservedHTTPAdapter(base_url="https://example.test",
+                bearer_token="x", authorization={**AUTH, "authorized": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()
