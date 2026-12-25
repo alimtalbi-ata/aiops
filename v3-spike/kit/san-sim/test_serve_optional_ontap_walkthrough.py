@@ -1,5 +1,8 @@
 """Focused unit and real-loopback HTTP tests for optional ONTAP delivery."""
 from contextlib import contextmanager
+from pathlib import Path
+import subprocess
+import sys
 from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -68,6 +71,25 @@ class DeliveryTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn(b'href="https://gamma.example.org"', body)
                 self.assertIn(b'rel="noopener noreferrer"', body)
+
+    def test_cli_rejects_non_https_or_credential_bearing_cockpit(self):
+        script = Path(__file__).with_name("serve_optional_ontap_walkthrough.py")
+        for value in ("http://127.0.0.1:18080", "https://user:pass@gamma.example.org",
+                      "https://gamma.example.org/path", "https://gamma.example.org/?token=x",
+                      "https://gamma.example.org/#secret", "javascript:alert(1)"):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [sys.executable, str(script), "--port", "18773",
+                     "--cockpit-url", value], capture_output=True, text=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("must be an HTTPS origin", result.stderr)
+
+    def test_cli_rejects_invalid_port_before_binding(self):
+        script = Path(__file__).with_name("serve_optional_ontap_walkthrough.py")
+        result = subprocess.run([sys.executable, str(script), "--port", "80"],
+                                capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("port must be 1024..65535", result.stderr)
 
     def test_real_http_rejects_writes(self):
         with local_server() as base:
