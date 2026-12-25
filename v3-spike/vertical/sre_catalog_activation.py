@@ -42,3 +42,34 @@ def persist_candidate(clock, resource):
             db.execute("INSERT INTO sre_candidate_activation VALUES(?,?,?,?,?,?,?)", (resource,row["id"],row["version"],latest[0],tick,json.dumps(row,sort_keys=True),digest(row)))
     return {"activation_tick":tick,"candidate_sha256":row["sha256"],
             "runtime_registered":False,"production_authorized":False,"operational_decision":"DENY"}
+
+
+def read_candidates(clock, resource, historical_tick):
+    """Read-only candidate projection; never supplies approved RAG excerpts."""
+    import json
+    from contextlib import closing
+    expected = candidate(resource)
+    if type(historical_tick) is not int or historical_tick < 1:
+        raise ValueError("invalid historical tick")
+    with closing(clock.connect()) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        step = db.execute("SELECT tick,step,step_hash,receipt FROM journal WHERE tick=?", (historical_tick,)).fetchone()
+        if step is None or clock.decode(step)["publication"] is None:
+            raise ValueError("committed historical tick required")
+        refs = []
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sre_candidate_activation'").fetchone():
+            rows = db.execute("SELECT doc_id,version,registered_tick,activation_tick,payload,payload_hash FROM sre_candidate_activation WHERE resource=? AND activation_tick<=? ORDER BY doc_id,version", (resource,historical_tick)).fetchall()
+            for ident,version,registered,effective,payload,fingerprint in rows:
+                row = json.loads(payload)
+                if (row != expected or ident != row["id"] or version != row["version"]
+                        or effective != registered + 1 or digest(row) != fingerprint):
+                    raise ValueError("invalid historical SRE candidate")
+                origin = db.execute("SELECT tick,step,step_hash,receipt FROM journal WHERE tick=?", (registered,)).fetchone()
+                if origin is None or clock.decode(origin)["publication"] is None:
+                    raise ValueError("invalid registration tick")
+                refs.append(row)
+    result = {"classification":"UNAPPROVED_SRE_HISTORICAL_CANDIDATES",
+              "resource":resource,"historical_tick":historical_tick,"references":refs,
+              "runtime_registered":False,"production_authorized":False,"operational_decision":"DENY"}
+    return {**result,"sha256":digest(result)}
