@@ -440,3 +440,26 @@ def verify_backup(destination):
     return {"classification": "V3_ENTERPRISE_POSTGRES_INTEGRITY_ONLY",
             "verified_files": len(manifest["files"]), "integrity_verified": True,
             "restore_verified": False, "backup_performed": False}
+
+
+def mariadb_backup_inventory(project, *, docker=None):
+    """Discover GLPI MariaDB databases using container-local authentication."""
+    import re
+    if docker is None:
+        from e17_lab_status import docker
+    require(re.fullmatch(r"v3-lab-[a-z0-9][a-z0-9-]{0,40}", project), "invalid LAB project")
+    require("name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}"),
+            "rootless daemon required")
+    ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                 "label=com.docker.compose.project="+project+"-glpi", "--filter",
+                 "label=com.docker.compose.service=db").splitlines()
+    require(len(ids) == 1, "expected one running GLPI database")
+    raw = docker("exec", ids[0], "sh", "-c",
+                 'set -eu; export MYSQL_PWD="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}"; exec mariadb -u root --batch --skip-column-names -e "$1"',
+                 "sh", "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema','performance_schema','mysql','sys') ORDER BY SCHEMA_NAME")
+    names = raw.splitlines()
+    require(bool(names) and len(names) == len(set(names)), "invalid MariaDB inventory")
+    return {"classification": "V3_ENTERPRISE_MARIADB_BACKUP_INVENTORY_ONLY",
+            "project": project, "container_id": ids[0], "databases": names,
+            "account_backup_required": True, "backup_performed": False,
+            "restore_verified": False}
