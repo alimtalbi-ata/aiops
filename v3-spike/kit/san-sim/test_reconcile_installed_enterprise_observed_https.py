@@ -28,10 +28,10 @@ class RestartReconciliationTests(unittest.TestCase):
             "authenticated_server_readback_qualified": False,
             "gamma_readback_qualified": False,
             "production_authorized": False}
-        with patch.dict(os.environ, env), \\
-                patch("reconcile_installed_enterprise_observed_https.BindingTests") as fixture, \\
+        with patch.dict(os.environ, env) , \
+                patch("reconcile_installed_enterprise_observed_https.BindingTests") as fixture , \
                 patch("reconcile_installed_enterprise_observed_https.EnterpriseObservedHTTPAdapter",
-                      return_value=adapter), \\
+                      return_value=adapter) , \
                 patch("reconcile_installed_enterprise_observed_https.reconcile_observed_sources_read_only",
                       return_value=result) as reconcile:
             fixture.return_value.receipt = receipt
