@@ -62,6 +62,21 @@ The installed source family is **`v3-spike/kit/gamma-container.py`** with HTML *
 
 **Qualification scope:** operator verified five real-loopback HTTP tests on `10c42266b6cc27a2d923b5f5b050f96407e4b4f7` (5/5 PASS, 2.064s). This does not qualify browser navigation through a remote SSH tunnel, native GAMMA, or authenticated Enterprise readback.
 
+## Optional OCI packaging (not yet qualified on operator host)
+
+`v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile` and `compose.ontap-demo-optional.yml` package the **standalone synthetic ONTAP timeline only** as a separate Python image, without an Enterprise image, network, volume, service or runtime dependency. The Linux-only `network_mode: host` is intentional: the server still binds exclusively to `127.0.0.1:18773`; no remote interface is exposed. The container runs as UID/GID 65534, with read-only root filesystem, all Linux capabilities dropped, and no privilege escalation.
+
+From repository root, after stopping any manually started listener on 18773:
+
+```sh
+docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d
+curl -fsS http://127.0.0.1:18773/healthz
+curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:18773/launch
+docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml down
+```
+
+This image is **not** the complete Demo OCI distribution, is not wired into the installed GAMMA cockpit, and is not qualified merely by adding the Dockerfile. Validate image build and loopback requests on Ubuntu before claiming installability. No Enterprise restart or rebuild is required.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
