@@ -1,4 +1,5 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
+# Diagnostic campaign after preflight 51824487952 PASS; same signed producer, no admission retry or qualification by selective rerun.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
 # LAB qualification after cc9aedf (34/34 source tests): reuse reviewed producer 51816958047; runtime diagnostics remain historical.
 name: V3 Keep integration unified-two campaign
