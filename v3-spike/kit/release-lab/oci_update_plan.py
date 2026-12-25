@@ -716,3 +716,60 @@ def backup_application_files(project, destination):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def backup_prometheus_blocks(project, destination):
+    """Capture persisted TSDB blocks only, excluding WAL and head."""
+    import hashlib
+    import json
+    import os
+    import re
+    import subprocess
+    import tarfile
+    from pathlib import Path
+    from e17_lab_status import docker
+    inventory = application_backup_inventory(project)
+    matches = [(v, m) for v in inventory["volumes"] for m in v["mounts"]
+               if m["service"] == "prometheus" and m["destination"] == "/prometheus"]
+    require(len(matches) == 1, "expected one Prometheus volume")
+    ids = docker("container", "ls", "-q", "--no-trunc", "--filter",
+                 "label=com.docker.compose.project="+project, "--filter",
+                 "label=com.docker.compose.service=prometheus").splitlines()
+    require(len(ids) == 1, "expected one Prometheus container")
+    cid = ids[0]
+    def blocks():
+        raw = docker("exec", cid, "promtool", "tsdb", "list", "/prometheus")
+        rows = [line.split() for line in raw.splitlines() if line.strip()]
+        result = {row[0]: row[1:] for row in rows
+                  if re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", row[0])}
+        require(bool(result), "no persisted TSDB blocks")
+        return result
+    before = blocks()
+    root = Path(destination)
+    root.mkdir(mode=0o700, exist_ok=False)
+    path = root / "prometheus-blocks.tar.gz"
+    socket = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/"+str(os.getuid()))) / "docker.sock"
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_RUNTIME_DIR") if k in os.environ}
+    command = ["docker", "--host", "unix://"+str(socket), "exec", cid,
+               "tar", "-czf", "-", "-C", "/prometheus", *sorted(before)]
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+        result = subprocess.run(command, env=env, stdout=out, stderr=subprocess.PIPE, timeout=3600)
+        require(result.returncode == 0, "Prometheus block archive failed")
+    require(blocks() == before, "TSDB block inventory changed during capture")
+    with tarfile.open(path, "r:gz") as archive:
+        members = archive.getmembers()
+        require({m.name.split("/")[0] for m in members} == set(before), "block coverage mismatch")
+        names = {m.name for m in members if m.isfile()}
+        for block in before:
+            require(block+"/meta.json" in names and block+"/index" in names,
+                    "incomplete TSDB block")
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    receipt = {"classification": "V3_ENTERPRISE_PROMETHEUS_BLOCK_CAPTURE_ONLY",
+               "project": project, "blocks": sorted(before), "block_count": len(before),
+               "files": [{"file": path.name, "bytes": path.stat().st_size, "sha256": digest}],
+               "wal_included": False, "head_included": False, "backup_performed": False,
+               "consistency_qualified": False, "restore_verified": False}
+    with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        json.dump(receipt, out, indent=2, sort_keys=True)
+    return receipt
