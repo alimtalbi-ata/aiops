@@ -36,7 +36,13 @@ input{max-width:100%}#error{color:#ffb1b1}#content[hidden],#fixture-warning[hidd
 "use strict";
 const $=id=>document.getElementById(id);
 let currentPresentation=null;
-function resetSymptoms(){currentPresentation=null; $("symptoms").replaceChildren();$("symptoms-status").textContent="Aucune télémétrie de simulation chargée.";}
+let currentSymptoms=null;
+let activePhase=null;
+function describePhase(phase){
+ const o=currentSymptoms?.observations?.find(o=>o.phase===phase);
+ return phaseNarratives[phase]+(o?" Télémétrie simulée : "+o.active_paths+" chemin(s) actif(s) sur "+o.expected_paths+". Disponibilité applicative non vérifiée.":" Aucune télémétrie simulée rapprochée.")+" Référence : "+currentPresentation.observations.find(o=>o.phase===phase).external_id;
+}
+function resetSymptoms(){currentSymptoms=null;activePhase=null;currentPresentation=null; $("symptoms").replaceChildren();$("symptoms-status").textContent="Aucune télémétrie de simulation chargée.";}
 const names=["BASELINE","DEGRADED","RESTORED"];
 const phaseNarratives={BASELINE:"État de référence : le reçu contient un paquet source initial. Aucune mesure métier n'est qualifiée ici.",DEGRADED:"Dégradation : un second paquet source distinct a été reçu. L'impact sur les applications reste à établir.",RESTORED:"Restauration déclarée : un troisième paquet source existe. Le retour effectif du service et la cause racine ne sont pas attestés."};
 const phaseLabels={BASELINE:"État initial",DEGRADED:"Dégradation observée",RESTORED:"État restauré déclaré"};
@@ -79,6 +85,8 @@ async function loadSymptoms(e){
  $("symptoms").replaceChildren();$("symptoms-status").textContent="Télémétrie non validée.";
  try{const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
  const x=JSON.parse(await file.text());if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
+ currentSymptoms=x;
+ if(activePhase)$("phase-focus").textContent=describePhase(activePhase);
  x.observations.forEach(o=>{const box=document.createElement("div");box.className="metric";item(box,"b",o.active_paths+" / "+o.expected_paths);item(box,"span",phaseLabels[o.phase]+" · "+(o.redundancy_degraded?"Redondance dégradée":"Chemins actifs déclarés"));$("symptoms").append(box);});
  $("symptoms-status").textContent="Télémétrie synthétique rapprochée par identifiant — non authentifiée par le navigateur.";
  }catch(err){$("symptoms-status").textContent="Impossible d’afficher les symptômes : "+err.message;}
@@ -110,7 +118,7 @@ async function loadReceipt(e){
  item(box,"code","SHA-256 : "+o.source_sha256);
  item(box,"p","Comparaison des octets déclarée par le reçu (non vérifiée par le navigateur)","muted");
  const action=document.createElement("button");action.type="button";action.textContent="Examiner cette phase";action.setAttribute("aria-label","Examiner "+phaseLabels[o.phase]);
- action.addEventListener("click",()=>{for(const node of $("phases").children)node.removeAttribute("aria-current");box.setAttribute("aria-current","step");$("phase-focus").textContent=phaseNarratives[o.phase]+" Référence : "+o.external_id;});box.append(action);
+ action.addEventListener("click",()=>{for(const node of $("phases").children)node.removeAttribute("aria-current");box.setAttribute("aria-current","step");activePhase=o.phase;$("phase-focus").textContent=describePhase(o.phase);});box.append(action);
  $("phases").append(box);
  });
  Object.entries(labels).forEach(([key,label])=>{
