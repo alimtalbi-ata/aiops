@@ -99,6 +99,19 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(delta["added_bytes"], len(layer) + len(raw))
         self.assertFalse(delta["signature_verified"])
         self.assertFalse(delta["production_authorized"])
+        from oci_delta_pack import pack_delta
+        import tarfile
+        archive = self.root / "delta.tar"
+        packed = pack_delta(self.bundle, target, archive, base_sha, target_sha)
+        with tarfile.open(archive, "r:") as tar:
+            self.assertEqual(tar.getnames(), ["delta.json", "image-bom.json"] +
+                             ["blobs/" + d[7:] for d in delta["added_blobs"]])
+        second = self.root / "delta-repeat.tar"
+        self.assertEqual(packed, pack_delta(self.bundle, target, second, base_sha, target_sha))
+        self.assertEqual(archive.read_bytes(), second.read_bytes())
+        with self.assertRaises(FileExistsError):
+            pack_delta(self.bundle, target, archive, base_sha, target_sha)
+        self.assertFalse(packed["signature_verified"])
         with self.assertRaises(ValueError):
             inventory(self.bundle, target, target_sha, target_sha)
         self.store[ld] = b'corrupt'
