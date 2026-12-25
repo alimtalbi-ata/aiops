@@ -52,6 +52,16 @@ Source inspection on `feat/gamma-convergence-1152-20261223-121333` confirms that
 
 **Authorization remains closed:** `app/portal/acme_run_detail.py` returns `TENANT_ACL_NOT_QUALIFIED` and `portal_run_link_client.js` refuses navigation even on HTTP 2xx. Do not bypass these protections to display ONTAP receipts.
 
+## Installed OCI GAMMA provenance — verified by operator, 25 December 2026
+
+The actual installed container is `v3-lab-enterprise-gamma-1`, image ID `sha256:fd2a0c16593cda397c8fd29149447a146469c0361320dbbda83d3c9a24f47713`, bound to host `127.0.0.1:18080`. Operator HTTP checks: `GET /` 200; `/demo/acme-impact`, `/demo/explore-story` and `/assets/portal-run-link.js` each 404. The root title is `GAMMA V3 — synthetic vertical operator`; process `python /lab/gamma-container.py`. The image has no OCI labels. The only Docker mount is `/audit`, not a mounted UI asset. `HEAD /` returned 501 (unsupported by this Python HTTP handler), not a service outage.
+
+The installed source family is **`v3-spike/kit/gamma-container.py`** with HTML **`v3-spike/vertical/operator.html`**, copied into the image by **`v3-spike/kit/gamma-enterprise.Dockerfile`**. The Dockerfile copies `v3-spike/vertical` to `/lab/vertical`, and the container runs `/lab/gamma-container.py`. This is distinct from the historical `app/portal/main.py` cockpit: its synthetic routes are not present in the installed service. The operator's file listing shows `/lab/gamma-container.py` (7085 bytes, Dec 11) and `/lab/vertical`. These facts identify the runtime *source family*, but do not by themselves establish the exact Git source commit used to build the installed image.
+
+**Deployment decision:** do not edit or rebuild Enterprise solely to add a Demo link. The optional Demo-owned `serve_optional_ontap_walkthrough.py` serves `/launch` and the ONTAP page on loopback. `--cockpit-url` may point back to the existing HTTPS cockpit for operator navigation. There is **no inbound link from installed GAMMA yet**; achieving one requires a separately approved integration mechanism and its deployment evidence, without adding an Enterprise dependency on Demo. A link from Demo back to GAMMA is not equivalent to native GAMMA integration.
+
+**Qualification scope:** operator verified five real-loopback HTTP tests on `10c42266b6cc27a2d923b5f5b050f96407e4b4f7` (5/5 PASS, 2.064s). This does not qualify browser navigation through a remote SSH tunnel, native GAMMA, or authenticated Enterprise readback.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
