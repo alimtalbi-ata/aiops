@@ -16,4 +16,4 @@ services:
     pids_limit: 64
     mem_limit: 128m
     restart: "no"
-    command: ["--bind-host", "0.0.0.0", "--port", "18773"]
+    # Optional outbound navigation only; no Enterprise network, API or credential access.\n    # Set AIOPS_DEMO_GAMMA_HTTPS_ORIGIN=https://gamma.example.org to expose a link.\n    command: ["--bind-host", "0.0.0.0", "--port", "18773", "--cockpit-url", "${AIOPS_DEMO_GAMMA_HTTPS_ORIGIN:-}"]
