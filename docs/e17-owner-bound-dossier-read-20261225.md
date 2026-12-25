@@ -1,0 +1,24 @@
+# E17 Enterprise owner-bound read primitive — 25 Dec 2026
+
+Branch: `integration/v3-enterprise-keep-learn-20261223`; PR #1162.
+
+## Implemented
+
+`app/portal/e17_authorized_dossier_read.py` adds a **private**, read-only `read_dossier_checked` primitive. It accepts a server-owned `authorize(request, run_id)` callback returning the existing `ReadOutcome` and `ReadScope` and an `read_owner_bound(scope)` callback. The first authorization must be ALLOWED with an exact `ReadScope` for the requested Run. The reader must return exactly `{"scope": ReadScope, "dossier": dict}` with an identical scope. A second authorization must remain ALLOWED with the same exact scope before returning the dossier. All mismatches deny; unavailable grant/reader errors return UNAVAILABLE with no data. No browser-supplied tenant, no shared-bearer Core fallback, no write, no new HTTP route.
+
+`tests/test_e17_authorized_dossier_read.py` contains seven focused tests: exact-scope allow, foreign-tenant denial before read, revocation between checks, changed context, mismatched owner-bound result, reader exception, and grant unavailable. Tests **not yet executed** at this commit.
+
+## Focused local qualification
+
+```sh
+cd ~/aiops-work/aiops
+git fetch origin
+git switch --detach fbde7f92cfac7ce1c55ee228fd71210cbaf123d4
+PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python -m unittest -v tests/test_e17_authorized_dossier_read.py
+```
+
+If `tests` is not a Python package, use `python -m unittest discover -s tests -p test_e17_authorized_dossier_read.py -v` with the same PYTHONPATH. Report exact output and SHA; do not claim PASS before execution.
+
+## Unresolved and non-qualified
+
+The injected callbacks are **not implemented or wired** to a durable, authoritative tenant owner lookup and explicit grant store. The existing `app/portal/acme_run_detail.py` intentionally remains fail-closed at `503 TENANT_ACL_NOT_QUALIFIED`. This helper does not establish atomicity across an external read; production-grade owner-bound storage/transaction and server-side grant revocation are still necessary. No Enterprise OCI, GAMMA route, authenticated Evidence readback, production authorization or CI qualification is claimed from this change. Demo OCI remains separate and unchanged.
