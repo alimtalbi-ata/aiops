@@ -33,3 +33,7 @@ git fetch origin
 git switch --detach f77baa4ca3931afeca714fa18c3f2f7f4402229f
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p test_e17_authorized_dossier_read.py -v
 ```
+
+## Focused Ubuntu qualification — operator output, 25 Dec 2026
+
+Exact checkout: `82728c6fd426424f83d7af37ba86d324a48f0266` (detached HEAD after `git fetch origin`). Command: `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_authorized_dossier_read.py' -v`. Operator-provided terminal output: all seven named tests `ok`; `Ran 7 tests in 0.001s`; `OK`. **Focused local 7/7 PASS**; this does not establish GitHub Actions CI PASS or integration with durable owner/grant lookup, and does not qualify public Run readback, production, or an OCI release.
