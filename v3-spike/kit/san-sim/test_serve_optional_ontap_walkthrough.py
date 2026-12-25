@@ -1,6 +1,7 @@
 """Focused unit and real-loopback HTTP tests for optional ONTAP delivery."""
 from contextlib import contextmanager
 from pathlib import Path
+import json
 import subprocess
 import sys
 from unittest.mock import patch
@@ -53,6 +54,28 @@ class DeliveryTests(unittest.TestCase):
                          "/../../etc/passwd", "/observed_source_timeline.html?token=abc"):
                 with self.subTest(path=path):
                     self.assertEqual(fetch(base + path)[0], 404)
+
+    def test_storage_launcher_serves_exact_model_assets_only(self):
+        root = Path(__file__).parent
+        with local_server() as base:
+            self.assertIn(b'href="/storage"', fetch(base + "/launch")[2])
+            status, headers, body = fetch(base + "/storage")
+            self.assertEqual(status, 200)
+            self.assertEqual(body, (root / "gamma-storage-catalog.html").read_bytes())
+            self.assertIn("connect-src 'self'", headers["Content-Security-Policy"])
+            view = json.loads(fetch(base + "/gamma-storage-view.json")[2])
+            self.assertEqual(len(view["scenarios"]), 42)
+            self.assertTrue(view["read_only"])
+            self.assertFalse(view["connected_to_enterprise"])
+            for module in ("storage-playback.mjs", "array-model.mjs", "nas-model.mjs"):
+                status, headers, body = fetch(base + "/" + module)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers.get_content_type(), "text/javascript")
+                self.assertEqual(body, (root / module).read_bytes())
+            for path in ("/storage?tenant=x", "/storage/", "/storage-playback.mjs?x=1",
+                         "/multivendor_catalog.py", "/observed-private.json", "/test.mjs"):
+                self.assertEqual(fetch(base + path)[0], 404)
+            self.assertEqual(fetch(base + "/storage", method="POST")[0], 405)
 
     def test_launcher_is_explicitly_synthetic_and_optional(self):
         with patch("serve_optional_ontap_walkthrough.COCKPIT_URL", None):
