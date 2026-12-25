@@ -22,6 +22,9 @@ def main():
             page.locator("#content").wait_for(state="visible")
             assert page.locator(".phase").count() == 3
             assert page.locator(".flag").count() == 8
+            comparison = page.locator('#source-comparison')
+            assert 'Empreintes SHA-256 distinctes : 3 / 3' in comparison.inner_text()
+            assert comparison.inner_text().count('empreinte différente') == 2
             assert page.locator("#error").inner_text() == ""
             assert page.locator("body").evaluate(
                 "(e) => e.scrollWidth <= window.innerWidth"
@@ -46,6 +49,7 @@ def main():
                 page.locator("#receipt").set_input_files(str(invalid))
                 assert page.locator("#content").is_hidden()
                 assert page.locator('#phase-focus').inner_text() == 'Choisir une phase pour expliquer la séquence.'
+                assert comparison.inner_text() == ''
                 assert "Impossible" in page.locator("#error").inner_text()
             finally:
                 invalid.unlink(missing_ok=True)
