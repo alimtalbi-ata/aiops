@@ -10,6 +10,12 @@ Status: **DESIGN / NOT IMPLEMENTED / NOT QUALIFIED**. This document does not cla
 - Joint OCI POST-once/GET-only/restart test #51828865053 PASS; Chromium browser runs #51833561369 and #51834362603 PASS. Focused UI CI #51835619123 and #51836783415 PASS. These are **not** native GAMMA readback qualification.
 - The canonical architecture document `docs/ARCHITECTURE-AND-BOUNDARIES.md` assigns user-facing Run/evidence inspection to Portal/Command Center, forbids direct DB access, and requires explicit provenance.
 
+## Branch divergence verified — do not splice into wrong UI
+
+- On branch `feat/gamma-convergence-1152-20261223-121333`, `app/portal/main.py` renders a distinct `Operations Command Center` root page. Its Run entry is `#run-detail-id` / `#run-detail-open` and it loads `/assets/portal-run-link.js`. It **does not** contain `#overview-content` or `#overview-persisted`. This is a separate UI lineage from the KEEP GAMMA browser test. The browser test selectors must **not** be assumed to apply to this branch.
+- Consequently the exact GAMMA deployment target and current Run-detail frontend need to be identified before implementation. Inspect `/assets/portal-run-link.js` route registration and source on the chosen integration SHA, as well as `#overview-content` implementation on the KEEP branch. Do not mount an ONTAP panel into a mismatched template or claim integration merely from a read-only HTML page.
+- This discrepancy is an explicit **integration blocker for source selection**, not a reason to block existing qualified Demo/Enterprise exchange. No new Enterprise dependency is authorized.
+
 ## Minimal native integration contract (proposed)
 
 1. **Owner:** existing GAMMA Run-detail/Evidence UI component and its authorized read model. Discover the actual source path, API and auth guard on the current GAMMA branch before implementation; do not copy the standalone HTML into the Enterprise image.
