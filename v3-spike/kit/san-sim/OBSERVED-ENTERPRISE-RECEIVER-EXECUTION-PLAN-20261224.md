@@ -47,3 +47,11 @@ Packaging commit `d437923df9413e5ca7fd22e7a93269382822b17a` is not a signed pack
 - Demo addon run https://github.com/alimtalbi-ata/aiops/actions/runs/51594433494 **SUCCESS**, five jobs: `package`, `receiver`, `storage-enterprise-core-evidence`, `storage-gamma-contract`, `novashop-isolated` all SUCCESS.
 - Quality gates https://github.com/alimtalbi-ata/aiops/actions/runs/51594440932 **SUCCESS** and source kit static https://github.com/alimtalbi-ata/aiops/actions/runs/51594440925 **SUCCESS**, same HEAD.
 - This qualifies the optional Demo addon workflow's tested packaging scope, **not** authenticated observed Storage packet persistence into a deployed Enterprise receiver, independent Enterprise server readback, or installed GAMMA projection. Do not equate the job name `storage-enterprise-core-evidence` with these unimplemented gates.
+
+
+### Demo HTTPS adapter qualification — 25 December 2026
+
+- Exact head `c1f25347397e392ae1dc1fe640bf18a79c836bcd`: [focused observed receiver tests #51814607739 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51814607739); [AIOps quality gates #51814612998 — SUCCESS](https://github.com/alimtalbi-ata/aiops/actions/runs/51814612998).
+- Added optional `observed_enterprise_http_adapter.py` and isolated `test_observed_enterprise_http_adapter.py`: explicit HTTPS origin and Bearer credential, bounded request timeout, one POST per packet, exact-byte GET verification, and read-only reconciliation after restart when the original source items are explicitly supplied. Server-side tenant/Core Run authorization remains exclusively an Enterprise responsibility; the adapter's local `authorize` is a configuration preflight, **not server authorization**.
+- Corrected workflow YAML paths at `af702568` and literal Python newline escapes at `c1f25347`; prior failed runs do not establish product qualification.
+- **Outstanding:** CI-proven installed OCI Demo to OCI Enterprise integration using the actual original three ONTAP source packets; independent server authorization and credential provisioning in the target deployment; GAMMA projection. Full Demo LAB addon run #51814607740 was still in progress at this documentation point.
