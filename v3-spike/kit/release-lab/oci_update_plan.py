@@ -125,3 +125,26 @@ def compose_preview(report):
             "groups": list(groups.values()), "activation_performed": False,
             "compose_files_verified": False, "schema_compatibility_qualified": False,
             "support_delta_qualified": False, "production_authorized": False}
+
+
+def validate_compose_preview(preview, *, docker=None):
+    """Resolve existing Compose context without exposing interpolated secrets."""
+    import json
+    if docker is None:
+        from e17_lab_status import docker
+    require(preview["classification"] == "V3_ENTERPRISE_COMPOSE_OVERRIDE_PREVIEW_ONLY",
+            "invalid Compose preview")
+    groups = []
+    for group in preview["groups"]:
+        args = ["compose", "--project-directory", group["working_dir"], "-p", group["project"]]
+        for path in group["environment_files"]:
+            args.extend(["--env-file", path])
+        for path in group["compose_files"]:
+            args.extend(["-f", path])
+        model = json.loads(docker(*args, "--profile", "*", "config", "--format", "json"))
+        services = model["services"]
+        require(set(group["services"]) <= set(services), "candidate service missing from Compose")
+        profiles = sorted({p for name in group["services"] for p in services[name].get("profiles", [])})
+        groups.append({**group, "required_profiles": profiles,
+                       "candidate_services_resolved": True})
+    return {**preview, "groups": groups, "compose_context_resolved": True}
