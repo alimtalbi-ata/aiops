@@ -1,5 +1,6 @@
 # Dedicated LAB receiver; verified producer pins required before installation.
 # Exact original signed producer: complementary positive LAB recipe; no rebuild.
+# LAB qualification after cc9aedf (34/34 source tests): reuse reviewed producer 51614017189; runtime diagnostics remain historical.
 name: V3 Keep integration unified-two campaign
 on:
   push:
