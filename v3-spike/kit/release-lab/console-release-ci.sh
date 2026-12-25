@@ -173,7 +173,32 @@ PY
  *) exit 2 ;;
 esac
 expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
-python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
+if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+  test "$profile" = full-enterprise
+  # Only the reviewed historical gamma-v2 baseline is accepted by this pilot.
+  python3 - "$kit" "$V3_INCREMENTAL_BASELINE_ROOT" "$bom" "$root" "$expected" <<'PY'
+import importlib,json,pathlib,sys
+from types import SimpleNamespace
+kit,baseline,bom,root,expected=sys.argv[1:]
+sys.path.insert(0,kit)
+baseline=pathlib.Path(baseline)
+root=pathlib.Path(root)
+pins=json.loads(pathlib.Path(".github/lab-pins/gamma-status-v2-8fd050c6.json").read_text())
+assert pins["source_sha"]=="8fd050c67ed059822dc1efcad6e01b79d519ace1"
+assert pins["bom_sha256"]=="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03"
+args=SimpleNamespace(key_sha=pins["public_der_sha256"],producer_daemon=pins["producer_daemon_id"],
+                     bom_sha=pins["bom_sha256"],archive_sha=pins["content_tar_sha256"])
+importlib.import_module("full-enterprise-cold-oci").admit(
+    baseline,args,source=pins["source_sha"],named_e17=True,expanded_keep=False)
+from oci_transport import export_incremental,verify
+report=export_incremental(pathlib.Path(bom),root/"content",
+                          baseline/"full-receiver-content",args.bom_sha,expected)
+(root/"proof/incremental-export.json").write_text(json.dumps(report,sort_keys=True)+"\n")
+(root/"proof/export.json").write_text(json.dumps(verify(root/"content",expected),sort_keys=True)+"\n")
+PY
+else
+  python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
+fi
 python3 "$kit/oci_transport.py" verify "$root/content" "$expected" > "$root/proof/verify.json"
 cmp "$root/proof/export.json" "$root/proof/verify.json"
 if [[ ( "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == fix/enterprise-consensus-verdict-20261219 || "$GITHUB_REF_NAME" == v3-spike/enterprise-grafana-gamma-convergence-20261220 || "$GITHUB_REF_NAME" == integration/v3-enterprise-keep-learn-20261223 ) && "$profile" == full-enterprise ]]; then
