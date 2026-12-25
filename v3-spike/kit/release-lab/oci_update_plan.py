@@ -400,3 +400,43 @@ def backup_postgres(project, destination):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def verify_backup(destination):
+    """Dispatch local integrity verification by backup manifest type."""
+    import hashlib
+    import json
+    from pathlib import Path
+    root = Path(destination)
+    manifest = json.loads((root / "manifest.json").read_text())
+    if manifest["classification"] == "V3_ENTERPRISE_CONFIGURATION_BACKUP_ONLY":
+        return verify_configuration_backup(destination)
+    require(manifest["classification"] == "V3_ENTERPRISE_POSTGRES_BACKUP_ONLY",
+            "unsupported backup classification")
+    expected = {}
+    services = set()
+    for instance in manifest["instances"]:
+        service = instance["service"]
+        require(service in ("postgres", "temporal-postgres") and service not in services,
+                "invalid PostgreSQL service")
+        services.add(service)
+        expected[service+"/globals.sql"] = None
+        for index, database in enumerate(instance["databases"]):
+            expected[service+"/db-%04d.dump" % index] = database
+    require(services == {"postgres", "temporal-postgres"}, "missing PostgreSQL instance")
+    for entry in manifest["files"]:
+        relative = entry["file"]
+        require(relative in expected and entry.get("database") == expected.pop(relative),
+                "unexpected backup entry")
+        path = root / relative
+        require(path.is_file() and not path.is_symlink() and not path.parent.is_symlink(),
+                "invalid backup file")
+        require(path.stat().st_size == entry["bytes"] and entry["bytes"] > 0,
+                "backup size mismatch")
+        with path.open("rb") as stream:
+            require(hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"],
+                    "backup digest mismatch")
+    require(not expected, "missing backup entries")
+    return {"classification": "V3_ENTERPRISE_POSTGRES_INTEGRITY_ONLY",
+            "verified_files": len(manifest["files"]), "integrity_verified": True,
+            "restore_verified": False, "backup_performed": False}
