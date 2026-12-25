@@ -73,3 +73,23 @@ def read_candidates(clock, resource, historical_tick):
               "resource":resource,"historical_tick":historical_tick,"references":refs,
               "runtime_registered":False,"production_authorized":False,"operational_decision":"DENY"}
     return {**result,"sha256":digest(result)}
+
+
+# Maintainer-reviewed immutable entries only: (resource, id, version, sha256).
+# Empty until documentary review and qualification are complete.
+APPROVED_EXCERPTS = frozenset()
+
+def approved_excerpts(clock, resource, historical_tick):
+    """Offline approval projection; no caller-provided approval or raw skill text."""
+    projection = read_candidates(clock, resource, historical_tick)
+    refs = []
+    for row in projection["references"]:
+        key = (resource, row["id"], row["version"], row["sha256"])
+        if key in APPROVED_EXCERPTS:
+            refs.append({"reference_id":row["id"],"version":row["version"],
+                         "sha256":row["sha256"],"resource":resource,
+                         "approved_excerpt":row["text"],"observed_evidence":False})
+    return {"classification":"SRE_OFFLINE_APPROVED_EXCERPT_PROJECTION",
+            "historical_tick":historical_tick,"candidate_projection_sha256":projection["sha256"],
+            "references":refs,"runtime_registered":False,
+            "production_authorized":False,"operational_decision":"DENY"}
