@@ -88,7 +88,7 @@ def approved_excerpts(clock, resource, historical_tick):
         effective = [entry[4] for entry in APPROVED_EXCERPTS if entry[:4] == key]
         if len(effective) > 1 or any(type(t) is not int or t < 1 for t in effective):
             raise ValueError("invalid approval history")
-        if effective and effective[0] <= historical_tick:
+        if effective and effective[0] <= historical_tick and verified_approval(clock, key, effective[0]):
             refs.append({"reference_id":row["id"],"version":row["version"],
                          "sha256":row["sha256"],"resource":resource,
                          "approved_excerpt":row["text"],"approval_effective_tick":effective[0],
@@ -123,3 +123,28 @@ def record_approval(clock, resource):
         db.execute("CREATE TABLE IF NOT EXISTS sre_approval_receipt(resource TEXT NOT NULL, doc_id TEXT NOT NULL, version INTEGER NOT NULL, registered_tick INTEGER NOT NULL REFERENCES journal(tick), payload TEXT NOT NULL, payload_hash TEXT NOT NULL, PRIMARY KEY(resource,doc_id,version))")
         db.execute("INSERT INTO sre_approval_receipt VALUES(?,?,?,?,?,?)",(*key[:3],latest[0],json.dumps(receipt,sort_keys=True),digest(receipt)))
     return {**receipt,"sha256":digest(receipt)}
+
+
+def verified_approval(clock, key, effective):
+    """Read-only receipt validation; absence never grants approval."""
+    import json
+    from contextlib import closing
+    resource, ident, version, fingerprint = key
+    with closing(clock.connect()) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sre_approval_receipt'").fetchone():
+            return False
+        saved = db.execute("SELECT registered_tick,payload,payload_hash FROM sre_approval_receipt WHERE resource=? AND doc_id=? AND version=?",key[:3]).fetchone()
+        if saved is None:
+            return False
+        registered, payload, checksum = saved
+        expected = {"resource":resource,"reference_id":ident,"version":version,
+                    "candidate_sha256":fingerprint,"registered_tick":registered,
+                    "effective_tick":effective,"production_authorized":False,"operational_decision":"DENY"}
+        if registered+1 != effective or json.loads(payload)!=expected or digest(expected)!=checksum:
+            raise ValueError("invalid approval receipt")
+        origin = db.execute("SELECT tick,step,step_hash,receipt FROM journal WHERE tick=?", (registered,)).fetchone()
+        if origin is None or clock.decode(origin)["publication"] is None:
+            raise ValueError("uncommitted approval origin")
+        return True
