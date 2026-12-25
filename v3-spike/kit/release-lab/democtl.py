@@ -390,10 +390,26 @@ def check_enterprise_contract(document):
         return module.negotiate(json.load(stream))
 
 
+def serve_catalog(bundle, port=18083, runner=subprocess.run):
+    import sys
+    root = Path(bundle).resolve(strict=True)
+    viewer = root / "serve_storage_catalog.py"
+    if not viewer.is_file():
+        raise ValueError("Storage catalog unavailable in this bundle")
+    if not 1024 <= port <= 65535:
+        raise ValueError("Invalid catalog port")
+    return runner([sys.executable, str(viewer), "--directory", str(root),
+                   "--port", str(port)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inventory")
+    p = commands.add_parser("catalog", help="Open the local Storage scenario viewer")
+    p.add_argument("module", choices=["storage"])
+    p.add_argument("bundle", type=Path)
+    p.add_argument("--port", type=int, default=18083)
     commands.add_parser("status-all")
     p = commands.add_parser("recover-plan")
     p.add_argument("destination", type=Path)
@@ -447,6 +463,9 @@ def main():
         p.add_argument("trusted_key_sha")
         p.add_argument("--enterprise-contract", type=Path, required=(action == "install-all"))
     args = parser.parse_args()
+    if args.command == "catalog":
+        serve_catalog(args.bundle, args.port)
+        return
     if args.command == "inventory":
         result = inventory()
     elif args.command == "recover-plan":
