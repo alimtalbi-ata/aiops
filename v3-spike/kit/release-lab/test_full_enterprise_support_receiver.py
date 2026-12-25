@@ -148,6 +148,35 @@ class IncrementalAdmissionTest(unittest.TestCase):
                 receiver.stage_admitted_incremental(None, None, None, source=SOURCE)
             restore.assert_not_called()
 
+    def test_delta_admission_precedes_reconstruction(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import oci_delta_unpack
+        receiver = import_module("full-enterprise-cold-oci")
+        root = Path("/synthetic")
+        args = SimpleNamespace(bom_sha=transport.digest(b"bom"),
+                               key_sha=transport.digest(b"key"), producer_daemon=DAEMON)
+        invoke = lambda: receiver.reconstruct_admitted_delta(
+            root, args, root, args, root/"delta.tar", root/"out",
+            root/"delta.json", root/"delta.sig", baseline_source=SOURCE,
+            source=SOURCE, delta_archive_sha=transport.digest(b"archive"),
+            delta_sha=transport.digest(b"delta"))
+        with patch.object(receiver, "admit", side_effect=[({}, {}, {}, {}), ValueError("target untrusted")]), \
+             patch.object(oci_delta_unpack, "reconstruct_signed") as reconstruct:
+            with self.assertRaisesRegex(ValueError, "target untrusted"):
+                invoke()
+            reconstruct.assert_not_called()
+        with patch.object(receiver, "admit", return_value=({"statement_sha256": transport.digest(b"statement")}, {}, {}, {})), \
+             patch.object(transport, "verify"), \
+             patch.object(oci_delta_unpack, "reconstruct_signed", return_value=dict(source_sha=SOURCE, images=24, activated=False)) as reconstruct:
+            result = invoke()
+            reconstruct.assert_called_once()
+            self.assertTrue(result["baseline_admitted"])
+            self.assertTrue(result["target_support_admitted"])
+            self.assertTrue(result["sbom_verified"])
+            self.assertFalse(result["production_authorized"])
+            self.assertFalse(result["runtime_qualified"])
+
     def test_exact_manifest_closure(self):
         from unittest.mock import patch
         from types import SimpleNamespace
