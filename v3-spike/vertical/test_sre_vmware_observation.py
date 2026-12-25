@@ -68,3 +68,15 @@ class VMwareObservationTests(unittest.TestCase):
     def test_independent_timestamp_mismatch(self):
         with self.assertRaises(ContractError):
             self.bind(stamp="2026-12-25T11:59:59Z")
+
+    def test_service_reader_wiring(self):
+        from unittest.mock import patch
+        from sre_vmware_observation import bind_lab_services
+        with patch("sre_vmware_observation.bind_context") as bind, patch("lab_context.dynamic_context") as reader:
+            bind_lab_services(self.raw, core_port=18001, token="synthetic-test",
+                twin_port=18002, evidence_port=18003, asset_id=self.scope["asset_id"],
+                run_id=self.scope["run_id"], now=self.now, expected_incident="ESXI_HOST_DOWN")
+            bind.call_args.args[1](self.scope["run_id"])
+            reader.assert_called_once_with(18001, "synthetic-test", self.scope["run_id"],
+                18002, 18003, self.scope["asset_id"], include_signals=True)
+            self.assertEqual(bind.call_args.kwargs["tenant_id"], "synthetic-demo")
