@@ -146,6 +146,25 @@ jobs:
             end if;
           end $rolecheck$;
           SQL
+      - name: Enforce actual least-privilege SQL operations
+        shell: bash
+        run: |
+          set -euo pipefail
+          PGPASSWORD=ci_reader_only psql -h localhost -U observed_http_reader -d aiops_test -v ON_ERROR_STOP=1 -c "select source_sha256 from aiops.observed_evidence limit 1" >/dev/null
+          PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "select source_sha256 from aiops.observed_evidence limit 1" >/dev/null
+          if PGPASSWORD=ci_reader_only psql -h localhost -U observed_http_reader -d aiops_test -v ON_ERROR_STOP=1 -c "insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes) values('EVD-reader-denied','tenant-a','RUN-1234567890ABCDEF','reader-denied',repeat('1',64),repeat('1',64),decode('61','hex'))" >/dev/null 2>&1; then
+            echo "reader unexpectedly inserted Evidence"; exit 1
+          fi
+          if PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "update aiops.observed_evidence set external_id='writer-mutated' where evidence_id='EVD-1'" >/dev/null 2>&1; then
+            echo "writer unexpectedly updated Evidence"; exit 1
+          fi
+          if PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "delete from aiops.observed_evidence where evidence_id='EVD-1'" >/dev/null 2>&1; then
+            echo "writer unexpectedly deleted Evidence"; exit 1
+          fi
+          if PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "insert into aiops.observed_run_owners(run_id,tenant_id) values('RUN-FFFFFFFFFFFFFFFF','tenant-a')" >/dev/null 2>&1; then
+            echo "writer unexpectedly provisioned Run ownership"; exit 1
+          fi
+          echo "Restricted reader/writer SQL privilege checks PASS"
       - name: Committed repository write and independent readback
         shell: bash
         env:
