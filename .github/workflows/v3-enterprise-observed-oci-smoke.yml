@@ -1,0 +1,46 @@
+name: Enterprise observed Evidence OCI image smoke
+on:
+  push:
+    branches: [feat/enterprise-observed-evidence-contract-20261224]
+    paths:
+      - app/evidence/**
+      - app/shared/**
+      - app/requirements.txt
+      - .github/workflows/v3-enterprise-observed-oci-smoke.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build actual Enterprise Evidence image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          docker build --pull -f app/evidence/Dockerfile -t aiops-evidence-observed-smoke:"$GITHUB_SHA" app
+      - name: Check disabled and enabled OpenAPI paths in the built image
+        shell: bash
+        run: |
+          set -euo pipefail
+          for enabled in 0 1; do
+            docker run --rm --network none \
+              -e AIOPS_OBSERVED_HTTP_ENABLED="$enabled" \
+              --entrypoint python aiops-evidence-observed-smoke:"$GITHUB_SHA" -c '
+          import os
+          from evidence.main import app
+          paths = app.openapi()["paths"]
+          observed = "/internal/observed-evidence"
+          readback = observed + "/{tenant_id}/{run_id}/{external_id}"
+          enabled = os.environ["AIOPS_OBSERVED_HTTP_ENABLED"] == "1"
+          assert (observed in paths) == enabled, paths
+          assert (readback in paths) == enabled, paths
+          assert "/health" in paths, paths
+          print("OCI Evidence OpenAPI smoke PASS; observed enabled:", enabled)
+          '
+          done
