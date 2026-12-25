@@ -145,6 +145,21 @@ def validate_compose_preview(preview, *, docker=None):
         services = model["services"]
         require(set(group["services"]) <= set(services), "candidate service missing from Compose")
         profiles = sorted({p for name in group["services"] for p in services[name].get("profiles", [])})
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from copy import deepcopy
+        with TemporaryDirectory(prefix="aiops-compose-preview-") as tmp:
+            for direction in ("forward", "rollback"):
+                override = group[direction+"_override"]
+                path = Path(tmp) / (direction+".json")
+                path.write_text(json.dumps(override))
+                expected = deepcopy(model)
+                for service, value in override["services"].items():
+                    expected["services"][service]["image"] = value["image"]
+                resolved = json.loads(docker(*args, "-f", str(path), "--profile", "*",
+                                             "config", "--format", "json"))
+                require(resolved == expected, direction+" override changes non-image configuration")
         groups.append({**group, "required_profiles": profiles,
-                       "candidate_services_resolved": True})
+                       "candidate_services_resolved": True,
+                       "image_only_overrides_verified": True})
     return {**preview, "groups": groups, "compose_context_resolved": True}
