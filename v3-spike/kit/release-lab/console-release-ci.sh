@@ -48,11 +48,14 @@ curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
 repo="$PWD"
 if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
   test "${V3_CONSOLE_PROFILE:-technical}" = full-enterprise
+  : "${V3_INCREMENTAL_BASELINE_PINS:?baseline release metadata required}"
+  export V3_INCREMENTAL_BASELINE_PINS="$(realpath "$V3_INCREMENTAL_BASELINE_PINS")"
   python3 - "$root/proof/build-impact.json" <<'PY'
 import json,pathlib,subprocess,sys
 sys.path.insert(0,"v3-spike/kit/release-lab")
 from oci_core_build_impact import enterprise_preview
-base="8fd050c67ed059822dc1efcad6e01b79d519ace1"
+import os
+base=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())["source_sha"]
 target=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
 subprocess.check_call(["git","cat-file","-e",base+"^{commit}"])
 paths=subprocess.check_output(["git","diff","--no-renames","--name-only","-z",base,target]).decode().split("\\0")
@@ -66,9 +69,8 @@ import importlib,json,pathlib,sys
 from types import SimpleNamespace
 sys.path.insert(0,"v3-spike/kit/release-lab")
 root=pathlib.Path(sys.argv[1])
-pins=json.loads(pathlib.Path(".github/lab-pins/gamma-status-v2-8fd050c6.json").read_text())
-assert pins["source_sha"]=="8fd050c67ed059822dc1efcad6e01b79d519ace1"
-assert pins["bom_sha256"]=="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03"
+import os
+pins=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())
 args=SimpleNamespace(key_sha=pins["public_der_sha256"],producer_daemon=pins["producer_daemon_id"],
                      bom_sha=pins["bom_sha256"],archive_sha=pins["content_tar_sha256"])
 report=importlib.import_module("full-enterprise-cold-oci").stage_admitted_incremental(
@@ -248,9 +250,8 @@ kit,baseline,bom,root,expected=sys.argv[1:]
 sys.path.insert(0,kit)
 baseline=pathlib.Path(baseline)
 root=pathlib.Path(root)
-pins=json.loads(pathlib.Path(".github/lab-pins/gamma-status-v2-8fd050c6.json").read_text())
-assert pins["source_sha"]=="8fd050c67ed059822dc1efcad6e01b79d519ace1"
-assert pins["bom_sha256"]=="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03"
+import os
+pins=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())
 args=SimpleNamespace(key_sha=pins["public_der_sha256"],producer_daemon=pins["producer_daemon_id"],
                      bom_sha=pins["bom_sha256"],archive_sha=pins["content_tar_sha256"])
 importlib.import_module("full-enterprise-cold-oci").admit(
@@ -357,7 +358,8 @@ sys.path.insert(0,str(kit))
 from oci_delta_pack import pack_delta
 from oci_delta_signature import create,verify
 from distribution_manifest import sha
-base="sha256:b0600fc708693072c022d3fa85e7fc2ad1708e3b21c92fd28046b8d095a5db03"
+import os
+base=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())["bom_sha256"]
 auth=root/"proof/auth"
 archive=root/"content-delta.tar"
 report=pack_delta(baseline/"full-receiver-content",root/"content",archive,base,target)
