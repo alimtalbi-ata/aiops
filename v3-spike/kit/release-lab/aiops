@@ -27,6 +27,7 @@ Usage:
   bash aiops installed-update-plan RECEIVER TARGET_BOM
   bash aiops delta-inventory BASELINE_CONTENT TARGET_CONTENT
   bash aiops delta-pack BASELINE_CONTENT TARGET_CONTENT NEW_ARCHIVE
+  bash aiops update-prepare BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON PORT --authorized-lab
   bash aiops delta-stage TARGET_RECEIVER CONTENT REVIEWED_PINS_JSON PORT --authorized-lab
   bash aiops delta-admit BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON
   bash aiops delta-reconstruct BASELINE_CONTENT ARCHIVE NEW_CONTENT STATEMENT SIGNATURE PUBLIC_KEY KEY_SHA SOURCE DAEMON BASE_SHA TARGET_SHA ARCHIVE_SHA DELTA_SHA TARGET_STATEMENT_SHA
@@ -116,9 +117,17 @@ case "$op" in
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
     ;;
+  update-prepare)
+    [[ $# == 9 && "$9" == --authorized-lab ]] || { usage >&2; exit 2; }
+    preflight >&2
+    # Keep admission and staging receipts separate; never activate services here.
+    admission="$(bash "$kit/aiops" delta-admit "${@:1:7}")"
+    printf '%s\n' "$admission" >&2
+    bash "$kit/aiops" delta-stage "$2" "$4" "$7" "$8" "$9"
+    ;;
   delta-stage)
     [[ $# == 5 && "$5" == --authorized-lab ]] || { usage >&2; exit 2; }
-    preflight
+    preflight >&2
     python3 - "$kit" "$1" "$2" "$3" "$4" <<'PY'
 import importlib, json, sys
 from pathlib import Path
