@@ -139,3 +139,30 @@ class VMwareObservationTests(unittest.TestCase):
         signal["source"] = "metric:foreign"
         with self.assertRaises(ContractError):
             validate_normalized_modeled_signal(signal, "ESXI_HOST_DOWN")
+
+    def test_modeled_context_binding(self):
+        from enterprise_datacenter_scenarios import batch
+        from enterprise_context import normalize
+        from sre_vmware_observation import bind_modeled_context
+        from unittest.mock import Mock
+        raw = batch("ESXI_HOST_DOWN", 1, "2026-12-25T12:00:00Z")[1]
+        signal = {k: raw[k] for k in ("id", "resource", "severity", "tenant")}
+        signal["source"] = raw["kind"] + ":" + raw["source"]
+        signal["enterprise"] = normalize(raw["enterprise"], raw["kind"])
+        self.check()
+        core = {"production_authorized": False, "run": {
+            "run_id": self.scope["run_id"], "incident_id": "INC-TEST", "mode": "DEMO"}}
+        ref = {"evidence_id": "EV-TEST", "payload_hash": "a"*64}
+        context = {"classification": "SYNTHETIC_LAB_CONTEXT", "production_authorized": False,
+            "policy": "DENY", "run_id": self.scope["run_id"], "root": self.scope["asset_id"],
+            "evidence": [ref], "verified_signals": [{**ref, "signal": signal}]}
+        reader = Mock(return_value=(core, context))
+        result = bind_modeled_context(self.raw, reader, **self.scope,
+            now=self.now, expected_incident="ESXI_HOST_DOWN")
+        reader.assert_called_once_with(self.scope["run_id"])
+        self.assertEqual(result["operational_decision"], "DENY")
+        self.assertIs(result["measurement_performed"], False)
+        signal["enterprise"]["scenario"]["metric"] = "unrelated_metric"
+        with self.assertRaises(ContractError):
+            bind_modeled_context(self.raw, reader, **self.scope,
+                now=self.now, expected_incident="ESXI_HOST_DOWN")
