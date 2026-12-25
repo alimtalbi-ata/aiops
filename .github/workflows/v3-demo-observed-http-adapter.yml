@@ -18,6 +18,8 @@ on:
       - v3-spike/kit/san-sim/test_observed_source_presentation.py
       - v3-spike/kit/san-sim/observed_source_timeline.html
       - v3-spike/kit/san-sim/test_observed_source_timeline.py
+      - v3-spike/kit/san-sim/ontap_path_symptoms.py
+      - v3-spike/kit/san-sim/test_ontap_path_symptoms.py
       - .github/workflows/v3-demo-observed-http-adapter.yml
   workflow_dispatch:
 permissions:
@@ -36,4 +38,4 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m py_compile probe_installed_enterprise_observed_https.py reconcile_installed_enterprise_observed_https.py
-          python3 -m unittest -v test_observed_enterprise_http_adapter test_observed_enterprise_source_verification test_observed_enterprise_http_exchange_source_only test_observed_enterprise_http_exchange test_probe_installed_enterprise_observed_https test_reconcile_installed_enterprise_observed_https test_observed_source_presentation test_observed_source_timeline
+          python3 -m unittest -v test_observed_enterprise_http_adapter test_observed_enterprise_source_verification test_observed_enterprise_http_exchange_source_only test_observed_enterprise_http_exchange test_probe_installed_enterprise_observed_https test_reconcile_installed_enterprise_observed_https test_observed_source_presentation test_observed_source_timeline test_ontap_path_symptoms
