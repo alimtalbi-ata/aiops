@@ -68,7 +68,8 @@ class EnterpriseObservedHTTPAdapter:
                 "source_base64": base64.b64encode(packet).decode(),
                 "source_sha256": digest, "idempotency_key": idempotency_key}
         result = self._call("POST", "/internal/observed-evidence", body)
-        if not isinstance(result, dict) or not isinstance(result.get("evidence_id"), str):
+        if (not isinstance(result, dict) or not isinstance(result.get("evidence_id"), str)
+                or not result["evidence_id"] or type(result.get("inserted")) is not bool):
             raise ValueError("unverified Enterprise write response")
         # Acknowledgement binds to the request; independent GET validates storage.
         self._submitted[(tenant_id, core_run_id, item["external_id"])] = copy.deepcopy(item)
@@ -84,6 +85,8 @@ class EnterpriseObservedHTTPAdapter:
         if expected is None:
             raise ValueError("no locally bound source; cannot reconstruct readback")
         original = base64.b64decode(expected["payload"]["source_packet_base64"], validate=True)
+        if hashlib.sha256(original).hexdigest() != expected["payload"]["input_sha256"]:
+            raise ValueError("local original source binding digest mismatch")
         returned = base64.b64decode(result["source_base64"], validate=True)
         if (result.get("tenant_id") != tenant_id or result.get("run_id") != core_run_id
                 or result.get("external_id") != external_id
