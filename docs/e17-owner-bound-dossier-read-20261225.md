@@ -71,3 +71,7 @@ git fetch origin
 git switch --detach d713b4e5f5d7be8a1fdf1879fb3934de1a8597cd
 PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v
 ```
+
+## Ubuntu private E17 composition qualification — operator evidence
+
+Exact checkout `3aee89725eaaac9525fb126915625a652eb7eab5`. Operator ran `PYTHONPATH="$PWD/app:$PWD/v3-spike/vertical" python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v`; five named tests all `ok`, `Ran 5 tests in 0.002s`, `OK`. **Private composition 5/5 local PASS**. Prior isolated 7/7 dossier read and 7/7 grant ledger passed on separate earlier commits: historical 19/19 focused assertions across three separate runs, not a single combined CI run. The composition test uses injected fake permission/ownership, so OIDC, authoritative tenant ownership, real owner-bound transactional reader, HTTP authorization and production readiness remain **unqualified**.
