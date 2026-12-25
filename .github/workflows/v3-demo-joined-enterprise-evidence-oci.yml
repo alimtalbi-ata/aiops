@@ -1,0 +1,142 @@
+name: Demo joined Enterprise Evidence OCI qualification (opt-in)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  joined-oci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: aiops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aiops_test"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_ci_only
+      PGDATABASE: aiops_test
+      AIOPS_DEMO_OBSERVED_ENTERPRISE_HTTPS_ORIGIN: https://localhost:8443
+      AIOPS_DEMO_OBSERVED_AUTHORIZED_TENANT: observed-ci
+      AIOPS_DEMO_OBSERVED_AUTHORIZED_CORE_RUN: RUN-ABCDEF0123456789
+    steps:
+      - name: Checkout Demo exact triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: demo
+          persist-credentials: false
+      - name: Checkout independently pinned Enterprise Evidence receiver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3154f39948172947d8bcae33abb981bcc6f05613
+          path: enterprise
+          persist-credentials: false
+      - name: Verify independent exact source identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C demo rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C enterprise rev-parse HEAD)" = 3154f39948172947d8bcae33abb981bcc6f05613
+      - name: Prepare disposable Enterprise schema and scoped DB roles
+        working-directory: enterprise
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f db/migrations/001_schema.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/002_integrity.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_roles_optional.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          insert into aiops.runs(run_id,mode,scenario_id,status,idempotency_key)
+          values('RUN-ABCDEF0123456789','DEMO','storage','CREATED','joined-oci-ci-run');
+          insert into aiops.observed_run_owners(run_id,tenant_id)
+          values('RUN-ABCDEF0123456789','observed-ci');
+          create role observed_http_writer LOGIN PASSWORD 'ci_writer_only';
+          create role observed_http_reader LOGIN PASSWORD 'ci_reader_only';
+          grant aiops_observed_writer to observed_http_writer;
+          grant aiops_observed_reader to observed_http_reader;
+          SQL
+      - name: Build and start unchanged Enterprise Evidence OCI
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --pull -f enterprise/app/evidence/Dockerfile -t aiops-joined-evidence:3154f399 enterprise/app
+          docker run -d --name joined-evidence --network host \
+            -e AIOPS_OBSERVED_HTTP_ENABLED=1 \
+            -e AIOPS_OBSERVED_SERVICE_HMAC_SECRET=ci-only-signing-secret-not-for-deployment-0001 \
+            -e AIOPS_OBSERVED_WRITER_DATABASE_URL=postgresql://observed_http_writer:ci_writer_only@127.0.0.1:5432/aiops_test \
+            -e AIOPS_OBSERVED_READER_DATABASE_URL=postgresql://observed_http_reader:ci_reader_only@127.0.0.1:5432/aiops_test \
+            aiops-joined-evidence:3154f399
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:812/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs joined-evidence
+          exit 1
+      - name: Start disposable trusted HTTPS loopback terminator
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$RUNNER_TEMP/qualification.key" -out "$RUNNER_TEMP/qualification.crt" \
+            -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost'
+          echo "SSL_CERT_FILE=$RUNNER_TEMP/qualification.crt" >> "$GITHUB_ENV"
+          QUALIFICATION_TLS_CERT="$RUNNER_TEMP/qualification.crt" \
+            QUALIFICATION_TLS_KEY="$RUNNER_TEMP/qualification.key" \
+            python3 demo/v3-spike/kit/san-sim/qualification_local_tls_proxy.py &
+          for i in $(seq 1 20); do
+            if curl --cacert "$RUNNER_TEMP/qualification.crt" -fsS https://localhost:8443/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Enterprise-issued synthetic CI service identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,hashlib,hmac,json,os,time
+          claims={'sub':'joined-ci','tenant_id':'observed-ci',
+                  'aud':'aiops-observed-evidence','exp':int(time.time())+240}
+          encoded=base64.urlsafe_b64encode(json.dumps(claims,sort_keys=True,separators=(',',':')).encode()).decode().rstrip('=')
+          mac=hmac.new(b'ci-only-signing-secret-not-for-deployment-0001',encoded.encode(),hashlib.sha256).digest()
+          token=encoded+'.'+base64.urlsafe_b64encode(mac).decode().rstrip('=')
+          with open(os.environ['RUNNER_TEMP']+'/joined_token','w') as f:
+              f.write(token)
+          os.chmod(os.environ['RUNNER_TEMP']+'/joined_token',0o600)
+          PY
+      - name: Real Demo POST-once and independent GETs through HTTPS to Enterprise OCI
+        working-directory: demo/v3-spike/kit/san-sim
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AIOPS_DEMO_OBSERVED_PROBE_EXPLICIT_WRITE=YES
+          export AIOPS_DEMO_OBSERVED_ENTERPRISE_SERVICE_TOKEN="$(cat "$RUNNER_TEMP/joined_token")"
+          python3 probe_installed_enterprise_observed_https.py
+      - name: Restart Enterprise OCI and reconcile GET-only
+        working-directory: demo/v3-spike/kit/san-sim
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker restart joined-evidence
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:812/health >/dev/null; then break; fi
+            sleep 1
+          done
+          export AIOPS_DEMO_OBSERVED_ENTERPRISE_SERVICE_TOKEN="$(cat "$RUNNER_TEMP/joined_token")"
+          python3 reconcile_installed_enterprise_observed_https.py
+          psql -v ON_ERROR_STOP=1 -Atc "select count(*) from aiops.observed_evidence" || true
+      - name: Cleanup and bounded diagnostics
+        if: always()
+        shell: bash
+        run: |
+          docker logs joined-evidence 2>&1 | tail -40 || true
+          docker rm -f joined-evidence || true
+          rm -f "$RUNNER_TEMP/joined_token" "$RUNNER_TEMP/qualification.key"
