@@ -516,3 +516,24 @@ def backup_mariadb(project, destination):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def application_backup_inventory(project, *, docker=None):
+    """Discover non-SQL volume drivers and owners without copying live data."""
+    import json
+    if docker is None:
+        from e17_lab_status import docker
+    inventory = backup_plan(backup_inventory(project, docker=docker))
+    rows = []
+    for row in inventory["volume_plan"]:
+        if row["method"] in ("postgres-logical", "mariadb-logical"):
+            continue
+        name = row["volume"]
+        detail, = json.loads(docker("volume", "inspect", name))
+        require(detail["Name"] == name, "volume identity mismatch")
+        rows.append({**row, "driver": detail["Driver"],
+                     "scope": detail["Scope"],
+                     "requires_consistency_strategy": True})
+    return {"classification": "V3_ENTERPRISE_APPLICATION_BACKUP_INVENTORY_ONLY",
+            "project": project, "volumes": rows, "backup_performed": False,
+            "restore_verified": False}
