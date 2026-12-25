@@ -15,6 +15,7 @@ on:
       - 'tests/test_e17_read_service.py'
       - 'tests/test_e17_run_ownership_store.py'
       - 'tests/test_e17_owner_resolver.py'
+      - 'tests/test_e17_owner_read_integration.py'
       - '.github/workflows/v3-e17-owner-bound-read.yml'
   pull_request:
     paths:
@@ -30,6 +31,7 @@ on:
       - 'tests/test_e17_read_service.py'
       - 'tests/test_e17_run_ownership_store.py'
       - 'tests/test_e17_owner_resolver.py'
+      - 'tests/test_e17_owner_read_integration.py'
       - '.github/workflows/v3-e17-owner-bound-read.yml'
   workflow_dispatch:
 permissions:
@@ -53,3 +55,4 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v
           python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v
           python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_owner_read_integration.py' -v
