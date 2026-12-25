@@ -7,6 +7,8 @@ Never claims full provenance or GAMMA qualification.
 import json
 
 from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
+from observed_receiver_preflight import prepare_receiver_batch_from_play
+from observed_source_presentation import project_observed_source_status
 from observed_enterprise_exchange import reconcile_observed_sources_read_only
 from probe_installed_enterprise_observed_https import _required
 from test_storage_play_binding import BindingTests
@@ -41,12 +43,15 @@ def main():
             or result["gamma_readback_qualified"]
             or result["production_authorized"]):
         raise ValueError("Enterprise source-only reconciliation invariant failed")
+    plan = prepare_receiver_batch_from_play(receipt, receipt["scenario_id"], tenant, run)
+    projection = project_observed_source_status(result, plan["observations"])
     print(json.dumps({"result": "SOURCE_BYTES_VERIFIED_ONLY",
                       "matched_count": 3, "write_attempts": 0,
                       "full_provenance_envelope_verified": False,
                       "authenticated_server_readback_qualified": False,
                       "gamma_readback_qualified": False,
-                      "production_authorized": False}, sort_keys=True))
+                      "production_authorized": False,
+                      "presentation": projection}, sort_keys=True))
 
 
 if __name__ == "__main__":
