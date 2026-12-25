@@ -137,7 +137,7 @@ $("receipt").addEventListener("change",loadReceipt);
 $("bundle-file").addEventListener("change",async e=>{
  ++loadGeneration;const generation=loadGeneration;let ownedGeneration=generation;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;
  try{
- const file=e.target.files?.[0];if(!file||file.size>524288)throw Error("Parcours absent ou trop volumineux.");
+ const file=e.target.files?.[0];e.target.value="";if(!file||file.size>524288)throw Error("Parcours absent ou trop volumineux.");
  const bundle=JSON.parse(await file.text());if(generation!==loadGeneration)return;
  if(bundle?.schema!=="aiops.demo.ontap-operator-bundle.v1"||bundle.synthetic_ui_fixture!==true||
  !valid(bundle.receipt)||!validSymptoms(bundle.symptoms,bundle.receipt.presentation))throw Error("Parcours incomplet ou non conforme.");
