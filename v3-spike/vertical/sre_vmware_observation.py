@@ -37,3 +37,15 @@ def bind_context(raw, load_context, *, tenant_id, asset_id, run_id, now, expecte
         if scope.get("asset_id") != asset_id or scope.get("occurred_at") != stamps[row["evidence_id"]]:
             raise ContractError("verified signal scope or timestamp mismatch")
     return observation
+
+
+def bind_lab_services(raw, *, core_port, token, twin_port, evidence_port,
+                      asset_id, run_id, now, expected_incident):
+    """Read-only loopback LAB integration; no tenant ACL or collector attestation."""
+    from lab_context import dynamic_context
+    def load_context(requested_run):
+        return dynamic_context(core_port, token, requested_run, twin_port,
+                               evidence_port, asset_id, include_signals=True)
+    return bind_context(raw, load_context, tenant_id="synthetic-demo",
+                        asset_id=asset_id, run_id=run_id, now=now,
+                        expected_incident=expected_incident)
