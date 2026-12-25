@@ -22,6 +22,8 @@ Usage:
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
+  bash aiops doctor
+  bash aiops update-plan BASELINE_BOM TARGET_BOM
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
@@ -108,7 +110,19 @@ case "$op" in
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
     ;;
-  preflight)
+  update-plan)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$1" "$2" <<'PY'
+import json,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from oci_transport import digest
+from oci_update_plan import plan
+before,after=(Path(p).read_bytes() for p in sys.argv[2:])
+print(json.dumps(plan(before,after,digest(before),digest(after)),indent=2,sort_keys=True))
+PY
+    ;;
+  preflight|doctor)
     [[ $# == 0 ]] || { usage >&2; exit 2; }
     preflight
     ;;
