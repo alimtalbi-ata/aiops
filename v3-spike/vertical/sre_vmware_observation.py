@@ -49,3 +49,22 @@ def bind_lab_services(raw, *, core_port, token, twin_port, evidence_port,
     return bind_context(raw, load_context, tenant_id="synthetic-demo",
                         asset_id=asset_id, run_id=run_id, now=now,
                         expected_incident=expected_incident)
+
+
+def validate_modeled_signal(signal, expected_incident):
+    """Validate modeled data only; never promote it to measured Evidence."""
+    from enterprise_datacenter_scenarios import validate_metadata
+    mapping = crosswalk(expected_incident)
+    try:
+        scope = signal["enterprise"]
+        meta = scope["scenario"]
+        if (signal["tenant"] != "synthetic-demo" or signal["synthetic"] is not True
+                or meta["scenario_id"] != expected_incident
+                or meta["metric"] != mapping["signal"]):
+            raise ContractError("modeled incident mismatch")
+        validate_metadata(meta, signal["kind"], scope)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ContractError("unsupported or inconsistent modeled signal") from exc
+    return {"classification": "MODEL_GENERATED", "measurement_performed": False,
+            "action_authorized": False, "production_authorized": False,
+            "operational_decision": "DENY"}
