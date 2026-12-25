@@ -1144,3 +1144,37 @@ def restore_sql_retain(destination, new_directory, pg_image, maria_image):
     with os.fdopen(os.open(root / "manifest.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(receipt, out, indent=2, sort_keys=True)
     return receipt
+
+
+def activation_commands(preview, directory, *, docker=None):
+    """Prepare persistent image-only Compose overrides and explicit commands.
+
+    No container is changed here. Both directions must be locally available.
+    """
+    import json
+    from pathlib import Path
+    checked = local_image_readiness(validate_compose_preview(preview, docker=docker), docker=docker)
+    require(checked["all_candidate_engine_ids_match_bom"], "candidate images missing or mismatched")
+    root = Path(directory).resolve()
+    root.mkdir(mode=0o700, exist_ok=False)
+    commands = []
+    for index, group in enumerate(checked["groups"]):
+        args = ["compose", "--project-directory", group["working_dir"], "-p", group["project"]]
+        for path in group["environment_files"]:
+            args.extend(["--env-file", path])
+        for path in group["compose_files"]:
+            args.extend(["-f", path])
+        for profile in group["required_profiles"]:
+            args.extend(["--profile", profile])
+        entry = {"project": group["project"], "services": sorted(group["services"])}
+        for direction in ("forward", "rollback"):
+            path = root / ("%03d-%s.json" % (index, direction))
+            path.write_text(json.dumps(group[direction+"_override"], indent=2))
+            entry[direction] = args + ["-f", str(path), "up", "-d", "--no-deps",
+                                       "--no-build", "--pull", "never", *entry["services"]]
+        commands.append(entry)
+    result = {"classification": "V3_ENTERPRISE_ACTIVATION_COMMANDS_ONLY",
+              "groups": commands, "activation_performed": False,
+              "schema_compatibility_qualified": False}
+    (root / "commands.json").write_text(json.dumps(result, indent=2))
+    return result
