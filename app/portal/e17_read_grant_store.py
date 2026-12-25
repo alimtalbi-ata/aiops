@@ -7,6 +7,7 @@ data source before any dossier is exposed.
 """
 import sqlite3
 import time
+import re
 
 from portal.e17_read_scope import READ_PERMISSION, ReadGrant, ReadScope
 
@@ -40,6 +41,12 @@ class ReadGrantStore:
                           scope.context_sha256)
         ):
             raise ValueError("exact read scope required")
+        if (len(scope.issuer) > 2048 or len(scope.audience) > 256
+                or len(scope.subject) > 255 or len(scope.tenant) > 128
+                or not re.fullmatch(r"RUN-[A-F0-9]{16}", scope.run_id)
+                or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", scope.incident_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", scope.context_sha256)):
+            raise ValueError("invalid exact read scope fields")
         return (scope.issuer, scope.audience, scope.subject, scope.tenant,
                 scope.run_id, scope.incident_id, scope.context_sha256, READ_PERMISSION)
 
