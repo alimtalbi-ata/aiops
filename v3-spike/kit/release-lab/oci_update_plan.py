@@ -224,3 +224,32 @@ def backup_inventory(project, *, docker=None):
             "project": project, "services": services, "volumes": volumes,
             "bind_mounts": binds, "backup_performed": False,
             "restore_verified": False}
+
+
+def backup_plan(inventory):
+    """Classify discovered mounts by service and destination, not volume name."""
+    require(inventory["classification"] == "V3_ENTERPRISE_BACKUP_INVENTORY_ONLY",
+            "invalid backup inventory")
+    methods = {
+        ("postgres", "/var/lib/postgresql/data"): "postgres-logical",
+        ("temporal-postgres", "/var/lib/postgresql/data"): "postgres-logical",
+        ("db", "/var/lib/mysql"): "mariadb-logical",
+        ("glpi", "/var/glpi"): "consistent-file-backup",
+        ("gamma", "/audit"): "consistent-file-backup",
+        ("grafana", "/var/lib/grafana"): "consistent-file-backup",
+        ("n8n", "/home/node/.n8n"): "consistent-file-backup",
+        ("prometheus", "/prometheus"): "prometheus-snapshot",
+        ("alertmanager", "/alertmanager"): "consistent-file-backup",
+    }
+    rows = []
+    for name, mounts in sorted(inventory["volumes"].items()):
+        choices = {methods.get((m["service"], m["destination"]), "manual-review")
+                   for m in mounts}
+        method = next(iter(choices)) if len(choices) == 1 else "manual-review"
+        rows.append({"volume": name, "mounts": mounts, "method": method,
+                     "execution_qualified": False})
+    return {**inventory, "classification": "V3_ENTERPRISE_BACKUP_PLAN_ONLY",
+            "volume_plan": rows,
+            "all_volumes_classified": bool(rows) and all(r["method"] != "manual-review" for r in rows),
+            "configuration_backup_required": True,
+            "cross_store_consistency_qualified": False}
