@@ -60,7 +60,7 @@ class UpdatePlanTests(unittest.TestCase):
         from oci_update_plan import activation_preview
         new = json.loads(raw(self.old))
         for role in ("gamma", "mattermost"):
-            d = digest(role.encode())
+            d = digest(("updated:" + role).encode())
             new["images"][role].update(manifest_digest=d,
                 reference="127.0.0.1:15080/aiops-v3/"+role+"@"+d)
         a,b = raw(self.old),raw(new)
