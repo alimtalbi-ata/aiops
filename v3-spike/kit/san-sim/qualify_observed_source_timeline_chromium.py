@@ -1,0 +1,41 @@
+"""Chromium desktop qualification of the optional offline ONTAP timeline."""
+import json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+RECEIPT = HERE / "ui_synthetic_source_only_receipt.json"
+PAGE = HERE / "observed_source_timeline.html"
+OUT = HERE / "timeline-screenshots"
+
+
+def main():
+    if not RECEIPT.is_file():
+        raise RuntimeError("run make_synthetic_timeline_fixture.py first")
+    OUT.mkdir(exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        for width, height in ((1920, 1080), (1440, 900)):
+            page = browser.new_page(viewport={"width": width, "height": height})
+            page.goto(PAGE.as_uri())
+            page.locator("#receipt").set_input_files(str(RECEIPT))
+            page.locator("#content").wait_for(state="visible")
+            assert page.locator(".phase").count() == 3
+            assert page.locator(".flag").count() == 8
+            assert page.locator("#error").inner_text() == ""
+            assert page.locator("body").evaluate(
+                "(e) => e.scrollWidth <= window.innerWidth"
+            ), "horizontal overflow"
+            assert page.locator(".phase").all_inner_texts()[0].find("BASELINE") >= 0
+            assert page.locator(".phase").all_inner_texts()[2].find("RESTORED") >= 0
+            page.screenshot(path=str(OUT / f"ontap-{width}x{height}.png"), full_page=True)
+            page.close()
+        browser.close()
+    print(json.dumps({"result": "CHROMIUM_OFFLINE_UI_PASS",
+                      "screenshots": ["ontap-1920x1080.png", "ontap-1440x900.png"],
+                      "synthetic_fixture_only": True,
+                      "gamma_integration_qualified": False}))
+
+
+if __name__ == "__main__":
+    main()
