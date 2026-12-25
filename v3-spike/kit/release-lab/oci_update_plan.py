@@ -62,16 +62,17 @@ def live_activation_preview(baseline_raw, target_raw, baseline_sha, target_sha, 
             require(re.fullmatch(r"[a-f0-9]{64}", cid), "invalid container ID")
             row, = json.loads(docker("inspect", "--type", "container", cid))
             labels = row["Config"]["Labels"]
-            role = labels.get("com.docker.compose.service")
+            service = labels.get("com.docker.compose.service")
+            role = "glpi-db" if name == project+"-glpi" and service == "db" else service
             require(row["Id"] == cid, "container identity mismatch: "+cid)
             require(labels.get("com.docker.compose.project") == name,
                     "Compose project mismatch: "+cid)
             require(row["State"]["Status"] == "running", "container state changed: "+cid)
             require(role in FULL_ENTERPRISE_SERVICES,
-                    "unknown Compose service: "+repr(role)+" in "+name)
+                    "unknown Compose service: "+repr(service)+" in "+name)
             require(role not in running, "duplicate running role: "+role+" in "+name)
             running[role] = row["Config"]["Image"]
-            observed[role] = {"project": name, "container_id": cid,
+            observed[role] = {"project": name, "compose_service": service, "container_id": cid,
                               "engine_image_id": row["Image"],
                               "compose_files": labels.get("com.docker.compose.project.config_files")}
     require(docker("info", "--format", "{{.ID}}") == daemon, "daemon changed")
