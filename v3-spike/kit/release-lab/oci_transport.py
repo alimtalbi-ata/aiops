@@ -234,6 +234,11 @@ def export_incremental(bom_path, destination, baseline, baseline_sha, target_sha
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 7 and sys.argv[1] == 'export-incremental':
+        _, _, bom, destination, baseline, baseline_sha, target_sha = sys.argv
+        print(json.dumps(export_incremental(Path(bom), Path(destination), Path(baseline),
+                                            baseline_sha, target_sha), sort_keys=True))
+        sys.exit(0)
     mode, first, second = sys.argv[1:]
     if mode == 'export':
         result = export(Path(first), Path(second))
@@ -242,5 +247,5 @@ if __name__ == '__main__':
     elif mode == 'merge-full':
         result = merge_full_enterprise(Path(first).read_bytes(), Path(second).read_bytes())
     else:
-        raise SystemExit('export BOM NEW_ROOT | verify ROOT sha256:EXPECTED_BOM | merge-full TECHNICAL_BOM BUSINESS_BOM')
+        raise SystemExit('export-incremental BOM NEW_ROOT BASELINE BASELINE_SHA TARGET_SHA | export BOM NEW_ROOT | verify ROOT sha256:EXPECTED_BOM | merge-full TECHNICAL_BOM BUSINESS_BOM')
     print(json.dumps(result, sort_keys=True))
