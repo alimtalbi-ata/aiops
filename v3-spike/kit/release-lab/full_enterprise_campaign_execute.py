@@ -87,8 +87,16 @@ cd "$bundle"
                     statuses = diagnostics.get("invocation_statuses")
                     if type(statuses) is list and len(statuses) <= 2 and all(
                             type(status) is str and status in ("VALIDATED", "FAILED", "REJECTED",
-                                "INVALID", "TIMEOUT", "OTHER") for status in statuses):
+                                "INVALID", "TIMEOUT", "OTHER", "RECEIVED", "UNAVAILABLE_OR_INVALID") for status in statuses):
                         row["admission_diagnostics"]["invocation_statuses"] = statuses
+                    codes = diagnostics.get("invocation_rejection_codes")
+                    if type(codes) is list and len(codes) <= 2 and all(
+                            code is None or (type(code) is str and code in (
+                                "TRANSPORT_OR_ENVELOPE_INVALID", "SCHEMA_FIELDS_INVALID",
+                                "ABSTAIN_WITH_SELECTION", "CANDIDATE_OR_CITATION_TYPE_INVALID",
+                                "CITATION_SET_MISMATCH", "ANALYST_VERDICT_INVALID",
+                                "CRITIC_SELECTION_OR_VERDICT_INVALID", "OTHER")) for code in codes):
+                        row["admission_diagnostics"]["invocation_rejection_codes"] = codes
                     for key, allowed in (("assessment_state", ("OBSERVATION_SUPPORTED", "DISPUTED", "UNKNOWN")),
                                          ("critic_verdict", ("AGREE_CANDIDATE", "CHALLENGE_CANDIDATE", "ABSTAIN"))):
                         value = diagnostics.get(key)
