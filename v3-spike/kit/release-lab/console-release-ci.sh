@@ -117,6 +117,19 @@ PY
 while read -r name ref; do
   [[ "$name" =~ ^(temporal-ui|prometheus|grafana|alertmanager)$ ]]
   [[ "$ref" =~ @sha256:[a-f0-9]{64}$ ]]
+  if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+    pinned="$(python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$name" "$ref" <<'PY'
+import json,sys
+row=json.load(open(sys.argv[1]))["images"][sys.argv[2]]
+if row["manifest_digest"]==sys.argv[3].split("@")[1]:
+    print(row["reference"])
+PY
+)"
+    if [[ -n "$pinned" ]]; then
+      ref="$pinned"
+      printf 'OCI admitted baseline hit: %s\n' "$name"
+    fi
+  fi
   timeout 300s docker pull --platform linux/amd64 "$ref"
   docker tag "$ref" "127.0.0.1:15080/aiops-v3/$name:ci"
 done < "$root/vendor-refs.txt"
