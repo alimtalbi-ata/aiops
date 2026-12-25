@@ -27,4 +27,13 @@ def bind_context(raw, load_context, *, tenant_id, asset_id, run_id, now, expecte
     actual = {e["evidence_id"]: e["payload_hash"] for e in result["matches"]}
     if result["truncated"] or expected != actual:
         raise ContractError("canonical Evidence mismatch")
+    from evidence_retrieval import index_references
+    rows = context.get("verified_signals")
+    if index_references(rows) != index_references(context["evidence"]):
+        raise ContractError("verified signal references mismatch")
+    stamps = {e.ref_id: e.observed_at for e in observation.evidence}
+    for row in rows:
+        scope = row["signal"]["enterprise"]
+        if scope.get("asset_id") != asset_id or scope.get("occurred_at") != stamps[row["evidence_id"]]:
+            raise ContractError("verified signal scope or timestamp mismatch")
     return observation
