@@ -38,6 +38,7 @@ const $=id=>document.getElementById(id);
 let currentPresentation=null;
 let currentSymptoms=null;
 let activePhase=null;
+let loadGeneration=0;
 function describePhase(phase){
  const o=currentSymptoms?.observations?.find(o=>o.phase===phase);
  return phaseNarratives[phase]+(o?" Télémétrie simulée : "+o.active_paths+" chemin(s) actif(s) sur "+o.expected_paths+". Disponibilité applicative non vérifiée.":" Aucune télémétrie simulée rapprochée.")+" Référence : "+currentPresentation.observations.find(o=>o.phase===phase).external_id;
@@ -82,9 +83,10 @@ function validSymptoms(x,p){
  return x.observations.every((o,i)=>o?.phase===names[i]&&o.active_paths===[2,1,2][i]&&o.expected_paths===2&&o.redundancy_degraded===(i===1)&&o.service_availability_verified===false);
 }
 async function loadSymptoms(e){
+ const generation=loadGeneration;
  $("symptoms").replaceChildren();$("symptoms-status").textContent="Télémétrie non validée.";
  try{const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
- const x=JSON.parse(await file.text());if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
+ const x=JSON.parse(await file.text());if(generation!==loadGeneration)return;if(!validSymptoms(x,currentPresentation))throw Error("Projection incompatible ou Run de simulation étranger.");
  currentSymptoms=x;
  if(activePhase)$("phase-focus").textContent=describePhase(activePhase);
  x.observations.forEach(o=>{const box=document.createElement("div");box.className="metric";item(box,"b",o.active_paths+" / "+o.expected_paths);item(box,"span",phaseLabels[o.phase]+" · "+(o.redundancy_degraded?"Redondance dégradée":"Chemins actifs déclarés"));$("symptoms").append(box);});
@@ -96,7 +98,7 @@ function item(parent,tag,value,cls){
  const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=value;parent.append(e);return e;
 }
 async function loadReceipt(e){
- resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
+ ++loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;$("summary").replaceChildren();$("source-comparison").replaceChildren();$("phase-focus").textContent="Choisir une phase pour expliquer la séquence.";$("error").textContent="Reçu non validé.";
  try{
  const file=e.target.files?.[0];if(!file||file.size>262144)throw Error("Fichier absent ou trop volumineux.");
  const x=JSON.parse(await file.text());if(!valid(x))throw Error("Reçu incomplet, étranger ou non qualifié.");
@@ -131,7 +133,7 @@ async function loadReceipt(e){
 }
 $("receipt").addEventListener("change",loadReceipt);
 $("bundle-file").addEventListener("change",async e=>{
- resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;
+ ++loadGeneration;resetSymptoms();$("content").hidden=true;$("fixture-warning").hidden=true;
  try{
  const file=e.target.files?.[0];if(!file||file.size>524288)throw Error("Parcours absent ou trop volumineux.");
  const bundle=JSON.parse(await file.text());
