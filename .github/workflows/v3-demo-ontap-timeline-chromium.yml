@@ -6,6 +6,7 @@ on:
       - v3-spike/kit/san-sim/observed_source_timeline.html
       - v3-spike/kit/san-sim/observed_source_presentation.py
       - v3-spike/kit/san-sim/make_synthetic_timeline_fixture.py
+      - v3-spike/kit/san-sim/make_synthetic_ontap_operator_bundle.py
       - v3-spike/kit/san-sim/qualify_observed_source_timeline_chromium.py
       - .github/workflows/v3-demo-ontap-timeline-chromium.yml
   workflow_dispatch:
@@ -28,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 make_synthetic_timeline_fixture.py
+          python3 make_synthetic_ontap_operator_bundle.py
           python3 qualify_observed_source_timeline_chromium.py
       - name: Upload screenshots
         if: always()
