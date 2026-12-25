@@ -285,7 +285,8 @@ class AdmissionTests(unittest.TestCase):
                                 catalog=EnterpriseProxyHistoryCatalog(root,source_sha="b"*40,token="a"*64,
                                         read_context=lambda kind,rid:reader(rid),read_graph=graph)
                                 before={p.name:p.read_bytes() for p in directory.iterdir()}
-                                with server(enterprise_proxy_history=catalog,core_config=(18110,"a"*64,RID),
+                                with server(enterprise_proxy_history=catalog,enterprise_clock=EnterpriseClock.open_historical(Path(root)),
+                                            core_config=(18110,"a"*64,RID),
                                             context_config=(18111,18112,ctx[1]["root"],ctx[0]["run"]["incident_id"])) as http:
                                     t=threading.Thread(target=http.serve_forever,daemon=True);t.start()
                                     def post(payload,host=None,origin=None):
