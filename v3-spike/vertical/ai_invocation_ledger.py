@@ -910,10 +910,12 @@ class InvocationLedger:
                 db.execute("INSERT INTO ai_decision_handoffs VALUES(?,?,?)",(record["review_id"],json.dumps(decision,sort_keys=True,separators=(",",":"),allow_nan=False),digest(decision)))
     def execute(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
         return self._execute(history,lambda:review(history,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
-    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
+    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10,include_sre=False):
         from rag_model_advisory import review_with_rag
+        if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
         captured=[]
-        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append),rag_context=captured)
+        options={"include_sre":True} if include_sre else {}
+        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append,**options),rag_context=captured)
     def _execute(self,history,perform,*,rag_context=None):
         baseline=assess(history)
         # No model call if the ledger is already full. Concurrent saturation
