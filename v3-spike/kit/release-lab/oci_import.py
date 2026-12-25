@@ -20,7 +20,8 @@ def location_path(location, service, port, digest):
     return u.path + '?' + urlencode(params + [('digest', digest)])
 
 
-def restore(root, expected, port=15081, *, novashop=False):
+def restore(root, expected, port=15081, *, novashop=False, incremental=False):
+    require(type(incremental) is bool, 'explicit incremental mode required')
     receipt = verify(root, expected, novashop=novashop)  # all bytes checked before network writes
     bom = read_bom((root / 'image-bom.json').read_bytes(), novashop=novashop)
     store = root / 'blobs'
@@ -36,10 +37,11 @@ def restore(root, expected, port=15081, *, novashop=False):
             c.close()
     accept = {'Accept': ', '.join(sorted(MANIFESTS))}
     # Refuse pre-existing manifests (including the fixed import tag) before any writes.
-    for service, row in sorted(bom['images'].items()):
-        prefix = '/v2/aiops-v3/' + service
-        for ref in (row['manifest_digest'], 'transport'):
-            request('HEAD', prefix+'/manifests/'+ref, {404}, headers=accept)
+    if not incremental:
+        for service, row in sorted(bom['images'].items()):
+            prefix = '/v2/aiops-v3/' + service
+            for ref in (row['manifest_digest'], 'transport'):
+                request('HEAD', prefix+'/manifests/'+ref, {404}, headers=accept)
     def check_bytes(r, path, value):
         require(r.getheader('Docker-Content-Digest') == value, 'readback digest header mismatch')
         h = hashlib.sha256(); size = 0
@@ -50,6 +52,7 @@ def restore(root, expected, port=15081, *, novashop=False):
             h.update(chunk)
         require(size == expected_size and 'sha256:'+h.hexdigest() == value, 'readback content mismatch')
     restored = {}
+    uploaded = reused = 0
     for service, row in sorted(bom['images'].items()):
         prefix = '/v2/aiops-v3/' + service
         md = row['manifest_digest']; manifest_path = store/md[7:]
@@ -60,16 +63,24 @@ def restore(root, expected, port=15081, *, novashop=False):
             endpoint = prefix+'/blobs/'+value
             status, _, _ = request('HEAD', endpoint, {200,404})
             if status == 404:
+                uploaded += 1
                 _, headers, _ = request('POST', prefix+'/blobs/uploads/', {202}, body=b'', headers={'Content-Length':'0'})
                 locations = [v for k,v in headers if k.lower() == 'location']
                 require(len(locations) == 1, 'ambiguous upload location')
                 upload = location_path(locations[0], service, port, value)
                 with path.open('rb') as f:
                     request('PUT', upload, {201}, body=f, headers={'Content-Type':'application/octet-stream','Content-Length':str(path.stat().st_size)}, check=lambda r: require(r.getheader('Docker-Content-Digest') == value, 'upload digest mismatch'))
+            else:
+                reused += 1
             request('GET', endpoint, {200}, check=lambda r: check_bytes(r, path, value))
-        request('PUT', prefix+'/manifests/transport', {201}, body=manifest_path.read_bytes(), headers={'Content-Type':manifest['mediaType']}, check=lambda r: require(r.getheader('Docker-Content-Digest') == md, 'manifest digest changed'))
+        ref = md if incremental else 'transport'
+        status = request('HEAD', prefix+'/manifests/'+md, {200,404}, headers=accept)[0] if incremental else 404
+        if status == 404:
+            request('PUT', prefix+'/manifests/'+ref, {201}, body=manifest_path.read_bytes(), headers={'Content-Type':manifest['mediaType']}, check=lambda r: require(r.getheader('Docker-Content-Digest') == md, 'manifest digest changed'))
         request('GET', prefix+'/manifests/'+md, {200}, headers=accept, check=lambda r: check_bytes(r, manifest_path, md))
         restored[service] = md
+    if incremental:
+        return {**receipt, 'classification':'V3_INCREMENTAL_REGISTRY_STAGE', 'registry':'127.0.0.1:'+str(port), 'manifests':restored, 'uploaded_blob_refs':uploaded, 'reused_blob_refs':reused, 'activated':False}
     return {**receipt, 'classification':'V3_E17_CONTENT_RESTORE', 'registry':'127.0.0.1:'+str(port), 'manifests':restored}
 
 
