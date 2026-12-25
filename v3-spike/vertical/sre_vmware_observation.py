@@ -68,3 +68,19 @@ def validate_modeled_signal(signal, expected_incident):
     return {"classification": "MODEL_GENERATED", "measurement_performed": False,
             "action_authorized": False, "production_authorized": False,
             "operational_decision": "DENY"}
+
+
+def validate_normalized_modeled_signal(signal, expected_incident):
+    """For server-read normalized signals only; not a measured incident validator."""
+    from enterprise_datacenter_scenarios import SOURCE
+    try:
+        kind, source = signal["source"].split(":", 1)
+        if (source != SOURCE or kind not in ("metric", "log", "event")
+                or signal["resource"] != signal["enterprise"]["asset_id"]
+                or "observation" in signal):
+            raise ContractError("invalid modeled signal source or scope")
+        return validate_modeled_signal({
+            "kind": kind, "tenant": signal["tenant"], "synthetic": True,
+            "enterprise": signal["enterprise"]}, expected_incident)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ContractError("invalid normalized modeled signal") from exc
