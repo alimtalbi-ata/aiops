@@ -23,6 +23,11 @@ Usage:
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
   bash aiops doctor
+  bash aiops update check RECEIVER TARGET_BOM
+  bash aiops update plan RECEIVER TARGET_BOM PROJECT
+  bash aiops update validate RECEIVER TARGET_BOM PROJECT
+  bash aiops update prepare BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON PORT --authorized-lab
+  bash aiops update status RECEIVER PROJECT
   bash aiops update-plan BASELINE_BOM TARGET_BOM
   bash aiops activation-preview RECEIVER TARGET_BOM PROJECT
   bash aiops compose-preview RECEIVER TARGET_BOM PROJECT
@@ -95,6 +100,18 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  update)
+    [[ $# -ge 1 ]] || { usage >&2; exit 2; }
+    action="$1"; shift
+    case "$action" in
+      check) exec bash "$kit/aiops" installed-update-plan "$@" ;;
+      plan) exec bash "$kit/aiops" compose-preview "$@" ;;
+      validate) exec bash "$kit/aiops" compose-validate "$@" ;;
+      prepare) exec bash "$kit/aiops" update-prepare "$@" ;;
+      status) exec bash "$kit/aiops" enterprise-status "$@" ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
   qualified-gamma-prepare)
     [[ $# == 4 ]] || { usage >&2; exit 2; }
     archives="$(cd -- "$1" && pwd -P)"
