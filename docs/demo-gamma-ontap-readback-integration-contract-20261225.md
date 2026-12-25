@@ -81,6 +81,18 @@ The initial OCI image **built successfully** on Ubuntu at `7ffbfd1b77e1`, and th
 
 At exact Git SHA `4a691f55b58b5e1e1d88def0f9b9b22c9d0449ce`, the Ubuntu operator rebuilt and recreated the independent `san-sim-ontap-demo-optional-1` container using `compose.ontap-demo-optional.yml`. Docker confirmed `127.0.0.1:18773->18773/tcp`. Initial immediate host requests produced `curl: (52) Empty reply from server`; subsequent checks confirmed that the container remained running with `RestartCount=0`, no Docker error and log `OPTIONAL_DEMO_ONLY bind=0.0.0.0:18773`. Python `urlopen` **inside** the container returned `GET /healthz = 200` with `{"state":"OPTIONAL_DEMO_ONLY","enterprise_connected":false}` and `GET /launch = 200`. Host `curl --noproxy '*' -v` then returned **HTTP/1.0 200 OK** on `/healthz` with `Cache-Control: no-store`, `X-Frame-Options: DENY` and CSP. Thus corrected OCI loopback access is **operator-verified PASS**; the transient initial empty reply is recorded, not silently erased. Host `/launch` has not been separately evidenced as 200 in the final check (only container-side). No native GAMMA integration, Enterprise readback or production admission is claimed.
 
+## Installed optional OCI browser acceptance (pending operator execution)
+
+`v3-spike/kit/san-sim/qualify_optional_ontap_oci_chromium.py` drives Chromium against the **running** host-loopback service `http://127.0.0.1:18773`, not a local `file://` timeline. It visits `/launch`, follows the Demo ONTAP link, uploads the synthetic JSON **from the operator's disk** (the server must not expose JSON files), checks the three phases, three telemetry metrics, eight nonqualification flags, degraded/restored path explanation, overflow and JavaScript errors, and captures both desktop sizes. The test only accepts the exact loopback origin. Run after building the optional OCI and generating `ui_synthetic_ontap_operator_bundle.json`:
+
+```sh
+cd v3-spike/kit/san-sim
+python make_synthetic_ontap_operator_bundle.py
+python qualify_optional_ontap_oci_chromium.py
+```
+
+This new test has **not yet been executed by the Ubuntu operator**. It qualifies neither native GAMMA integration nor Enterprise readback. Its screenshots are synthetic and must not be presented as production evidence.
+
 ## Avoid duplication
 
 Do not rerun joined Enterprise/Demo OCI tests merely for presentation changes. Reuse the qualified source-only projection and the existing GAMMA component after its exact path is confirmed. Do not merge this design document as evidence of implementation.
