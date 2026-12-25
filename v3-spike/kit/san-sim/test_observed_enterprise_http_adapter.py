@@ -114,6 +114,17 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             self.make(transport).read_source(TENANT, RUN, DRAFT["external_id"])
 
+    def test_rejects_oversized_submit_encoding_before_network(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            raise AssertionError("oversized draft must not be sent")
+        draft = {**DRAFT, "payload": {
+            **DRAFT["payload"], "source_packet_base64": "A" * 87385}}
+        with self.assertRaisesRegex(ValueError, "oversized source encoding"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, draft)
+        self.assertEqual(requests, [])
+
     def test_source_only_rejects_malformed_and_oversized_readback(self):
         for encoded in ("!", base64.b64encode(b"x" * 65537).decode(), ""):
             with self.subTest(encoded_length=len(encoded)):
