@@ -58,5 +58,29 @@ class UpdatePlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan(a,a,digest(a),digest(b'wrong'))
 
+class BuildImpactTests(unittest.TestCase):
+    def test_gateway(self):
+        from oci_core_build_impact import enterprise_preview
+        result = enterprise_preview(['integration/n8n/v3/gateway.py'])
+        self.assertEqual(result['directly_impacted'], ['n8n-intake'])
+        self.assertFalse(result['reuse_authorized'])
+        self.assertEqual(len(result['external_image_roles']),12)
+    def test_shared(self):
+        from oci_core_build_impact import enterprise_preview, ROLES
+        result = enterprise_preview(['app/shared/example.py'])
+        self.assertTrue(ROLES <= set(result['directly_impacted']))
+        self.assertIn('enterprise-browser',result['directly_impacted'])
+    def test_vertical(self):
+        from oci_core_build_impact import enterprise_preview
+        result = enterprise_preview(['v3-spike/vertical/example.py'])
+        self.assertEqual(set(result['directly_impacted']),
+            {'gamma','e17-target','capacity-client','enterprise-owner','enterprise-browser','mattermost-callback'})
+    def test_unknown_never_authorizes_reuse(self):
+        from oci_core_build_impact import enterprise_preview
+        result = enterprise_preview(['unknown/file'])
+        self.assertEqual(result['unresolved_paths'],['unknown/file'])
+        self.assertFalse(result['reuse_authorized'])
+        self.assertFalse(result['complete_enterprise_plan'])
+
 if __name__ == '__main__':
     unittest.main()
