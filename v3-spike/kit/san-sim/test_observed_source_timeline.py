@@ -1,0 +1,48 @@
+"""Focused offline checks for the optional, read-only ONTAP timeline page."""
+import pathlib
+import unittest
+
+PAGE = pathlib.Path(__file__).with_name("observed_source_timeline.html")
+
+
+class TimelinePageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.page = PAGE.read_text(encoding="utf-8")
+
+    def test_explicit_three_phase_timeline_and_contract(self):
+        for marker in ('"BASELINE","DEGRADED","RESTORED"',
+                       'aiops.demo.observed-source-presentation.v1',
+                       'SOURCE_BYTES_VERIFIED_ONLY',
+                       'source_packet_bytes_verified',
+                       'full_provenance_envelope_verified',
+                       'diagnostic_ai_qualified',
+                       'canonical_incident_admitted',
+                       'action_executed',
+                       'gamma_readback_qualified',
+                       'production_authorized'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.page)
+
+    def test_offline_read_only_and_dom_text_safety(self):
+        self.assertIn('type="file"', self.page)
+        self.assertIn('textContent=value', self.page)
+        self.assertNotIn('innerHTML', self.page)
+        self.assertNotIn('fetch(', self.page)
+        self.assertNotIn('XMLHttpRequest', self.page)
+        self.assertNotIn('localStorage', self.page)
+        self.assertNotIn('sessionStorage', self.page)
+        self.assertNotIn('Authorization:', self.page)
+        self.assertNotIn('bearer_token', self.page)
+        self.assertIn('file.size>262144', self.page)
+
+    def test_refuses_partial_or_ambiguous_receipts(self):
+        self.assertIn('x.matched_count!==3', self.page)
+        self.assertIn('x.write_attempts!==0', self.page)
+        self.assertIn('p.observations.length!==3', self.page)
+        self.assertIn('ids.has(o.external_id)', self.page)
+        self.assertIn('p[k]!==false', self.page)
+
+
+if __name__ == "__main__":
+    unittest.main()
