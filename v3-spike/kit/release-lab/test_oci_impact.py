@@ -84,6 +84,13 @@ class OCIImpactTests(unittest.TestCase):
             r["dependency_inventory_complete"]
         )
 
+    def test_incomplete_inventory_blocks_automatic_reuse(self):
+        for paths in ([], ["app/evidence/main.py"]):
+            r = analyze(paths)
+            self.assertTrue(r["automatic_reuse_blocked"])
+            self.assertFalse(r["unknown_paths_blocked"])
+            self.assertFalse(r["dependency_inventory_complete"])
+
     def test_deterministic(self):
         a = "app/evidence/main.py"
         b = "app/worker/main.py"

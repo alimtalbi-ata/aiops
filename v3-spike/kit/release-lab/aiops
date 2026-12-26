@@ -22,6 +22,8 @@ Usage:
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
+  bash aiops update-impact BASE_SHA TARGET_SHA
+  bash aiops update-plan BASE_BOM TARGET_BOM
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
@@ -63,6 +65,16 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  update-impact)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    [[ "$1" =~ ^[a-f0-9]{40}$ ]] || exit 2
+    [[ "$2" =~ ^[a-f0-9]{40}$ ]] || exit 2
+    python3 "$kit/oci_impact.py" "$@"
+    ;;
+  update-plan)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 "$kit/oci_update_plan.py" "$@"
+    ;;
   qualified-gamma-prepare)
     [[ $# == 4 ]] || { usage >&2; exit 2; }
     archives="$(cd -- "$1" && pwd -P)"
