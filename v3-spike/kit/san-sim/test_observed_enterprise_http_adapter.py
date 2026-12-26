@@ -154,6 +154,13 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
             adapter.verify_three_phase_sources([receipts[0], receipts[0], receipts[2]])
         self.assertEqual(len(requests), 3)
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[1],
+                {**receipts[2], "tenant_id": "foreign"}])
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[1],
+                {**receipts[2], "source_sha256": "bad"}])
+        self.assertEqual(len(requests), 3)
 
     def test_get_packet_does_not_forge_provenance(self):
         def transport(req, timeout):
