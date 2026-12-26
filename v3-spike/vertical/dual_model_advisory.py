@@ -210,8 +210,13 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
     try:
         req=Request(provider["endpoint"],data=body,headers={"Content-Type":"application/json"})
         deadline=time.monotonic()+timeout_seconds
+        # Reserve one third of the existing budget for a transient retry.
+        # Never extend the owner-provided freshness budget.
+        first_timeout=timeout_seconds
+        if domain=="ENTERPRISE_PROXY_PREACTION_V1" and timeout_seconds>=3:
+            first_timeout=timeout_seconds-max(1,timeout_seconds//3)
         try:
-            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=first_timeout) as response:
                 raw=response.read(MAX_RESPONSE_BYTES+1)
         except (URLError,TimeoutError) as exc:
             remaining=deadline-time.monotonic()
