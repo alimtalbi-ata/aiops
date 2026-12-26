@@ -13,8 +13,14 @@ Run `python3 poc_gamma_ai_telemetry.py` from `v3-spike/vertical` with Playwright
 
 ## Boundaries
 
-Synthetic storage fixture only; not real LLM invocation, production authorization, tenant ACL qualification, visual layout certification, or OCI qualification. Browser result is operator-reported, not independently reproduced by CI. SRE knowledge is not observed Evidence and grants no action authority.
+Synthetic storage fixture only; not real LLM invocation, production authorization, tenant ACL qualification, visual layout certification, or OCI qualification. Initial LAB browser result is operator-reported; independent CI reproduction subsequently passed as recorded below. SRE knowledge is not observed Evidence and grants no action authority.
 
 ## Remaining gates
 
-Automate browser regression in GitHub Actions, qualify actual model integration, review OCI impact and perform signed differential qualification where required. Enterprise remains standalone; Demo optional. No production activation authorized.
+Qualify actual model integration, review OCI impact and perform signed differential qualification where required. Enterprise remains standalone; Demo optional. No production activation authorized.
+
+## Independent CI reproduction
+
+- Run [51941206781](https://github.com/alimtalbi-ata/aiops/actions/runs/51941206781), commit `11e720f5be2abf123c516c734fc9261bb2a08828`: offline and browser jobs passed (operator status; browser logs independently inspected).
+- Browser job `160591978024`: E26 PASS, both SRE viewport proofs PASS, HTTP 200 and intentional 503 at each viewport.
+- Browser runner pinned to Ubuntu 24.04 and Playwright 1.58.0 after run 51940581580 failed to resolve unavailable 1.58.2. No test bypass.
