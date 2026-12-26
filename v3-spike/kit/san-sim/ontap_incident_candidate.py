@@ -170,3 +170,46 @@ def read_authorized_core_binding(dossier, *, scope, core_port, token):
     """E17 server scope is authoritative; never accept browser-crafted candidates."""
     verified_candidate = incident_candidate(dossier, scope=scope)
     return read_existing_core_binding(verified_candidate, core_port, token)
+
+
+def reconcile_published_core_run(dossier, *, scope, publication):
+    """Bind an independently published canonical Run without conflating E17 IDs.
+
+    The caller must supply a receipt from the existing Core ingestion publisher.
+    This is a read-only identity mapping, not a Core admission or tenant ACL proof.
+    """
+    source = incident_candidate(dossier, scope=scope)
+    if type(publication) is not dict or publication.get("production_authorized") is not False:
+        raise ValueError("unqualified Core publication")
+    core = publication.get("core")
+    if type(core) is not dict or core.get("classification") != "SYNTHETIC_CANONICAL_RUN":
+        raise ValueError("canonical Core readback required")
+    if core.get("production_authorized") is not False or core.get("tenant_acl_qualified") is not False:
+        raise ValueError("Core readback cannot authorize production or tenant ACL")
+    run = core.get("run")
+    if (type(run) is not dict or type(run.get("run_id")) is not str
+            or re.fullmatch(r"RUN-[A-F0-9]{16}", run["run_id"]) is None
+            or type(run.get("incident_id")) is not str
+            or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}", run["incident_id"]) is None
+            or run.get("mode") != "DEMO"
+            or run.get("status") not in ("CREATED", "RUNNING", "WAITING", "BLOCKED", "RESOLVED", "FAILED", "CANCELLED")):
+        raise ValueError("invalid canonical Core identity")
+    if run["run_id"] == source["core_run_id"] or run["incident_id"] == source["incident_id"]:
+        raise ValueError("E17 source identity must not masquerade as a newly published Core Run")
+    return {
+        "schema": "aiops.demo.ontap-core-publication-map.v1",
+        "source_fingerprint": source["fingerprint"],
+        "source_tenant_id": source["tenant_id"],
+        "source_e17_run_id": source["core_run_id"],
+        "source_e17_incident_id": source["incident_id"],
+        "source_evidence_ids": list(source["evidence_ids"]),
+        "published_core_run_id": run["run_id"],
+        "published_core_incident_id": run["incident_id"],
+        "published_core_status": run["status"],
+        "core_readback_verified": True,
+        "source_evidence_attached_to_core": False,
+        "tenant_acl_qualified": False,
+        "diagnosis_executed": False,
+        "remediation_executed": False,
+        "production_authorized": False,
+    }
