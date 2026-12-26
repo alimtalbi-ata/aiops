@@ -1,0 +1,52 @@
+import unittest
+from dgx_fallback_router import DGXFallbackRouter
+from dual_model_advisory import DGX_MODEL
+
+A = {"endpoint": "http://127.0.0.1:19000/v1/chat/completions", "model": "qwen2.5:0.5b-instruct"}
+C = {"endpoint": "http://127.0.0.1:19001/v1/chat/completions", "model": "qwen2.5:7b-instruct"}
+
+
+class TestFallbackRouter(unittest.TestCase):
+    def setUp(self):
+        self.router = DGXFallbackRouter(A, C)
+        self.calls = []
+
+    def transport(self, provider, timeout):
+        self.calls.append((provider["model"], timeout))
+        status = "UNAVAILABLE_OR_INVALID" if provider["model"] == DGX_MODEL else "RECEIVED"
+        return None, {"status": status, "model": provider["model"]}
+
+    def test_role_routing_and_open_circuit(self):
+        for role, expected in (("ANALYST", A), ("CRITIC", C), ("ANALYST", A)):
+            _, receipt, attempts = self.router.invoke(role, self.transport)
+            self.assertEqual(receipt["model"], expected["model"])
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(self.calls[-2], (DGX_MODEL, 60))
+        _, receipt, attempts = self.router.invoke("CRITIC", self.transport)
+        self.assertEqual(receipt["model"], C["model"])
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(self.router.breaker.snapshot()["state"], "OPEN")
+
+    def test_valid_verdicts_do_not_trigger_fallback(self):
+        for verdict in ("ABSTAIN", "CHALLENGE_CANDIDATE"):
+            def transport(provider, timeout):
+                self.assertEqual(provider["model"], DGX_MODEL)
+                return {"verdict": verdict}, {"status": "VALIDATED"}
+            output, _, attempts = self.router.invoke("CRITIC", transport)
+            self.assertEqual(output["verdict"], verdict)
+            self.assertEqual(len(attempts), 1)
+
+    def test_unexpected_error_propagates(self):
+        def transport(provider, timeout):
+            raise RuntimeError("unexpected")
+        with self.assertRaises(RuntimeError):
+            self.router.invoke("ANALYST", transport)
+        self.assertFalse(self.router.breaker.snapshot()["in_flight"])
+
+    def test_duplicate_provider_rejected(self):
+        with self.assertRaises(ValueError):
+            DGXFallbackRouter(A, A)
+
+
+if __name__ == "__main__":
+    unittest.main()
