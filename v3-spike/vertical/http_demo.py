@@ -358,6 +358,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         # Optional trusted Demo reader. The browser supplies only a Run identifier;
         # authorization and Enterprise bearer remain inside the host callback.
+        # Optional UI asset: only expose it when the trusted host reader is
+        # explicitly installed. Never change the standalone Enterprise Core.
+        if self.path == "/api/v1/demo/ontap-operator.js":
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (getattr(self.server, "ontap_enterprise_reader", None) is None
+                        or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in
+                            (None, ["http://" + host])):
+                    raise ValueError("unavailable optional UI")
+                asset = (Path(__file__).resolve().parent.parent / "kit" /
+                         "san-sim" / "gamma_observed_e17.js")
+                data = asset.read_bytes()
+                if len(data) > 262144:
+                    raise ValueError("oversized optional UI")
+                self.reply(200, data, "text/javascript; charset=utf-8")
+            except (OSError, ValueError):
+                self.reply(404, b'{"error":"ONTAP_UI_UNAVAILABLE"}')
+            return
         if self.path.startswith("/api/v1/demo/ontap-enterprise-evidence"):
             reader = getattr(self.server, "ontap_enterprise_reader", None)
             match = re.fullmatch(
