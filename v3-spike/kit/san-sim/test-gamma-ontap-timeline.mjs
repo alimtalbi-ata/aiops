@@ -6,6 +6,8 @@ const source = fs.readFileSync(new URL('./gamma_observed_e17.js', import.meta.ur
 for (const phrase of [
   'Chronologie des observations Evidence',
   'Vérifier le Run Core',
+  '3 copies Evidence relues pour le Run Core',
+  'Leur rattachement natif au Core et la provenance ONTAP complète restent non qualifiés',
   'readCoreMapping(run)',
   'coreButton.disabled = true',
   'requestId !== coreRequest',
