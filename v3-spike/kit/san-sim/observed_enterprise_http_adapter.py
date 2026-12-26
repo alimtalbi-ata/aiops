@@ -92,7 +92,7 @@ class EnterpriseObservedHTTPAdapter:
             "tenant_id": tenant_id, "run_id": core_run_id,
             "external_id": external_id, "source_base64": source,
             "source_sha256": digest, "idempotency_key": idempotency_key})
-        if (not isinstance(result.get("evidence_id"), str)
+        if (type(result.get("evidence_id")) is not str
                 or not result["evidence_id"]
                 or type(result.get("inserted")) is not bool):
             raise ValueError("unverified Enterprise acknowledgement")
