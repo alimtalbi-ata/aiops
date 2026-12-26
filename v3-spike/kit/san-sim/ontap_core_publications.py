@@ -42,6 +42,46 @@ class OntapCorePublications:
             raise ValueError("no published ONTAP Run")
         return json.loads(row[0])
 
+    def publication_status(self, scope):
+        """Read-only Demo status; never provisions Core or Evidence.
+
+        Local receipt state is not proof of Enterprise ACL, provenance,
+        diagnosis, remediation, or runtime availability.
+        """
+        if scope.tenant != "synthetic-demo":
+            raise ValueError("foreign tenant")
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT fingerprint, core_run, receipt FROM ontap_core_publications "
+                "WHERE source_run=?", (scope.run_id,)).fetchone()
+        if row is None:
+            return dict(source_run_id=scope.run_id, core_published=False,
+                        evidence_copied=False, production_authorized=False,
+                        core_readback_verified=False, tenant_acl_qualified=False)
+        fingerprint, core_run, raw = row
+        receipt = json.loads(raw)
+        core = receipt.get("core", {})
+        run = core.get("run", {})
+        if (receipt.get("production_authorized") is not False
+                or receipt.get("source_fingerprint") != fingerprint
+                or run.get("run_id") != core_run
+                or run.get("mode") != "DEMO"
+                or core.get("production_authorized") is not False):
+            raise ValueError("invalid ONTAP publication receipt")
+        ids = receipt.get("published_evidence_ids")
+        if ids is not None and (not isinstance(ids, list)
+                                or not ids or any(not isinstance(x, str) or not x for x in ids)
+                                or len(set(ids)) != len(ids)):
+            raise ValueError("invalid published Evidence receipt")
+        return dict(source_run_id=scope.run_id, published_core_run_id=core_run,
+                    published_core_incident_id=run.get("incident_id"),
+                    source_fingerprint=fingerprint, core_published=True,
+                    evidence_copied=ids is not None,
+                    published_evidence_ids=list(ids) if ids is not None else [],
+                    production_authorized=False, core_readback_verified=False,
+                    tenant_acl_qualified=False, diagnosis_executed=False,
+                    remediation_executed=False)
+
     def publish(self, scope, *, plays, adapter, core_port, core_token):
         """Explicit offline provisioning; serialize same-host writers."""
         with _publication_lock(self.path):
