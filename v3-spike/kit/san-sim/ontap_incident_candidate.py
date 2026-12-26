@@ -176,14 +176,15 @@ def reconcile_published_core_run(dossier, *, scope, publication, read_run):
     """Compare an independently published canonical Run without conflating E17 IDs.
 
     The caller must supply a receipt from the existing Core ingestion publisher.
-    This is a read-only comparison, not a source-to-Core provenance link, 
-    Core admission or tenant ACL proof.
+    This is a read-only comparison, not a source-to-Core provenance link,\n    Core admission or tenant ACL proof.
     """
     source = incident_candidate(dossier, scope=scope)
     if not callable(read_run):
         raise ValueError("independent Core reader required")
     if type(publication) is not dict or publication.get("production_authorized") is not False:
         raise ValueError("unqualified Core publication")
+    if publication.get("stored_evidence") is not None and type(publication["stored_evidence"]) is not list:
+        raise ValueError("invalid Core Evidence receipt")
     core = publication.get("core")
     if type(core) is not dict or core.get("classification") != "SYNTHETIC_CANONICAL_RUN":
         raise ValueError("canonical Core readback required")
