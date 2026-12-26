@@ -169,8 +169,16 @@ class EnterpriseObservedHTTPAdapter:
         seen_external, seen_evidence = set(), set()
         for phase, receipt in zip(phases, acknowledgements, strict=True):
             if (type(receipt) is not dict or receipt.get("phase") != phase
+                    or receipt.get("tenant_id") != self.authorization["tenant_id"]
+                    or receipt.get("core_run_id") != self.authorization["core_run_id"]
+                    or type(receipt.get("source_sha256")) is not str
+                    or len(receipt["source_sha256"]) != 64
+                    or any(c not in "0123456789abcdef" for c in receipt["source_sha256"])
                     or type(receipt.get("external_id")) is not str
+                    or not receipt["external_id"]
                     or type(receipt.get("evidence_id")) is not str
+                    or not receipt["evidence_id"]
+                    or len(receipt["evidence_id"]) > 256
                     or receipt["external_id"] in seen_external
                     or receipt["evidence_id"] in seen_evidence):
                 raise ValueError("duplicate or unordered Enterprise source receipt")
