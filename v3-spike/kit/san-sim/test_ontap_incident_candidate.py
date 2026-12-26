@@ -25,7 +25,9 @@ def dossier():
         "production_authorized": False,
         "incident_id": "INC-ONTAP-01",
         "presentation": {"tenant_id": "tenant-lab", "core_run_id": "RUN-2222222222222222", "observations": [
-            {"evidence_id": "EVD-" + format(i, "016X"), "revision": i,\n             "phase": ("BASELINE", "DEGRADED", "RESTORED")[i - 1],\n             "verification": "SOURCE_BYTES_VERIFIED_ONLY"}
+            {"evidence_id": "EVD-" + format(i, "016X"), "revision": i,
+             "phase": ("BASELINE", "DEGRADED", "RESTORED")[i - 1],
+             "verification": "SOURCE_BYTES_VERIFIED_ONLY"}
             for i in (1, 2, 3)
         ]},
     }
