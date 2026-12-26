@@ -16,7 +16,7 @@ def candidate(d, scope=None):
     with patch('portal.e17_read_scope.ReadScope', Scope):
         return incident_candidate(d, scope=scope or Scope())
 
-from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding
+from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding, read_authorized_core_binding
 
 
 def dossier():
@@ -34,6 +34,27 @@ def dossier():
 
 
 class IncidentCandidateTests(unittest.TestCase):
+    def test_authorized_core_readback_uses_server_e17_scope(self):
+        item = candidate(dossier())
+        observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
+                    "production_authorized": False,
+                    "run": {"run_id": item["core_run_id"],
+                            "incident_id": item["incident_id"], "mode": "DEMO"}}
+        with patch("portal.e17_read_scope.ReadScope", Scope), patch("core_read.read_run", return_value=observed) as reader:
+            receipt = read_authorized_core_binding(dossier(), scope=Scope(),
+                                                   core_port=18080, token="x" * 32)
+        self.assertEqual(receipt["fingerprint"], item["fingerprint"])
+        reader.assert_called_once()
+
+    def test_authorized_core_readback_rejects_foreign_e17_before_transport(self):
+        changed = dossier()
+        changed["presentation"]["tenant_id"] = "foreign"
+        with patch("portal.e17_read_scope.ReadScope", Scope), patch("core_read.read_run") as reader:
+            with self.assertRaises(ValueError):
+                read_authorized_core_binding(changed, scope=Scope(),
+                                             core_port=18080, token="x" * 32)
+            reader.assert_not_called()
+
     def test_existing_core_reader_rejects_malformed_candidate_before_transport(self):
         import copy
         item = candidate(dossier())
