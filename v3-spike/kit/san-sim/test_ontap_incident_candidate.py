@@ -45,6 +45,10 @@ class IncidentCandidateTests(unittest.TestCase):
         missing_ids["evidence_ids"] = []
         with self.assertRaises(ValueError):
             incident_timeline(missing_ids, dossier())
+        unverified = dossier()
+        unverified["presentation"]["observations"][1]["verification"] = "UNVERIFIED"
+        with self.assertRaises(ValueError):
+            incident_timeline(item, unverified)
         bad_revision = dossier()
         bad_revision["presentation"]["observations"][1]["revision"] = 99
         with self.assertRaises(ValueError):
