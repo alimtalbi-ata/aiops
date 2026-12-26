@@ -92,7 +92,7 @@ class EnterpriseObservedHTTPAdapter:
             "tenant_id": tenant_id, "run_id": core_run_id,
             "external_id": external_id, "source_base64": source,
             "source_sha256": digest, "idempotency_key": idempotency_key})
-        if (not isinstance(result.get("evidence_id"), str)
+        if (type(result.get("evidence_id")) is not str
                 or not result["evidence_id"]
                 or type(result.get("inserted")) is not bool):
             raise ValueError("unverified Enterprise acknowledgement")
@@ -126,6 +126,79 @@ class EnterpriseObservedHTTPAdapter:
         return {"tenant_id": tenant_id, "core_run_id": core_run_id,
                 "external_id": external_id, "source_sha256": result["source_sha256"],
                 "source_bytes": raw, "evidence_id": result.get("evidence_id")}
+
+    def verify_acknowledged_source(self, acknowledgement):
+        """Read back a prior Enterprise acknowledgement without another POST.
+
+        This verifies original source bytes and the persisted Evidence identity,
+        not E17 provenance, Core incident admission, or tenant ACL qualification.
+        """
+        if (type(acknowledgement) is not dict
+                or acknowledgement.get("tenant_id") != self.authorization["tenant_id"]
+                or acknowledgement.get("core_run_id") != self.authorization["core_run_id"]
+                or type(acknowledgement.get("external_id")) is not str
+                or not acknowledgement["external_id"]
+                or type(acknowledgement.get("source_sha256")) is not str
+                or len(acknowledgement["source_sha256"]) != 64
+                or any(c not in "0123456789abcdef" for c in acknowledgement["source_sha256"])
+                or type(acknowledgement.get("evidence_id")) is not str
+                or not acknowledgement["evidence_id"]
+                or len(acknowledgement["evidence_id"]) > 256):
+            raise ValueError("untrusted Enterprise acknowledgement")
+        observed = self.read_source(
+            acknowledgement["tenant_id"], acknowledgement["core_run_id"],
+            acknowledgement["external_id"])
+        if (observed["source_sha256"] != acknowledgement["source_sha256"]
+                or observed["evidence_id"] != acknowledgement["evidence_id"]):
+            raise ValueError("Enterprise acknowledgement/readback mismatch")
+        return {"source_readback_verified": True,
+                "evidence_id": observed["evidence_id"],
+                "source_sha256": observed["source_sha256"],
+                "source_to_core_provenance_verified": False,
+                "tenant_acl_qualified": False}
+
+    def verify_three_phase_sources(self, acknowledgements):
+        """Reconcile three stored source receipts for a read-only operator view.
+
+        Ordered inputs are BASELINE, DEGRADED, RESTORED. This does not claim
+        E17-to-Core provenance, tenant ACL qualification or Core admission.
+        """
+        if type(acknowledgements) is not list or len(acknowledgements) != 3:
+            raise ValueError("three Enterprise source receipts required")
+        phases = ("BASELINE", "DEGRADED", "RESTORED")
+        seen_external, seen_evidence, seen_digest = set(), set(), set()
+        for phase, receipt in zip(phases, acknowledgements, strict=True):
+            if (type(receipt) is not dict or receipt.get("phase") != phase
+                    or receipt.get("tenant_id") != self.authorization["tenant_id"]
+                    or receipt.get("core_run_id") != self.authorization["core_run_id"]
+                    or type(receipt.get("source_sha256")) is not str
+                    or len(receipt["source_sha256"]) != 64
+                    or any(c not in "0123456789abcdef" for c in receipt["source_sha256"])
+                    or type(receipt.get("external_id")) is not str
+                    or not receipt["external_id"]
+                    or type(receipt.get("evidence_id")) is not str
+                    or not receipt["evidence_id"]
+                    or len(receipt["evidence_id"]) > 256
+                    or receipt["external_id"] in seen_external
+                    or receipt["evidence_id"] in seen_evidence
+                    or receipt["source_sha256"] in seen_digest):
+                raise ValueError("duplicate or unordered Enterprise source receipt")
+            seen_external.add(receipt["external_id"])
+            seen_evidence.add(receipt["evidence_id"])
+            seen_digest.add(receipt["source_sha256"])
+        verified = [self.verify_acknowledged_source(receipt)
+                    for receipt in acknowledgements]
+        return {"schema": "aiops.demo.enterprise-three-phase-readback.v1",
+                "phases": [{"phase": phase, "external_id": receipt["external_id"],
+                            "evidence_id": result["evidence_id"],
+                            "source_sha256": result["source_sha256"]}
+                           for phase, receipt, result in zip(
+                               phases, acknowledgements, verified, strict=True)],
+                "source_readback_verified": True,
+                "source_to_core_provenance_verified": False,
+                "source_evidence_attached_to_core": False,
+                "tenant_acl_qualified": False,
+                "core_admitted": False}
 
     def read(self, tenant_id, core_run_id, external_id):
         self.read_source(tenant_id, core_run_id, external_id)

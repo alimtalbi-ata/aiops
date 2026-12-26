@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 import observed_http as evidence
 from observed_e17_dossier import SCENARIO
 from observed_e17_capture import load_ontap_capture
-from observed_e17_play_store import ObservedPlayStore, read_ontap_dossier
+from observed_e17_play_store import ObservedPlayStore, read_ontap_dossier, read_ontap_incident_candidate
 from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
 from observed_enterprise_exchange import publish_observed_sources_once, UnknownPublicationOutcome
 from observed_receiver_preflight import prepare_receiver_batch_from_play
@@ -207,6 +207,37 @@ class CaptureTests(unittest.TestCase):
 
 
 class RuntimeTests(RuntimeFixture):
+    def test_authorized_incident_candidate_uses_three_server_evidence_reads(self):
+        self.attach_exchange()
+        self.lab.grant()
+        self.codes.clear()
+        result = read_ontap_incident_candidate(
+            self.lab.request, RUN, scoped=self.lab.scoped, owners=self.lab.owners,
+            grant_store=self.lab.grants, plays=self.store, adapter=self.adapter)
+        self.assertEqual(result.state, DossierReadState.ALLOWED)
+        self.assertEqual(self.codes, [200] * 3)
+        candidate = result.data["candidate"]
+        timeline = result.data["timeline"]
+        self.assertEqual(candidate["evidence_ids"],
+                         [x["evidence_id"] for x in self.exchange["acknowledgements"]])
+        self.assertEqual([x["phase"] for x in timeline["events"]],
+                         ["BASELINE", "DEGRADED", "RESTORED"])
+        self.assertFalse(candidate["core_admitted"])
+        self.assertEqual(timeline["diagnosis_status"], "NOT_EXECUTED")
+        self.assertNotIn(self.adapter.token, json.dumps(result.data))
+
+    def test_revoked_candidate_during_server_get_returns_no_data(self):
+        self.attach_exchange()
+        self.lab.grant()
+        self.codes.clear()
+        self.after_get = lambda: self.lab.grants.revoke(self.scope) if len(self.codes) == 3 else None
+        result = read_ontap_incident_candidate(
+            self.lab.request, RUN, scoped=self.lab.scoped, owners=self.lab.owners,
+            grant_store=self.lab.grants, plays=self.store, adapter=self.adapter)
+        self.assertEqual(result.state, DossierReadState.DENIED)
+        self.assertIsNone(result.data)
+        self.assertEqual(self.codes, [200] * 3)
+
     def test_signed_read_after_attachment_restart(self):
         self.attach_exchange()
         self.assertEqual(self.codes, [200] * 3)
