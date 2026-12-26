@@ -8,6 +8,8 @@ on:
       - v3-spike/kit/san-sim/ontap_incident_candidate.py
       - v3-spike/kit/san-sim/test_ontap_incident_candidate.py
       - v3-spike/kit/san-sim/gamma_observed_e17.js
+      - v3-spike/kit/san-sim/gamma_observed_e17.py
+      - v3-spike/kit/san-sim/qualify_gamma_observed_e17.py
       - v3-spike/kit/san-sim/test-gamma-ontap-timeline.mjs
   workflow_dispatch:
 permissions:
