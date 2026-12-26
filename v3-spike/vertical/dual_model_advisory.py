@@ -255,7 +255,8 @@ def review(history,analyst_provider,critic_provider,*,timeout_seconds=10):
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:
         raise ValueError("invalid socket timeout")
     a,c=config(analyst_provider),config(critic_provider)
-    if a["endpoint"]==c["endpoint"] or a["model"]==c["model"]:
+    shared_dgx = a == c == {"endpoint": DGX_ENDPOINT, "model": DGX_MODEL}
+    if not shared_dgx and (a["endpoint"]==c["endpoint"] or a["model"]==c["model"]):
         raise ValueError("distinct configured endpoints and models required")
     baseline=assess(history)
     candidates={}
