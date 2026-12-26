@@ -41,6 +41,17 @@ class _BoundSources:
         return source
 
 
+def verify_bound_sources(receipt, plan, ids, *, adapter):
+    """Reconcile against server IDs and bytes using only the two read operations."""
+    sources = _BoundSources(adapter, plan["observations"], ids)
+    tenant, run = plan["tenant_id"], plan["core_run_id"]
+    result = reconcile_observed_sources_read_only(receipt, SCENARIO, tenant, run,
+                                                  adapter=sources)
+    if result.get("tenant_id") != tenant or result.get("core_run_id") != run:
+        raise ValueError("foreign readback")
+    return project_observed_source_status(result, plan["observations"])
+
+
 def make_ontap_reader(*, load_bound_play, adapter):
     """Supply this callback to read_e17_dossier, never expose it as a route."""
     if not callable(load_bound_play):
@@ -62,12 +73,7 @@ def make_ontap_reader(*, load_bound_play, adapter):
         if row.get("play_receipt_sha256") != plan["play_receipt_sha256"]:
             raise ValueError("LAB play changed")
         ids = checked_ids(row.get("evidence_ids"))
-        sources = _BoundSources(adapter, plan["observations"], ids)
-        result = reconcile_observed_sources_read_only(receipt, SCENARIO, tenant, run,
-                                                      adapter=sources)
-        if result.get("tenant_id") != tenant or result.get("core_run_id") != run:
-            raise ValueError("foreign readback")
-        presentation = project_observed_source_status(result, plan["observations"])
+        presentation = verify_bound_sources(receipt, plan, ids, adapter=adapter)
         # No raw response fields are forwarded. The phase order and revisions
         # were validated against the original packets before the three GETs.
         for item, phase, eid in zip(presentation["observations"], receipt["phases"], ids, strict=True):

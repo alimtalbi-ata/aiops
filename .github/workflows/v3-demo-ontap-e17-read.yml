@@ -64,7 +64,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ontap"
           "$RUNNER_TEMP/ontap/bin/python" -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5 'psycopg[binary]==3.2.9'
           echo "$RUNNER_TEMP/ontap/bin" >> "$GITHUB_PATH"
-      - name: Seed only the disposable PostgreSQL fixture
+      - name: Provision roles and one owned Run in disposable PostgreSQL
         env:
           PGHOST: 127.0.0.1
           PGDATABASE: aiops_test
@@ -78,21 +78,38 @@ jobs:
           cd demo/v3-spike/kit/san-sim
           python - <<'PY'
           import psycopg
-          from qualify_observed_e17_runtime import fixture, RUN, TENANT, SCENARIO
+          from qualify_observed_e17_runtime import RUN, TENANT, SCENARIO
           from test_e17_scoped_read_runtime import INC
-          _, rows = fixture()
           with psycopg.connect() as db, db.cursor() as cur:
               cur.execute("CREATE ROLE demo_reader LOGIN PASSWORD 'reader_ci_only'")
               cur.execute("GRANT aiops_observed_reader TO demo_reader")
+              cur.execute("CREATE ROLE demo_writer LOGIN PASSWORD 'writer_ci_only'")
+              cur.execute("GRANT aiops_observed_writer TO demo_writer")
               cur.execute("""INSERT INTO aiops.runs
                   (run_id,incident_id,mode,scenario_id,status,idempotency_key)
                   VALUES (%s,%s,'DEMO',%s,'CREATED','demo-e17-ci')""", (RUN, INC, SCENARIO))
               cur.execute("INSERT INTO aiops.observed_run_owners(run_id,tenant_id) VALUES (%s,%s)",
                           (RUN, TENANT))
-              cur.executemany("""INSERT INTO aiops.observed_evidence
-                  (evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
-                  VALUES (%s,%s,%s,%s,%s,%s,%s)""", rows)
           PY
+      - name: Publish once through the signed Evidence router and retain the exchange
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          DEMO_E17_TEST_POSTGRES: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          python -c 'from qualify_observed_e17_runtime import seed_ci_exchange; seed_ci_exchange()'
+          echo ONTAP_EVIDENCE_THREE_COMMITS_THREE_GETS_PASS
+      - name: Disable the disposable writer before attachment and dossier reads
+        env:
+          PGHOST: 127.0.0.1
+          PGDATABASE: aiops_test
+          PGUSER: postgres
+          PGPASSWORD: local_ci_only
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE demo_writer NOLOGIN'
+          test "$(psql -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM aiops.observed_evidence')" = 3
       - name: Exercise E17 and the Evidence GET route under the read-only role
         working-directory: demo/v3-spike/kit/san-sim
         env:
@@ -105,7 +122,7 @@ jobs:
           modules = ['qualify_observed_e17_runtime', 'test_observed_e17_composition', 'test_observed_e17_dossier']
           suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if result.skipped or not result.testsRun or not result.wasSuccessful():
+          if result.skipped or result.testsRun < 24 or not result.wasSuccessful():
               raise SystemExit(1)
           print("ONTAP_E17_SIGNED_SESSION_POSTGRES_READ_PASS")
           PY

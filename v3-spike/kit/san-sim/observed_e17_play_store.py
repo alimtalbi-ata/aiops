@@ -1,8 +1,8 @@
 """Private, optional ONTAP attachment store for the E17 LAB reader.
 
 Only a trusted server provisioner supplies the scope, original play, independently
-retained digest and Evidence acknowledgements. No browser input, grant creation,
-network access or Enterprise schema changes. Use a private, dedicated SQLite DB.
+retained digest and Evidence exchange. Provisioning can verify existing packets
+via GET. No browser input, grant creation, publication or Enterprise schema changes.
 """
 import json
 import sqlite3
@@ -10,8 +10,9 @@ import sqlite3
 from portal.e17_read_scope import ReadScope
 from portal.e17_run_ownership_store import RunOwnershipStore
 
-from observed_e17_dossier import SCENARIO, checked_ids, make_ontap_reader
+from observed_e17_dossier import SCENARIO, checked_ids, make_ontap_reader, verify_bound_sources
 from observed_receiver_preflight import prepare_receiver_batch_from_play
+from observed_source_presentation import project_observed_source_status
 
 MAX_RECEIPT_BYTES = 524288
 
@@ -48,11 +49,44 @@ class ObservedPlayStore:
         )""")
 
     def record(self, scope, *, owners, receipt, expected_sha256, acknowledgements):
-        """Provision from a trusted exchange only. Exact replay is idempotent."""
-        actor = _actor(scope)
-        if (type(owners) is not RunOwnershipStore or
-                owners.resolve(scope.incident_id, scope.run_id, scope.context_sha256) != scope.tenant):
+        """Offline import for a provisioner that already verified the server IDs."""
+        raw, plan, ids = self._prepare(scope, owners, receipt, expected_sha256, acknowledgements)
+        self._persist(scope, owners, raw, plan, ids)
+
+    def record_exchange(self, scope, *, owners, receipt, expected_sha256, exchange, adapter):
+        """Bind a retained publish_observed_sources_once result without resubmitting.
+
+        Use only in trusted server provisioning. Verify the prior readback and
+        independently GET the three server IDs before freezing a Run association.
+        No SQLite write transaction is held during network I/O.
+        """
+        if (type(scope) is not ReadScope or type(exchange) is not dict
+                or exchange.get("schema") != "aiops.demo.observed-enterprise-source-exchange.v1"
+                or exchange.get("tenant_id") != scope.tenant
+                or exchange.get("core_run_id") != scope.run_id
+                or type(exchange.get("packet_count")) is not int or exchange["packet_count"] != 3
+                or any(exchange.get(k) is not False for k in (
+                    "full_provenance_envelope_verified", "authenticated_server_readback_qualified",
+                    "gamma_readback_qualified", "production_authorized"))):
+            raise ValueError("complete scoped source exchange required")
+        raw, plan, ids = self._prepare(scope, owners, receipt, expected_sha256,
+                                       exchange.get("acknowledgements"))
+        prior = project_observed_source_status(exchange.get("source_readback"), plan["observations"])
+        if prior["tenant_id"] != scope.tenant or prior["core_run_id"] != scope.run_id:
+            raise ValueError("foreign exchange readback")
+        verify_bound_sources(json.loads(raw), plan, ids, adapter=adapter)
+        self._persist(scope, owners, raw, plan, ids)
+
+    def _check_owner(self, scope, owners):
+        if self.db.in_transaction:
+            raise RuntimeError("separate provisioning transaction required")
+        if (type(owners) is not RunOwnershipStore or type(scope.tenant) is not str
+                or owners.resolve(scope.incident_id, scope.run_id, scope.context_sha256) != scope.tenant):
             raise ValueError("independent owner binding required")
+
+    def _prepare(self, scope, owners, receipt, expected_sha256, acknowledgements):
+        _actor(scope)
+        self._check_owner(scope, owners)
         raw = json.dumps(receipt, sort_keys=True, separators=(",", ":"),
                          ensure_ascii=False, allow_nan=False).encode()
         if len(raw) > MAX_RECEIPT_BYTES:
@@ -71,11 +105,17 @@ class ObservedPlayStore:
                            ("external_id", "source_sha256", "idempotency_key"))):
                 raise ValueError("foreign Evidence acknowledgement")
             ids.append(ack.get("evidence_id"))
-        binding = (scope.tenant, scope.incident_id, scope.context_sha256, expected_sha256,
-                   raw, json.dumps(checked_ids(ids)))
-        if self.db.in_transaction:
-            raise RuntimeError("separate provisioning transaction required")
-        with self.db:
+        return raw, plan, checked_ids(ids)
+
+    def _persist(self, scope, owners, raw, plan, ids):
+        actor = _actor(scope)
+        self._check_owner(scope, owners)
+        binding = (scope.tenant, scope.incident_id, scope.context_sha256,
+                   plan["play_receipt_sha256"], raw, json.dumps(ids))
+        # A connection in SQLite autocommit mode would otherwise commit the
+        # play even if inserting the viewer link failed.
+        self.db.execute("BEGIN")
+        try:
             self.db.execute("""INSERT INTO ontap_plays VALUES (?,?,?,?,?,?,?)
                 ON CONFLICT(run_id) DO NOTHING""", (scope.run_id, *binding))
             row = self.db.execute("""SELECT tenant,incident,context_digest,play_digest,
@@ -84,6 +124,11 @@ class ObservedPlayStore:
                 raise ValueError("immutable ONTAP attachment conflict")
             self.db.execute("""INSERT INTO ontap_viewers VALUES (?,?,?,?)
                 ON CONFLICT DO NOTHING""", (scope.run_id, *actor))
+            self.db.execute("COMMIT")
+        except BaseException:
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+            raise
 
     def load_bound_play(self, scope):
         """One snapshot, restricted to the exact viewer, tenant and dossier context."""
