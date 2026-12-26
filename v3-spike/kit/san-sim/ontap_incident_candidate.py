@@ -124,6 +124,12 @@ def verify_existing_core_binding(candidate, *, read_run):
             or re.fullmatch(r"[a-f0-9]{64}", candidate["fingerprint"]) is None
             or type(candidate.get("core_run_id")) is not str
             or re.fullmatch(r"RUN-[A-F0-9]{16}", candidate["core_run_id"]) is None
+            or type(candidate.get("tenant_id")) is not str
+            or not candidate["tenant_id"]
+            or type(candidate.get("evidence_ids")) is not list
+            or len(candidate["evidence_ids"]) != 3
+            or len(set(candidate["evidence_ids"])) != 3
+            or any(type(e) is not str or re.fullmatch(r"EVD-[A-F0-9]{16}", e) is None for e in candidate["evidence_ids"])
             or type(candidate.get("incident_id")) is not str
             or not candidate["incident_id"]
             or not callable(read_run)):
