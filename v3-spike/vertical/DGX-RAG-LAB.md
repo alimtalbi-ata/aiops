@@ -157,3 +157,18 @@ Read persisted measures and select the decision. For host-only readback use
 Omitting --review-id selects the latest exact pair. This command uses only
 catalogue, telemetry and decision APIs. It does not create incidents or
 invoke providers. The integrate and publish commands request a fresh review.
+
+## Desktop readback upgrade
+
+Run python3 gamma_dgx_install.py upgrade on the already activated LAB host.
+Only GAMMA is replaced. Its previous container remains stopped for restore.
+The mounted operator.html is the branch version. The existing audit volume,
+image and loopback port are reused. Upgrade does not publish or run inference.
+
+Open a catalogue incident to read the latest stored review for that Run.
+The server verifies the entire Run set against the current DEMO catalogue
+and checks the recorded decision, incident references and hashes. The UI
+discards late responses when the selection changes. The model names,
+review ID and receipt appear under Modèles, Runs et reçu. The display is
+historical and never grants authority or asserts a remediation.
+Use python3 gamma_dgx_install.py restore to undo the last replacement.

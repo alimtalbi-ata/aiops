@@ -111,3 +111,39 @@ def decision_snapshot(clock,review_id,run_ids):
             "run_ids":ids,"decision":decision,"decision_sha256":row[3],
             "receipt_sha256":row[1],"inference_performed":False,"tenant_acl_qualified":False,
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+
+
+def latest_for_incident(clock, catalogue, run, incident):
+    """Only expose reviews whose entire scope remains in the DEMO catalogue."""
+    ids = {x["run_id"]: x["incident_id"] for x in catalogue["items"] if x["mode"] == "DEMO"}
+    if ids.get(run) != incident:
+        raise ValueError("foreign catalogue selection")
+    with closing(sqlite3.connect(clock.path.as_uri()+"?mode=ro", uri=True, timeout=5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        rows = db.execute("""SELECT r.review_id, r.payload_hash, r.payload
+            FROM ai_invocation_reviews r
+            WHERE EXISTS (SELECT 1 FROM json_each(r.payload,'$.run_ids') WHERE value=?)
+            ORDER BY json_extract(r.payload,'$.recorded_at') DESC, r.review_id DESC
+            LIMIT 1""", (run,)).fetchone()
+    result = {"classification":"GAMMA_LAB_STORED_REVIEW", "run_id":run, "incident_id":incident,
+              "inference_performed":False, "operational_decision":"DENY",
+              "production_authorized":False, "review":None}
+    if rows is None:
+        return result
+    key, receipt, raw = rows
+    record = validate_record(json.loads(raw))
+    scope = record["run_ids"]
+    if digest(record)!=receipt or run not in scope or not set(scope)<=ids.keys():
+        raise ValueError("unverified review scope")
+    saved = decision_snapshot(clock, key, scope)
+    decision = saved["decision"]
+    evidence = decision["observed_evidence"]
+    if (saved["receipt_sha256"]!=receipt or
+            any(e["run_id"] not in scope or ids[e["run_id"]]!=e["incident_id"] for e in evidence)):
+        raise ValueError("unverified review incident")
+    result["review"] = dict(review_id=key, run_ids=scope, receipt_sha256=receipt,
+        recorded_at=record["recorded_at"], state=record["state"], evidence_count=len(evidence),
+        roles=[dict(role=c["role"], model=c["model"], latency_ms=c["latency_ms"],
+                    verdict=(decision[c["role"].lower()] or {}).get("verdict","UNKNOWN"))
+               for c in record["invocations"]])
+    return result

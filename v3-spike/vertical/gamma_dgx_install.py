@@ -50,7 +50,7 @@ def snapshot():
         enterprise_context.py enterprise_correlation.py enterprise_historical_correlation.py
         enterprise_scenarios.py lab_context.py ingestion_demo.py ingestion_store.py
         core_ingest.py core_read.py bounded_http_transport.py evidence_retrieval.py""".split()
-    for name in [n for n in names if n.endswith(".py")] + ["../kit/gamma-container.py"]:
+    for name in [n for n in names if n.endswith(".py")] + ["../kit/gamma-container.py","operator.html"]:
         dest = folder/Path(name).name
         dest.write_bytes(git("show", sha+":v3-spike/"+("kit/gamma-container.py" if name.startswith("../") else "vertical/"+name)))
         dest.chmod(0o444)
@@ -58,9 +58,9 @@ def snapshot():
 
 
 def restore():
-    previous = inspect(OLD)
-    require(not previous["State"]["Running"], "previous GAMMA already running")
     current = inspect(CONTAINER)
+    previous = inspect((current["Config"]["Labels"] or {}).get(LABEL+".previous",OLD))
+    require(not previous["State"]["Running"], "previous GAMMA already running")
     require(current["Config"]["Labels"].get(LABEL), "not a DGX replacement")
     docker("stop", current["Id"])
     failed = CONTAINER+"-dgx-stopped-"+current["Id"][:12]
@@ -72,11 +72,16 @@ def restore():
     print("GAMMA restored. LAB records retained.")
 
 
-def activate():
+def activate(upgrade=False):
     before = inspect(CONTAINER)
     config, host = before["Config"], before["HostConfig"]
     require(before["State"]["Running"], "GAMMA is not running")
-    if (config.get("Labels") or {}).get(LABEL):
+    installed = (config.get("Labels") or {}).get(LABEL)
+    backup = OLD
+    if upgrade:
+        require(installed, "DGX installation required")
+        backup = CONTAINER+"-previous-"+before["Id"][:12]
+    if installed and not upgrade:
         print("Already installed", config["Labels"][LABEL])
         return
     require(not host["AutoRemove"] and not host["Privileged"], "unexpected GAMMA lifecycle")
@@ -87,21 +92,32 @@ def activate():
     require(before["NetworkSettings"]["Ports"].get("18080/tcp") ==
             [{"HostIp":"127.0.0.1","HostPort":"18080"}], "expected loopback GAMMA")
     mounts = before["Mounts"]
+    if upgrade:
+        base = (Path.home()/".local/share/aiops-gamma-dgx").resolve()
+        for m in mounts:
+            if m["Type"]=="bind":
+                require(not m["RW"] and Path(m["Source"]).resolve().is_relative_to(base)
+                        and (m["Destination"].startswith("/lab/vertical/") or
+                             m["Destination"]=="/lab/gamma-container.py"), "unexpected bind mount")
+        mounts = [m for m in mounts if m["Type"]!="bind"]
     mounts = [m for m in mounts if m["Type"]!="tmpfs"]
     require(len(mounts)==1 and mounts[0]["Type"]=="volume" and mounts[0]["Destination"]=="/audit"
             and mounts[0]["RW"], "expected dedicated audit volume")
     networks = list(before["NetworkSettings"]["Networks"])
     require(networks and not set(networks)&{"host","none","bridge"}, "expected private LAB networks")
     sha, folder = snapshot()
+    if installed == sha:
+        print("GAMMA already current", sha)
+        return
     policy = host["RestartPolicy"]["Name"] or "no"
     if policy == "on-failure" and host["RestartPolicy"]["MaximumRetryCount"]:
         policy += ":"+str(host["RestartPolicy"]["MaximumRetryCount"])
-    args = ["create","--pull=never","--name",CONTAINER+"-dgx-next","--label",LABEL+"="+sha,
+    args = ["create","--pull=never","--name",CONTAINER+"-dgx-next","--label",LABEL+"="+sha,"--label",LABEL+".previous="+backup,
             "--read-only","--user","1000:1000","--cap-drop=ALL","--security-opt=no-new-privileges",
             "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777","--network",networks[0],
             "--publish","127.0.0.1:18080:18080","--mount","type=volume,src="+mounts[0]["Name"]+",dst=/audit",
             "--restart",policy,"--label",LABEL+".restart="+policy]
-    for file in sorted(folder.glob("*.py")):
+    for file in sorted(folder.iterdir()):
         dest = "/lab/gamma-container.py" if file.name=="gamma-container.py" else "/lab/vertical/"+file.name
         args += ["--mount", "type=bind,src="+str(file)+",dst="+dest+",readonly"]
     for key in ("Memory","PidsLimit","NanoCpus"):
@@ -121,7 +137,7 @@ def activate():
     try:
         for network in networks[1:]:
             docker("network", "connect", network, child)
-        docker("rename", before["Id"], OLD)
+        docker("rename", before["Id"], backup)
         renamed = True
         if policy != "no":docker("update","--restart","no",before["Id"])
         docker("stop", before["Id"])
@@ -205,7 +221,7 @@ def readback(review_id):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install","restore","publish","integrate","readback"])
+    parser.add_argument("action", choices=["install","restore","publish","integrate","readback","upgrade"])
     parser.add_argument("--review-id")
     args = parser.parse_args()
     action = args.action
@@ -213,6 +229,8 @@ if __name__ == "__main__":
         parser.error("--review-id requires readback")
     if action=="readback":
         readback(args.review_id)
+    elif action=="upgrade":
+        activate(upgrade=True)
     elif action=="restore":
         restore()
     else:

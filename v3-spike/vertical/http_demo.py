@@ -389,6 +389,19 @@ class Handler(BaseHTTPRequestHandler):
             second = {**EVENT, "id": "synthetic-002", "source": "synthetic-log",
                       "severity": "warning"}
             self.reply(200, json.dumps(correlate([EVENT, second])).encode())
+        elif self.path.startswith("/api/v1/ai-stored-review?"):
+            try:
+                from core_read import read_catalog
+                from gamma_ai_telemetry import latest_for_incident
+                match=re.fullmatch(r"/api/v1/ai-stored-review\?run_id=(RUN-[A-F0-9]{16})&incident_id=(INC-CI-INGEST-[a-f0-9]{32})",self.path)
+                if (not match or self.server.ai_runtime is None
+                        or self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port)):
+                    raise ValueError("unavailable review")
+                port,token,_=self.server.core_config
+                result=latest_for_incident(self.server.enterprise_clock,read_catalog(port,token),*match.groups())
+                self.reply(200,json.dumps(result).encode())
+            except Exception:
+                self.reply(503,b'{"policy":"DENY","error":"REVIEW_UNVERIFIED"}')
         elif self.path == "/api/v1/incident-catalog":
             try:
                 # The browser receives only the bounded projection, not the internal token.
