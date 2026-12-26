@@ -85,7 +85,7 @@ def main():
         errors.append("scoped Core safety fence missing")
     # Scoped Core must meet the same fail-closed safety invariants as global Core.
     core_loader = source.split('$("load-core").addEventListener("click",async()=>{', 1)
-    core_loader = core_loader[1].split("\\n});", 1)[0] if len(core_loader) == 2 else ""
+    core_loader = core_loader[1].split("\n});", 1)[0] if len(core_loader) == 2 else ""
     for required in ('core.tenant_acl_qualified!==false', 'core.policy!=="DENY"',
                      'core.rca!=="UNKNOWN"', '!Array.isArray(c.affected)',
                      '!Array.isArray(c.evidence)'):
