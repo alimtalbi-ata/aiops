@@ -167,7 +167,7 @@ class LiveRuntime:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install","restore","publish"])
+    parser.add_argument("action", choices=["install","restore","publish","integrate"])
     action = parser.parse_args().action
     if action=="restore":
         restore()
@@ -176,6 +176,9 @@ if __name__ == "__main__":
             activate()
         try:
             require(api("ai-runtime/status")["enabled"] is True, "runtime disabled")
+            if action=="integrate":
+                from gamma_twin_lab import integrate
+                integrate(docker, inspect)
             trial(LiveRuntime(), True, server_pair=True)
         except Exception:
             diagnostics()

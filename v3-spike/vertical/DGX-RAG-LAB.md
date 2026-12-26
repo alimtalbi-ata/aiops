@@ -116,3 +116,19 @@ Both DEMO incidents and the audit records persist across rollback.
 Use python3 gamma_dgx_install.py restore to return to the previous container.
 Older readers may not recognize the new fallback receipts.
 No live installation was performed by the author.
+
+## Integrate Twin after GAMMA activation
+
+At 68d2124562 the operator reported enabled AI, Core and Twin HTTP 200,
+then enterprise_context.py line 135 rejecting the graph before publication.
+That condition covers missing mandatory nodes or more than 100 scoped nodes.
+
+Run python3 gamma_dgx_install.py integrate on the rootless LAB host.
+This host-only command reads GAMMA's Twin relay. For a missing base topology
+it applies only the Twin inserts from the pinned kit/poc-seed.sql in a single
+transaction to the named LAB postgres service. Existing IDs are preserved.
+Type, edge identity or capacity conflicts abort the transaction. No fixture
+incident or fixture Run is imported. The topology persists independently
+of later HTTP publication and AI review. A complete topology skips SQL.
+An oversized graph stops without deletion. The live review then uses the
+active GAMMA service and its existing audit volume, without a restart.
