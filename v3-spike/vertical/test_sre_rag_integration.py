@@ -160,3 +160,32 @@ class SreRagIntegrationTests(unittest.TestCase):
             ledger.return_value.clock.path=clock.path
             self.assertIs(AdvisoryRuntime(clock,{}).include_sre,False)
             self.assertIs(AdvisoryRuntime(clock,{},include_sre=True).include_sre,True)
+
+
+    def test_http_sre_startup_opt_in(self):
+        from http_demo import server
+        from ai_invocation_ledger import InvocationLedger
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            clock=InvocationLedger(root).clock
+            config=dict(enterprise_clock=clock,ai_providers={},
+                        core_config=(18001,"fixture","fixture"),
+                        context_config=(18002,18003,"fixture","fixture"))
+            with patch("ai_runtime.AdvisoryRuntime") as runtime:
+                for enabled in (False,True):
+                    with server(**config,include_sre=enabled) as http:
+                        self.assertEqual(http.server_address[0],"127.0.0.1")
+                        runtime.assert_called_with(clock,{},(http.server_port,18001,18002,18003,None),
+                                                   include_sre=enabled)
+                for overrides in ({"port":18080},{"container_lab":True},
+                                  {"historical_container_lab":True},{"enterprise_proxy_history":object()},
+                                  {"enterprise_clock":None},{"ai_providers":None}):
+                    with self.subTest(overrides=overrides):
+                        with self.assertRaisesRegex(ValueError,"explicit isolated advisory LAB"):
+                            server(**dict(config,**overrides),include_sre=True)
+                for invalid in (1,"true",None):
+                    with self.assertRaisesRegex(ValueError,"explicit isolated advisory LAB"):
+                        server(**config,include_sre=invalid)
+                with patch.object(clock,"_historical_read_only",True,create=True):
+                    with self.assertRaisesRegex(ValueError,"explicit isolated advisory LAB"):
+                        server(**config,include_sre=True)
