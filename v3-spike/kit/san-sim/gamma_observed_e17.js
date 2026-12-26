@@ -34,7 +34,8 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
     <div class="ot-head"><div><div class="ot-label">STOCKAGE · DONNÉES SYNTHÉTIQUES</div>
       <h3>Redondance des chemins ONTAP</h3></div>
       <button type="button">Lire les observations</button></div>
-    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>\n    <div class="ot-core ot-evidence" hidden><button type="button" class="ot-evidence-read">Relire les Evidence Enterprise</button><div class="ot-evidence-result" role="status"></div></div>
+    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>
+    <div class="ot-core ot-evidence" hidden><button type="button" class="ot-evidence-read">Relire les Evidence Enterprise</button><div class="ot-evidence-result" role="status"></div></div>
     <div class="ot-message" role="status"></div><div class="ot-data"></div>`;
   status.after(panel);
   const message = panel.querySelector(".ot-message");
@@ -43,14 +44,22 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
   const corePanel = panel.querySelector(".ot-core");
   const coreButton = panel.querySelector(".ot-core-read");
   const coreResult = panel.querySelector(".ot-core-result");
-  const evidencePanel = panel.querySelector(".ot-evidence");\n  const evidenceButton = panel.querySelector(".ot-evidence-read");\n  const evidenceResult = panel.querySelector(".ot-evidence-result");\n  let evidenceRequest = 0;\n  let loadedRun = null;
+  const evidencePanel = panel.querySelector(".ot-evidence");
+  const evidenceButton = panel.querySelector(".ot-evidence-read");
+  const evidenceResult = panel.querySelector(".ot-evidence-result");
+  let evidenceRequest = 0;
+  let loadedRun = null;
   let loadedIncident = null;
   let loadedEvidence = null;
   let generation = 0;
   let coreRequest = 0;
   function clear() {
     generation++;
-    coreRequest++;\n    evidenceRequest++;\n    evidenceButton.disabled = false;\n    evidencePanel.hidden = true;\n    evidenceResult.replaceChildren();
+    coreRequest++;
+    evidenceRequest++;
+    evidenceButton.disabled = false;
+    evidencePanel.hidden = true;
+    evidenceResult.replaceChildren();
     coreButton.disabled = false;
     data.replaceChildren();
     loadedRun = null;
@@ -106,7 +115,8 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
       loadedRun = run;
       loadedIncident = result.incident;
       loadedEvidence = rows.map(r => r.evidence);
-      corePanel.hidden = typeof readCoreMapping !== "function";\n      evidencePanel.hidden = typeof readEnterpriseEvidence !== "function";
+      corePanel.hidden = typeof readCoreMapping !== "function";
+      evidencePanel.hidden = typeof readEnterpriseEvidence !== "function";
       const timeline = document.createElement("ol");
       timeline.className = "ot-timeline";
       timeline.setAttribute("aria-label", "Chronologie des observations Evidence");
