@@ -1,0 +1,31 @@
+name: V3 Enterprise prompt regression
+on:
+  push:
+    branches: ['integration/v3-enterprise-keep-learn-20261223']
+    paths:
+      - '.github/workflows/v3-enterprise-prompt-regression.yml'
+      - 'v3-spike/vertical/enterprise_proxy_preaction*.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/vertical/enterprise_proxy_policy_preflight.py'
+      - 'v3-spike/vertical/enterprise_proxy_resolution_memory.py'
+      - 'v3-spike/qa/test_enterprise_proxy_admission.py'
+      - 'v3-spike/qa/test_enterprise_proxy_preaction*.py'
+      - 'v3-spike/qa/enterprise_proxy_campaign_diagnostics.py'
+      - 'v3-spike/kit/release-lab/full_enterprise_campaign_execute.py'
+      - 'v3-spike/kit/release-lab/full_enterprise_failure_summary.py'
+      - 'v3-spike/qa/enterprise_proxy_product_worker_campaign.py'
+      - 'v3-spike/qa/test_enterprise_proxy_campaign_diagnostics.py'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install 'jsonschema==4.23.0' 'PyYAML==6.0.2'
+      - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_preaction*.py' -v
+      - run: python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_campaign_diagnostics.py' -v
+      - run: PYTHONPATH="$GITHUB_WORKSPACE/app:$GITHUB_WORKSPACE/v3-spike/vertical" python3 -m unittest discover -s v3-spike/qa -p 'test_enterprise_proxy_admission.py' -v

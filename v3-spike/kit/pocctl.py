@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 
 from rootless_preflight import source_daemon_preflight, validate_root
@@ -86,8 +87,32 @@ class Lifecycle:
     def start(self):
         require(not any((self.root/n).exists() or (self.root/n).is_symlink() for n in ('capacity.env','policy-capacity')),
                 'prepared capacity profile requires dedicated activation lifecycle')
-        self.compose(['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '300'],
-                     timeout=360)
+        args = ['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '300']
+        if self.orchestration:
+            self.compose(args, timeout=360)
+            return
+        deadline = time.monotonic() + 360
+        try:
+            self.compose(args, timeout=360, stderr=subprocess.PIPE, text=True)
+        except subprocess.CalledProcessError as exc:
+            # Only these stateless services publish an ephemeral IPv4 loopback
+            # port in the base POC. Never remove containers or reserve a port.
+            error = (exc.stderr or '').rstrip().split('\n')[-1]
+            collision = re.fullmatch(
+                r'Error response from daemon: failed to set up container networking: '
+                r'driver failed programming external connectivity on endpoint '
+                + re.escape(self.project) + r'-(?:core|twin|evidence|policy)-1 \([0-9a-f]{64}\): '
+                r'error while calling RootlessKit PortManager\.AddPort\(\): '
+                r'listen tcp4 127\.0\.0\.1:([0-9]{5}): bind: address already in use', error)
+            if (exc.returncode <= 0 or not collision
+                    or not 32768 <= int(collision[1]) <= 65535 or deadline - time.monotonic() < 301):
+                raise
+            print('POC rootless loopback collision; retrying start once', file=sys.stderr)
+            time.sleep(1)
+            remaining = deadline - time.monotonic()
+            if remaining < 300:
+                raise
+            self.compose(args, timeout=remaining, stderr=subprocess.PIPE, text=True)
 
     def stop(self):
         self.compose(['stop', '--timeout', '20'], all_profiles=True, timeout=180)

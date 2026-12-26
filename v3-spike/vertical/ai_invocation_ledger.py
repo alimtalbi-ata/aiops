@@ -27,8 +27,9 @@ def validate_receipt(r):
         or not isinstance(r["model"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}",r["model"])
         or not isinstance(r["prompt_version"],str) or not re.fullmatch(r"E[0-9]+_V[0-9]+",r["prompt_version"])
         or type(r["request_bytes"]) is not int or not 1<=r["request_bytes"]<=65536
-        or type(r["request_count"]) is not int or r["request_count"]!=1
-        or type(r["retry_count"]) is not int or r["retry_count"]!=0
+        or type(r["request_count"]) is not int or r["request_count"] not in (1,2)
+        or type(r["retry_count"]) is not int or r["retry_count"]!=r["request_count"]-1
+        or (r["retry_count"] and r["prompt_version"]!="E33_V4")
         or r["cost"] is not None or r["ttft_ms"] is not None or r["provider_identity_attested"] is not False
         or type(r["latency_ms"]) not in (int,float) or not math.isfinite(r["latency_ms"]) or not 0<=r["latency_ms"]<=86400000
         or ("rejection_code" in r and (r["rejection_code"] not in REJECTIONS or r["status"]=="VALIDATED"))):

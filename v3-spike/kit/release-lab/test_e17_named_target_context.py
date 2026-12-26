@@ -33,7 +33,10 @@ class NamedTargetContext(unittest.TestCase):
             self.assertEqual(set(report["files"])-set(legacy["files"]),
                              {"vertical/"+n for n in stage.PRIVATE} | {"kit/"+n for n in stage.NAMED_KIT} | {"wheels/"+p.name for p in Path(os.environ["E17_WHEELHOUSE"]).iterdir()} | {"wheels/requirements.lock"})
             required_read = {"vertical/portal/e17_read_permission.py",
-                             "vertical/portal/e17_core_read_source.py"}
+                             "vertical/portal/e17_core_read_source.py",
+                             "vertical/portal/e17_owner_resolver.py",
+                             "vertical/portal/e17_run_ownership_store.py",
+                             "vertical/portal/e17_read_scope.py"}
             self.assertLessEqual(required_read,set(report["files"]))
             self.assertTrue(required_read.isdisjoint(legacy["files"]))
             self.assertEqual(stage.validate_report(report,named_owner=True),report)

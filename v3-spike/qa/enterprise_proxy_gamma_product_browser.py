@@ -76,6 +76,7 @@ def qualify(report_path,restart_path,output):
                         require(response.ok and response.json()==inventory,"real catalogue response")
                         for n,case in enumerate(cases):
                             rid=case["run_id"];expected=case["comparison"];verdict=expected["component_verdict"]
+                            page.locator('.gamma-journey [data-ux="0"]').click()
                             page.locator("#overview-persisted").select_option(rid)
                             button=page.locator("#overview-enterprise-history-read")
                             result=page.locator("#overview-enterprise-history-result")
@@ -120,6 +121,9 @@ def qualify(report_path,restart_path,output):
                             expect(result).to_contain_text("4 original + 3 comparison Evidence")
                             expect(page.locator("#overview-measured-outcome")).to_have_text(verdict)
                             expect(page.locator("#overview-core-status")).to_have_text(context.json()["core"]["run"]["status"])
+                            panel=output/(stem+"-dossier.png")
+                            page.locator("#overview-enterprise-history-panel").screenshot(path=str(panel))
+                            page.locator('.gamma-journey [data-ux="4"]').click()
                             with page.expect_response(lambda response:response.url==base+"/api/v1/resolution-memory?run_id="+rid,timeout=60000) as memory:
                                 page.locator("#overview-memory-read").click()
                             learned=memory.value
@@ -131,12 +135,15 @@ def qualify(report_path,restart_path,output):
                                 expect(page.locator("#overview-memory-cases")).to_contain_text("5/5 → 0/5 → 5/5")
                             else:
                                 expect(page.locator("#overview-memory-cases")).to_be_empty()
-                            panel=output/(stem+"-dossier.png")
-                            page.locator("#overview-enterprise-history-panel").screenshot(path=str(panel))
                             learn_capture=output/(stem+"-learn.png")
                             page.locator("section[aria-label='Measured resolution memory']").screenshot(path=str(learn_capture))
                             overview=output/(stem+"-overview.png")
-                            page.locator(".gamma-studio-context .overview-kpis").scroll_into_view_if_needed()
+                            page.locator('.gamma-journey [data-ux="1"]').click()
+                            kpis=page.locator(".gamma-studio-context .overview-kpis")
+                            expect(kpis).to_be_visible()
+                            expect(page.locator("#overview-identity")).to_contain_text(rid)
+                            expect(page.locator("#overview-measured-outcome")).to_have_text(verdict)
+                            kpis.scroll_into_view_if_needed()
                             page.screenshot(path=str(overview))
                             records.append({"run_id":rid,"comparison_run_id":body["comparison_run_id"],
                                 "dossier_sha256":body["dossier_sha256"],"verdict":verdict,"viewport":[width,height],

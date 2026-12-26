@@ -69,6 +69,67 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn('down', stop)
         self.assertNotIn('-v', stop)
 
+    def collision(self):
+        return ('Error response from daemon: failed to set up container networking: '
+                'driver failed programming external connectivity on endpoint '
+                f'{self.ctl.project}-policy-1 ({"a"*64}): '
+                'error while calling RootlessKit PortManager.AddPort(): '
+                'listen tcp4 127.0.0.1:32772: bind: address already in use')
+
+    def test_start_retries_only_project_loopback_bind_without_cleanup(self):
+        self.seed()
+        failure = subprocess.CalledProcessError(1, 'compose', stderr='private output\n'+self.collision()+'\n')
+        with patch.object(self.ctl, 'run', side_effect=[failure, None]) as run, \
+                patch('pocctl.time.sleep') as delay, \
+                patch('pocctl.time.monotonic', side_effect=[0, 10, 11]), \
+                redirect_stderr(io.StringIO()) as err:
+            self.ctl.start()
+        self.assertEqual(run.call_count, 2)
+        delay.assert_called_once_with(1)
+        self.assertNotIn('private output', err.getvalue())
+        first, second = run.call_args_list
+        self.assertEqual(first.args, second.args)
+        self.assertEqual(first.args[0], self.ctl.base + [
+            'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '300'])
+        self.assertEqual(second.kwargs['timeout'], 349)
+        for call in run.call_args_list:
+            self.assertTrue(call.kwargs['check'])
+            self.assertEqual(call.kwargs['stderr'], subprocess.PIPE)
+            self.assertTrue(call.kwargs['text'])
+
+    def test_start_propagates_second_collision(self):
+        self.seed()
+        failure = subprocess.CalledProcessError(1, 'compose', stderr=self.collision())
+        with patch.object(self.ctl, 'run', side_effect=failure) as run, \
+                patch('pocctl.time.sleep'), redirect_stderr(io.StringIO()), \
+                self.assertRaises(subprocess.CalledProcessError):
+            self.ctl.start()
+        self.assertEqual(run.call_count, 2)
+
+    def test_start_no_retry_for_unrelated_errors_profiles_or_late_collision(self):
+        self.seed()
+        line = self.collision()
+        for error, orchestration, elapsed in (
+            (line.replace(self.ctl.project, 'other'), False, 0),
+            (line.replace('policy-1', 'postgres-1'), False, 0),
+            (line.replace('127.0.0.1', '0.0.0.0'), False, 0),
+            (line.replace('32772', '18080'), False, 0),
+            (line.replace('address already in use', 'permission denied'), False, 0),
+            (line+'\nservice unhealthy', False, 0),
+            ('address already in use', False, 0),
+            (None, False, 0), (line, True, 0), (line, False, 61),
+        ):
+            self.ctl.orchestration = orchestration
+            failure = subprocess.CalledProcessError(1, 'compose', stderr=error)
+            with self.subTest(error=error, orchestration=orchestration, elapsed=elapsed), \
+                    patch.object(self.ctl, 'run', side_effect=failure) as run, \
+                    patch('pocctl.time.monotonic', side_effect=[0, elapsed]), \
+                    patch('pocctl.time.sleep') as delay:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.ctl.start()
+                self.assertEqual(run.call_count, 1)
+                delay.assert_not_called()
+
     def test_health_refuses_unhealthy_service(self):
         self.seed()
         report = self.ctl.health()

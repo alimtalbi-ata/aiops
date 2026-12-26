@@ -9,6 +9,9 @@ import subprocess
 from oci_transport import require
 from full_enterprise_campaign_preflight import prepare
 
+from full_enterprise_failure_summary import failure_summary
+
+
 def execute(root, *, profile, admission, inventory, receipt):
     root = Path(root)
     require(profile in ("historical-six", "unified-two"), "explicit campaign profile")
@@ -67,26 +70,7 @@ cd "$bundle"
             doc = json.loads(raw)
             require(doc["source_sha"]==inventory["source_sha"] and doc["production_authorized"] is False,
                     "failure report identity")
-            # Export only bounded status and failure types, not raw model prompts or tokens.
-            summary = {k:doc.get(k) for k in ("source_sha","campaign_profile","classification","result",
-                "completed","runs","evidence","validated_model_calls","worker_receipts","temporal_histories")}
-            summary["cases"] = [{k:c.get(k) for k in ("incident_type","phase","result","error_type","http_status")}
-                                for c in doc["cases"]]
-            for row, case in zip(summary["cases"], doc["cases"]):
-                diagnostics = case.get("admission_diagnostics", {})
-                if isinstance(diagnostics, dict):
-                    row["admission_diagnostics"] = {
-                        k: diagnostics[k] for k in ("observation_supported", "expected_model_order", "lease_remaining")
-                        if type(diagnostics.get(k)) is bool}
-                    row["admission_diagnostics"].update({
-                        k: diagnostics[k] for k in ("invocation_count", "validated_count")
-                        if type(diagnostics.get(k)) is int and 0 <= diagnostics[k] <= 2})
-                    for key, allowed in (("assessment_state", ("OBSERVATION_SUPPORTED", "DISPUTED", "UNKNOWN")),
-                                         ("critic_verdict", ("AGREE_CANDIDATE", "CHALLENGE_CANDIDATE", "ABSTAIN"))):
-                        value = diagnostics.get(key)
-                        if type(value) is str and value in allowed:
-                            row["admission_diagnostics"][key] = value
-            summary["production_authorized"] = False
+            summary = failure_summary(doc)
             (failure_dir/"summary.json").write_text(json.dumps(summary,sort_keys=True)+"\n")
         except Exception as diagnostic_error:
             print("Failure report collection unavailable:",type(diagnostic_error).__name__,flush=True)

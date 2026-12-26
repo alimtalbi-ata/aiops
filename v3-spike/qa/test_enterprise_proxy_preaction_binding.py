@@ -55,6 +55,23 @@ class BindingTests(unittest.TestCase):
                 target.restore(target_id=target.target_id)
                 self.assertEqual(bind_readback(reader,RID,receipt,bundle),expected)
 
+    def test_prompt_version_compatibility(self):
+        with EnterpriseProxy("NAS_PROTOCOL_UNAVAILABLE") as target:
+            owner,receipt,bundle=self.make_review(target)
+            for versions in (("E33_V2","E33_V2"),("E33_V4","E33_V4"),
+                             ("E33_V2","E33_V4"),("E33_V4","E33_V2")):
+                with self.subTest(versions=versions):
+                    candidate=deepcopy(bundle)
+                    v=candidate["review"]
+                    for call,version in zip(v["invocations"],versions):
+                        call["prompt_version"]=version
+                    v["review_sha256"]=digest({k:x for k,x in v.items() if k!="review_sha256"})
+                    if versions[0]==versions[1]:
+                        self.assertEqual(len(rows_for(receipt,candidate)),4)
+                    else:
+                        with self.assertRaisesRegex(ValueError,"mixed prompt versions"):
+                            rows_for(receipt,candidate)
+
     def test_rehashed_review_refused_by_owner(self):
         with EnterpriseProxy("NAS_PROTOCOL_UNAVAILABLE") as target:
             owner,receipt,bundle=self.make_review(target)

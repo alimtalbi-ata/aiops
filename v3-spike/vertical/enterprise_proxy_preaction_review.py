@@ -38,7 +38,7 @@ def review(owner,receipt,analyst_provider,critic_provider,*,timeout_seconds=60):
         answer,inv=call(role,provider,payload,budget,domain="ENTERPRISE_PROXY_PREACTION_V1")
         # Socket timeout is not a hard end-to-end deadline. Never accept a late result.
         owner.read_for_review(receipt)
-        require(inv["role"]==role and inv["model"]==provider["model"] and inv["prompt_version"]=="E33_V2",
+        require(inv["role"]==role and inv["model"]==provider["model"] and inv["prompt_version"]=="E33_V4",
                 "invocation identity mismatch")
         if inv["status"]=="RECEIVED":
             try:selected=_validate(answer,{"C001":candidate},role,"C001" if role=="CRITIC" else None)

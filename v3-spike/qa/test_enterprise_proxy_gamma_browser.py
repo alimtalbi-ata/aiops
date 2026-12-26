@@ -68,9 +68,14 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 state=page.locator("#overview-enterprise-proxy-state")
                                 result=page.locator("#overview-enterprise-proxy-result")
                                 def select(rid):
+                                    page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                     page.locator("#overview-persisted").select_option(rid)
                                     page.locator("#overview-persisted-open").click()
-                                    expect(button).to_be_enabled()
+                                    if historical_fixture:
+                                        expect(button).to_be_disabled()
+                                        expect(page.locator("#overview-enterprise-history-read")).to_be_enabled()
+                                    else:
+                                        expect(button).to_be_enabled()
                                 select(a)
                                 expect(page.locator("#overview-enterprise-history-read")).to_be_disabled()
                                 expect(page.locator("#overview-enterprise-history-state")).to_have_text("Historical dossier not available for this run / DENY")
@@ -87,6 +92,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 if target:
                                     Path(target).mkdir(parents=True,exist_ok=True)
                                     page.locator("#overview-enterprise-proxy-panel").screenshot(path=str(Path(target)/f"enterprise-proxy-{width}x{height}.png"))
+                                page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                 page.locator("#overview-persisted").select_option(b)
                                 expect(result).to_be_empty()
                                 expect(button).to_be_disabled()
@@ -106,6 +112,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     page.unroute(endpoint)
                                 # Deliver a valid old response only after the selection has changed.
                                 def late(route):
+                                    page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                     page.locator("#overview-persisted").select_option(b)
                                     route.fulfill(json=snapshot)
                                 page.route(endpoint,late)
@@ -147,8 +154,11 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 outcome=page.locator("#overview-measured-outcome")
                                 expect(outcome).to_have_text("NOT_READ")
                                 self.assertLessEqual(page.locator(".gamma-queue-scroll").evaluate("el => el.clientHeight"),132)
-                                for recovered in (True,False):
+                                for version,recovered,retry in (("E33_V2",True,0),("E33_V2",False,0),("E33_V4",True,0),("E33_V4",True,1),("E33_V4",False,1)):
                                     body=deepcopy(dossier)
+                                    for call in body["diagnostic"]["invocations"]:
+                                        call["prompt_version"]=version
+                                    body["diagnostic"]["invocations"][1].update(request_count=1+retry,retry_count=retry)
                                     if not recovered:
                                         body["verify"]["verdict"]="NOT_RECOVERED"
                                         body["verify"]["measurements"]["after"]=probe("2026-01-01T10:00:04Z",False)
@@ -185,6 +195,10 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                             "production_authorized":False,"operational_decision":"DENY","observed_evidence":False,
                                             "state":"REFERENCES_ONLY" if entries else "NO_LOCAL_REFERENCE",
                                             "cases":[{"case":c,"case_sha256":"c"*64} for c in entries]}
+                                page.locator('.gamma-journey [data-ux="4"]').click()
+                                kpis=page.locator(".gamma-studio-context .overview-kpis")
+                                expect(kpis).to_be_hidden()
+                                expect(page.locator("section[aria-label='Measured resolution memory']")).to_be_visible()
                                 for entries in ([reference],[]):
                                     page.route(memory_endpoint,lambda route:route.fulfill(json=memory_response(entries)))
                                     page.locator("#overview-memory-read").click()
@@ -199,8 +213,24 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     expect(memory_state).to_have_text("Memory unavailable / DENY")
                                     expect(memory_result).to_be_empty()
                                     page.unroute(memory_endpoint)
+                                page.locator('.gamma-journey [data-ux="1"]').click()
+                                expect(kpis).to_be_visible()
+                                expect(page.locator("#overview-identity")).to_contain_text(a)
+                                expect(outcome).to_have_text("NOT_RECOVERED")
+                                expect(history_state).to_contain_text("Verified historical dossier / DENY")
+                                kpis.scroll_into_view_if_needed()
                                 for field,value in (("run_id",b),("action_authorized",True),("learn_eligible",True),("comparison_run_id",a)):
                                     bad=deepcopy(dossier);bad[field]=value
+                                    page.route(history_endpoint,lambda route:route.fulfill(json=bad))
+                                    history_button.click()
+                                    expect(history_state).to_contain_text("UNKNOWN / DENY")
+                                    expect(history_result).to_be_empty()
+                                    expect(outcome).to_have_text("NOT_READ")
+                                    page.unroute(history_endpoint)
+                                for version,request_count,retry_count in (("E33_V2",2,1),("E33_V4",2,0),("E33_V4",3,2),("E33_V9",1,0)):
+                                    bad=deepcopy(dossier)
+                                    for call in bad["diagnostic"]["invocations"]:
+                                        call.update(prompt_version=version,request_count=request_count,retry_count=retry_count)
                                     page.route(history_endpoint,lambda route:route.fulfill(json=bad))
                                     history_button.click()
                                     expect(history_state).to_contain_text("UNKNOWN / DENY")
@@ -213,14 +243,24 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 expect(history_state).to_contain_text("UNKNOWN / DENY")
                                 expect(history_result).to_be_empty()
                                 page.unroute(history_endpoint)
-                                def late_history(route):
-                                    page.locator("#overview-persisted").select_option(b)
-                                    route.fulfill(json=dossier)
-                                page.route(history_endpoint,late_history)
-                                history_button.click()
+                                pending=[]
+                                page.route(history_endpoint,lambda route:pending.append(route))
+                                with page.expect_request(history_endpoint):
+                                    history_button.click()
+                                expect(history_button).to_be_disabled()
+                                page.locator('.gamma-journey [data-ux="0"]').click()
+                                page.locator("#overview-persisted").select_option(b)
+                                expect(page.locator("#overview-persisted")).to_have_value(b)
+                                self.assertEqual(len(pending),1)
+                                with page.expect_response(history_endpoint) as late:
+                                    pending[0].fulfill(json=dossier)
+                                self.assertEqual(late.value.status,200)
+                                late.value.finished()
+                                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                                 expect(history_button).to_be_disabled()
                                 expect(history_result).to_be_empty()
                                 expect(outcome).to_have_text("NOT_READ")
+                                page.unroute(history_endpoint)
                                 page.close()
                         finally:browser.close()
                         calls.assert_not_called()

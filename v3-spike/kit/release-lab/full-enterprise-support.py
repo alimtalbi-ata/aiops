@@ -55,6 +55,33 @@ def main(bundle,business_path,source):
         "The Mattermost real-backend private relay and command binding must be provisioned by a qualified receiver. "
         "Generate fresh isolated LAB credentials; never use customer data. "
         "No automatic action or production authorization is granted.\n").encode()
+    # Optional synthetic adapter support, sealed by the existing manifest.
+    keep=REPO/"v3-spike/contracts"
+    if (keep/"keep_adapter.py").is_file():
+        names=("keep_adapter.py","keep_demo_bridge.py","keep_owned_publication.py",
+               "keep_replay.py","event_store.py","event.schema.json","KEEP-ADAPTER.md",
+               "KEEP-PROVIDERS.md","KEEP-OCI-GATES.md")
+        for name in names:
+            addon.digest(keep/name)
+            assets["keep-lab/"+name]=(keep/name).read_bytes()
+        # Additional source-only LAB support; not an installed or activated service.
+        for name in ("keep_pending.py","keep_atomic_queue.py","keep_queue_worker.py",
+                     "keep_connector_config.py","keep_connector_repository.py",
+                     "KEEP-ENTERPRISE-RECEIPT.md"):
+            addon.digest(keep/name)
+            assets["keep-lab/"+name]=(keep/name).read_bytes()
+        portal=REPO/"app/portal"
+        for name in ("keep_lab_api.py","keep_lab_server.py","keep_lab_gateway.py",
+                     "keep_connector_permission.py","keep_connector_grant_source.py",
+                     "keep_authorized_write.py","keep_browser_api.py","keep_named_operator_app.py",
+                     "keep_operator_ui.py","keep_secret_bindings.py","keep_ingress_lab.py"):
+            addon.digest(portal/name)
+            assets["keep-lab/"+name]=(portal/name).read_bytes()
+        for name in ("012_keep_connector_lab.sql","013_keep_connector_lab_grants.sql"):
+            source=REPO/"db/migrations"/name
+            addon.digest(source)
+            assets["keep-lab/"+name]=source.read_bytes()
+        (bundle/"keep-lab").mkdir(exist_ok=False)
     require(not set(assets)&set(original),"support collision")
     for name,data in assets.items():
         with (bundle/name).open("xb") as f: f.write(data)
