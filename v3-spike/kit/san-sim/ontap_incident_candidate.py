@@ -225,3 +225,20 @@ def reconcile_published_core_run(dossier, *, scope, publication, read_run):
         "remediation_executed": False,
         "production_authorized": False,
     }
+
+
+def read_published_core_mapping(dossier, *, scope, publication, core_port, token):
+    """Use the existing bounded authenticated Core transport for a published Run.
+
+    This adapter performs no Core writes and makes no provenance/tenant ACL claim.
+    """
+    from pathlib import Path
+    import sys
+    vertical = Path(__file__).resolve().parents[2] / "vertical"
+    if not (vertical / "core_read.py").is_file():
+        raise ValueError("Enterprise Core reader unavailable")
+    sys.path.insert(0, str(vertical))
+    from core_read import read_run
+    return reconcile_published_core_run(
+        dossier, scope=scope, publication=publication,
+        read_run=lambda run_id: read_run(core_port, token, run_id))
