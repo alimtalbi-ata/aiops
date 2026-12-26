@@ -126,7 +126,7 @@ def seed_local_exchange(path):
         return _publish_fixture()
 
 
-class RuntimeTests(unittest.TestCase):
+class RuntimeFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if os.getenv("DEMO_E17_TEST_POSTGRES") == "1":
@@ -182,6 +182,8 @@ class RuntimeTests(unittest.TestCase):
                                   owners=self.lab.owners, grant_store=self.lab.grants,
                                   plays=self.store, adapter=self.adapter)
 
+
+class RuntimeTests(RuntimeFixture):
     def test_signed_read_after_attachment_restart(self):
         self.attach_exchange()
         self.assertEqual(self.codes, [200] * 3)

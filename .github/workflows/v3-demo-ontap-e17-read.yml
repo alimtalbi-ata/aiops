@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/v3-demo-ontap-e17-read.yml
       - v3-spike/kit/san-sim/*observed_e17*.py
+      - v3-spike/kit/san-sim/gamma_observed_e17.js
       - v3-spike/kit/san-sim/observed_enterprise_*.py
       - v3-spike/kit/san-sim/observed_receiver_preflight.py
       - v3-spike/kit/san-sim/observed_source_presentation.py
@@ -126,3 +127,28 @@ jobs:
               raise SystemExit(1)
           print("ONTAP_E17_SIGNED_SESSION_POSTGRES_READ_PASS")
           PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 62557da6791ed31dd8b57400529b5711b2b12edf
+          path: gamma
+          sparse-checkout: v3-spike/vertical/operator.html
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify the optional panel in the pinned GAMMA operator
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          DEMO_E17_TEST_POSTGRES: '1'
+          AIOPS_OBSERVED_READER_DATABASE_URL: postgresql://demo_reader:reader_ci_only@127.0.0.1:5432/aiops_test
+          GAMMA_OPERATOR: ${{ github.workspace }}/gamma/v3-spike/vertical/operator.html
+        run: |
+          set -euo pipefail
+          test "$(git hash-object "$GAMMA_OPERATOR")" = 8bb7d6cadefacd17baea264ed23af9fcbca57446
+          python -m pip install playwright==1.58.0
+          python -m playwright install chromium --only-shell
+          python -m unittest -v qualify_gamma_observed_e17
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gamma-ontap-private-lab
+          path: demo/v3-spike/kit/san-sim/gamma-ontap-*.png
+          if-no-files-found: error
+          retention-days: 14

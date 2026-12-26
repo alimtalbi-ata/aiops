@@ -1,0 +1,96 @@
+/* Load after GAMMA operator.html. Only the authenticated host supplies read(run). */
+function mountGammaOntap(read) {
+  "use strict";
+  const status = document.querySelector("#e17-recovery #e17-state");
+  const input = document.getElementById("e17-original");
+  if (!status || !input || typeof read !== "function" || document.getElementById("ontap-e17"))
+    throw new Error("GAMMA E17 host required");
+  const panel = document.createElement("section");
+  panel.id = "ontap-e17";
+  panel.setAttribute("aria-label", "Observation des chemins ONTAP");
+  panel.innerHTML = `
+    <style>
+      #ontap-e17{background:#f6f9fc;border:1px solid #cbd9e7;border-radius:10px;padding:15px 18px;margin:12px 0;color:#173652}
+      #ontap-e17 .ot-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      #ontap-e17 h3{margin:0;font:650 17px/1.5 system-ui;color:#122f4a}
+      #ontap-e17 .ot-label{font:650 11px/1.6 system-ui;letter-spacing:1.2px;color:#186878}
+      #e17-recovery #ontap-e17 button{background:#145e79;color:white;padding:8px 16px;min-height:36px;font-size:14px;border:0}
+      #ontap-e17 .ot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0}
+      #ontap-e17 .ot-phase{background:white;border:1px solid #dae3ee;border-radius:7px;padding:12px;min-width:0}
+      #ontap-e17 .ot-phase b{display:block;font:650 14px/1.5 system-ui;color:#244967}
+      #ontap-e17 .ot-phase strong{display:block;font:650 20px/1.6 system-ui;color:#156553}
+      #ontap-e17 .ot-phase[data-loss] strong{color:#995004}
+      #ontap-e17 .ot-bar{display:flex;gap:5px;margin:4px 0 10px}
+      #ontap-e17 .ot-bar i{flex:1;background:#258377;height:7px;border-radius:4px}
+      #ontap-e17 [data-loss] .ot-bar i:last-child{background:repeating-linear-gradient(120deg,#f9dca8 0 4px,#fff3dd 4px 8px)}
+      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
+      #ontap-e17 .ot-message,#ontap-e17 small{display:block;margin:6px 0 0;color:#375168;font:13px/1.5 system-ui;overflow-wrap:anywhere}
+    </style>
+    <div class="ot-head"><div><div class="ot-label">STOCKAGE · DONNÉES SYNTHÉTIQUES</div>
+      <h3>Redondance des chemins ONTAP</h3></div>
+      <button type="button">Lire les observations</button></div>
+    <div class="ot-message" role="status"></div><div class="ot-data"></div>`;
+  status.after(panel);
+  const message = panel.querySelector(".ot-message");
+  const data = panel.querySelector(".ot-data");
+  const button = panel.querySelector("button");
+  let generation = 0;
+  function clear() {
+    generation++;
+    data.replaceChildren();
+    message.textContent = "Lecture seule du Run de l’incident.";
+  }
+  clear();
+  new MutationObserver(clear).observe(status, {childList:true});
+  input.addEventListener("input", clear);
+  window.addEventListener("pagehide", clear);
+  function node(tag, value) {
+    const n = document.createElement(tag);
+    n.textContent = value;
+    return n;
+  }
+  button.addEventListener("click", async () => {
+    clear();
+    const ticket = generation, run = input.value.trim();
+    const current = () => generation === ticket && input.value.trim() === run;
+    if (!/^RUN-[A-F0-9]{16}$/.test(run)) {
+      message.textContent = "Sélectionnez un Run d’incident valide.";
+      return;
+    }
+    message.textContent = "Vérification des trois observations…";
+    try {
+      const result = await read(run);
+      if (!current()) return;
+      const rows = result?.observations;
+      if (result?.schema !== "gamma.ontap.synthetic-paths.v1" || result.run !== run ||
+          typeof result.incident !== "string" || !/^INC-CI-INGEST-[a-f0-9]{32}$/.test(result.incident) ||
+          !Array.isArray(rows) || rows.length !== 3 || new Set(rows.map(r => r.evidence)).size !== 3)
+        throw new Error();
+      const grid = document.createElement("div");
+      grid.className = "ot-grid";
+      for (const [i,r] of rows.entries()) {
+        if (r.phase !== ["BASELINE","DEGRADED","RESTORED"][i] || r.revision !== i+1 ||
+            r.expected !== 2 || r.active !== [2,1,2][i] || typeof r.evidence !== "string" ||
+            !/^EVD-[A-F0-9]{16}$/.test(r.evidence)) throw new Error();
+        const card = document.createElement("div");
+        card.className = "ot-phase";
+        if (r.active < r.expected) card.dataset.loss = "";
+        const bar = document.createElement("div");
+        bar.className = "ot-bar";
+        bar.setAttribute("aria-hidden","true");
+        bar.append(node("i",""),node("i",""));
+        card.append(node("b",["01   Référence","02   Perte de redondance","03   Redondance restaurée"][i]),
+          node("strong",r.active + " / 2 " + (r.active === 1 ? "chemin actif" : "chemins actifs")),
+          bar,node("code",r.evidence));
+        grid.append(card);
+      }
+      message.textContent = run + "  ·  " + result.incident;
+      data.replaceChildren(grid,node("small","Paquets sources vérifiés. Disponibilité du service et impact métier non établis. Aucune action exécutée."));
+    } catch {
+      if (current()) {
+        data.replaceChildren();
+        message.textContent = "Observations indisponibles pour cette session.";
+      }
+    }
+  });
+}
