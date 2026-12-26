@@ -28,7 +28,8 @@ class ReaderTests(unittest.TestCase):
         receipt = fixture.receipt
         handoff = prepare_observed_evidence_handoff(receipt, SCENARIO)
         self.scope = Scope()
-        self.row = dict(scope=self.scope, receipt=receipt,
+        self.ids = [f"EVD-{i:016X}" for i in range(1, 4)]
+        self.row = dict(evidence_ids=self.ids.copy(), scope=self.scope, receipt=receipt,
                         classification=handoff["classification"],
                         play_receipt_sha256=handoff["play_receipt_sha256"])
         self.adapter = Mock(spec=["authorize", "read_source"])
@@ -38,7 +39,7 @@ class ReaderTests(unittest.TestCase):
 
         def read(tenant, run, external_id):
             payload = self.packets[external_id]
-            return dict(tenant_id=tenant, core_run_id=run, external_id=external_id,
+            return dict(evidence_id=self.ids[payload["revision"]-1], tenant_id=tenant, core_run_id=run, external_id=external_id,
                         source_sha256=payload["input_sha256"],
                         source_bytes=base64.b64decode(payload["source_packet_base64"]))
 
@@ -56,6 +57,9 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual([o["phase"] for o in projection["observations"]],
                          ["BASELINE", "DEGRADED", "RESTORED"])
         self.assertEqual(self.adapter.read_source.call_count, 3)
+        self.assertEqual([x["evidence_id"] for x in projection["observations"]], self.ids)
+        self.assertEqual([x["revision"] for x in projection["observations"]], [1, 2, 3])
+        self.assertEqual([x["active_paths"] for x in dossier["symptoms"]["observations"]], [2, 1, 2])
         self.assertNotIn("source_bytes", str(dossier))
         for key in ("canonical_incident_admitted", "diagnostic_ai_qualified",
                     "action_executed", "gamma_readback_qualified", "production_authorized"):
@@ -75,6 +79,20 @@ class ReaderTests(unittest.TestCase):
                 self.reader(self.scope)
             self.row[key] = saved
         self.adapter.authorize.assert_not_called()
+
+    def test_missing_duplicate_or_malformed_ids_rejected_before_io(self):
+        for ids in (None, self.ids[:2], [self.ids[0]] * 3, [*self.ids[:2], "bad"]):
+            self.row["evidence_ids"] = ids
+            with self.assertRaises(ValueError):
+                self.reader(self.scope)
+        self.adapter.authorize.assert_not_called()
+        self.adapter.read_source.assert_not_called()
+
+    def test_same_bytes_different_server_id_stops_at_first_mismatch(self):
+        self.row["evidence_ids"][1] = "EVD-FFFFFFFFFFFFFFFF"
+        with self.assertRaises(UnknownPublicationOutcome):
+            self.reader(self.scope)
+        self.assertEqual(self.adapter.read_source.call_count, 2)
 
     def test_denied_source_read(self):
         self.adapter.authorize.return_value["authorized"] = False
