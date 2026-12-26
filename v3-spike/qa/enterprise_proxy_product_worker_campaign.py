@@ -190,13 +190,26 @@ def qualify(path):
                     rid=review["binding"]["run_id"];review_id=review["review_id"]
                     case.update(review=review,run_id=rid,review_id=review_id,
                                 remaining_after_ledger_ns=max(0,deadline-monotonic_ns()),phase="ADMISSION");save()
+                    case["phase"]="ADMISSION_MODEL_AGREEMENT";save()
                     inv=review["assessment"]["invocations"]
+                    case["admission_diagnostics"]={
+                        "observation_supported":review["assessment"]["state"]=="OBSERVATION_SUPPORTED",
+                        "assessment_state":review["assessment"]["state"],
+                        "critic_verdict":(review["assessment"].get("critic") or {}).get("verdict"),
+                        "invocation_count":len(inv),
+                        "validated_count":sum(i["status"]=="VALIDATED" for i in inv),
+                        "expected_model_order":len(inv)==2 and all(i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
+                        "lease_remaining":deadline>monotonic_ns()}
+                    save()
                     require(review["assessment"]["state"]=="OBSERVATION_SUPPORTED" and len(inv)==2
                             and all(i["status"]=="VALIDATED" and i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
                             "dual model not validated")
+                    case["phase"]="ADMISSION_PREFLIGHT";save()
                     prepared=prepare(ledger,owner,obs,review_id,rid,read,publication_guard=guard,enabled=True)
+                    case["phase"]="ADMISSION_JOURNAL";save()
                     j=EnterpriseProxyAdmissionJournal(connect,ledger=ledger,owner=owner,receipt=obs,
                         review_id=review_id,run_id=rid,read_context=read,publication_guard=guard,enabled=lambda:True)
+                    case["phase"]="ADMISSION_ISSUE";save()
                     grant=j.issue(review_id);args={**grant,"review_id":review_id,"plan_sha256":digest(prepared)}
                     case.update(admission_id=grant["admission_id"],remaining_after_admission_ns=max(0,deadline-monotonic_ns()),
                                 phase="WORKER_SUBMISSION");save()
