@@ -63,7 +63,11 @@ def gamma_enterprise_evidence_panel(request, run_id, *, scoped, owners,
                    for obs, phase in zip(observations,
                        ("BASELINE", "DEGRADED", "RESTORED"), strict=True))):
         return None
-    if not callable(getattr(enterprise_adapter, "verify_three_phase_sources", None)):
+    authorization = getattr(enterprise_adapter, "authorization", None)
+    if (type(authorization) is not dict
+            or authorization.get("tenant_id") != dossier["presentation"].get("tenant_id")
+            or authorization.get("core_run_id") != run_id
+            or not callable(getattr(enterprise_adapter, "verify_three_phase_sources", None))):
         return None
     if (type(receipts) is not list or len(receipts) != 3
             or any(type(item) is not dict or item.get("phase") != phase
