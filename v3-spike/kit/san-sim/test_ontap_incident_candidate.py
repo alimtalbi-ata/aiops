@@ -68,6 +68,56 @@ class IncidentCandidateTests(unittest.TestCase):
                     read_existing_core_binding(changed, 18080, "x" * 32)
                 reader.assert_not_called()
 
+    def test_published_core_mapping_real_loopback_readback(self):
+        """Actual authenticated HTTP GET, backed by a stub rather than Enterprise."""
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        run = {"run_id": "RUN-AAAAAAAAAAAAAAAA",
+               "incident_id": "INC-CI-INGEST-" + "a" * 32,
+               "mode": "DEMO", "status": "CREATED"}
+        publication = {"production_authorized": False, "core": {
+            "classification": "SYNTHETIC_CANONICAL_RUN",
+            "production_authorized": False, "tenant_acl_qualified": False,
+            "run": run}}
+        token = "z" * 32
+        seen = []
+        class CoreStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                if (self.path != "/api/noc/runs/" + run["run_id"]
+                        or self.headers.get("Authorization") != "Bearer " + token):
+                    self.send_error(403)
+                    return
+                body = json.dumps({
+                    "data_classification": "SYNTHETIC_CANONICAL_RUN",
+                    "live_remediation_authorized": False,
+                    "tenant_acl_qualified": False,
+                    "runtime_authenticated": False,
+                    "run": run}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self, *_):
+                pass
+        with ThreadingHTTPServer(("127.0.0.1", 0), CoreStub) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with patch("portal.e17_read_scope.ReadScope", Scope):
+                    mapped = read_published_core_mapping(
+                        dossier(), scope=Scope(), publication=publication,
+                        core_port=server.server_port, token=token)
+                self.assertEqual(mapped["published_core_run_id"], run["run_id"])
+                self.assertFalse(mapped["source_to_core_provenance_verified"])
+                self.assertEqual(seen, [
+                    ("/api/noc/runs/" + run["run_id"], "Bearer " + token)])
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
+
     def test_published_core_mapping_uses_existing_authenticated_reader(self):
         published = {"production_authorized": False, "core": {
             "classification": "SYNTHETIC_CANONICAL_RUN",
