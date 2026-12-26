@@ -41,7 +41,12 @@ def seed(ledger, *, sre=False):
         for row in capture["incidents"]:
             if row["scenario_id"] in scenarios:
                 selected[row["scenario_id"]]=row["run_id"]
-    history=historical_preview(list(selected.values()),240,graph(),runs.__getitem__)
+    if sre:
+        from test_enterprise_catalog_v2 import expanded_graph
+        topology=expanded_graph()
+    else:
+        topology=graph()
+    history=historical_preview(list(selected.values()),240,topology,runs.__getitem__)
     h=assess(history)["analyst"]["hypotheses"]
     if len(h)!=1 or (not sre and h[0]["temporal_order"]!="DEPENDENCY_OBSERVED_FIRST") or history["verified_evidence_count"]!=8:
         raise ValueError("unexpected campaign fixture")
