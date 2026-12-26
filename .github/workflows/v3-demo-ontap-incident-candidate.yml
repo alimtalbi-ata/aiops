@@ -11,6 +11,7 @@ on:
       - v3-spike/vertical/core_read.py
       - v3-spike/vertical/bounded_http_transport.py
       - v3-spike/kit/san-sim/ontap_core_publications.py
+      - v3-spike/kit/san-sim/gamma_observed_e17.js
       - v3-spike/kit/san-sim/test_ontap_publication_lock.py
       - v3-spike/kit/san-sim/ci_ontap_evidence.py
       - v3-spike/vertical/core_ingest.py
