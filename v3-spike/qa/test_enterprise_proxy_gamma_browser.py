@@ -68,9 +68,14 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 state=page.locator("#overview-enterprise-proxy-state")
                                 result=page.locator("#overview-enterprise-proxy-result")
                                 def select(rid):
+                                    page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                     page.locator("#overview-persisted").select_option(rid)
                                     page.locator("#overview-persisted-open").click()
-                                    expect(button).to_be_enabled()
+                                    if historical_fixture:
+                                        expect(button).to_be_disabled()
+                                        expect(page.locator("#overview-enterprise-history-read")).to_be_enabled()
+                                    else:
+                                        expect(button).to_be_enabled()
                                 select(a)
                                 expect(page.locator("#overview-enterprise-history-read")).to_be_disabled()
                                 expect(page.locator("#overview-enterprise-history-state")).to_have_text("Historical dossier not available for this run / DENY")
@@ -87,6 +92,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 if target:
                                     Path(target).mkdir(parents=True,exist_ok=True)
                                     page.locator("#overview-enterprise-proxy-panel").screenshot(path=str(Path(target)/f"enterprise-proxy-{width}x{height}.png"))
+                                page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                 page.locator("#overview-persisted").select_option(b)
                                 expect(result).to_be_empty()
                                 expect(button).to_be_disabled()
@@ -106,6 +112,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     page.unroute(endpoint)
                                 # Deliver a valid old response only after the selection has changed.
                                 def late(route):
+                                    page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                     page.locator("#overview-persisted").select_option(b)
                                     route.fulfill(json=snapshot)
                                 page.route(endpoint,late)
@@ -185,6 +192,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                             "production_authorized":False,"operational_decision":"DENY","observed_evidence":False,
                                             "state":"REFERENCES_ONLY" if entries else "NO_LOCAL_REFERENCE",
                                             "cases":[{"case":c,"case_sha256":"c"*64} for c in entries]}
+                                page.locator('.gamma-journey [data-ux="4"]').click()
                                 for entries in ([reference],[]):
                                     page.route(memory_endpoint,lambda route:route.fulfill(json=memory_response(entries)))
                                     page.locator("#overview-memory-read").click()
@@ -199,6 +207,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     expect(memory_state).to_have_text("Memory unavailable / DENY")
                                     expect(memory_result).to_be_empty()
                                     page.unroute(memory_endpoint)
+                                page.locator('.gamma-journey [data-ux="1"]').click()
                                 for field,value in (("run_id",b),("action_authorized",True),("learn_eligible",True),("comparison_run_id",a)):
                                     bad=deepcopy(dossier);bad[field]=value
                                     page.route(history_endpoint,lambda route:route.fulfill(json=bad))
@@ -214,6 +223,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 expect(history_result).to_be_empty()
                                 page.unroute(history_endpoint)
                                 def late_history(route):
+                                    page.locator(".gamma-journey [data-ux=\"0\"]").click()
                                     page.locator("#overview-persisted").select_option(b)
                                     route.fulfill(json=dossier)
                                 page.route(history_endpoint,late_history)
