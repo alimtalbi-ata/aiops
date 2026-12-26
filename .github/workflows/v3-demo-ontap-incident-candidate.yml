@@ -30,7 +30,10 @@ jobs:
         with:
           ref: 23be6901d7cc45c687a287efdb2ea385797c50bf
           path: e17
-          sparse-checkout: |\n            app/portal\n            tests\n            v3-spike/vertical
+          sparse-checkout: |
+            app/portal
+            tests
+            v3-spike/vertical
           persist-credentials: false
       - name: Validate exact head and read-only candidate contract
         working-directory: demo/v3-spike/kit/san-sim
@@ -40,5 +43,6 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C "$GITHUB_WORKSPACE/e17" rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
-          python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5\n          python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition
+          python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5
+          python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition
           node test-gamma-ontap-timeline.mjs
