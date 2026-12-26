@@ -13,3 +13,12 @@ Run https://github.com/alimtalbi-ata/aiops/actions/runs/51942387801 passed both 
 ## Approval boundary
 
 This documentary review is not an approval receipt. APPROVED_EXCERPTS remains empty pending maintainer approval of exact resource-specific candidate digests and effective logical tick. No production authorization, observed Evidence, or operational authority. Actual LLM and OCI qualification remain open.
+
+## Proposed LAB approval tuple (pending maintainer review)
+
+| Resource | Reference | Version | Candidate SHA-256 | Effective tick |
+|---|---|---|---|---|
+| NODE-CI-ENT-K8S-PAR | SRE-K8S-TRIAGE-001 | 1 | dc2c23998bda7ce4d7d3ab9d257b818638328a47d65eb0a17c4fc5497c3187cc | 3 |
+| NODE-CI-ENT-POD-PAY | SRE-K8S-TRIAGE-001 | 1 | a4ae3b508e665f5b9814836dfdd801ed993014ac7ee361eeddd17fc597d5e075 | 3 |
+
+Digests calculated from the exact candidate fields using canonical sorted compact JSON and SHA-256. Fresh dedicated LAB only: register at committed tick 1, advance to tick 2, record approval at tick 2 after explicit maintainer allowlisting, advance to tick 3. No retrospective approval. These proposed tuples do not modify APPROVED_EXCERPTS or create receipts.
