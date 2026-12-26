@@ -16,7 +16,7 @@ def candidate(d, scope=None):
     with patch('portal.e17_read_scope.ReadScope', Scope):
         return incident_candidate(d, scope=scope or Scope())
 
-from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding, read_authorized_core_binding, reconcile_published_core_run
+from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding, read_authorized_core_binding, reconcile_published_core_run, read_published_core_mapping
 
 
 def dossier():
@@ -67,6 +67,22 @@ class IncidentCandidateTests(unittest.TestCase):
                 with patch("core_read.read_run") as reader, self.assertRaises(ValueError):
                     read_existing_core_binding(changed, 18080, "x" * 32)
                 reader.assert_not_called()
+
+    def test_published_core_mapping_uses_existing_authenticated_reader(self):
+        published = {"production_authorized": False, "core": {
+            "classification": "SYNTHETIC_CANONICAL_RUN",
+            "production_authorized": False, "tenant_acl_qualified": False,
+            "run": {"run_id": "RUN-AAAAAAAAAAAAAAAA",
+                    "incident_id": "INC-CI-INGEST-" + "a" * 32,
+                    "mode": "DEMO", "status": "CREATED"}}}
+        with patch("portal.e17_read_scope.ReadScope", Scope), patch(
+                "core_read.read_run", return_value=published["core"]) as reader:
+            mapped = read_published_core_mapping(dossier(), scope=Scope(),
+                                                  publication=published,
+                                                  core_port=18080, token="x" * 32)
+        self.assertEqual(mapped["published_core_run_id"], "RUN-AAAAAAAAAAAAAAAA")
+        self.assertFalse(mapped["source_to_core_provenance_verified"])
+        reader.assert_called_once_with(18080, "x" * 32, "RUN-AAAAAAAAAAAAAAAA")
 
     def test_published_core_mapping_keeps_e17_and_core_ids_distinct(self):
         published = {"production_authorized": False, "core": {
