@@ -118,6 +118,18 @@ class AdapterTests(unittest.TestCase):
                 {**receipt, "tenant_id": "foreign"})
         self.assertEqual(calls, ["GET", "GET"])
 
+    def test_oversized_acknowledged_evidence_rejected_without_get(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            raise AssertionError("untrusted acknowledgement must not reach network")
+        receipt = {"tenant_id": TENANT, "core_run_id": RUN,
+                   "external_id": DRAFT["external_id"],
+                   "source_sha256": DIGEST, "evidence_id": "E" * 257}
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            self.make(transport).verify_acknowledged_source(receipt)
+        self.assertEqual(requests, [])
+
     def test_get_packet_does_not_forge_provenance(self):
         def transport(req, timeout):
             self.assertEqual(req.get_method(), "GET")
