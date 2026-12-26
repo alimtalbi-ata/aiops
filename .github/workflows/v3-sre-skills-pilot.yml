@@ -29,6 +29,9 @@ on:
       - 'v3-spike/vertical/learned_decision_projection.py'
       - 'v3-spike/vertical/test_sre_rag_integration.py'
       - 'v3-spike/vertical/gamma_ai_telemetry.py'
+      - 'v3-spike/vertical/poc_gamma_ai_telemetry.py'
+      - 'v3-spike/vertical/test_gamma_ai_telemetry.py'
+      - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/vertical/operator.html'
       - 'v3-spike/vertical/test_gamma_sre_receipt.cjs'
       - '.github/workflows/v3-sre-skills-pilot.yml'
@@ -48,3 +51,22 @@ jobs:
         run: python3 -m unittest test_sre_skill_candidate test_sre_corpus_compatibility test_sre_catalog_activation test_sre_vmware_crosswalk test_sre_vmware_observation test_sre_rag_integration -v
       - name: Test GAMMA SRE receipt
         run: node --test v3-spike/vertical/test_gamma_sre_receipt.cjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated Playwright
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sre-browser"
+          "$RUNNER_TEMP/sre-browser/bin/python" -m pip install playwright==1.58.2
+          "$RUNNER_TEMP/sre-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Test persisted GAMMA SRE in Chromium
+        working-directory: v3-spike/vertical
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/sre-browser/bin/python" poc_gamma_ai_telemetry.py | tee "$RUNNER_TEMP/sre-browser-proof.log"
+          grep -Fx 'SRE synthetic persisted readback and tamper rejection PASS 1920x1080' "$RUNNER_TEMP/sre-browser-proof.log"
+          grep -Fx 'SRE synthetic persisted readback and tamper rejection PASS 1440x900' "$RUNNER_TEMP/sre-browser-proof.log"
