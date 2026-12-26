@@ -1,12 +1,27 @@
 """Private Demo provisioner. Never invoke from a GAMMA GET or an E17 read grant."""
 import json
+import os
 import sqlite3
+import fcntl
+from contextlib import contextmanager
 from contextlib import closing
 
 from core_ingest import create_run
 from observed_e17_dossier import make_ontap_reader
 from observed_e17_play_store import ObservedPlayStore
 from ontap_incident_candidate import incident_candidate, incident_timeline
+
+
+@contextmanager
+def _publication_lock(path):
+    """Serialize host provisioners across processes without holding a DB transaction."""
+    fd = os.open(os.fspath(path) + '.publish.lock', os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
 
 
 class OntapCorePublications:
@@ -28,13 +43,21 @@ class OntapCorePublications:
         return json.loads(row[0])
 
     def publish(self, scope, *, plays, adapter, core_port, core_token):
-        """Explicit offline provisioning with a trusted scope and Core write credential."""
+        """Explicit offline provisioning; serialize same-host writers."""
+        with _publication_lock(self.path):
+            return self._publish_locked(scope, plays=plays, adapter=adapter,
+                                        core_port=core_port, core_token=core_token)
+
+    def _publish_locked(self, scope, *, plays, adapter, core_port, core_token):
+        """No duplicate Core POST after a completed local publication."""
         if type(plays) is not ObservedPlayStore:
             raise ValueError("bound play store required")
         read = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
         verified = read(scope)
         if verified["scope"] != scope:
             raise ValueError("foreign ONTAP play")
+        if scope.tenant != 'synthetic-demo':
+            raise ValueError('Core synthetic tenant does not match E17 scope')
         dossier = verified["dossier"]
         candidate = incident_candidate(dossier, scope=scope)
         timeline = incident_timeline(candidate, dossier)
