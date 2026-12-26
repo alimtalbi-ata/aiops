@@ -13,6 +13,9 @@ on:
       - v3-spike/kit/san-sim/test_ontap_incident_candidate.py
       - v3-spike/kit/san-sim/gamma_observed_e17.js
       - v3-spike/kit/san-sim/gamma_observed_e17.py
+      - v3-spike/kit/san-sim/observed_enterprise_http_adapter.py
+      - v3-spike/kit/san-sim/test_observed_enterprise_http_adapter.py
+      - v3-spike/kit/san-sim/test_gamma_enterprise_evidence_panel.py
       - v3-spike/kit/san-sim/qualify_gamma_observed_e17.py
       - v3-spike/kit/san-sim/test-gamma-ontap-timeline.mjs
       - v3-spike/kit/san-sim/qualify_gamma_ontap_core_chromium.py
@@ -50,7 +53,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C "$GITHUB_WORKSPACE/e17" rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
           python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5
-          python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition
+          python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition test_observed_enterprise_http_adapter test_gamma_enterprise_evidence_panel
           node test-gamma-ontap-timeline.mjs
       - name: Exercise optional GAMMA Core panel in Chromium
         working-directory: demo/v3-spike/kit/san-sim
