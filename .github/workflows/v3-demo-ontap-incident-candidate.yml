@@ -1,0 +1,121 @@
+name: Demo ONTAP incident candidate contract
+on:
+  push:
+    branches:
+      - feat/demo-ontap-incident-candidate-20261226
+    paths:
+      - .github/workflows/v3-demo-ontap-incident-candidate.yml
+      - v3-spike/vertical/operator.html
+      - v3-spike/vertical/http_demo.py
+      - v3-spike/vertical/test_gamma_ontap_enterprise_http.py
+      - v3-spike/vertical/core_read.py
+      - v3-spike/vertical/bounded_http_transport.py
+      - v3-spike/kit/san-sim/ontap_core_publications.py
+      - v3-spike/kit/san-sim/ci_ontap_evidence.py
+      - v3-spike/vertical/core_ingest.py
+      - app/core/**
+      - app/shared/**
+      - db/migrations/**
+      - v3-spike/kit/san-sim/ontap_incident_candidate.py
+      - v3-spike/kit/san-sim/observed_e17_play_store.py
+      - v3-spike/kit/san-sim/test_observed_e17_composition.py
+      - v3-spike/kit/san-sim/test_ontap_incident_candidate.py
+      - v3-spike/kit/san-sim/gamma_observed_e17.js
+      - v3-spike/kit/san-sim/gamma_observed_e17.py
+      - v3-spike/kit/san-sim/observed_enterprise_http_adapter.py
+      - v3-spike/kit/san-sim/test_observed_enterprise_http_adapter.py
+      - v3-spike/kit/san-sim/test_gamma_enterprise_evidence_panel.py
+      - v3-spike/kit/san-sim/qualify_gamma_observed_e17.py
+      - v3-spike/kit/san-sim/test-gamma-ontap-timeline.mjs
+      - v3-spike/kit/san-sim/qualify_gamma_ontap_core_chromium.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: demo
+          sparse-checkout: |
+            app/core
+            app/shared
+            db/migrations
+            v3-spike/kit/san-sim
+            v3-spike/vertical
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 23be6901d7cc45c687a287efdb2ea385797c50bf
+          path: e17
+          sparse-checkout: |
+            app/portal
+            tests
+            v3-spike/vertical
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3154f39948172947d8bcae33abb981bcc6f05613
+          path: receiver
+          sparse-checkout: |
+            app/evidence
+            app/shared
+            db/migrations
+          persist-credentials: false
+      - name: Validate Core and observed Evidence across HTTPS and restart
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          PYTHONPATH: ${{ github.workspace }}/demo/v3-spike/vertical:${{ github.workspace }}/e17/app:${{ github.workspace }}/e17/v3-spike/vertical:${{ github.workspace }}/e17/tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$GITHUB_WORKSPACE/e17" rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
+          python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5
+          python3 -m pip install uvicorn==0.35.0 'psycopg[binary]==3.2.9' requests==2.32.4
+          python3 -m pip install playwright==1.58.0
+          python3 -m playwright install --with-deps chromium
+          export ONTAP_TEST_BROWSER=1
+          export PATH="$(pg_config --bindir):$PATH"
+          pgdata=$(mktemp -d)
+          initdb -D "$pgdata" --auth=trust --no-locale -E UTF8
+          pg_ctl -D "$pgdata" -o "-k $pgdata -c listen_addresses=''" -w start
+          trap 'if [[ -n "${core_pid:-}" ]]; then kill "$core_pid" || true; fi; pg_ctl -D "$pgdata" -m fast -w stop' EXIT
+          export DATABASE_URL="postgresql:///postgres?host=$pgdata"
+          for migration in 001_schema 002_integrity 004_operational_model 008_event_idempotency; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/demo/db/migrations/$migration.sql"
+          done
+          export OBSERVED_TEST_APP="$GITHUB_WORKSPACE/receiver/app"
+          test "$(git -C "$GITHUB_WORKSPACE/receiver" rev-parse HEAD)" = 3154f39948172947d8bcae33abb981bcc6f05613
+          for migration in 014_observed_evidence_storage 014_observed_evidence_roles_optional; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/receiver/db/migrations/$migration.sql"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE ci_reader LOGIN IN ROLE aiops_observed_reader;
+          CREATE ROLE ci_writer LOGIN IN ROLE aiops_observed_writer;
+          SQL
+          export AIOPS_OBSERVED_WRITER_DATABASE_URL="postgresql://ci_writer@/postgres?host=$pgdata"
+          export AIOPS_OBSERVED_READER_DATABASE_URL="postgresql://ci_reader@/postgres?host=$pgdata"
+          export AIOPS_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+          export ONTAP_TEST_CORE_PORT=18081
+          PYTHONPATH="$GITHUB_WORKSPACE/demo/app" python3 -m uvicorn core.main:app --host 127.0.0.1 --port "$ONTAP_TEST_CORE_PORT" &
+          core_pid=$!
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$ONTAP_TEST_CORE_PORT/docs" >/dev/null
+          kill -0 "$core_pid"
+          python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition test_observed_enterprise_http_adapter test_gamma_enterprise_evidence_panel
+          python3 -m unittest -v test_gamma_ontap_enterprise_http
+          node test-gamma-ontap-timeline.mjs
+      - name: Exercise refusal cases in isolated GAMMA panel
+        working-directory: demo/v3-spike/kit/san-sim
+        run: |
+          set -euo pipefail
+          python3 qualify_gamma_ontap_core_chromium.py
+      - name: Publish qualified Chromium operator screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-ontap-gamma-core-chromium
+          path: demo/v3-spike/kit/san-sim/gamma-core-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7

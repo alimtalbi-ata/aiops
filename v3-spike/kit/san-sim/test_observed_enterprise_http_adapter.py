@@ -61,6 +61,15 @@ class AdapterTests(unittest.TestCase):
             self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
         self.assertEqual(len(attempts), 1)
 
+    def test_rejects_non_string_evidence_ack_without_retry(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            return Response({"evidence_id": 123, "inserted": True})
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(requests), 1)
+
     def test_http_conflict_no_retry(self):
         attempts = []
         def transport(req, timeout):
@@ -82,6 +91,85 @@ class AdapterTests(unittest.TestCase):
             adapter.submit(TENANT, RUN, "a" * 64, {
                 **DRAFT, "payload": {**DRAFT["payload"], "input_sha256": "0" * 64}})
         self.assertEqual(attempts, [])
+
+    def test_acknowledgement_readback_matches_evidence_without_repost(self):
+        calls = []
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"],
+                             "evidence_id": "EVD-1"})
+        receipt = {"tenant_id": TENANT, "core_run_id": RUN,
+                   "external_id": DRAFT["external_id"],
+                   "source_sha256": DIGEST, "evidence_id": "EVD-1"}
+        result = self.make(transport).verify_acknowledged_source(receipt)
+        self.assertTrue(result["source_readback_verified"])
+        self.assertFalse(result["source_to_core_provenance_verified"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        self.assertEqual(calls, ["GET"])
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            self.make(transport).verify_acknowledged_source(
+                {**receipt, "evidence_id": "EVD-OTHER"})
+        self.assertEqual(calls, ["GET", "GET"])
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            self.make(transport).verify_acknowledged_source(
+                {**receipt, "tenant_id": "foreign"})
+        self.assertEqual(calls, ["GET", "GET"])
+
+    def test_oversized_acknowledged_evidence_rejected_without_get(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            raise AssertionError("untrusted acknowledgement must not reach network")
+        receipt = {"tenant_id": TENANT, "core_run_id": RUN,
+                   "external_id": DRAFT["external_id"],
+                   "source_sha256": DIGEST, "evidence_id": "E" * 257}
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            self.make(transport).verify_acknowledged_source(receipt)
+        self.assertEqual(requests, [])
+
+    def test_three_phase_source_readback_and_duplicate_rejection(self):
+        phases = ("BASELINE", "DEGRADED", "RESTORED")
+        packets = {phase: json.dumps({"phase": phase, "synthetic": True}).encode()
+                   for phase in phases}
+        digests = {phase: hashlib.sha256(raw).hexdigest()
+                   for phase, raw in packets.items()}
+        receipts = [{"phase": phase, "tenant_id": TENANT, "core_run_id": RUN,
+                     "external_id": "sim:" + phase, "source_sha256": digests[phase],
+                     "evidence_id": "EVD-" + phase} for phase in phases]
+        requests = []
+        def transport(req, timeout):
+            requests.append(req.get_method())
+            external = req.full_url.rsplit("/", 1)[-1]
+            from urllib.parse import unquote
+            external = unquote(external)
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": external,
+                             "source_sha256": digests[external.split(":")[-1]],
+                             "source_base64": base64.b64encode(
+                                 packets[external.split(":")[-1]]).decode(),
+                             "evidence_id": "EVD-" + external.split(":")[-1]})
+        adapter = self.make(transport)
+        result = adapter.verify_three_phase_sources(receipts)
+        self.assertEqual([x["phase"] for x in result["phases"]], list(phases))
+        self.assertEqual(requests, ["GET", "GET", "GET"])
+        self.assertFalse(result["core_admitted"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[0], receipts[2]])
+        self.assertEqual(len(requests), 3)
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[1],
+                {**receipts[2], "tenant_id": "foreign"}])
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[1],
+                {**receipts[2], "source_sha256": "bad"}])
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[1],
+                {**receipts[2], "source_sha256": receipts[0]["source_sha256"]}])
+        self.assertEqual(len(requests), 3)
 
     def test_get_packet_does_not_forge_provenance(self):
         def transport(req, timeout):

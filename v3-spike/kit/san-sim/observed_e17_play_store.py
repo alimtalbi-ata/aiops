@@ -155,3 +155,88 @@ def read_ontap_dossier(request, run_id, *, scoped, owners, grant_store, plays, a
     reader = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
     return read_e17_from_scoped_submission(request, run_id, scoped=scoped, owners=owners,
                                            grant_store=grant_store, read_owner_bound=reader)
+
+
+def read_ontap_incident_candidate(request, run_id, *, scoped, owners, grant_store, plays, adapter):
+    """E17-gated read-only incident projection; revalidate grant after Evidence I/O.
+
+    No Core mutation, no new HTTP route, no browser-provided scope.
+    """
+    from portal.e17_read_service import read_e17_from_scoped_submission
+    from ontap_incident_candidate import incident_candidate, incident_timeline
+
+    if type(plays) is not ObservedPlayStore:
+        raise ValueError("explicit ONTAP attachment store required")
+    reader = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
+
+    def project(scope):
+        verified = reader(scope)
+        if verified["scope"] != scope:
+            raise ValueError("foreign E17 reader scope")
+        dossier = verified["dossier"]
+        candidate = incident_candidate(dossier, scope=scope)
+        return {"scope": scope, "dossier": {
+            "candidate": candidate,
+            "timeline": incident_timeline(candidate, dossier),
+        }}
+
+    return read_e17_from_scoped_submission(
+        request, run_id, scoped=scoped, owners=owners, grant_store=grant_store,
+        read_owner_bound=project)
+
+
+def make_gamma_core_mapping_reader(*, scoped, owners, grant_store, plays, adapter,
+                                   publication_for_run, core_read_run,
+                                   published_adapter_for_run=None):
+    """Trusted optional Demo callback: E17 revalidates after independent Core I/O.
+
+    Publication and Core credentials belong to the host, never to the browser.
+    No Core writes, tenant ACL promotion, or inferred ONTAP provenance.
+    """
+    from portal.e17_read_service import read_e17_from_scoped_submission
+    from ontap_incident_candidate import reconcile_published_core_run
+
+    if (type(plays) is not ObservedPlayStore or not callable(publication_for_run)
+            or not callable(core_read_run)):
+        raise ValueError("explicit trusted Core mapping dependencies required")
+    reader = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
+
+    def authorized(request, run_id):
+        def project(scope):
+            verified = reader(scope)
+            if type(verified) is not dict or verified.get("scope") != scope:
+                raise ValueError("foreign E17 reader scope")
+            publication = publication_for_run(scope.run_id)
+            mapping = reconcile_published_core_run(
+                verified["dossier"], scope=scope, publication=publication,
+                read_run=core_read_run)
+            if mapping["source_e17_run_id"] != run_id:
+                raise ValueError("foreign Core mapping")
+            if "published_evidence_ids" in publication:
+                ids = publication["published_evidence_ids"]
+                if (publication.get("source_fingerprint") != mapping["source_fingerprint"]
+                        or set(checked_ids(ids)).intersection(mapping["source_evidence_ids"])):
+                    raise ValueError("foreign Evidence copies")
+                row = plays.load_bound_play(scope)
+                if row["evidence_ids"] != mapping["source_evidence_ids"]:
+                    raise ValueError("source changed during read")
+                rid = mapping["published_core_run_id"]
+                plan = prepare_receiver_batch_from_play(row["receipt"], SCENARIO, scope.tenant, rid)
+                copies = verify_bound_sources(row["receipt"], plan, ids,
+                                               adapter=published_adapter_for_run(rid))
+                originals = verified["dossier"]["presentation"]["observations"]
+                for original, copy in zip(originals, copies["observations"], strict=True):
+                    if any(original[key] != copy[key] for key in ("phase", "external_id", "source_sha256")):
+                        raise ValueError("published source mismatch")
+                mapping["published_evidence_ids"] = list(ids)
+            return {"scope": scope, "dossier": mapping}
+
+        result = read_e17_from_scoped_submission(
+            request, run_id, scoped=scoped, owners=owners,
+            grant_store=grant_store, read_owner_bound=project)
+        from portal.e17_authorized_dossier_read import DossierReadState
+        if result.state is not DossierReadState.ALLOWED or type(result.data) is not dict:
+            raise ValueError("E17 Core mapping unavailable")
+        return result.data
+
+    return authorized

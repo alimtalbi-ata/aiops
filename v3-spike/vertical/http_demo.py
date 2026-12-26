@@ -356,6 +356,199 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        # Optional trusted Demo reader. The browser supplies only a Run identifier;
+        # authorization and Enterprise bearer remain inside the host callback.
+        # Optional UI asset: only expose it when the trusted host reader is
+        # explicitly installed. Never change the standalone Enterprise Core.
+        if self.path == "/api/v1/demo/ontap-operator.js":
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (getattr(self.server, "ontap_enterprise_reader", None) is None
+                        or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in
+                            (None, ["http://" + host])):
+                    raise ValueError("unavailable optional UI")
+                asset = (Path(__file__).resolve().parent.parent / "kit" /
+                         "san-sim" / "gamma_observed_e17.js")
+                data = asset.read_bytes()
+                if len(data) > 262144:
+                    raise ValueError("oversized optional UI")
+                self.reply(200, data, "text/javascript; charset=utf-8")
+            except (OSError, ValueError):
+                self.reply(404, b'{"error":"ONTAP_UI_UNAVAILABLE"}')
+            return
+        if self.path.startswith("/api/v1/demo/ontap-observations"):
+            reader = getattr(self.server, "ontap_observations_reader", None)
+            match = re.fullmatch(
+                r"/api/v1/demo/ontap-observations\?run_id=(RUN-[A-F0-9]{16})",
+                self.path)
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (reader is None or match is None or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in
+                            (None, ["http://" + host])):
+                    raise ValueError("unavailable observations")
+                result = reader(self, match.group(1))
+                if (type(result) is not dict
+                        or result.get("schema") != "gamma.ontap.synthetic-paths.v1"
+                        or result.get("run") != match.group(1)
+                        or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",
+                                        str(result.get("incident"))) is None
+                        or result.get("core_admitted") is not False
+                        or result.get("diagnosis_status") != "NOT_EXECUTED"
+                        or result.get("remediation_status") != "NOT_EXECUTED"
+                        or type(result.get("observations")) is not list
+                        or type(result.get("timeline")) is not list
+                        or len(result["observations"]) != 3
+                        or len(result["timeline"]) != 3):
+                    raise ValueError("unverified observations")
+                rows = result["observations"]
+                events = result["timeline"]
+                for i, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED")):
+                    row, event = rows[i], events[i]
+                    if (type(row) is not dict or type(event) is not dict
+                            or row.get("phase") != phase or row.get("revision") != i + 1
+                            or row.get("expected") != 2
+                            or row.get("active") != (2, 1, 2)[i]
+                            or re.fullmatch(r"EVD-[A-F0-9]{16}",
+                                            str(row.get("evidence"))) is None
+                            or event.get("phase") != phase
+                            or event.get("revision") != i + 1
+                            or event.get("evidence_id") != row["evidence"]
+                            or event.get("source") != "SYNTHETIC_LAB"):
+                        raise ValueError("unverified phase")
+                if len({row["evidence"] for row in rows}) != 3:
+                    raise ValueError("duplicate Evidence")
+                public = {key: result[key] for key in
+                          ("schema", "run", "incident", "core_admitted",
+                           "diagnosis_status", "remediation_status")}
+                public["observations"] = [
+                    {key: row[key] for key in
+                     ("phase", "revision", "expected", "active", "evidence")}
+                    for row in rows]
+                public["timeline"] = [
+                    {key: event[key] for key in
+                     ("phase", "revision", "evidence_id", "source")}
+                    for event in events]
+                self.reply(200, json.dumps(public, separators=(",", ":")).encode())
+            except Exception:
+                self.reply(404, b'{"error":"ONTAP_OBSERVATIONS_UNAVAILABLE"}')
+            return
+        if self.path.startswith("/api/v1/demo/ontap-core-mapping"):
+            reader = getattr(self.server, "ontap_core_mapping_reader", None)
+            match = re.fullmatch(
+                r"/api/v1/demo/ontap-core-mapping\?run_id=(RUN-[A-F0-9]{16})",
+                self.path)
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (reader is None or match is None or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in
+                            (None, ["http://" + host])):
+                    raise ValueError("unavailable Core mapping")
+                result = reader(self, match.group(1))
+                if (type(result) is not dict
+                        or result.get("schema") != "aiops.demo.ontap-core-publication-map.v1"
+                        or result.get("source_e17_run_id") != match.group(1)
+                        or result.get("core_readback_verified") is not True
+                        or any(result.get(key) is not False for key in
+                               ("source_to_core_provenance_verified",
+                                "source_evidence_attached_to_core", "tenant_acl_qualified",
+                                "production_authorized", "diagnosis_executed",
+                                "remediation_executed"))
+                        or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",
+                                        str(result.get("source_e17_incident_id"))) is None
+                        or re.fullmatch(r"RUN-[A-F0-9]{16}",
+                                        str(result.get("published_core_run_id"))) is None
+                        or result["published_core_run_id"] == match.group(1)
+                        or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",
+                                        str(result.get("published_core_incident_id"))) is None
+                        or result.get("published_core_status") not in
+                            ("CREATED", "RUNNING", "WAITING", "BLOCKED",
+                             "RESOLVED", "FAILED", "CANCELLED")
+                        or type(result.get("source_evidence_ids")) is not list
+                        or len(result["source_evidence_ids"]) != 3
+                        or any(re.fullmatch(r"EVD-[A-F0-9]{16}", str(item)) is None
+                               for item in result["source_evidence_ids"])
+                        or len(set(result["source_evidence_ids"])) != 3):
+                    raise ValueError("unverified Core mapping")
+                keys = ("schema", "source_e17_run_id", "source_e17_incident_id",
+                        "source_evidence_ids", "published_core_run_id",
+                        "published_core_incident_id", "published_core_status",
+                        "core_readback_verified", "source_to_core_provenance_verified",
+                        "source_evidence_attached_to_core", "tenant_acl_qualified",
+                        "production_authorized", "diagnosis_executed",
+                        "remediation_executed")
+                if "published_evidence_ids" in result:
+                    ids = result["published_evidence_ids"]
+                    if (type(ids) is not list or len(ids) != 3
+                            or any(type(eid) is not str or not re.fullmatch(r"EVD-[A-F0-9]{16}", eid)
+                                   for eid in ids)
+                            or len(set(ids + result["source_evidence_ids"])) != 6):
+                        raise ValueError("unverified Evidence copies")
+                    keys += ("published_evidence_ids",)
+                public = {key: result[key] for key in keys}
+                self.reply(200, json.dumps(public, separators=(",", ":")).encode())
+            except Exception:
+                self.reply(404, b'{"error":"ONTAP_CORE_MAPPING_UNAVAILABLE"}')
+            return
+        if self.path.startswith("/api/v1/demo/ontap-enterprise-evidence"):
+            reader = getattr(self.server, "ontap_enterprise_reader", None)
+            match = re.fullmatch(
+                r"/api/v1/demo/ontap-enterprise-evidence\?run_id=(RUN-[A-F0-9]{16})",
+                self.path)
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (reader is None or match is None or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in (None, ["http://" + host])):
+                    raise ValueError("unavailable trusted reader")
+                result = reader(self, match.group(1))
+                if (type(result) is not dict
+                        or result.get("schema") != "aiops.demo.enterprise-three-phase-readback.v1"
+                        or result.get("source_readback_verified") is not True
+                        or any(result.get(key) is not False for key in
+                               ("source_to_core_provenance_verified",
+                                "source_evidence_attached_to_core", "tenant_acl_qualified",
+                                "core_admitted"))
+                        or type(result.get("phases")) is not list
+                        or len(result["phases"]) != 3
+                        or any(type(p) is not dict or p.get("phase") != phase
+                               or type(p.get("external_id")) is not str
+                               or not 0 < len(p["external_id"]) <= 256
+                               or type(p.get("evidence_id")) is not str
+                               or not 0 < len(p["evidence_id"]) <= 256
+                               or type(p.get("source_sha256")) is not str
+                               or re.fullmatch(r"[a-f0-9]{64}", p["source_sha256"]) is None
+                               for p, phase in zip(result["phases"],
+                                                   ("BASELINE", "DEGRADED", "RESTORED")))
+                        or any(len({p[key] for p in result["phases"]}) != 3
+                               for key in ("external_id", "evidence_id", "source_sha256"))):
+                    raise ValueError("unverified reader response")
+                # Only expose an allowlisted read-only projection.
+                public = {
+                    "schema": result["schema"],
+                    "source_readback_verified": True,
+                    "source_to_core_provenance_verified": False,
+                    "source_evidence_attached_to_core": False,
+                    "tenant_acl_qualified": False,
+                    "core_admitted": False,
+                    "phases": [
+                        {key: phase[key] for key in
+                         ("phase", "external_id", "evidence_id", "source_sha256")}
+                        for phase in result["phases"]
+                    ],
+                }
+                self.reply(200, json.dumps(public, separators=(",", ":")).encode())
+            except Exception:
+                self.reply(404, b'{"error":"ONTAP_EVIDENCE_UNAVAILABLE"}')
+            return
         from enterprise_status_portal import dispatch as enterprise_dispatch, with_link as enterprise_link
         if enterprise_dispatch(self):
             return
@@ -373,6 +566,22 @@ class Handler(BaseHTTPRequestHandler):
             operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
             if getattr(self.server, "enterprise_status_enabled", False):
                 operator = enterprise_link(operator)
+            # Opt-in only: mount the ONTAP panel when the host explicitly
+            # supplies its authorized dossier reader. The Enterprise bearer
+            # and E17 grant stay on the server, never in the HTML.
+            if getattr(self.server, "ontap_enterprise_reader", None) is not None:
+                marker = b"</html>"
+                if operator.count(marker) != 1:
+                    self.reply(503, b'{"error":"ONTAP_UI_MOUNT_UNAVAILABLE"}')
+                    return
+                script = (b'<script src="/api/v1/demo/ontap-operator.js" defer></script>'
+                          b'<script defer>window.addEventListener("DOMContentLoaded",function(){'
+                          b'if(typeof window.readGammaOntapObservations==="function" && '
+                          b'typeof window.mountGammaOntap==="function"){'
+                          b'window.mountGammaOntap(window.readGammaOntapObservations,'
+                          b'window.readGammaOntapCoreMapping,'
+                          b'window.readGammaOntapEnterpriseEvidence);}});</script>')
+                operator = operator.replace(marker, script + marker)
             self.reply(200, operator, "text/html; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
@@ -816,7 +1025,7 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None, ontap_enterprise_reader=None, ontap_observations_reader=None, ontap_core_mapping_reader=None):
     if n8n_evidence_readback is not None:
         from n8n_guarded_evidence import N8nEvidenceReadback
         if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
@@ -895,6 +1104,18 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    if ontap_observations_reader is not None and (not callable(ontap_observations_reader) or ontap_enterprise_reader is None or container_lab or historical_container_lab or enterprise_proxy_history is not None):
+        http.server_close()
+        raise ValueError("trusted ONTAP observations require optional loopback Enterprise reader")
+    if ontap_enterprise_reader is not None and (not callable(ontap_enterprise_reader) or container_lab or historical_container_lab or enterprise_proxy_history is not None):
+        http.server_close()
+        raise ValueError("trusted ONTAP reader requires dedicated loopback Demo")
+    if ontap_core_mapping_reader is not None and (not callable(ontap_core_mapping_reader) or ontap_enterprise_reader is None or container_lab or historical_container_lab or enterprise_proxy_history is not None):
+        http.server_close()
+        raise ValueError("trusted Core mapping requires dedicated optional Demo host")
+    http.ontap_core_mapping_reader = ontap_core_mapping_reader
+    http.ontap_enterprise_reader = ontap_enterprise_reader
+    http.ontap_observations_reader = ontap_observations_reader
     http.n8n_evidence_readback = n8n_evidence_readback
     http.enterprise_status_enabled = enterprise_status_enabled
     http.e32_archive_html = e32_archive_html
