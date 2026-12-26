@@ -34,9 +34,11 @@ def incident_candidate(dossier, *, scope):
         raise ValueError("complete three-phase Evidence required")
     ids = []
     revisions = []
-    for item in observations:
-        if type(item) is not dict:
-            raise ValueError("invalid observation")
+    expected_phases = ("BASELINE", "DEGRADED", "RESTORED")
+    for item, phase in zip(observations, expected_phases, strict=True):
+        if (type(item) is not dict or item.get("phase") != phase
+                or item.get("verification") != "SOURCE_BYTES_VERIFIED_ONLY"):
+            raise ValueError("unverified observation phase")
         eid, revision = item.get("evidence_id"), item.get("revision")
         if type(eid) is not str or re.fullmatch(r"EVD-[A-F0-9]{16}", eid) is None:
             raise ValueError("server Evidence identity required")
@@ -44,7 +46,7 @@ def incident_candidate(dossier, *, scope):
             raise ValueError("revision required")
         ids.append(eid)
         revisions.append(revision)
-    if len(set(ids)) != 3 or revisions != sorted(set(revisions)):
+    if len(set(ids)) != 3 or revisions != [1, 2, 3]:
         raise ValueError("duplicate or unordered Evidence")
     # Identity is stable on replay of the same authenticated dossier, and
     # changes if the authoritative Evidence binding changes.
