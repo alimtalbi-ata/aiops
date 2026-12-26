@@ -133,6 +133,8 @@ def verify_expanded_keep_producer(pins, run, listing, *, reviewed_source, review
         expected_event=("workflow_dispatch" if (reviewed_source, reviewed_run, reviewed_branch) in (
                         ("742b4a6b16f1b7cdc6b20917cc6c34f11d4664f1", 51978332106,
                          "integration/v3-enterprise-keep-learn-20261223"),
+                        ("cb1ebed26e4a5cba350c1a102d45040a2d13a3ab", 51991661562,
+                         "integration/v3-enterprise-keep-learn-20261223"),
                         ("8cf7b057b2d80b577f6d20d999177e0dd37bbe5f", 51987699404,
                          "integration/v3-enterprise-keep-learn-20261223")) else "push"))
 
