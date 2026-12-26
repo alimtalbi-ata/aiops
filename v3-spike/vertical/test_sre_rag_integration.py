@@ -119,3 +119,44 @@ class SreRagIntegrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):backup.read_decision(review_id)
             with self.assertRaises(ValueError):
                 decision_snapshot(backup.clock,review_id,record["run_ids"])
+
+
+    def test_runtime_sre_opt_in(self):
+        from ai_runtime import AdvisoryRuntime
+        from threading import Lock
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                runtime=AdvisoryRuntime.__new__(AdvisoryRuntime)
+                runtime.include_sre=enabled
+                runtime.lock=Lock()
+                runtime.providers=({}, {})
+                runtime.ledger=Mock()
+                history={"run_ids":["RUN-"+"A"*16]}
+                result={"review_id":"AI-"+"a"*32,"receipt_sha256":"a"*64,
+                        "assessment":{"invocations":[]}}
+                runtime.ledger.execute_rag.return_value=result
+                runtime.ledger.read.return_value={"receipt_sha256":result["receipt_sha256"],
+                    "record":{"invocations":[],"run_ids":history["run_ids"]}}
+                response=runtime.execute(lambda:history)
+                options={"include_sre":True} if enabled else {}
+                runtime.ledger.execute_rag.assert_called_once_with(history,{}, {},timeout_seconds=120,**options)
+                self.assertEqual(response["operational_decision"],"DENY")
+                self.assertIs(response["production_authorized"],False)
+                self.assertFalse(runtime.lock.locked())
+                runtime.ledger.read.return_value["receipt_sha256"]="b"*64
+                with self.assertRaises(ValueError):
+                    runtime.execute(lambda:history)
+                self.assertFalse(runtime.lock.locked())
+        for invalid in ("true",1,None,[]):
+            with self.assertRaisesRegex(ValueError,"invalid SRE mode"):
+                AdvisoryRuntime(None,{},include_sre=invalid)
+
+    def test_runtime_default_sre_disabled(self):
+        from ai_runtime import AdvisoryRuntime
+        from pathlib import Path
+        clock=Mock()
+        clock.path=Path("/tmp/sre-test/clock/ledger.sqlite")
+        with patch("ai_runtime.provider_pair",return_value=({},{})), patch("ai_runtime.InvocationLedger") as ledger:
+            ledger.return_value.clock.path=clock.path
+            self.assertIs(AdvisoryRuntime(clock,{}).include_sre,False)
+            self.assertIs(AdvisoryRuntime(clock,{},include_sre=True).include_sre,True)
