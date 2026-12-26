@@ -1,0 +1,102 @@
+name: V3 Keep receiver preflight
+on:
+  push:
+    branches: ['lab/keep-gamma-oci-convergence-20261223', 'integration/v3-enterprise-keep-learn-20261223']
+    paths:
+      - 'v3-spike/kit/release-lab/**'
+      - '.github/workflows/v3-keep-receiver-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 -m py_compile derive_keep_candidate_pins.py full_enterprise_producer_pins.py full_enterprise_receiver_stage.py full-enterprise-cold-oci.py full-enterprise-combined-startup.py
+          python3 derive_keep_candidate_pins.py --help
+          python3 - <<'PY'
+          from full_enterprise_producer_pins import verify_keep_producer, verify_expanded_keep_producer
+          from derive_keep_candidate_pins import candidate
+          integration="integration/v3-enterprise-keep-learn-20261223"
+          historical="20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+          for source,run,branch,reviewed in ((historical,51385399652,integration,True),("a"*40,123,integration,False),("a"*40,123,"foreign",True),("invalid",123,integration,True)):
+              try: candidate(None,{},source=source,run=run,branch=branch,reviewed_integration=reviewed)
+              except ValueError: pass
+              else: raise AssertionError("unreviewed integration identity accepted")
+          try: verify_expanded_keep_producer({}, {}, {}, reviewed_source=historical,reviewed_run=51385399652,reviewed_branch=integration)
+          except ValueError: pass
+          else: raise AssertionError("historical producer accepted as integration")
+          from full_enterprise_receiver_stage import stage
+          import tempfile
+          from pathlib import Path
+          for fn in (lambda: verify_keep_producer({}, {}, {}),):
+              try: fn()
+              except ValueError: pass
+              else: raise AssertionError("invalid pins accepted")
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              for flags in (dict(keep=True,named_e17=True),dict(keep=True,qualified_gamma=True),dict(keep=True),
+                            dict(keep=True,expanded_keep_identity=("a"*40,123),expanded_keep_branch=integration),
+                            dict(expanded_keep_identity=(historical,51385399652),expanded_keep_branch=integration),
+                            dict(expanded_keep_identity=("a"*40,123),expanded_keep_branch=integration)):
+                  try: stage({}, {}, {}, root, root, **flags)
+                  except ValueError: pass
+                  else: raise AssertionError("invalid profile or pins accepted")
+          import zipfile
+          from full_enterprise_receiver_stage import extract
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              for i,name in enumerate(("../escape","bundle/../../escape","/absolute","bundle/evil")):
+                  archive=root/f"bad-{i}.zip"
+                  with zipfile.ZipFile(archive,"w") as z:
+                      z.writestr(name,b"invalid")
+                  dest=root/f"out-{i}"
+                  try: extract(archive,dest,oci=False)
+                  except ValueError: pass
+                  else: raise AssertionError("invalid archive accepted")
+                  assert not dest.exists()
+              archive=root/"valid.zip"
+              with zipfile.ZipFile(archive,"w") as z:
+                  z.writestr("content.tar",b"synthetic fixture")
+              extract(archive,root/"valid",oci=True)
+              assert (root/"valid/content.tar").read_bytes()==b"synthetic fixture"
+          import ast
+          tree=ast.parse(Path("full_enterprise_failure_summary.py").read_text())
+          loop=next(n for n in ast.walk(tree) if isinstance(n,ast.For) and ast.unparse(n.target)=="(row, case)")
+          code=compile(ast.Module(body=[loop],type_ignores=[]),"<diagnostic-export>","exec")
+          for statuses,accepted in ((["VALIDATED","FAILED"],True),([],True),(["secret"],False),(["VALIDATED"]*3,False),("VALIDATED",False),([True],False)):
+              summary={"cases":[{}]}
+              doc={"cases":[{"admission_diagnostics":{"invocation_statuses":statuses,"raw_prompt":"secret"}}]}
+              exec(code,{"summary":summary,"doc":doc})
+              result=summary["cases"][0]["admission_diagnostics"]
+              assert ("invocation_statuses" in result)==accepted
+              assert "raw_prompt" not in result
+              if accepted: assert result["invocation_statuses"]==statuses
+          print("PASS bounded invocation status export")
+          for expected,accepted in (("RECOVERED",True),("NOT_RECOVERED",True),("secret",False),(True,False),(None,False)):
+              summary={"cases":[{}]}
+              doc={"cases":[{"expected":expected}]}
+              exec(code,{"summary":summary,"doc":doc})
+              assert ("expected" in summary["cases"][0])==accepted
+              if accepted: assert summary["cases"][0]["expected"]==expected
+          print("PASS bounded expected episode verdict export")
+          from full_enterprise_failure_summary import failure_summary
+          for values,accepted in (([0,1234.6],True),([120000],True),([],True),
+                                  ([True],False),([-1],False),([120001],False),
+                                  ([float("nan")],False),([float("inf")],False),
+                                  (["123"],False),([1,2,3],False)):
+              case={"admission_diagnostics":{},"review":{"assessment":{"invocations":[
+                  {"latency_ms":v,"raw_prompt":"secret"} for v in values]}}}
+              result=failure_summary({"cases":[case]})["cases"][0]["admission_diagnostics"]
+              assert ("invocation_latency_ms" in result)==accepted
+              if accepted: assert result["invocation_latency_ms"]==[round(v) for v in values]
+              assert "secret" not in repr(result)
+          print("PASS bounded invocation latency export")
+          print("PASS fail-closed receiver preflight and ZIP boundary")
+          PY

@@ -5,6 +5,7 @@ E18 is the trusted deterministic baseline; a model cannot establish causation.
 import json
 import re
 import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from enterprise_context import digest
 from historical_analyst_critic import assess
@@ -140,7 +141,7 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
     if domain=="ENTERPRISE_PROXY_PREACTION_V1":
         system=("Review only measured availability of a disposable local UDP echo, HTTP management or share-read proxy. "
                 "These are synthetic LAB observations, not vendor equipment, root cause or permission to act. "
-                "Inspect successful_probes and probes_per_phase: five baseline successes, zero incident successes and zero fresh successes is a compatible failure pattern. "
+                "Inspect successful_probes and probes_per_phase: five baseline successes, zero incident successes and zero fresh successes is a compatible failure pattern. Zero is a valid measured count, not missing data. Examples independent of this case, ordered baseline/incident/fresh with five probes per phase: 5/0/0 compatible; 5/5/5 contradictory; 5/0/5 contradictory. Missing or uncertain measurements require abstention. Judge local proxy availability only, not the vendor incident label. "
                 "The evidence_ids are three local observation aliases, not persisted Evidence. "
                 "Return exactly candidate_id, evidence_ids, verdict. Copy all three aliases once, or ABSTAIN with null candidate and empty evidence_ids. "
                 +("Select a compatible pattern with SELECT_CANDIDATE, otherwise ABSTAIN. " if role=="ANALYST" else
@@ -202,15 +203,29 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
                      "messages":[{"role":"system","content":system},
                      {"role":"user","content":json.dumps(context,separators=(",",":"),sort_keys=True)}]},separators=(",",":")).encode()
     if len(body)>MAX_REQUEST_BYTES:raise ValueError("request exceeds bounded context")
-    receipt={"role":role,"model":provider["model"],"prompt_version":("E29_V2" if domain=="DNS_V1" else MODELED_PROMPT_VERSION if domain=="MODELED_OBSERVATION_V1" else "E31_V1" if domain=="DEPENDENCY_ARCHIVE_V1" else "E32_V1" if domain=="DEPENDENCY_PREACTION_V1" else "E33_V2" if domain=="ENTERPRISE_PROXY_PREACTION_V1" else "E33_V1" if domain=="NOVASHOP_ARCHIVE_V1" else "E33_V2" if domain=="NOVASHOP_ARCHIVE_V2" else "E33_V3" if domain=="NOVASHOP_ARCHIVE_V3" else "E34_V1" if domain=="NOVASHOP_PREACTION_V1" else "E34_V2" if domain=="NOVASHOP_PREACTION_V2" else "E34_V1" if domain=="NOVASHOP_REDIS_REVIEW_V1" else PROMPT_VERSION),"request_bytes":len(body),
+    receipt={"role":role,"model":provider["model"],"prompt_version":("E29_V2" if domain=="DNS_V1" else MODELED_PROMPT_VERSION if domain=="MODELED_OBSERVATION_V1" else "E31_V1" if domain=="DEPENDENCY_ARCHIVE_V1" else "E32_V1" if domain=="DEPENDENCY_PREACTION_V1" else "E33_V4" if domain=="ENTERPRISE_PROXY_PREACTION_V1" else "E33_V1" if domain=="NOVASHOP_ARCHIVE_V1" else "E33_V2" if domain=="NOVASHOP_ARCHIVE_V2" else "E33_V3" if domain=="NOVASHOP_ARCHIVE_V3" else "E34_V1" if domain=="NOVASHOP_PREACTION_V1" else "E34_V2" if domain=="NOVASHOP_PREACTION_V2" else "E34_V1" if domain=="NOVASHOP_REDIS_REVIEW_V1" else PROMPT_VERSION),"request_bytes":len(body),
              "request_count":1,"retry_count":0,"cost":None,"ttft_ms":None,"provider_identity_attested":False,
              "usage_source":"unavailable","prompt_tokens":None,"completion_tokens":None,"total_tokens":None}
     start=time.monotonic_ns()
     try:
         req=Request(provider["endpoint"],data=body,headers={"Content-Type":"application/json"})
-        with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
-            raw=response.read(MAX_RESPONSE_BYTES+1)
-            if len(raw)>MAX_RESPONSE_BYTES:raise ValueError("response too large")
+        deadline=time.monotonic()+timeout_seconds
+        try:
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=timeout_seconds) as response:
+                raw=response.read(MAX_RESPONSE_BYTES+1)
+        except (URLError,TimeoutError) as exc:
+            remaining=deadline-time.monotonic()
+            transient=(exc.code in (429,502,503,504) if isinstance(exc,HTTPError)
+                       else isinstance(exc,TimeoutError) or
+                       isinstance(getattr(exc,"reason",None),TimeoutError))
+            if domain!="ENTERPRISE_PROXY_PREACTION_V1" or not transient or remaining<1:
+                raise
+            if isinstance(exc,HTTPError):exc.close()
+            receipt["request_count"]=2
+            receipt["retry_count"]=1
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=remaining) as response:
+                raw=response.read(MAX_RESPONSE_BYTES+1)
+        if len(raw)>MAX_RESPONSE_BYTES:raise ValueError("response too large")
         payload=strict_json(raw)
         if payload.get("model")!=provider["model"]:raise ValueError("response model mismatch")
         receipt.update(usage(payload))
@@ -224,10 +239,19 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
         if not isinstance(raw_content,str):raise ValueError("JSON text required")
         result=strict_json(raw_content)
         receipt["status"]="RECEIVED"
-    except Exception:
+    except Exception as exc:
         result=None
         receipt["status"]="UNAVAILABLE_OR_INVALID"
         receipt["rejection_code"]="TRANSPORT_OR_ENVELOPE_INVALID"
+        # Preserve the existing receipt contract; distinguish failures in LAB logs.
+        if domain=="ENTERPRISE_PROXY_PREACTION_V1":
+            import logging
+            reason=("HTTP_"+str(exc.code) if isinstance(exc,HTTPError) and type(exc.code) is int
+                    else "TIMEOUT" if isinstance(exc,TimeoutError) or
+                    (isinstance(exc,URLError) and isinstance(exc.reason,TimeoutError))
+                    else "TRANSPORT" if isinstance(exc,URLError)
+                    else "ENVELOPE")
+            logging.getLogger(__name__).warning("Enterprise model %s failed: %s",role,reason)
     receipt["latency_ms"]=round((time.monotonic_ns()-start)/1e6,3)
     return result,receipt
 

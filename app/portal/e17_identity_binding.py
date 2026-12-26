@@ -97,3 +97,25 @@ def scoped_resolver(scoped, resolve_tenant):
         return {"tenant_id": tenant, "run_id": rid, "incident_id": incident,
                 "mode": "DEMO", "lab_action": scope, "context_sha256": digest}
     return resolve
+
+
+def persisted_owner_resolver(scoped, owners):
+    """Bind the actual ScopedSubmission snapshot to exact persisted ownership.
+
+    Private LAB composition only. The caller must provision ownership through
+    an independent trusted ingestion path; this adapter never writes ownership.
+    """
+    from portal.e17_owner_resolver import owner_bound_context
+    from portal.e17_run_ownership_store import RunOwnershipStore
+
+    if type(scoped) is not ScopedSubmission or type(owners) is not RunOwnershipStore:
+        raise ValueError("canonical E17 submission and exact ownership store required")
+
+    def snapshot(run_id):
+        args, scope, digest = scoped._context(run_id, check_policy=False)
+        return args[0], args[1], scope, digest
+
+    def resolve(run_id):
+        return owner_bound_context(run_id, snapshot=snapshot, owners=owners)
+
+    return resolve

@@ -108,6 +108,30 @@ def verify_qualified_gamma_oci(pins, run, listing, *, zip_dir=None, now=None):
         zip_dir=zip_dir, now=now)
 
 
+def verify_keep_producer(pins, run, listing, *, zip_dir=None, now=None):
+    """Exact Keep LAB candidate; no historical runtime verdict is inherited."""
+    return _verify_for_exact_producer(pins, run, listing,
+        ("cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3", 51362614485,
+         "lab/keep-gamma-oci-convergence-20261223"), zip_dir=zip_dir, now=now)
+
+
+def verify_expanded_keep_producer(pins, run, listing, *, reviewed_source, reviewed_run, reviewed_branch="lab/keep-gamma-oci-convergence-20261223", zip_dir=None, now=None):
+    """Explicit independently reviewed identity; never infer it from the supplied pins."""
+    require(matches(r"[a-f0-9]{40}", reviewed_source) and positive(reviewed_run),
+            "reviewed Keep producer identity required")
+    require(reviewed_source != "cb7262abf9ae0e5eeeb2a723eb91507dfd2f6ee3"
+            and reviewed_run != 51362614485, "historical Keep producer forbidden")
+    require(reviewed_branch in ("lab/keep-gamma-oci-convergence-20261223",
+                                "integration/v3-enterprise-keep-learn-20261223"),
+            "unreviewed Keep producer branch")
+    if reviewed_branch == "integration/v3-enterprise-keep-learn-20261223":
+        require(reviewed_source != "20c2b526ed80b3a1b4c021e9b311b355f913dc30"
+                and reviewed_run != 51385399652, "historical expanded Keep producer forbidden")
+    return _verify_for_exact_producer(pins, run, listing,
+        (reviewed_source, reviewed_run, reviewed_branch),
+        zip_dir=zip_dir, now=now)
+
+
 def verify_gamma_status_producer(pins, run, listing, *, reviewed_run, zip_dir=None, now=None):
     """New transport profile; independent of all historical retained modes."""
     require(positive(reviewed_run), "reviewed producer run required")

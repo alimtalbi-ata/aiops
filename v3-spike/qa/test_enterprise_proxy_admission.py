@@ -285,7 +285,8 @@ class AdmissionTests(unittest.TestCase):
                                 catalog=EnterpriseProxyHistoryCatalog(root,source_sha="b"*40,token="a"*64,
                                         read_context=lambda kind,rid:reader(rid),read_graph=graph)
                                 before={p.name:p.read_bytes() for p in directory.iterdir()}
-                                with server(enterprise_proxy_history=catalog,core_config=(18110,"a"*64,RID),
+                                with server(enterprise_proxy_history=catalog,enterprise_clock=EnterpriseClock.open_historical(Path(root)),
+                                            core_config=(18110,"a"*64,RID),
                                             context_config=(18111,18112,ctx[1]["root"],ctx[0]["run"]["incident_id"])) as http:
                                     t=threading.Thread(target=http.serve_forever,daemon=True);t.start()
                                     def post(payload,host=None,origin=None):
@@ -310,7 +311,7 @@ class AdmissionTests(unittest.TestCase):
                                             self.assertEqual(opened["core"]["run"]["run_id"],RID)
                                             self.assertEqual(opened["context"]["evidence"],ctx[1]["evidence"])
                                             self.assertNotIn("verified_signals",opened["context"])
-                                            self.assertEqual(get_context(True)[0],503)
+                                            self.assertEqual(get_context(True)[0],403)
                                             simulate.assert_not_called()
                                         code,body=post({"run_id":RID})
                                         self.assertEqual(code,200)
@@ -323,8 +324,8 @@ class AdmissionTests(unittest.TestCase):
                                         self.assertEqual(post({"run_id":RID}),(200,body))
                                         for payload in ({"run_id":compare_id},{"run_id":RID,"command":"bad"},{"run_id":RID,"path":"/tmp"}):
                                             self.assertEqual(post(payload)[0],503)
-                                        self.assertEqual(post({"run_id":RID},host="foreign.invalid")[0],503)
-                                        self.assertEqual(post({"run_id":RID},origin="http://foreign.invalid")[0],503)
+                                        self.assertEqual(post({"run_id":RID},host="foreign.invalid")[0],403)
+                                        self.assertEqual(post({"run_id":RID},origin="http://foreign.invalid")[0],403)
                                     finally:http.shutdown();t.join(2)
                                 self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()})
                             import json

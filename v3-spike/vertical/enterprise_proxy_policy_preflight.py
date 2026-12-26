@@ -20,6 +20,17 @@ SCOPES={
     "NAS_PROTOCOL_UNAVAILABLE":("RESTORE_LAB_FILE_READ_PROXY",ROOTS["NAS_PROTOCOL_UNAVAILABLE"]),
 }
 
+def _require_current_agreement(a):
+    aliases=["O001","O002","O003"]
+    calls=a["invocations"]
+    require(len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
+            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V4"
+                    and c["request_count"]==1 and c["retry_count"]==0 for c in calls)
+            and calls[0]["model"]!=calls[1]["model"]
+            and a["analyst"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
+            and a["critic"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"AGREE_CANDIDATE"},
+            "two validated agreeing models required")
+
 def prepare(ledger,owner,receipt,review_id,run_id,read_context,*,publication_guard,enabled=False):
     """Private prerequisite only; no journal write or action capability."""
     require(enabled is True and type(ledger) is InvocationLedger
@@ -43,15 +54,7 @@ def prepare(ledger,owner,receipt,review_id,run_id,read_context,*,publication_gua
             and b["owner_id"]==a["owner_id"]==o["owner_id"]
             and a["incident_type"]==o["incident_type"] and a["resource"]==o["resource"]==resource,
             "unbound or unsupported advisory")
-    aliases=["O001","O002","O003"]
-    calls=a["invocations"]
-    require(len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
-            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V2"
-                    and c["request_count"]==1 and c["retry_count"]==0 for c in calls)
-            and calls[0]["model"]!=calls[1]["model"]
-            and a["analyst"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
-            and a["critic"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"AGREE_CANDIDATE"},
-            "two validated agreeing models required")
+    _require_current_agreement(a)
     require(publication_guard.verify_committed(record,read_context)=={
         "state":"COMMITTED","run_id":run_id,"receipt_sha256":digest(b)},"guard receipt required")
     core,_=read_context(run_id)
@@ -112,15 +115,7 @@ def prepare_n8n(ledger,owner,receipt,run_id,core_port,token,evidence_port,*,publ
             and binding["action_authorized"] is False
             and joined["record"]["review_record_sha256"]==snap["record_sha256"],
             "unsupported or foreign n8n review")
-    calls=a["invocations"]
-    aliases=["O001","O002","O003"]
-    require(len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
-            and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V2"
-                    and c["request_count"]==1 and c["retry_count"]==0 for c in calls)
-            and calls[0]["model"]!=calls[1]["model"]
-            and a["analyst"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
-            and a["critic"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"AGREE_CANDIDATE"},
-            "two validated agreeing models required")
+    _require_current_agreement(a)
     action,resource=SCOPES[o["incident_type"]]
     require(o["resource"]==resource,"foreign resource")
     live=owner.read_for_review(receipt)

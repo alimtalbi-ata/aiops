@@ -1,0 +1,89 @@
+name: V3 E17 owner-bound read security contract
+on:
+  push:
+    branches: ['integration/v3-enterprise-keep-learn-20261223']
+    paths:
+      - 'app/portal/e17_authorized_dossier_read.py'
+      - 'app/portal/e17_read_scope.py'
+      - 'app/portal/e17_read_grant_store.py'
+      - 'app/portal/e17_read_service.py'
+      - 'app/portal/e17_run_ownership_store.py'
+      - 'app/portal/e17_owner_resolver.py'
+      - 'app/portal/e17_read_permission.py'
+      - 'app/portal/e17_identity_binding.py'
+      - 'app/portal/oidc_identity.py'
+      - 'app/portal/oidc_session.py'
+      - 'v3-spike/vertical/e17_scoped_submission.py'
+      - 'v3-spike/vertical/hitl_demo.py'
+      - 'v3-spike/vertical/evidence_retrieval.py'
+      - 'v3-spike/vertical/e17_submission_journal.py'
+      - 'v3-spike/vertical/e17_worker_submission.py'
+      - 'v3-spike/vertical/test_e17_submission_journal.py'
+      - 'tests/test_portal_oidc_session.py'
+      - 'tests/test_e17_identity_binding.py'
+      - 'tests/test_e17_scoped_read_runtime.py'
+      - 'tests/test_e17_authorized_dossier_read.py'
+      - 'tests/test_e17_read_grant_store.py'
+      - 'tests/test_e17_read_service.py'
+      - 'tests/test_e17_run_ownership_store.py'
+      - 'tests/test_e17_owner_resolver.py'
+      - 'tests/test_e17_owner_read_integration.py'
+      - '.github/workflows/v3-e17-owner-bound-read.yml'
+  pull_request:
+    paths:
+      - 'app/portal/e17_authorized_dossier_read.py'
+      - 'app/portal/e17_read_scope.py'
+      - 'app/portal/e17_read_grant_store.py'
+      - 'app/portal/e17_read_service.py'
+      - 'app/portal/e17_run_ownership_store.py'
+      - 'app/portal/e17_owner_resolver.py'
+      - 'app/portal/e17_read_permission.py'
+      - 'app/portal/e17_identity_binding.py'
+      - 'app/portal/oidc_identity.py'
+      - 'app/portal/oidc_session.py'
+      - 'v3-spike/vertical/e17_scoped_submission.py'
+      - 'v3-spike/vertical/hitl_demo.py'
+      - 'v3-spike/vertical/evidence_retrieval.py'
+      - 'v3-spike/vertical/e17_submission_journal.py'
+      - 'v3-spike/vertical/e17_worker_submission.py'
+      - 'v3-spike/vertical/test_e17_submission_journal.py'
+      - 'tests/test_portal_oidc_session.py'
+      - 'tests/test_e17_identity_binding.py'
+      - 'tests/test_e17_scoped_read_runtime.py'
+      - 'tests/test_e17_authorized_dossier_read.py'
+      - 'tests/test_e17_read_grant_store.py'
+      - 'tests/test_e17_read_service.py'
+      - 'tests/test_e17_run_ownership_store.py'
+      - 'tests/test_e17_owner_resolver.py'
+      - 'tests/test_e17_owner_read_integration.py'
+      - '.github/workflows/v3-e17-owner-bound-read.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run isolated fail-closed dossier security tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/app:${{ github.workspace }}/v3-spike/vertical
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s tests -p 'test_e17_authorized_dossier_read.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_read_grant_store.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_read_service.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_run_ownership_store.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_owner_resolver.py' -v
+          python3 -m unittest discover -s tests -p 'test_e17_owner_read_integration.py' -v
+      - name: Exercise signed fixture sessions and the canonical read entry point
+        env:
+          PYTHONPATH: ${{ github.workspace }}/app:${{ github.workspace }}/v3-spike/vertical:${{ github.workspace }}/tests
+        run: |
+          set -euo pipefail
+          python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5
+          python3 -m unittest -v test_e17_identity_binding test_e17_scoped_read_runtime

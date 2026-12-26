@@ -11,7 +11,7 @@ from pathlib import Path
 from time import monotonic_ns
 from temporalio.client import Client
 from worker.v3_e17_activity import read_json,LabHTTPResponseError
-from enterprise_proxy_campaign_diagnostics import failure_details
+from enterprise_proxy_campaign_diagnostics import failure_details, invocation_statuses, invocation_rejection_codes
 from ai_invocation_ledger import InvocationLedger
 from collector_admission_fence import initialize,provision
 from authority_restore_guard_candidate import provision_witness
@@ -197,6 +197,7 @@ def qualify(path):
                         "assessment_state":review["assessment"]["state"],
                         "critic_verdict":(review["assessment"].get("critic") or {}).get("verdict"),
                         "invocation_count":len(inv),
+                        "invocation_statuses":invocation_statuses(inv),"invocation_rejection_codes":invocation_rejection_codes(inv),
                         "validated_count":sum(i["status"]=="VALIDATED" for i in inv),
                         "expected_model_order":len(inv)==2 and all(i["model"]==providers[n]["model"] for n,i in enumerate(inv)),
                         "lease_remaining":deadline>monotonic_ns()}

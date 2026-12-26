@@ -57,7 +57,8 @@ def validate(receipt,bundle):
     require(type(calls) is list and 1<=len(calls)<=2,"invocation count")
     for i,c in enumerate(calls):
         require(validate_receipt(c)==c and c["role"]==("ANALYST","CRITIC")[i]
-                and c["prompt_version"]=="E33_V2","invocation identity")
+                and c["prompt_version"] in ("E33_V2","E33_V4"),"invocation identity")
+    require(len({c["prompt_version"] for c in calls})==1,"mixed prompt versions")
     require(len(calls)==1 or calls[0]["model"]!=calls[1]["model"],"model pair")
     for i,role in enumerate(("analyst","critic")):
         answer=v[role]

@@ -1,0 +1,181 @@
+"""Browser UI qualification with synthetic identity and real PostgreSQL catalogue, not OIDC qualification."""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from playwright.sync_api import sync_playwright, expect
+from portal.keep_named_operator_app import compose_operator_app
+from keep_connector_repository import replace_catalog, read_catalog
+from portal.keep_connector_permission import Scope
+from shared.db import db
+import time
+import os
+import subprocess
+import httpx
+
+out=Path(sys.argv[1])
+out.mkdir(parents=True,exist_ok=True)
+origin="https://keep.lab.invalid"
+actor=SimpleNamespace(issuer="https://lab.invalid/oidc",audience="lab",subject="browser",tenant_id="KEEPUI")
+session=SimpleNamespace(identity=actor)
+replace_catalog([dict(tenant="KEEPUI",instance="graf01",provider="grafana",secret_ref="secret://KEEPUI/graf01",enabled=False)],tenant="KEEPUI")
+with db() as c:
+    c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET revoked=false,expires_at=EXCLUDED.expires_at",("KEEPUI",actor.issuer,actor.audience,actor.subject,"keep:read",int(time.time())+300,False))
+    c.execute("INSERT INTO aiops.keep_connector_lab_grants VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (tenant_id,issuer,audience,subject,permission) DO UPDATE SET revoked=false,expires_at=EXCLUDED.expires_at",("KEEPUI",actor.issuer,actor.audience,actor.subject,"keep:configure",int(time.time())+300,False))
+process=subprocess.Popen([sys.executable,"-m","portal.keep_lab_server"],env={**os.environ,"AIOPS_KEEP_LAB_TENANT":"KEEPUI","AIOPS_KEEP_LAB_TOKEN":"x"*48})
+try:
+    for attempt in range(100):
+        if process.poll() is not None:
+            raise RuntimeError("Keep service exited")
+        try:
+            if httpx.get("http://127.0.0.1:1819/api/v1/lab/connectors/keep",timeout=1,trust_env=False).status_code==401:
+                break
+        except httpx.RequestError:
+            pass
+        time.sleep(.1)
+    else:
+        raise RuntimeError("Keep service not ready")
+    with patch("portal.keep_browser_api._config",return_value=SimpleNamespace(origin=origin)), patch("portal.keep_browser_api._session_from_cookie",return_value=session), patch("portal.keep_connector_permission._session_from_cookie",return_value=session), patch("portal.oidc_session._config",return_value=SimpleNamespace(origin=origin)), patch("portal.oidc_session._session_from_cookie",return_value=session):
+        client=TestClient(compose_operator_app(tenant="KEEPUI",token="x"*48,reference_inventory=[dict(tenant="KEEPUI",instance=i,provider=p,secret_ref="secret://KEEPUI/"+i,enabled=False) for i,p in [("graf01","grafana"),("zbx01","zabbix")]]),base_url=origin)
+        with sync_playwright() as p:
+            browser=p.chromium.launch()
+            page=browser.new_page(viewport={"width":1920,"height":1080})
+            errors=[]
+            page.on("pageerror",lambda e:errors.append(str(e)))
+            fail_read=[False]
+            put_count=[0]
+            def route(r):
+                path=r.request.url.removeprefix(origin)
+                if path not in ("/","/keep-ui.js","/keep-ui.css","/api/portal/lab/keep","/api/portal/lab/keep/diagnose"):
+                    r.abort()
+                    return
+                if path=="/api/portal/lab/keep" and r.request.method=="GET" and fail_read[0]:
+                    r.abort("failed")
+                    return
+                if r.request.method=="PUT":
+                    put_count[0]+=1
+                response=client.request(r.request.method,path,headers={"Origin":origin,"Content-Type":r.request.headers.get("content-type","application/json"),"If-Match":r.request.headers.get("if-match","")} if r.request.method in ("PUT","POST") else {},content=r.request.post_data if r.request.method in ("PUT","POST") else None)
+                if path=="/api/portal/lab/keep/diagnose":
+                    print("Keep diagnostic HTTP",response.status_code,"response fields", sorted(response.json()) if isinstance(response.json(),dict) else [],flush=True)
+                    if response.status_code==403:
+                        detail=response.json().get("detail")
+                        print("Keep diagnostic denial",detail if detail in ("origin denied","permission denied","server reference inventory unavailable") else "other denial",flush=True)
+                    if response.status_code==200:
+                        print("Keep diagnostic items",[(x.get("instance"),x.get("provider"),x.get("configuration"),x.get("reference_binding"),x.get("enabled"),x.get("connectivity"),x.get("secret_resolution")) for x in response.json().get("items",[])],flush=True)
+                if r.request.method=="PUT" and response.status_code!=200:
+                    print("Keep browser save HTTP",response.status_code,response.text[:300],flush=True)
+                r.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
+            page.route("**/*",route)
+            page.goto(origin+"/")
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("graf01")
+            page.locator("#keep-provider").select_option("zabbix")
+            page.locator("#keep-instance").fill("zbx01")
+            page.locator("#keep-preview").click()
+            expect(page.locator("#keep-draft")).to_contain_text("LOCAL_DRAFT")
+            expect(page.locator("#keep-draft")).to_contain_text("zbx01")
+            page.locator("#keep-add").click()
+            page.locator("#keep-diagnose").click()
+            expect(page.locator("#keep-diagnostic")).to_contain_text("zbx01")
+            expect(page.locator("#keep-diagnostic")).to_contain_text("non testées")
+            expect(page.locator("#keep-diagnostic")).not_to_contain_text("secret://")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            denied=client.post("/api/portal/lab/keep/diagnose",headers={"Origin":"https://foreign.invalid"},json=[])
+            assert denied.status_code==403
+            invalid=client.post("/api/portal/lab/keep/diagnose",headers={"Origin":origin},json=[{"provider":"grafana","instance":"unknown"}])
+            assert invalid.status_code==400 and "secret://" not in invalid.text
+            expect(page.locator("#keep-save")).to_be_disabled()
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").evaluate("(el)=>{el.click();el.click();document.getElementById('keep-refresh').click();}")
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert put_count[0]==1,put_count
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01","zbx01"}
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("zbx01")
+            fail_read[0]=True
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-status")).to_contain_text("Catalogue indisponible")
+            expect(page.locator("#keep-save")).to_be_disabled()
+            expect(page.locator("#keep-add")).to_be_disabled()
+            fail_read[0]=False
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("zbx01")
+            # A concurrent catalogue writer invalidates the browser's reviewed revision.
+            replace_catalog([dict(tenant="KEEPUI",instance="graf01",provider="grafana",secret_ref="secret://KEEPUI/graf01",enabled=False)],tenant="KEEPUI")
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Catalogue modifié")
+            expect(page.locator("#keep-save")).to_be_disabled()
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("graf01")
+            expect(page.locator("#keep-items")).not_to_contain_text("zbx01")
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-remove-instance").select_option("graf01")
+            page.locator("#keep-provider").select_option("zabbix")
+            page.locator("#keep-instance").fill("zbx01")
+            page.locator("#keep-edit").click()
+            expect(page.locator("#keep-confirm")).not_to_be_checked()
+            expect(page.locator("#keep-plan")).to_contain_text("zbx01")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"zbx01"}
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-items")).to_contain_text("zbx01")
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-remove-instance").select_option("zbx01")
+            page.locator("#keep-remove").click()
+            expect(page.locator("#keep-confirm")).not_to_be_checked()
+            expect(page.locator("#keep-save")).to_be_disabled()
+            assert len(read_catalog(tenant="KEEPUI")["items"])==1
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert read_catalog(tenant="KEEPUI")["items"]==[]
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-status")).to_contain_text("0 connecteur(s)")
+            expect(page.locator("#keep-remove")).to_be_disabled()
+            # Revoke configuration permission while the authenticated browser is open.
+            with db() as c:
+                c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=true WHERE tenant_id=%s AND permission=%s",("KEEPUI","keep:configure"))
+            page.locator("#keep-provider").select_option("grafana")
+            page.locator("#keep-instance").fill("graf01")
+            page.locator("#keep-add").click()
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-save")).to_be_disabled()
+            assert read_catalog(tenant="KEEPUI")["items"]==[]
+            assert client.get("/api/portal/lab/keep").status_code==200
+            with db() as c:
+                c.execute("UPDATE aiops.keep_connector_lab_grants SET revoked=false,expires_at=%s WHERE tenant_id=%s AND permission=%s",(int(time.time())+300,"KEEPUI","keep:configure"))
+            page.locator("#keep-refresh").click()
+            expect(page.locator("#keep-status")).to_contain_text("0 connecteur(s)")
+            expect(page.locator("#keep-confirm")).not_to_be_checked()
+            page.locator("#keep-provider").select_option("grafana")
+            page.locator("#keep-instance").fill("graf01")
+            page.locator("#keep-add").click()
+            page.locator("#keep-confirm").check()
+            page.locator("#keep-save").click()
+            expect(page.locator("#keep-status")).to_contain_text("Enregistré")
+            assert {x["instance"] for x in read_catalog(tenant="KEEPUI")["items"]}=={"graf01"}
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert not errors,errors
+            page.screenshot(path=str(out/"keep-named-hd.png"),full_page=True)
+            (out/"keep-named-browser.json").write_text(json.dumps({"viewport":[1920,1080],"synthetic_session":True,"mock_catalogue":False,"loopback_gateway_simulated":False,"production_authorized":False,"duplicate_save_prevented":True,"network_read_recovery":True,"stale_revision_rejected":True,"confirmed_removal":True,"confirmed_replacement":True,"configuration_diagnostic":True,"revoked_write_preserves_read":True,"grant_restoration_recovery":True,"errors":errors}))
+            browser.close()
+    
+finally:
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+    replace_catalog([],tenant="KEEPUI")
+    with db() as c:
+        c.execute("DELETE FROM aiops.keep_connector_lab_grants WHERE tenant_id=%s",("KEEPUI",))
