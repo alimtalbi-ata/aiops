@@ -379,6 +379,65 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 self.reply(404, b'{"error":"ONTAP_UI_UNAVAILABLE"}')
             return
+        if self.path.startswith("/api/v1/demo/ontap-observations"):
+            reader = getattr(self.server, "ontap_observations_reader", None)
+            match = re.fullmatch(
+                r"/api/v1/demo/ontap-observations\?run_id=(RUN-[A-F0-9]{16})",
+                self.path)
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (reader is None or match is None or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in
+                            (None, ["http://" + host])):
+                    raise ValueError("unavailable observations")
+                result = reader(self, match.group(1))
+                if (type(result) is not dict
+                        or result.get("schema") != "gamma.ontap.synthetic-paths.v1"
+                        or result.get("run") != match.group(1)
+                        or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",
+                                        str(result.get("incident"))) is None
+                        or result.get("core_admitted") is not False
+                        or result.get("diagnosis_status") != "NOT_EXECUTED"
+                        or result.get("remediation_status") != "NOT_EXECUTED"
+                        or type(result.get("observations")) is not list
+                        or type(result.get("timeline")) is not list
+                        or len(result["observations"]) != 3
+                        or len(result["timeline"]) != 3):
+                    raise ValueError("unverified observations")
+                rows = result["observations"]
+                events = result["timeline"]
+                for i, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED")):
+                    row, event = rows[i], events[i]
+                    if (type(row) is not dict or type(event) is not dict
+                            or row.get("phase") != phase or row.get("revision") != i + 1
+                            or row.get("expected") != 2
+                            or row.get("active") != (2, 1, 2)[i]
+                            or re.fullmatch(r"EVD-[A-F0-9]{16}",
+                                            str(row.get("evidence"))) is None
+                            or event.get("phase") != phase
+                            or event.get("revision") != i + 1
+                            or event.get("evidence_id") != row["evidence"]
+                            or event.get("source") != "SYNTHETIC_LAB"):
+                        raise ValueError("unverified phase")
+                if len({row["evidence"] for row in rows}) != 3:
+                    raise ValueError("duplicate Evidence")
+                public = {key: result[key] for key in
+                          ("schema", "run", "incident", "core_admitted",
+                           "diagnosis_status", "remediation_status")}
+                public["observations"] = [
+                    {key: row[key] for key in
+                     ("phase", "revision", "expected", "active", "evidence")}
+                    for row in rows]
+                public["timeline"] = [
+                    {key: event[key] for key in
+                     ("phase", "revision", "evidence_id", "source")}
+                    for event in events]
+                self.reply(200, json.dumps(public, separators=(",", ":")).encode())
+            except Exception:
+                self.reply(404, b'{"error":"ONTAP_OBSERVATIONS_UNAVAILABLE"}')
+            return
         if self.path.startswith("/api/v1/demo/ontap-enterprise-evidence"):
             reader = getattr(self.server, "ontap_enterprise_reader", None)
             match = re.fullmatch(
@@ -990,6 +1049,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
         http.server_close()
         raise ValueError("trusted ONTAP reader requires dedicated loopback Demo")
     http.ontap_enterprise_reader = ontap_enterprise_reader
+    http.ontap_observations_reader = None
     http.n8n_evidence_readback = n8n_evidence_readback
     http.enterprise_status_enabled = enterprise_status_enabled
     http.e32_archive_html = e32_archive_html
