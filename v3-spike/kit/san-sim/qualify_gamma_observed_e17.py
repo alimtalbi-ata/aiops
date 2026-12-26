@@ -38,7 +38,9 @@ class GammaTests(runtime.RuntimeFixture):
             for w, h in ((1920,1080), (1600,1000), (1440,900)):
                 page.set_viewport_size(dict(width=w, height=h))
                 button.click()
-                expect(panel.locator("code")).to_have_text(ids)
+                expect(panel.locator(".ot-phase code")).to_have_text(ids)
+                expect(panel.locator(".ot-timeline code")).to_have_count(3)
+                expect(panel.locator(".ot-timeline")).to_contain_text("Révision 2")
                 expect(panel.locator("strong")).to_have_text(
                     ["2 / 2 chemins actifs", "1 / 2 chemin actif", "2 / 2 chemins actifs"])
                 self.assertTrue(panel.evaluate("el => el.scrollWidth <= el.clientWidth"))
