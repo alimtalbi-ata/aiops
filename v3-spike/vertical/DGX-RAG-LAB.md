@@ -58,3 +58,35 @@ This is not a live workflow or a Learn qualification.
 
 Server tests reported by operator at 47b43db05f passed 20/20.
 Local tests with simulated HTTP and DNS passed 22/22 including probe checks.
+
+## Trial with the active LAB catalogue
+
+Operator output at f2018ba08e showed valid DGX Analyst/Critic responses
+(1.92/1.43 s) and backup Analyst/Critic responses (4.49/45.17 s). The installed
+runtime was disabled, three routing modules missing or unreadable and the
+catalogue empty. These measurements are independent synthetic requests.
+
+From v3-spike/vertical on the Docker host run
+
+    python3 dgx_gamma_trial.py --publish
+
+This starts a temporary non-root container with the running GAMMA image ID,
+the checkout mounted read-only and GAMMA's network namespace. It publishes
+no ports and mounts neither the server audit volume nor the Docker socket.
+It uses the existing HTTP API and does not change GAMMA's startup flags.
+
+After topology preview, --publish creates missing DISK_FULL and DB_LOCK DEMO
+incidents, Runs and Evidence through GAMMA's regular ingestion path. They
+remain visible in the shared LAB catalogue. The two writes are separate.
+If interrupted, inspect the printed stage and catalogue. Existing incident IDs
+are reused. A partial write with missing Evidence will fail verification.
+Omit --publish for read-only reuse of the two existing Runs.
+
+The candidate reviews the returned history using a fresh clock and temporary
+SQLite ledger. It verifies both the receipt and decision before exit. No prior
+Learn data is loaded. A valid Critic challenge stays DISPUTED. An Analyst
+abstention stops the trial before Critic. The ledger disappears on exit.
+This does not activate AI in the live UI or claim remediation or Learn success.
+
+24 local tests passed with simulated HTTP services, real scenario generators,
+historical correlation, RAG and SQLite. Live Docker trial pending.
