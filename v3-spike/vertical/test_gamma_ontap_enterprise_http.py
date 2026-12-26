@@ -73,6 +73,20 @@ class ReadbackHttpTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(body["error"], "ONTAP_EVIDENCE_UNAVAILABLE")
 
+    def test_optional_operator_asset_served_only_with_trusted_reader(self):
+        status, _ = self.get("/api/v1/demo/ontap-operator.js")
+        self.assertEqual(status, 200)
+        self.http.ontap_enterprise_reader = None
+        status, body = self.get("/api/v1/demo/ontap-operator.js")
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"], "ONTAP_UI_UNAVAILABLE")
+
+    def test_optional_operator_asset_rejects_foreign_origin(self):
+        status, body = self.get("/api/v1/demo/ontap-operator.js",
+                                {"Origin": "https://foreign.example"})
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"], "ONTAP_UI_UNAVAILABLE")
+
     def test_missing_reader_disabled_by_default(self):
         self.http.ontap_enterprise_reader = None
         self.assertEqual(self.get("/api/v1/demo/ontap-enterprise-evidence?run_id=" + RUN)[0], 404)
