@@ -22,7 +22,11 @@ The expected health state remains `OPTIONAL_DEMO_ONLY` with `enterprise_connecte
 
 ### Ubuntu operator report, 26 December 2026
 
-Following the standalone upgrade instructions, Docker Compose reported both steps successful. Image build took 2.7 seconds and the optional container reached `Healthy` in 15.8 seconds. This confirms startup and the configured internal health check. The supplied output does not identify the running revision or demonstrate host port access, local Chromium navigation or Enterprise connectivity. The browser results above are from CI.
+Following the standalone upgrade instructions, Docker Compose reported both steps successful. Image build took 2.7 seconds and the optional container reached `Healthy` in 15.8 seconds. This confirms startup and the configured internal health check. The subsequent host HTTP check returned `OPTIONAL_DEMO_ONLY` with `enterprise_connected=false`.
+
+After generating the synthetic bundle, the operator ran `qualify_optional_ontap_oci_chromium.py` against the installed service. The reported result was **OPTIONAL_OCI_HTTP_CHROMIUM_PASS** at 1920×1080, 1600×1000 and 1440×900. This is separate from the CI run above.
+
+The reported timeline SHA-256 was `2c8edd4c48fce0399494f47343e18711ff352839c3280274505f787eeda4217d`. It identifies the timeline HTML only. The test did not infer the deployed Git revision or image digest. The inputs were synthetic, Enterprise remained disconnected and the result explicitly reported `gamma_integration_qualified=false`.
 
 ## Read path
 
