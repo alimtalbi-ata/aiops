@@ -65,6 +65,8 @@ class OntapCorePublications:
                         source_to_core_provenance_verified=False)
         fingerprint, core_run, raw = row
         receipt = json.loads(raw)
+        if receipt.get("source_tenant") != scope.tenant:
+            raise ValueError("foreign ONTAP publication tenant")
         core = receipt.get("core", {})
         run = core.get("run", {})
         if (receipt.get("production_authorized") is not False
@@ -114,7 +116,7 @@ class OntapCorePublications:
         signal = dossier["symptoms"]["observations"][1]
         if signal["phase"] != degraded["phase"] or not 0 <= signal["active_paths"] < signal["expected_paths"]:
             raise ValueError("no verified ONTAP path loss")
-        records = [dict(kind="event", synthetic=True, tenant=scope.tenant,
+        records = [dict(kind="event", synthetic=True, tenant="synthetic-demo",
                         id="ontap-" + fingerprint, source="ontap-paths-" + degraded["phase"].lower(),
                         resource="ontap-paths-" + fingerprint[:16], severity="warning")]
         with closing(sqlite3.connect(self.path)) as db:
@@ -130,7 +132,7 @@ class OntapCorePublications:
         run = result["core"]["run"]
         if run["run_id"] == scope.run_id or run["incident_id"] == scope.incident_id:
             raise ValueError("Core identity overlaps source")
-        receipt = dict(core=result["core"], production_authorized=False,
+        receipt = dict(core=result["core"], source_tenant=scope.tenant, production_authorized=False,
                        source_fingerprint=fingerprint)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("""INSERT INTO ontap_core_publications VALUES (?,?,?,?)
