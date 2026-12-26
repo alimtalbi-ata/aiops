@@ -61,6 +61,15 @@ class AdapterTests(unittest.TestCase):
             self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
         self.assertEqual(len(attempts), 1)
 
+    def test_rejects_non_string_evidence_ack_without_retry(self):
+        requests = []
+        def transport(req, timeout):
+            requests.append(req)
+            return Response({"evidence_id": 123, "inserted": True})
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            self.make(transport).submit(TENANT, RUN, "a" * 64, DRAFT)
+        self.assertEqual(len(requests), 1)
+
     def test_http_conflict_no_retry(self):
         attempts = []
         def transport(req, timeout):
