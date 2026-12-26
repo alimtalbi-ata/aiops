@@ -46,6 +46,40 @@ trap cleanup EXIT
 for i in $(seq 1 30); do if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi; sleep 1; done
 curl -fsS --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
 repo="$PWD"
+if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+  test "${V3_CONSOLE_PROFILE:-technical}" = full-enterprise
+  : "${V3_INCREMENTAL_BASELINE_PINS:?baseline release metadata required}"
+  export V3_INCREMENTAL_BASELINE_PINS="$(realpath "$V3_INCREMENTAL_BASELINE_PINS")"
+  python3 - "$root/proof/build-impact.json" <<'PY'
+import json,pathlib,subprocess,sys
+sys.path.insert(0,"v3-spike/kit/release-lab")
+from oci_core_build_impact import enterprise_preview
+import os
+base=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())["source_sha"]
+target=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+subprocess.check_call(["git","cat-file","-e",base+"^{commit}"])
+paths=subprocess.check_output(["git","diff","--no-renames","--name-only","-z",base,target]).decode().split("\\0")
+report=enterprise_preview([p for p in paths if p])
+report.update(baseline_source_sha=base,target_source_sha=target,build_skipping_enabled=False)
+with pathlib.Path(sys.argv[1]).open("x") as f:
+    json.dump(report,f,sort_keys=True)
+PY
+  python3 - "$V3_INCREMENTAL_BASELINE_ROOT" "$root/proof/baseline-stage.json" <<'PY'
+import importlib,json,pathlib,sys
+from types import SimpleNamespace
+sys.path.insert(0,"v3-spike/kit/release-lab")
+root=pathlib.Path(sys.argv[1])
+import os
+pins=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())
+args=SimpleNamespace(key_sha=pins["public_der_sha256"],producer_daemon=pins["producer_daemon_id"],
+                     bom_sha=pins["bom_sha256"],archive_sha=pins["content_tar_sha256"])
+report=importlib.import_module("full-enterprise-cold-oci").stage_admitted_incremental(
+    root,args,root/"full-receiver-content",source=pins["source_sha"],
+    port=15080,named_e17=True,expanded_keep=False)
+with pathlib.Path(sys.argv[2]).open("x") as f:
+    json.dump(report,f,sort_keys=True)
+PY
+fi
 (
  cd "$RUNNER_TEMP/console-source"
  mkdir -p "$V3_ROOT/data/postgres" "$V3_ROOT/data/temporal-postgres"
@@ -60,6 +94,26 @@ PY
  compose=(docker compose --project-name v3-console-build -f v3-spike/kit/compose.poc-source.yml -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
  "${compose[@]}" -f "$V3_ROOT/build.json" build core twin evidence policy worker gamma
  "${compose[@]}" pull postgres temporal
+ if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+   # Mutable upstream tags must still be resolved; report identity, never
+   # silently replace them with a historical image.
+   python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$root/proof/base-vendor-identity.json" <<'PY'
+import json,subprocess,sys
+from pathlib import Path
+bom=json.loads(Path(sys.argv[1]).read_text())
+rows={}
+for role,ref in (("postgres","postgres:16-alpine"),("temporal-postgres","postgres:16-alpine"),("temporal","temporalio/auto-setup:1.29.7")):
+    info,=json.loads(subprocess.check_output(["docker","image","inspect",ref],text=True))
+    old=bom["images"][role]
+    rows[role]={"upstream_reference":ref,"baseline_manifest_digest":old["manifest_digest"],
+                "resolved_repo_digests":info.get("RepoDigests",[]),
+                "engine_identity_matches":info["Id"]==old["engine_image_id"],
+                "platform_matches":(info["Os"],info["Architecture"])==("linux","amd64"),
+                "upstream_pull_performed":True}
+with Path(sys.argv[2]).open("x") as f:
+    json.dump({"images":rows,"production_authorized":False},f,sort_keys=True)
+PY
+ fi
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/postgres:ci
  docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
  docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
@@ -98,6 +152,19 @@ PY
 while read -r name ref; do
   [[ "$name" =~ ^(temporal-ui|prometheus|grafana|alertmanager)$ ]]
   [[ "$ref" =~ @sha256:[a-f0-9]{64}$ ]]
+  if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+    pinned="$(python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$name" "$ref" <<'PY'
+import json,sys
+row=json.load(open(sys.argv[1]))["images"][sys.argv[2]]
+if row["manifest_digest"]==sys.argv[3].split("@")[1]:
+    print(row["reference"])
+PY
+)"
+    if [[ -n "$pinned" ]]; then
+      ref="$pinned"
+      printf 'OCI admitted baseline hit: %s\n' "$name"
+    fi
+  fi
   timeout 300s docker pull --platform linux/amd64 "$ref"
   docker tag "$ref" "127.0.0.1:15080/aiops-v3/$name:ci"
 done < "$root/vendor-refs.txt"
@@ -173,7 +240,39 @@ PY
  *) exit 2 ;;
 esac
 expected="sha256:$(sha256sum "$bom" | cut -d' ' -f1)"
-python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
+if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+  test "$profile" = full-enterprise
+  # Only the reviewed historical gamma-v2 baseline is accepted by this pilot.
+  python3 - "$kit" "$V3_INCREMENTAL_BASELINE_ROOT" "$bom" "$root" "$expected" <<'PY'
+import importlib,json,pathlib,sys
+from types import SimpleNamespace
+kit,baseline,bom,root,expected=sys.argv[1:]
+sys.path.insert(0,kit)
+baseline=pathlib.Path(baseline)
+root=pathlib.Path(root)
+import os
+pins=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())
+args=SimpleNamespace(key_sha=pins["public_der_sha256"],producer_daemon=pins["producer_daemon_id"],
+                     bom_sha=pins["bom_sha256"],archive_sha=pins["content_tar_sha256"])
+importlib.import_module("full-enterprise-cold-oci").admit(
+    baseline,args,source=pins["source_sha"],named_e17=True,expanded_keep=False)
+from oci_transport import export_incremental,verify
+report=export_incremental(pathlib.Path(bom),root/"content",
+                          baseline/"full-receiver-content",args.bom_sha,expected)
+(root/"proof/incremental-export.json").write_text(json.dumps(report,sort_keys=True)+"\n")
+from oci_update_plan import plan
+old=(baseline/"full-receiver-content/image-bom.json").read_bytes()
+new=pathlib.Path(bom).read_bytes()
+delta=plan(old,new,args.bom_sha,expected)
+(root/"proof/image-delta.json").write_text(json.dumps(delta,sort_keys=True)+"\n")
+from oci_image_lineage import lineage
+identities=lineage(old,new,args.bom_sha,expected)
+(root/"proof/image-lineage.json").write_text(json.dumps(identities,sort_keys=True)+"\n")
+(root/"proof/export.json").write_text(json.dumps(verify(root/"content",expected),sort_keys=True)+"\n")
+PY
+else
+  python3 "$kit/oci_transport.py" export "$bom" "$root/content" > "$root/proof/export.json"
+fi
 python3 "$kit/oci_transport.py" verify "$root/content" "$expected" > "$root/proof/verify.json"
 cmp "$root/proof/export.json" "$root/proof/verify.json"
 if [[ ( "$GITHUB_REF_NAME" == v3-spike/po-enterprise-convergence-20261211 || "$GITHUB_REF_NAME" == fix/enterprise-verify-regression-20261219 || "$GITHUB_REF_NAME" == fix/enterprise-consensus-verdict-20261219 || "$GITHUB_REF_NAME" == v3-spike/enterprise-grafana-gamma-convergence-20261220 || "$GITHUB_REF_NAME" == integration/v3-enterprise-keep-learn-20261223 ) && "$profile" == full-enterprise ]]; then
@@ -250,6 +349,27 @@ openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$auth/manifest.js
 keysha="sha256:$(sha256sum "$auth/public.der" | cut -d' ' -f1)"
 python3 "$kit/distribution_manifest.py" "verify-$signature_suffix" "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" > "$root/proof/signature.json"
 if python3 "$kit/distribution_manifest.py" verify "$auth/manifest.json" "$auth/manifest.sig" "$auth/public.der" "$keysha" "$source_sha" "$daemon" >/dev/null 2>&1; then echo "Foreign profile accepted"; exit 1; fi
+if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+  python3 - "$kit" "$root" "$V3_INCREMENTAL_BASELINE_ROOT" "$source_sha" "$daemon" "$expected" "$keydir/private.pem" "$keysha" <<'PY'
+import json,pathlib,subprocess,sys
+kit,root,baseline=map(pathlib.Path,sys.argv[1:4])
+source,daemon,target,key,keysha=sys.argv[4:]
+sys.path.insert(0,str(kit))
+from oci_delta_pack import pack_delta
+from oci_delta_signature import create,verify
+from distribution_manifest import sha
+import os
+base=json.loads(pathlib.Path(os.environ["V3_INCREMENTAL_BASELINE_PINS"]).read_text())["bom_sha256"]
+auth=root/"proof/auth"
+archive=root/"content-delta.tar"
+report=pack_delta(baseline/"full-receiver-content",root/"content",archive,base,target)
+pins=(source,daemon,base,target,report["archive_sha256"],report["delta_sha256"],sha((auth/"manifest.json").read_bytes()))
+create(auth/"delta.json",*pins)
+subprocess.run(["openssl","pkeyutl","-sign","-rawin","-inkey",key,"-in",str(auth/"delta.json"),"-out",str(auth/"delta.sig")],check=True,timeout=15)
+receipt=verify(auth/"delta.json",auth/"delta.sig",auth/"public.der",keysha,*pins)
+(root/"proof/delta-signature.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+PY
+fi
 cp "$bom" "$root/proof/image-bom.json"
 cp "$verifier_file" "$root/proof/"
 python3 - "$root" "$source_sha" "$expected" "$archive" "$keysha" <<'PY'

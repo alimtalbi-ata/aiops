@@ -26,9 +26,9 @@ def call(origin,path,data=None):
         return json.load(resp)
 
 @contextmanager
-def gamma():
+def gamma(*, sre=False):
     with tempfile.TemporaryFile(mode="w+b") as output:
-        p=subprocess.Popen([sys.executable,str(KIT/"poc-gamma.py")],stdout=output,stderr=output)
+        p=subprocess.Popen([sys.executable,str(KIT/"poc-gamma.py")]+(["--sre-advisory-ci"] if sre else []),stdout=output,stderr=output)
         try:
             origin=None
             for _ in range(60):
@@ -57,16 +57,22 @@ def snapshot(root):
         out[table]=value
     return out
 
-def seed(origin):
+def seed(origin, *, sre_clock=None):
     if call(origin,"/api/v1/enterprise-clock")["current_tick"]!=0:raise ValueError("fresh clock required")
     selected={}
+    scenarios=("K8S_CAPACITY","POD_CRASH_LOOP") if sre_clock is not None else ("WAN_LOSS","CPU_SATURATION")
     for tick in range(1,4):
         call(origin,"/api/v1/enterprise-clock/advance",{"expected_tick":tick})
+        if sre_clock is not None and tick<3:
+            from sre_catalog_activation import persist_candidate,record_approval
+            for resource in ("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY"):
+                (persist_candidate if tick==1 else record_approval)(sre_clock,resource)
+            continue
         capture=call(origin,"/api/v1/enterprise-clock/capture-scenarios",{"expected_tick":tick})
         if capture["state"]!="PUBLISHED":raise ValueError("publication failed")
         for r in capture["incidents"]:
-            if r["scenario_id"] in ("WAN_LOSS","CPU_SATURATION"):selected[r["scenario_id"]]=r
-    if set(selected)!={"WAN_LOSS","CPU_SATURATION"}:raise ValueError("campaign incomplete")
+            if r["scenario_id"] in scenarios:selected[r["scenario_id"]]=r
+    if set(selected)!=set(scenarios):raise ValueError("campaign incomplete")
     ids=sorted(r["run_id"] for r in selected.values())
     payload={"run_ids":ids,"window_seconds":240}
     history=call(origin,"/api/v1/enterprise-correlation/historical",payload)

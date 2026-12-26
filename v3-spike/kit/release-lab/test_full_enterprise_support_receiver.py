@@ -79,6 +79,28 @@ class SignedSupportTest(unittest.TestCase):
         return gate.validate(self.bundle, self.verifier, self.statement, self.signature, self.public,
                              keysha or self.keysha, SOURCE, DAEMON)
 
+    def test_delta_signature_scope(self):
+        import oci_delta_signature as delta
+        pins = [SOURCE, DAEMON] + [transport.digest(bytes([i])) for i in range(5)]
+        statement = self.root / "delta.json"
+        signature = self.root / "delta.sig"
+        delta.create(statement, *pins)
+        self.openssl("pkeyutl", "-sign", "-rawin", "-inkey", self.private,
+                     "-in", statement, "-out", signature)
+        result = delta.verify(statement, signature, self.public, self.keysha, *pins)
+        self.assertEqual(result["result"], "PASS")
+        self.assertFalse(result["production_authorized"])
+        with self.assertRaises(ValueError):
+            delta.verify(statement, signature, self.public, "sha256:" + "0"*64, *pins)
+        for i in range(2, 7):
+            changed = pins.copy()
+            changed[i] = transport.digest(b"substitution")
+            with self.assertRaises(ValueError):
+                delta.verify(statement, signature, self.public, self.keysha, *changed)
+        statement.write_bytes(statement.read_bytes() + b" ")
+        with self.assertRaises(ValueError):
+            delta.verify(statement, signature, self.public, self.keysha, *pins)
+
     def test_exact_signed_support_only(self):
         result = self.check()
         self.assertEqual((result["images"], result["business_profiles"]), (24, 3))
@@ -114,6 +136,65 @@ class SignedSupportTest(unittest.TestCase):
         self.seal()
         with self.assertRaisesRegex(ValueError, "full BOM does not match components"):
             self.check()
+
+
+class IncrementalAdmissionTest(unittest.TestCase):
+    def test_admission_failure_prevents_restore(self):
+        from unittest.mock import patch
+        receiver = import_module("full-enterprise-cold-oci")
+        with patch.object(receiver, "admit", side_effect=ValueError("untrusted")), \
+             patch.object(receiver, "restore") as restore:
+            with self.assertRaisesRegex(ValueError, "untrusted"):
+                receiver.stage_admitted_incremental(None, None, None, source=SOURCE)
+            restore.assert_not_called()
+
+    def test_delta_admission_precedes_reconstruction(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import oci_delta_unpack
+        receiver = import_module("full-enterprise-cold-oci")
+        root = Path("/synthetic")
+        args = SimpleNamespace(bom_sha=transport.digest(b"bom"),
+                               key_sha=transport.digest(b"key"), producer_daemon=DAEMON)
+        invoke = lambda: receiver.reconstruct_admitted_delta(
+            root, args, root, args, root/"delta.tar", root/"out",
+            root/"delta.json", root/"delta.sig", baseline_source=SOURCE,
+            source=SOURCE, delta_archive_sha=transport.digest(b"archive"),
+            delta_sha=transport.digest(b"delta"))
+        with patch.object(receiver, "admit", side_effect=[({}, {}, {}, {}), ValueError("target untrusted")]), \
+             patch.object(oci_delta_unpack, "reconstruct_signed") as reconstruct:
+            with self.assertRaisesRegex(ValueError, "target untrusted"):
+                invoke()
+            reconstruct.assert_not_called()
+        with patch.object(receiver, "admit", return_value=({"statement_sha256": transport.digest(b"statement")}, {}, {}, {})), \
+             patch.object(transport, "verify"), \
+             patch.object(oci_delta_unpack, "reconstruct_signed", return_value=dict(source_sha=SOURCE, images=24, activated=False)) as reconstruct:
+            result = invoke()
+            reconstruct.assert_called_once()
+            self.assertTrue(result["baseline_admitted"])
+            self.assertTrue(result["target_support_admitted"])
+            self.assertTrue(result["sbom_verified"])
+            self.assertFalse(result["production_authorized"])
+            self.assertFalse(result["runtime_qualified"])
+
+    def test_exact_manifest_closure(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        receiver = import_module("full-enterprise-cold-oci")
+        full = bom(transport.FULL_ENTERPRISE_PROFILE, transport.FULL_ENTERPRISE_SERVICES)
+        args = SimpleNamespace(bom_sha="sha256:" + "a"*64)
+        receipt = dict(manifests={k:v["manifest_digest"] for k,v in full["images"].items()},
+                       source_sha=SOURCE, activated=False)
+        with patch.object(receiver, "admit", return_value=({}, {}, full, {})), \
+             patch.object(receiver, "restore", return_value=receipt) as restore:
+            result = receiver.stage_admitted_incremental(None, args, None, source=SOURCE)
+            restore.assert_called_once_with(None, args.bom_sha, port=15080, incremental=True)
+            self.assertTrue(result["signature_verified"])
+            self.assertFalse(result["production_authorized"])
+            self.assertFalse(result["runtime_qualified"])
+            receipt["manifests"] = {}
+            with self.assertRaisesRegex(ValueError, "manifest closure"):
+                receiver.stage_admitted_incremental(None, args, None, source=SOURCE)
 
 
 if __name__ == "__main__":

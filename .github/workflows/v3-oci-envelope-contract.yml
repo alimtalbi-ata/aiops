@@ -1,13 +1,35 @@
 name: V3 OCI archive contract (synthetic)
 on:
   pull_request:
-    branches: [v3-spike/central-integration]
+    branches: [v3-spike/central-integration, integration/v3-enterprise-keep-learn-20261223]
     paths:
+      - 'v3-spike/kit/release-lab/console-release-ci.sh'
+      - 'v3-spike/kit/release-lab/business-addon-build.sh'
+      - 'v3-spike/kit/release-lab/oci_delta_inventory.py'
+      - 'v3-spike/kit/release-lab/oci_delta_pack.py'
+      - 'v3-spike/kit/release-lab/oci_delta_unpack.py'
+      - 'v3-spike/kit/release-lab/oci_delta_signature.py'
       - 'v3-spike/kit/release-lab/oci_envelope.py'
       - 'v3-spike/kit/release-lab/test_oci_envelope.py'
       - 'v3-spike/kit/release-lab/oci_transport.py'
+      - 'v3-spike/kit/release-lab/test_oci_transport.py'
+      - 'v3-spike/kit/release-lab/oci_import.py'
+      - 'v3-spike/kit/release-lab/oci_release_pointer.py'
+      - 'v3-spike/kit/release-lab/oci_update_plan.py'
+      - 'v3-spike/kit/release-lab/oci_image_lineage.py'
+      - 'v3-spike/kit/release-lab/oci_core_build_impact.py'
+      - 'v3-spike/kit/release-lab/test_oci_update_plan.py'
+      - 'v3-spike/kit/release-lab/test_oci_release_pointer.py'
+      - 'v3-spike/kit/release-lab/test_oci_import.py'
+      - 'v3-spike/kit/release-lab/full-enterprise-cold-oci.py'
+      - 'v3-spike/kit/release-lab/test_full_enterprise_support_receiver.py'
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/sbom_contract.py'
       - '.github/workflows/v3-oci-envelope-contract.yml'
   workflow_dispatch:
+concurrency:
+  group: v3-oci-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -25,6 +47,18 @@ jobs:
         run: |
           set -eu
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash -n console-release-ci.sh
+          bash -n business-addon-build.sh
+          python3 - <<'PY'
+          import pathlib,re
+          for name in ("console-release-ci.sh","business-addon-build.sh"):
+              source=pathlib.Path(name).read_text()
+              blocks=re.findall(r"<<'PY'[^\n]*\n(.*?)^PY$",source,re.M|re.S)
+              assert blocks, name
+              for i,block in enumerate(blocks):
+                  compile(block,f"{name}:heredoc:{i+1}","exec")
+              print(f"{name}: {len(blocks)} embedded Python blocks compiled")
+          PY
           python3 --version
-          python3 -m unittest -v test_oci_envelope
+          python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_import test_full_enterprise_support_receiver test_oci_release_pointer test_oci_update_plan
           echo "qualification=synthetic_disk_archive real_oci_payload=NOT_RUN production_authorized=false"

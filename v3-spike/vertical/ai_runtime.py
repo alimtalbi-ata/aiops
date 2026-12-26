@@ -1,22 +1,24 @@
 """Opt-in E27 synthetic advisory runtime. No automatic inference or operational actions."""
 import json,os,stat,threading
 from urllib.parse import urlsplit
-from dual_model_advisory import config
+from dual_model_advisory import config,DGX_ENDPOINT,DGX_MODEL
 from ai_invocation_ledger import InvocationLedger
 
 def provider_pair(value,forbidden_ports=()):
     if not isinstance(value,dict) or set(value)!={"analyst","critic"}:raise ValueError("explicit two providers required")
     a,c=config(value["analyst"]),config(value["critic"])
     ports=[urlsplit(p["endpoint"]).port for p in (a,c)]
-    if len(set(ports))!=2 or a["model"]==c["model"] or set(ports)&set(forbidden_ports):
+    shared_dgx=all(p=={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL} for p in (a,c))
+    if set(ports)&set(forbidden_ports) or (not shared_dgx and (len(set(ports))!=2 or a["model"]==c["model"])):
         raise ValueError("distinct isolated providers required")
     return a,c
 
 def read_config(root):
-    # Explicit file only, not environment-discovered or caller-supplied endpoints.
+    # Explicit file overrides the pinned DGX default; no caller-supplied endpoints.
     path=root/"ai-runtime.json"
     try:fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-    except FileNotFoundError:return None
+    except FileNotFoundError:
+        return {role:{"endpoint":DGX_ENDPOINT,"model":DGX_MODEL} for role in ("analyst","critic")}
     with os.fdopen(fd,"rb") as f:
         info=os.fstat(f.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
@@ -29,7 +31,9 @@ def read_config(root):
     return data
 
 class AdvisoryRuntime:
-    def __init__(self,clock,providers,forbidden_ports=()):
+    def __init__(self,clock,providers,forbidden_ports=(),*,include_sre=False):
+        if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+        self.include_sre=include_sre
         if clock is None:raise ValueError("dedicated clock required")
         self.providers=provider_pair(providers,forbidden_ports)
         self.ledger=InvocationLedger(clock.path.parent.parent)
@@ -39,7 +43,8 @@ class AdvisoryRuntime:
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
             history=history_loader()
-            result=self.ledger.execute_rag(history,*self.providers,timeout_seconds=120)
+            options={"include_sre":True} if self.include_sre else {}
+            result=self.ledger.execute_rag(history,*self.providers,timeout_seconds=120,**options)
             persisted=self.ledger.read(result["review_id"])
             if persisted["receipt_sha256"]!=result["receipt_sha256"] or persisted["record"]["invocations"]!=result["assessment"]["invocations"]:
                 raise ValueError("unverified persisted review")

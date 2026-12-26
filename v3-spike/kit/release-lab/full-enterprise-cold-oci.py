@@ -84,6 +84,46 @@ def admit(root,args,*,source=SOURCE,named_e17=False,expanded_keep=False):
                 and receipt.get("named_target_context_sealed") is True,"missing named producer proofs")
     return signed,checked,bom,sbom
 
+def stage_admitted_incremental(root, args, content, *, source, port=15080, named_e17=True, expanded_keep=True):
+    """Stage an admitted full Enterprise archive; no service or tag activation.
+    Caller must provide isolated LAB registry and independently pinned identities.
+    """
+    signed, checked, bom, sbom = admit(root, args, source=source,
+                                      named_e17=named_e17, expanded_keep=expanded_keep)
+    restored = restore(content, args.bom_sha, port=port, incremental=True)
+    require(restored["manifests"] == {k:v["manifest_digest"] for k,v in bom["images"].items()}
+            and restored["source_sha"] == source and restored["activated"] is False,
+            "incremental manifest closure")
+    return {**restored, "signature_verified": True, "support_verified": True,
+            "sbom_verified": True, "runtime_qualified": False,
+            "production_authorized": False}
+
+
+
+def reconstruct_admitted_delta(baseline_root, baseline_args, target_root, target_args,
+                               archive, destination, delta_statement, delta_signature,
+                               *, baseline_source, source, delta_archive_sha, delta_sha):
+    """Offline admission of both releases before publishing reconstructed content."""
+    from oci_delta_unpack import reconstruct_signed
+    from oci_transport import verify as verify_content
+    admit(baseline_root, baseline_args, source=baseline_source, named_e17=True)
+    signed, checked, bom, sbom = admit(target_root, target_args, source=source,
+                                      named_e17=True, expanded_keep=True)
+    baseline = baseline_root / "full-receiver-content"
+    verify_content(baseline, baseline_args.bom_sha)
+    public = target_root / "receiver-inbox" / "proof" / "auth" / "public.der"
+    report = reconstruct_signed(baseline, archive, destination, delta_statement,
+                                delta_signature, public, target_args.key_sha, source,
+                                target_args.producer_daemon, baseline_args.bom_sha,
+                                target_args.bom_sha, delta_archive_sha, delta_sha,
+                                signed["statement_sha256"])
+    require(report["source_sha"] == source and report["images"] == 24,
+            "reconstructed Enterprise scope")
+    return {**report, "target_support_admitted": True, "baseline_admitted": True,
+            "sbom_verified": True, "runtime_qualified": False,
+            "production_authorized": False}
+
+
 def main(args):
     integration=getattr(args,"integration_keep",None)
     if integration is not None:

@@ -60,6 +60,131 @@ class TransportTests(unittest.TestCase):
     def verify_bundle(self):
         return verify(self.bundle, digest(self.bom_path.read_bytes()))
 
+    def test_incremental_archive(self):
+        from oci_transport import export_incremental
+        self.run_export()
+        base_sha = digest(self.bom_path.read_bytes())
+        self.requests.clear()
+        same = self.root / 'same'
+        report = export_incremental(self.bom_path, same, self.bundle, base_sha, base_sha, self.server.server_port)
+        self.assertEqual((report['reused_blobs'], report['downloaded_blobs'], report['changed_images']), (3, 0, []))
+        self.assertEqual((report['reused_bytes'], report['downloaded_bytes']), (report['bytes'], 0))
+        self.assertEqual(self.requests, [])
+        layer = b'new gamma layer'
+        ld = digest(layer)
+        self.store[ld] = layer
+        manifest = json.loads(self.store[self.md])
+        manifest['layers'][0].update(digest=ld, size=len(layer))
+        raw = encoded(manifest)
+        md = digest(raw)
+        self.store[md] = raw
+        self.bom['source_sha'] = 'b'*40
+        self.bom['images']['gamma'].update(manifest_digest=md, reference='127.0.0.1:15080/aiops-v3/gamma@'+md)
+        self.bom_path.write_bytes(encoded(self.bom))
+        target_sha = digest(self.bom_path.read_bytes())
+        target = self.root / 'updated'
+        report = export_incremental(self.bom_path, target, self.bundle, base_sha, target_sha, self.server.server_port)
+        self.assertEqual((report['reused_blobs'], report['downloaded_blobs'], report['changed_images']), (3, 2, ['gamma']))
+        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(report['downloaded_bytes'], len(layer) + len(raw))
+        self.assertEqual(report['reused_bytes'], verify(self.bundle, base_sha)['bytes'])
+        self.assertEqual(report['bytes'], report['reused_bytes'] + report['downloaded_bytes'])
+        verify(target, target_sha)
+        verify(self.bundle, base_sha)
+        from oci_delta_inventory import inventory
+        delta = inventory(self.bundle, target, base_sha, target_sha)
+        self.assertEqual(set(delta["added_blobs"]), {ld, md})
+        self.assertEqual(len(delta["reused_blobs"]), 3)
+        self.assertEqual(delta["removed_blobs"], [])
+        self.assertEqual(delta["added_bytes"], len(layer) + len(raw))
+        self.assertFalse(delta["signature_verified"])
+        self.assertFalse(delta["production_authorized"])
+        from oci_delta_pack import pack_delta
+        import tarfile
+        archive = self.root / "delta.tar"
+        packed = pack_delta(self.bundle, target, archive, base_sha, target_sha)
+        with tarfile.open(archive, "r:") as tar:
+            self.assertEqual(tar.getnames(), ["delta.json", "image-bom.json"] +
+                             ["blobs/" + d[7:] for d in delta["added_blobs"]])
+        second = self.root / "delta-repeat.tar"
+        self.assertEqual(packed, pack_delta(self.bundle, target, second, base_sha, target_sha))
+        self.assertEqual(archive.read_bytes(), second.read_bytes())
+        with self.assertRaises(FileExistsError):
+            pack_delta(self.bundle, target, archive, base_sha, target_sha)
+        self.assertFalse(packed["signature_verified"])
+
+        # Exercise the actual operator entrypoint against the same OCI fixture.
+        import subprocess
+        cli = Path(__file__).with_name("aiops")
+        def run_cli(*args):
+            return subprocess.run(["bash", str(cli), *map(str, args)],
+                                  capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(run_cli("delta-inventory", self.bundle, target).stdout), delta)
+        cli_archive = self.root / "cli-delta.tar"
+        self.assertEqual(json.loads(run_cli("delta-pack", self.bundle, target, cli_archive).stdout), packed)
+        self.assertEqual(cli_archive.read_bytes(), archive.read_bytes())
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_cli("delta-pack", self.bundle, target, cli_archive)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_cli("delta-reconstruct", self.bundle)
+
+        # Real detached Ed25519 signature, using disposable test-only keys.
+        from oci_delta_signature import create
+        key = self.root / "delta-key.pem"
+        pub = self.root / "delta-public.der"
+        stmt = self.root / "delta-statement.json"
+        sig = self.root / "delta.sig"
+        def openssl(*args):
+            subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
+        openssl("genpkey", "-algorithm", "ED25519", "-out", key)
+        openssl("pkey", "-in", key, "-pubout", "-outform", "DER", "-out", pub)
+        pins = ("b"*40, "a"*64, base_sha, target_sha,
+                packed["archive_sha256"], packed["delta_sha256"],
+                digest(b"synthetic target statement"))
+        create(stmt, *pins)
+        openssl("pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", stmt, "-out", sig)
+        signed_dest = self.root / "signed-restored"
+        args = (self.bundle, archive, signed_dest, stmt, sig, pub,
+                digest(pub.read_bytes()), *pins)
+        signed_receipt = json.loads(run_cli("delta-reconstruct", *args).stdout)
+        self.assertTrue(signed_receipt["signature_verified"])
+        self.assertFalse(signed_receipt["activated"])
+        self.assertFalse(signed_receipt["target_support_admitted"])
+        self.assertEqual(verify(signed_dest, target_sha), verify(target, target_sha))
+        bad_dest = self.root / "bad-signature"
+        sig.write_bytes(b"\x00"*64)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_cli("delta-reconstruct", *args[:2], bad_dest, *args[3:])
+        self.assertFalse(bad_dest.exists())
+
+        from oci_delta_unpack import reconstruct
+        restored = self.root / "restored"
+        receipt = reconstruct(self.bundle, archive, restored, base_sha, target_sha, packed["archive_sha256"])
+        self.assertFalse(receipt["activated"])
+        self.assertEqual(verify(restored, target_sha), verify(target, target_sha))
+        for p in (target / "blobs").iterdir():
+            self.assertEqual(p.read_bytes(), (restored / "blobs" / p.name).read_bytes())
+        rejected = self.root / "rejected-delta"
+        with self.assertRaises(ValueError):
+            reconstruct(self.bundle, archive, rejected, base_sha, target_sha, "sha256:" + "0"*64)
+        self.assertFalse(rejected.exists())
+        self.assertFalse(list(self.root.glob(".delta-stage-*")))
+        with self.assertRaises(ValueError):
+            reconstruct(self.bundle, archive, restored, base_sha, target_sha, packed["archive_sha256"])
+        verify(self.bundle, base_sha)
+        with self.assertRaises(ValueError):
+            inventory(self.bundle, target, target_sha, target_sha)
+        self.store[ld] = b'corrupt'
+        failed = self.root / 'failed'
+        with self.assertRaises(ValueError):
+            export_incremental(self.bom_path, failed, self.bundle, base_sha, target_sha, self.server.server_port)
+        self.assertFalse(failed.exists())
+        self.assertFalse(list(self.root.glob('.oci-stage-*')))
+        verify(self.bundle, base_sha)
+        with self.assertRaises(ValueError):
+            export_incremental(self.bom_path, target, self.bundle, base_sha, target_sha, self.server.server_port)
+        verify(target, target_sha)
+
     def test_roundtrip(self):
         r = self.run_export()
         self.assertEqual((r['images'], r['blobs'], len(self.requests)), (10, 3, 3))

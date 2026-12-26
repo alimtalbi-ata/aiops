@@ -39,9 +39,12 @@ from ai_runtime import read_config
 from collector_lab_config import activation, provision_new
 
 mode = sys.argv[1:]
-if mode not in ([], ['--provision-collector'], ['--guarded-collector'], ['--capacity-advisory']):
-    raise SystemExit('usage: poc-gamma.py [--provision-collector | --guarded-collector | --capacity-advisory]')
+if mode not in ([], ['--provision-collector'], ['--guarded-collector'], ['--capacity-advisory'], ['--sre-advisory-ci']):
+    raise SystemExit('usage: poc-gamma.py [--provision-collector | --guarded-collector | --capacity-advisory | --sre-advisory-ci]')
 capacity_mode=mode==['--capacity-advisory']
+sre_mode=mode==['--sre-advisory-ci']
+if sre_mode and (os.environ.get('GITHUB_ACTIONS')!='true' or root!=Path('/tmp/aiops-v3-e28-ci')):
+    raise SystemExit('SRE advisory requires dedicated E28 CI root')
 capacity_marked=any((root/n).exists() or (root/n).is_symlink() for n in ('capacity.env','policy-capacity','capacity-activation.pending'))
 if capacity_marked and not capacity_mode:
     raise SystemExit('Prepared capacity requires dedicated advisory launcher')
@@ -52,7 +55,7 @@ if capacity_mode:
     except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
         raise SystemExit('Capacity advisory preflight failed') from None
     gamma_port=0
-elif mode:
+elif mode and not sre_mode:
     from rootless_preflight import source_daemon_preflight
     source_daemon_preflight(root)
     if mode == ['--provision-collector']:
@@ -69,6 +72,8 @@ else:
         raise SystemExit('Provisioned collector requires explicit guarded launcher')
     gamma_port = 0
 if not capacity_mode:ai_providers=read_config(root)
+if sre_mode and ai_providers is None:
+    raise SystemExit('SRE advisory requires configured model pair')
 chatops=None
 chatfile=root/'mattermost.env'
 if not capacity_mode and (chatfile.exists() or chatfile.is_symlink()):
@@ -83,7 +88,7 @@ with (activation(root) if mode==['--guarded-collector'] else nullcontext(None)) 
             policy_port=capacity_ports['policy'] if capacity_mode else port("policy",813),mattermost_config=chatops,enterprise_clock=EnterpriseClock(root),
             enterprise_collector=None if capacity_mode else runpy.run_path(str(here/'poc-multiasset-observed.py'))['collect'],
             technical_collector=None if capacity_mode else lambda:runpy.run_path(str(here/'poc-technical-observed.py'))['collect'](root),
-            ai_providers=ai_providers) as http:
+            ai_providers=ai_providers,include_sre=sre_mode) as http:
     if guard is not None:
         # Join request threads before releasing the lifetime maintenance lock.
         http.daemon_threads = False

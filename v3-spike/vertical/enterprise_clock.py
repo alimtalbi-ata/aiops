@@ -437,9 +437,11 @@ class EnterpriseClock:
             db.execute("UPDATE technical SET receipt=? WHERE tick=?",(json.dumps(receipts,sort_keys=True),expected_tick))
             return {"batch_sha256":result["batch_sha256"],"state":"PUBLISHED","incidents":receipts}
 
-    def capture_scenarios(self, expected_tick, publish):
+    def capture_scenarios(self, expected_tick, publish, *, campaign='LEGACY'):
         """Explicit campaign, orthogonal to nominal activity and actual measured workloads."""
         from enterprise_scenarios import batches
+        if type(campaign) is not str or campaign not in ('LEGACY','SRE_K8S'):
+            raise ValueError('unknown scenario campaign')
         if type(expected_tick) is not int or not 1<=expected_tick<=MAX_TICK:
             raise ValueError("invalid campaign tick")
         with closing(self.connect()) as db, db:
@@ -447,7 +449,13 @@ class EnterpriseClock:
             latest=db.execute("SELECT tick,step,step_hash,receipt FROM journal ORDER BY tick DESC LIMIT 1").fetchone()
             if latest is None or latest[0]!=expected_tick or self.decode(latest)["publication"] is None:
                 raise ValueError("current committed tick required")
-            expected=batches(model(expected_tick))
+            step=model(expected_tick)
+            if campaign=='SRE_K8S':
+                from enterprise_catalog_v2 import batch
+                expected=[batch(s,expected_tick,step["simulated_at"])
+                          for s in ("K8S_CAPACITY","POD_CRASH_LOOP")]
+            else:
+                expected=batches(step)
             row=db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE tick=?",(expected_tick,)).fetchone()
             if row is None:
                 db.execute("INSERT INTO scenarios(tick,batches,batch_hash) VALUES(?,?,?)",

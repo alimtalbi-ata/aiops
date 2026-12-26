@@ -15,7 +15,7 @@ from dual_model_advisory import config
 from poc_real_dual_model import SPECS,IMAGE,attest
 from test_enterprise_context import graph
 
-def seed(ledger):
+def seed(ledger, *, sre=False):
     runs={}
     def publish(rows):
         normalized=ingest(rows)["incidents"]
@@ -29,17 +29,28 @@ def seed(ledger):
             "production_authorized":False,"evidence":refs,"verified_signals":[{**r,"signal":s} for r,s in zip(refs,signals)]})
         return {"production_authorized":False,"core":{"run":run},"stored_evidence":refs}
     selected={}
+    scenarios=("K8S_CAPACITY","POD_CRASH_LOOP") if sre else ("WAN_LOSS","CPU_SATURATION")
     for tick in range(1,4):
         ledger.clock.advance(tick,publish)
-        capture=ledger.clock.capture_scenarios(tick,publish)
+        if sre and tick<3:
+            from sre_catalog_activation import persist_candidate,record_approval
+            for resource in ("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY"):
+                (persist_candidate if tick==1 else record_approval)(ledger.clock,resource)
+            continue
+        capture=ledger.clock.capture_scenarios(tick,publish,campaign="SRE_K8S" if sre else "LEGACY")
         for row in capture["incidents"]:
-            if row["scenario_id"] in ("WAN_LOSS","CPU_SATURATION"):
+            if row["scenario_id"] in scenarios:
                 selected[row["scenario_id"]]=row["run_id"]
-    history=historical_preview(list(selected.values()),240,graph(),runs.__getitem__)
+    if sre:
+        from test_enterprise_catalog_v2 import expanded_graph
+        topology=expanded_graph()
+    else:
+        topology=graph()
+    history=historical_preview(list(selected.values()),240,topology,runs.__getitem__)
     h=assess(history)["analyst"]["hypotheses"]
-    if len(h)!=1 or h[0]["temporal_order"]!="DEPENDENCY_OBSERVED_FIRST" or history["verified_evidence_count"]!=8:
+    if len(h)!=1 or (not sre and h[0]["temporal_order"]!="DEPENDENCY_OBSERVED_FIRST") or history["verified_evidence_count"]!=8:
         raise ValueError("unexpected campaign fixture")
-    context=prepare(history,ledger.clock)
+    context=prepare(history,ledger.clock,include_sre=sre)
     candidates=context["candidates"]
     if len(candidates)!=1 or not candidates[0]["reference_context"]:raise ValueError("missing approved historical excerpts")
     return history,context

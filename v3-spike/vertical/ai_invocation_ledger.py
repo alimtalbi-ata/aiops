@@ -12,7 +12,7 @@ from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
 from dual_model_advisory import review,MODELED_PROMPT_VERSION
-from learned_decision_projection import project_learned_references,validate_learned_projection
+from learned_decision_projection import project_learned_references,validate_learned_projection,project_sre_references,validate_sre_projection
 
 MAX_RECORDS=10000
 FIELDS={"role","model","prompt_version","request_bytes","request_count","retry_count","cost","ttft_ms",
@@ -911,10 +911,12 @@ class InvocationLedger:
                 db.execute("INSERT INTO ai_decision_handoffs VALUES(?,?,?)",(record["review_id"],json.dumps(decision,sort_keys=True,separators=(",",":"),allow_nan=False),digest(decision)))
     def execute(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
         return self._execute(history,lambda:review(history,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
-    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
+    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10,include_sre=False):
         from rag_model_advisory import review_with_rag
+        if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
         captured=[]
-        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append),rag_context=captured)
+        options={"include_sre":True} if include_sre else {}
+        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append,**options),rag_context=captured)
     def _execute(self,history,perform,*,rag_context=None):
         baseline=assess(history)
         # No model call if the ledger is already full. Concurrent saturation
@@ -932,6 +934,8 @@ class InvocationLedger:
         if rag_context is not None:
             if len(rag_context)!=1:raise ValueError("missing exact RAG context")
             decision['learned_references']=project_learned_references(record,out,rag_context[0],decision)
+            sre=project_sre_references(record,out,rag_context[0],decision)
+            if sre:decision['sre_references']=sre
         self._store(record,decision)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
@@ -958,6 +962,7 @@ class InvocationLedger:
                 or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
             raise ValueError("corrupt decision handoff")
         validate_learned_projection(decision)
+        validate_sre_projection(decision)
         return {"decision":decision,"decision_sha256":row[1]}
 
 

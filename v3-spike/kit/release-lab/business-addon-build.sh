@@ -29,7 +29,33 @@ for ref in "$GLPI_LAB_IMAGE" "$MM_LAB_IMAGE" "$GLPI_DB_IMAGE" "$MM_LAB_DB_IMAGE"
 done
 publish_local() {
   local role="$1" ref="$2"
-  docker pull --platform linux/amd64 "$ref"
+  if [[ -n "${V3_INCREMENTAL_BASELINE_ROOT:-}" ]]; then
+    local pinned
+    pinned="$(python3 - "$V3_INCREMENTAL_BASELINE_ROOT/full-receiver-content/image-bom.json" "$role" "$ref" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0,"v3-spike/kit/release-lab")
+from oci_transport import read_bom
+raw=Path(sys.argv[1]).read_bytes()
+row=read_bom(raw)["images"][sys.argv[2]]
+if row["manifest_digest"]==sys.argv[3].split("@")[1]:
+    print(row["reference"])
+PY
+)"
+    if [[ -n "$pinned" ]]; then
+      docker pull --platform linux/amd64 "$pinned"
+      docker tag "$pinned" "127.0.0.1:15080/aiops-v3/$role:ci"
+      printf 'OCI admitted baseline hit: %s\n' "$role"
+      return
+    fi
+  fi
+  # Reuse only an exact digest already present in this isolated daemon.
+  # A mutable tag or a different platform never qualifies.
+  if docker image inspect "$ref" --format '{{json .}}' 2>/dev/null | python3 -c 'import json,sys; x=json.load(sys.stdin); d=sys.argv[1].split("@")[1]; sys.exit(0 if x["Os"]=="linux" and x["Architecture"]=="amd64" and any(r.endswith("@"+d) for r in x.get("RepoDigests",[])) else 1)' "$ref"; then
+    printf 'OCI vendor cache hit: %s\n' "$role"
+  else
+    docker pull --platform linux/amd64 "$ref"
+  fi
   docker tag "$ref" "127.0.0.1:15080/aiops-v3/$role:ci"
 }
 publish_local glpi "$GLPI_LAB_IMAGE"

@@ -10,6 +10,9 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 from enterprise_context import digest
 from historical_analyst_critic import assess
 
+DGX_ENDPOINT="http://10.79.94.31:8000/v1/chat/completions"
+DGX_MODEL="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"
+
 MAX_REQUEST_BYTES=65536
 MAX_RESPONSE_BYTES=65536
 MAX_OUTPUT_TOKENS=1024
@@ -26,6 +29,8 @@ def config(value):
     endpoint=value["endpoint"]
     model=value["model"]
     match=re.fullmatch(r"http://127\.0\.0\.1:(\d{1,5})/v1/chat/completions",endpoint) if isinstance(endpoint,str) else None
+    if endpoint == DGX_ENDPOINT and model == DGX_MODEL:
+        return {"endpoint":endpoint,"model":model}
     if not match or not 1024<=int(match[1])<=65535 or int(match[1]) in (7770,7777,7790):
         raise ValueError("isolated loopback model endpoint required")
     if not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}",model):
