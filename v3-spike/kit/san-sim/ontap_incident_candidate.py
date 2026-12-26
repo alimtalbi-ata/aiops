@@ -90,12 +90,18 @@ def incident_timeline(candidate, dossier):
     observations = presentation.get("observations")
     if type(observations) is not list or len(observations) != 3:
         raise ValueError("three verified phases required")
+    ids = candidate.get("evidence_ids")
+    if (type(ids) is not list or len(ids) != 3
+            or any(type(e) is not str or re.fullmatch(r"EVD-[A-F0-9]{16}", e) is None for e in ids)
+            or len(set(ids)) != 3):
+        raise ValueError("three distinct server Evidence IDs required")
     phases = ("BASELINE", "DEGRADED", "RESTORED")
     timeline = []
     for i, (item, expected) in enumerate(zip(observations, phases, strict=True)):
         if (type(item) is not dict or item.get("phase") != expected
                 or item.get("evidence_id") != candidate["evidence_ids"][i]
-                or type(item.get("revision")) is not int):
+                or type(item.get("revision")) is not int
+                or item["revision"] != i + 1):
             raise ValueError("unverified phase binding")
         timeline.append({"phase": expected, "revision": item["revision"],
                          "evidence_id": item["evidence_id"], "source": "SYNTHETIC_LAB"})
