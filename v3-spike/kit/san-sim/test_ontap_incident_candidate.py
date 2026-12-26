@@ -79,6 +79,7 @@ class IncidentCandidateTests(unittest.TestCase):
             result = reconcile_published_core_run(dossier(), scope=Scope(), publication=published)
             self.assertEqual(result["source_e17_run_id"], Scope().run_id)
             self.assertEqual(result["published_core_run_id"], "RUN-AAAAAAAAAAAAAAAA")
+            self.assertFalse(result["source_to_core_provenance_verified"])
             self.assertFalse(result["source_evidence_attached_to_core"])
             self.assertFalse(result["tenant_acl_qualified"])
             import copy
