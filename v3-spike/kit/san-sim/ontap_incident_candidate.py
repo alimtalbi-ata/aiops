@@ -176,7 +176,8 @@ def reconcile_published_core_run(dossier, *, scope, publication):
     """Compare an independently published canonical Run without conflating E17 IDs.
 
     The caller must supply a receipt from the existing Core ingestion publisher.
-    This is a read-only comparison, not a source-to-Core provenance link,\n    Core admission or tenant ACL proof.
+    This is a read-only comparison, not a source-to-Core provenance link, 
+    Core admission or tenant ACL proof.
     """
     source = incident_candidate(dossier, scope=scope)
     if type(publication) is not dict or publication.get("production_authorized") is not False:
