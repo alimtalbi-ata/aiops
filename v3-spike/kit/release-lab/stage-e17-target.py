@@ -97,6 +97,9 @@ PRIVATE = (
     "portal/oidc_identity.py", "portal/oidc_session.py",
     "portal/e17_identity_binding.py", "portal/e17_decision_permission.py",
     "portal/e17_read_permission.py", "portal/e17_core_read_source.py",
+    # Explicit owner-bound read closure; named profile only.
+    "portal/e17_owner_resolver.py", "portal/e17_run_ownership_store.py",
+    "portal/e17_read_scope.py",
     "portal/e17_named_decision.py", "portal/e17_core_permission_source.py",
     "portal/e17_named_owner.py", "portal/e17_owned_ingestion.py",
     "portal/e17_named_operator_app.py", "portal/e17_measured_episode.py", "portal/e17_named_runtime.py",
