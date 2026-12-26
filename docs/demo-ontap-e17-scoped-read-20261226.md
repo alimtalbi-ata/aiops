@@ -20,6 +20,22 @@ The expected health state remains `OPTIONAL_DEMO_ONLY` with `enterprise_connecte
 
 [Code 4dec519a8f](https://github.com/alimtalbi-ata/aiops/commit/4dec519a8f0d2f303a6b2213f42902eb57c41df1) · [Standalone OCI validation](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026956) passed nine HTTP tests, Compose startup, reversible cockpit navigation and Chromium at 1920×1080, 1600×1000 and 1440×900. [Nine screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026956/artifacts/17906518797) cover the standalone path diagram, storage catalog and timeline. [Private GAMMA regression](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026988) passed 24 suite checks and one Chromium test against the shared renderer. Both runs used synthetic inputs.
 
+### Expanded SAN and NAS playback
+
+Open [the optional catalog](http://127.0.0.1:18773/storage), choose a scenario and select **Agrandir le scénario**. The selected profile, filters and current phase are preserved. **Étape précédente** moves back a phase. **Retour au catalogue** or Escape returns to the list. Reset and replay remove later observations. Selecting a different scenario starts at its own baseline.
+
+Each card presents a model measurement with its unit and context. Bars share a scale across visible phases. Where the scale exceeds the configured threshold or RPO, a white mark shows that target. The scale updates as measurements appear. The table retains the other signals.
+
+| Example search | Demonstration |
+| --- | --- |
+| `FlashBlade quota` | Free quota goes from 35 GiB to 0 GiB to 25 GiB. Restored headroom differs from baseline. |
+| `PowerMax replication-link` | Lag goes from 30 s to 1,800 s and stays there during catch-up even after the link returns. It finishes at 30 s, below the 300 s objective. |
+| `PowerScale nfs-unavailable` | NFS is unavailable during the incident while SMB stays available. |
+
+These are synthetic transitions shared across model profiles. They do not measure vendor equipment or business availability. The Ubuntu report below predates this extension.
+
+[Code 68c6e0cf33](https://github.com/alimtalbi-ata/aiops/commit/68c6e0cf33097abeab19d66b45c3fb8133a9eb2a) · [OCI CI 51936185797](https://github.com/alimtalbi-ata/aiops/actions/runs/51936185797/job/160576139594) passed. Chromium exercised all 42 scenarios including 18 catch-up phases at 1920×1080. FlashBlade quota and PowerMax replication-link checks also ran at 1600×1000 and 1440×900. [15 screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51936185797/artifacts/17907377758) include six new SAN and NAS captures. No installed Enterprise connection was used.
+
 ### Ubuntu operator report, 26 December 2026
 
 Following the standalone upgrade instructions, Docker Compose reported both steps successful. Image build took 2.7 seconds and the optional container reached `Healthy` in 15.8 seconds. This confirms startup and the configured internal health check. The subsequent host HTTP check returned `OPTIONAL_DEMO_ONLY` with `enterprise_connected=false`.
