@@ -41,3 +41,7 @@ Receipt SHA256 902b747303624b593b1b0f186f19c605e8b5d30ba1d80ca9130fab0df1b283bd.
 State DISPUTED; DENY; production_authorized false.
 Same model for both roles; independence and provider identity not attested.
 This supersedes the pending real SRE inference item above for the isolated synthetic harness only. No actual Core/Evidence service publication, real GAMMA browser integration, production authorization or OCI qualification. Temporary ledger removed after test. Operator report not independently reproduced.
+
+## GAMMA real DGX persisted readback
+
+Operator-reported PASS at 1f73101aa0b64ab17516a1bb44decd3a2e0408dd on 2026-12-26 using poc_dgx_gamma_readback.py. Real DGX SRE inference, temporary synthetic ledger, actual loopback HTTP and Chromium at 1920x1080 and 1440x900. GET runtime/status and POST ai-telemetry and ai-decision returned HTTP 200 at both sizes. Both SRE resources, role reviews, DENY and persisted readback assertions passed. Record equality checked after readback. This is functional browser qualification, not visual layout certification or independently reproduced CI evidence. Inference is initiated by the harness, not the browser; actual Core/Evidence publication and OCI deployment remain unqualified. Shared model independence and provider identity remain unattested.
