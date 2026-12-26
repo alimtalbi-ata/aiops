@@ -16,7 +16,7 @@ def candidate(d, scope=None):
     with patch('portal.e17_read_scope.ReadScope', Scope):
         return incident_candidate(d, scope=scope or Scope())
 
-from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding, read_authorized_core_binding
+from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding, read_authorized_core_binding, reconcile_published_core_run
 
 
 def dossier():
@@ -67,6 +67,30 @@ class IncidentCandidateTests(unittest.TestCase):
                 with patch("core_read.read_run") as reader, self.assertRaises(ValueError):
                     read_existing_core_binding(changed, 18080, "x" * 32)
                 reader.assert_not_called()
+
+    def test_published_core_mapping_keeps_e17_and_core_ids_distinct(self):
+        published = {"production_authorized": False, "core": {
+            "classification": "SYNTHETIC_CANONICAL_RUN",
+            "production_authorized": False, "tenant_acl_qualified": False,
+            "run": {"run_id": "RUN-AAAAAAAAAAAAAAAA",
+                    "incident_id": "INC-CI-INGEST-" + "a" * 32,
+                    "mode": "DEMO", "status": "CREATED"}}}
+        with patch("portal.e17_read_scope.ReadScope", Scope):
+            result = reconcile_published_core_run(dossier(), scope=Scope(), publication=published)
+            self.assertEqual(result["source_e17_run_id"], Scope().run_id)
+            self.assertEqual(result["published_core_run_id"], "RUN-AAAAAAAAAAAAAAAA")
+            self.assertFalse(result["source_evidence_attached_to_core"])
+            self.assertFalse(result["tenant_acl_qualified"])
+            import copy
+            for key, value in (("production_authorized", True), ("tenant_acl_qualified", True)):
+                bad = copy.deepcopy(published)
+                bad["core"][key] = value
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    reconcile_published_core_run(dossier(), scope=Scope(), publication=bad)
+            bad = copy.deepcopy(published)
+            bad["core"]["run"]["run_id"] = Scope().run_id
+            with self.assertRaises(ValueError):
+                reconcile_published_core_run(dossier(), scope=Scope(), publication=bad)
 
     def test_existing_core_reader_real_loopback_http_transport(self):
         """Real bounded HTTP GET against a local stub, not an Enterprise Core deployment."""
