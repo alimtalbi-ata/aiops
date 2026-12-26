@@ -83,7 +83,7 @@ with sync_playwright() as playwright:
         page.get_by_text(CORE_RUN).wait_for()
         assert "provenance ONTAP" in page.locator(".ot-core-result").inner_text()
         page.locator("#e17-original").fill("RUN-" + "C" * 16)
-        assert page.locator(".ot-core").is_hidden()
+        assert page.locator("#ontap-e17 .ot-core:not(.ot-evidence)").is_hidden()
         assert page.locator(".ot-core-result").inner_text() == ""
         page.locator("#e17-original").fill(RUN)
         page.get_by_role("button", name="Lire les observations").click()
