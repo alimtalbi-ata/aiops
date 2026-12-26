@@ -169,7 +169,7 @@ class IncidentCandidateTests(unittest.TestCase):
             bad = copy.deepcopy(published)
             bad["core"]["run"]["run_id"] = Scope().run_id
             with self.assertRaises(ValueError):
-                reconcile_published_core_run(dossier(), scope=Scope(), publication=bad)
+                reconcile_published_core_run(dossier(), scope=Scope(), publication=bad, read_run=reader)
 
     def test_existing_core_reader_real_loopback_http_transport(self):
         """Real bounded HTTP GET against a local stub, not an Enterprise Core deployment."""
