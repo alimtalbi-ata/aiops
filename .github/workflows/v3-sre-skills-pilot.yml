@@ -28,6 +28,8 @@ on:
       - 'v3-spike/vertical/ai_invocation_ledger.py'
       - 'v3-spike/vertical/learned_decision_projection.py'
       - 'v3-spike/vertical/test_sre_rag_integration.py'
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/test_gamma_sre_receipt.cjs'
       - '.github/workflows/v3-sre-skills-pilot.yml'
   workflow_dispatch:
 permissions:
@@ -43,3 +45,5 @@ jobs:
       - name: Test offline candidate
         working-directory: v3-spike/vertical
         run: python3 -m unittest test_sre_skill_candidate test_sre_corpus_compatibility test_sre_catalog_activation test_sre_vmware_crosswalk test_sre_vmware_observation test_sre_rag_integration -v
+      - name: Test GAMMA SRE receipt
+        run: node --test v3-spike/vertical/test_gamma_sre_receipt.cjs
