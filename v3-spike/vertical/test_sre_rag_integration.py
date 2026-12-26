@@ -107,6 +107,8 @@ class SreRagIntegrationTests(unittest.TestCase):
             reopened=InvocationLedger(root)
             expected=reopened.read_decision(review_id)
             self.assertEqual(expected["decision"],decision)
+            from gamma_ai_telemetry import decision_snapshot
+            self.assertEqual(decision_snapshot(reopened.clock,review_id,record["run_ids"])["decision"],decision)
             backup=InvocationLedger(restored)
             with closing(reopened.clock.connect()) as src,closing(backup.clock.connect()) as dest:src.backup(dest)
             self.assertEqual(backup.read_decision(review_id),expected)
@@ -115,3 +117,5 @@ class SreRagIntegrationTests(unittest.TestCase):
                 db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
                            (json.dumps(decision),digest(decision),review_id))
             with self.assertRaises(ValueError):backup.read_decision(review_id)
+            with self.assertRaises(ValueError):
+                decision_snapshot(backup.clock,review_id,record["run_ids"])
