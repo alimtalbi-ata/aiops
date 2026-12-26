@@ -102,3 +102,28 @@ def gamma_enterprise_evidence_panel(request, run_id, *, scoped, owners,
                        phases, receipts, ("BASELINE", "DEGRADED", "RESTORED"), strict=True))):
         return None
     return verified
+
+
+def make_gamma_enterprise_reader(*, scoped, owners, grant_store, plays,
+                                 adapter, receipts_for_run, enterprise_adapter_for_run):
+    """Create the opt-in http_demo.server(ontap_enterprise_reader=...) callback.
+
+    Trusted host code owns all dependencies and per-Run receipt/credential lookup.
+    No browser-controlled tenant, bearer, Evidence IDs or receipt bytes are accepted.
+    """
+    if not callable(receipts_for_run) or not callable(enterprise_adapter_for_run):
+        raise ValueError("trusted per-run providers required")
+
+    def read(request, run_id):
+        if type(run_id) is not str or not re.fullmatch(r"RUN-[A-F0-9]{16}", run_id):
+            return None
+        # The authorized E17 dossier is always checked by the panel itself.
+        # Providers must be trusted server-side implementations, not HTTP inputs.
+        receipts = receipts_for_run(run_id)
+        enterprise_adapter = enterprise_adapter_for_run(run_id)
+        return gamma_enterprise_evidence_panel(
+            request, run_id, scoped=scoped, owners=owners,
+            grant_store=grant_store, plays=plays, adapter=adapter,
+            receipts=receipts, enterprise_adapter=enterprise_adapter)
+
+    return read
