@@ -226,3 +226,44 @@ class SreRagIntegrationTests(unittest.TestCase):
             with self.assertRaises(ValueError): clock.capture_scenarios(3,publish)
             with self.assertRaises(ValueError): clock.capture_scenarios(3,publish,campaign="unknown")
             self.assertEqual(len(calls),count)
+
+
+    def test_http_kubernetes_campaign_selection(self):
+        import json
+        import threading
+        from urllib.request import Request,urlopen
+        from urllib.error import HTTPError
+        from tempfile import TemporaryDirectory
+        from enterprise_clock import EnterpriseClock
+        from http_demo import server
+        with TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            config=dict(enterprise_clock=clock,ai_providers={},
+                        core_config=(18001,"fixture","fixture"),
+                        context_config=(18002,18003,"fixture","fixture"))
+            with patch("ai_runtime.AdvisoryRuntime"), patch.object(clock,"capture_scenarios",
+                    return_value={"state":"PUBLISHED"}) as capture:
+                for enabled,campaign in ((False,"LEGACY"),(True,"SRE_K8S")):
+                    with server(**config,include_sre=enabled) as http:
+                        thread=threading.Thread(target=http.serve_forever,daemon=True)
+                        thread.start()
+                        base=f"http://127.0.0.1:{http.server_port}"
+                        def post(payload):
+                            req=Request(base+"/api/v1/enterprise-clock/capture-scenarios",
+                                        data=json.dumps(payload).encode(),
+                                        headers={"Origin":base,"Content-Type":"application/json"})
+                            with urlopen(req,timeout=5) as response:
+                                return json.load(response)
+                        try:
+                            capture.reset_mock()
+                            self.assertEqual(post({"expected_tick":3}),{"state":"PUBLISHED"})
+                            args,kwargs=capture.call_args
+                            self.assertEqual(args[0],3)
+                            self.assertTrue(callable(args[1]))
+                            self.assertEqual(kwargs,{"campaign":campaign})
+                            with self.assertRaises(HTTPError):
+                                post({"expected_tick":3,"campaign":"SRE_K8S"})
+                            self.assertEqual(capture.call_count,1)
+                        finally:
+                            http.shutdown()
+                            thread.join(5)
