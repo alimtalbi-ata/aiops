@@ -18,6 +18,64 @@ class PolicyAgreementTests(unittest.TestCase):
     def test_current_agreement(self):
         _require_current_agreement(self.fixture())
 
+    def test_bounded_retry_agreement(self):
+        for analyst_retry, critic_retry in (
+            (0,0), (1,0), (0,1), (1,1)
+        ):
+            with self.subTest(
+                analyst=analyst_retry, critic=critic_retry
+            ):
+                a=self.fixture()
+                for call,retry in zip(
+                    a["invocations"], (analyst_retry,critic_retry)
+                ):
+                    call["request_count"]=1+retry
+                    call["retry_count"]=retry
+                _require_current_agreement(a)
+
+    def test_invalid_retry_counters(self):
+        for requests,retries in (
+            (0,0), (1,1), (2,0), (3,2),
+            (2,-1), (True,0), (1,False),
+            (1.0,0), (2,1.0), ("2",1), (2,"1")
+        ):
+            for index in (0,1):
+                with self.subTest(
+                    requests=requests,retries=retries,role=index
+                ):
+                    a=self.fixture()
+                    a["invocations"][index].update(
+                        request_count=requests,retry_count=retries
+                    )
+                    with self.assertRaisesRegex(
+                        ValueError,"two validated agreeing models required"
+                    ):
+                        _require_current_agreement(a)
+
+    def test_retry_does_not_override_policy_guards(self):
+        for field,value in (
+            ("prompt_version","E33_V2"),
+            ("status","REJECTED"),
+            ("status","UNAVAILABLE_OR_INVALID"),
+            ("model","a"),
+            ("role","ANALYST")
+        ):
+            with self.subTest(field=field,value=value):
+                a=self.fixture()
+                a["invocations"][1].update(
+                    request_count=2,retry_count=1
+                )
+                a["invocations"][1][field]=value
+                with self.assertRaises(ValueError):
+                    _require_current_agreement(a)
+        a=self.fixture()
+        a["invocations"][1].update(
+            request_count=2,retry_count=1
+        )
+        a["critic"]["verdict"]="CHALLENGE_CANDIDATE"
+        with self.assertRaises(ValueError):
+            _require_current_agreement(a)
+
     def test_stale_and_mixed_versions(self):
         for versions in (("E33_V2","E33_V2"),("E33_V2","E33_V4"),("E33_V4","E33_V2")):
             with self.subTest(versions=versions):
