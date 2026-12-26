@@ -544,7 +544,7 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#load-dynamic-context").click()
                             expect(page.locator("#context-result")).to_contain_text("Verified dynamic lab binding")
                             expect(page.locator("#context-result")).to_contain_text("Critic evidence: SUPPORTED")
-                            expect(page.locator("#overview-twin-levels")).to_contain_text("Depth 0")
+                            expect(page.locator("#overview-twin-levels")).to_contain_text("Profondeur 0")
                             expect(page.locator("#overview-twin-levels")).to_contain_text("NODE-CI-ROOT")
                             self.assertEqual(read.call_args.args[2],run_id)
                         # Exercise the overview Policy/HITL projection with isolated HTTP fixtures.
@@ -721,8 +721,12 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#e17-state")).to_have_text("UNKNOWN / DENY — explicit Verify required")
                         page.locator("#e17-read").click()
                         expect(page.locator("#e17-chart")).to_be_visible()
-                        expect(page.locator("#e17-bars")).to_contain_text("Incident — 200.000 ms")
-                        expect(page.locator("#e17-delta")).to_contain_text("-155.000 ms")
+                        expect(page.locator("#e17-bars")).to_contain_text("Référence40.000 msIncident200.000 msComparaison45.000 ms")
+                        expect(page.locator("#e17-bars").get_by_text("200.000 ms", exact=True)).to_be_visible()
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Écart vs incident").locator("dd")).to_have_text("-155.000 ms")
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Évolution relative").locator("dd")).to_have_text("-77.5%")
+                        expect(page.locator(".gamma-verify-deltas > div").filter(has_text="Écart vs référence").locator("dd")).to_have_text("+5.000 ms")
+                        expect(page.locator("#e17-delta")).to_have_text("Dans la tolérance de référence (verdict serveur).")
                         self.assertEqual(page.locator("#e17-bars [aria-hidden=true] > div").evaluate_all(
                             "(bars) => bars.map(b => b.style.width)"),["20%","100%","22.5%"])
                         if captures:captures.capture(page,"01-recovered","#e17-recovery",run_id=original,verdict="RECOVERED")
@@ -853,6 +857,121 @@ class GammaHttpTests(unittest.TestCase):
                             self.assertEqual(requests,[("GET",{"run_id":[a]}),("GET",{"run_id":[b]})])
                         finally:
                             page.close()
+            finally:
+                browser.close()
+
+
+    def test_enterprise_late_response_selection_fence(self):
+        """A delayed response must not overwrite a newer Run."""
+        from pathlib import Path
+        from urllib.parse import urlsplit, parse_qs
+        from playwright.sync_api import sync_playwright, expect
+
+        html = Path(__file__).with_name("operator.html").read_text()
+        a, b = "RUN-" + "A"*16, "RUN-" + "B"*16
+        ia, ib = "INC-FIXTURE-A", "INC-FIXTURE-B"
+
+        def receipt(run, incident, suffix):
+            return {
+                "classification": "SYNTHETIC_ENTERPRISE_CONTEXT_E1",
+                "run_id": run,
+                "incident_id": incident,
+                "production_authorized": False,
+                "operational_decision": "DENY",
+                "observed_outage_established": False,
+                "causality_established": False,
+                "potential_exposure": {},
+                "reported_user_ids": [],
+                "root": "NODE-CI-ROOT",
+                "document_references": [],
+                "timeline": [{
+                    "source": "log:fixture",
+                    "event_id": "EV-" + suffix,
+                    "resource": "NODE-CI-ROOT",
+                    "evidence_id": "E-FIXTURE-" + suffix,
+                    "payload_hash": suffix.lower()*64,
+                    "occurred_at": "2026-01-01T10:00:00Z",
+                    "message": "fixture incident " + suffix
+                }]
+            }
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page(
+                viewport={"width": 1920, "height": 1080}
+            )
+            pending = []
+            requests = []
+
+            def route_request(route):
+                url = urlsplit(route.request.url)
+                if url.path == "/" and url.netloc == "127.0.0.1:18080":
+                    route.fulfill(content_type="text/html", body=html)
+                elif url.path == "/api/v1/enterprise-context":
+                    run = parse_qs(url.query)["run_id"][0]
+                    requests.append(run)
+                    if run == a:
+                        pending.append(route)
+                    elif run == b:
+                        route.fulfill(json=receipt(b, ib, "B"))
+                    else:
+                        route.abort()
+                else:
+                    route.abort()
+
+            try:
+                page.route("**/*", route_request)
+                page.goto("http://127.0.0.1:18080/")
+
+                page.evaluate("""([r,i])=>{
+                    selectDynamicRun(r,i);
+                    window.pendingA=loadEnterpriseContext();
+                }""", [a, ia])
+
+                page.wait_for_function(
+                    "()=>typeof window.pendingA !== 'undefined'"
+                )
+
+                # Pump Playwright events until request A is intercepted.
+                import time
+                deadline = time.monotonic() + 10
+                while not pending and time.monotonic() < deadline:
+                    page.wait_for_timeout(20)
+                self.assertEqual(len(pending), 1)
+
+                page.evaluate("""([r,i])=>{
+                    selectDynamicRun(r,i);
+                    window.pendingB=loadEnterpriseContext();
+                }""", [b, ib])
+
+                page.evaluate("()=>window.pendingB")
+
+                expect(page.locator("#enterprise-result")).to_contain_text(b)
+                expect(page.locator("#timeline-signals")).to_contain_text(
+                    "E-FIXTURE-B"
+                )
+
+                before = page.locator("#enterprise-result").inner_text()
+
+                pending[0].fulfill(json=receipt(a, ia, "A"))
+                page.evaluate("()=>window.pendingA")
+
+                self.assertEqual(requests, [a, b])
+                self.assertEqual(
+                    page.locator("#enterprise-result").inner_text(),
+                    before
+                )
+
+                expect(page.locator("#timeline-signals")).to_contain_text(
+                    "E-FIXTURE-B"
+                )
+                expect(page.locator("#timeline-signals")).not_to_contain_text(
+                    "E-FIXTURE-A"
+                )
+
+                self.assertEqual(
+                    page.evaluate("()=>selectedDynamicRun"), b
+                )
             finally:
                 browser.close()
 
