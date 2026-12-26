@@ -106,3 +106,42 @@ def incident_timeline(candidate, dossier):
             "core_run_id": candidate["core_run_id"],
             "events": timeline, "core_admitted": False,
             "diagnosis_status": "NOT_EXECUTED", "remediation_status": "NOT_EXECUTED"}
+
+
+def verify_existing_core_binding(candidate, *, read_run):
+    """Independently verify a pre-existing Core Run; never create or admit one.
+
+    Caller supplies the authenticated Core read_run transport. A candidate's
+    E17 identity alone is not evidence that Core admitted an incident.
+    """
+    if (type(candidate) is not dict
+            or candidate.get("schema") != "aiops.demo.ontap-incident-candidate.v1"
+            or candidate.get("classification") != "SYNTHETIC_LAB_READ_ONLY"
+            or candidate.get("core_admitted") is not False
+            or candidate.get("diagnosis_executed") is not False
+            or candidate.get("remediation_executed") is not False
+            or type(candidate.get("fingerprint")) is not str
+            or re.fullmatch(r"[a-f0-9]{64}", candidate["fingerprint"]) is None
+            or type(candidate.get("core_run_id")) is not str
+            or re.fullmatch(r"RUN-[A-F0-9]{16}", candidate["core_run_id"]) is None
+            or type(candidate.get("incident_id")) is not str
+            or not candidate["incident_id"]
+            or not callable(read_run)):
+        raise ValueError("untrusted candidate or Core reader")
+    observed = read_run(candidate["core_run_id"])
+    if (type(observed) is not dict or type(observed.get("run")) is not dict
+            or observed.get("classification") != "SYNTHETIC_CANONICAL_RUN"
+            or observed.get("production_authorized") is not False
+            or observed["run"].get("run_id") != candidate["core_run_id"]
+            or observed["run"].get("incident_id") != candidate["incident_id"]
+            or observed["run"].get("mode") != "DEMO"):
+        raise ValueError("Core readback does not match E17 identity")
+    return {"schema": "aiops.demo.ontap-core-binding-readback.v1",
+            "fingerprint": candidate["fingerprint"],
+            "core_run_id": candidate["core_run_id"],
+            "incident_id": candidate["incident_id"],
+            "core_readback_verified": True,
+            "tenant_acl_qualified": False,
+            "diagnosis_executed": False,
+            "remediation_executed": False,
+            "production_authorized": False}
