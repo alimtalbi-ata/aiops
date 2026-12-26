@@ -76,6 +76,10 @@ def main():
     # Read-only verification must not implicitly claim recovery.
     if 'resetE17("UNKNOWN / DENY' not in source:
         errors.append("verification selection must start DENY")
+    # Core's generic reference endpoint is not scoped by the selected Run.
+    # Refuse to display a different incident as the operator's active incident.
+    if 'r.run_id!==selectedDynamicRun' not in source or 'r.incident_id!==selectedCatalogueIncident' not in source:
+        errors.append("Core reference selection fence missing")
     if errors:
         print("GAMMA_OPERATOR_CONTRACT_FAIL")
         print("\n".join(errors))
