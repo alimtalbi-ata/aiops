@@ -15,6 +15,7 @@ class DGXFallbackRouter:
         if any(p["endpoint"] == DGX_ENDPOINT for p in (a, c)):
             raise ValueError("fallback must be isolated from DGX")
         self.deadline = InferenceDeadline()
+        self.fallback_deadlines = {role: InferenceDeadline() for role in ("ANALYST", "CRITIC")}
         self.providers = {"ANALYST": a, "CRITIC": c}
         self.breaker = breaker if breaker is not None else DGXCircuitBreaker()
 
@@ -50,6 +51,11 @@ class DGXFallbackRouter:
                     return output, receipt, attempts
             finally:
                 self.breaker.complete(token, success=success)
-        output, receipt = transport(dict(fallback), fallback_timeout)
+        try:
+            output, receipt = self.fallback_deadlines[role].run(
+                lambda: transport(dict(fallback), fallback_timeout), fallback_timeout)
+        except TimeoutError:
+            output, receipt = None, {"role": role, "model": fallback["model"],
+                "status": "UNAVAILABLE_OR_INVALID", "reason": "CALLER_DEADLINE_OR_BUSY"}
         attempts.append(receipt)
         return output, receipt, attempts
