@@ -2,6 +2,7 @@
 
 Not wired into GAMMA or the ledger. Preserve every attempt for audit.
 """
+from dgx_deadline import InferenceDeadline
 from dgx_circuit_breaker import DGXCircuitBreaker, DGX_TIMEOUT_SECONDS
 from dual_model_advisory import config, DGX_ENDPOINT, DGX_MODEL
 
@@ -13,6 +14,7 @@ class DGXFallbackRouter:
             raise ValueError("distinct fallback providers required")
         if any(p["endpoint"] == DGX_ENDPOINT for p in (a, c)):
             raise ValueError("fallback must be isolated from DGX")
+        self.deadline = InferenceDeadline()
         self.providers = {"ANALYST": a, "CRITIC": c}
         self.breaker = breaker if breaker is not None else DGXCircuitBreaker()
 
@@ -31,9 +33,14 @@ class DGXFallbackRouter:
         if token is not None:
             success = False
             try:
-                output, receipt = transport(
-                    {"endpoint": DGX_ENDPOINT, "model": DGX_MODEL},
-                    DGX_TIMEOUT_SECONDS)
+                try:
+                    output, receipt = self.deadline.run(
+                        lambda: transport({"endpoint": DGX_ENDPOINT, "model": DGX_MODEL},
+                                          DGX_TIMEOUT_SECONDS), DGX_TIMEOUT_SECONDS)
+                except TimeoutError:
+                    output, receipt = None, {"role": role, "model": DGX_MODEL,
+                        "status": "UNAVAILABLE_OR_INVALID",
+                        "reason": "CALLER_DEADLINE_OR_BUSY"}
                 attempts.append(receipt)
                 status = receipt["status"]
                 success = status in ("RECEIVED", "VALIDATED")
