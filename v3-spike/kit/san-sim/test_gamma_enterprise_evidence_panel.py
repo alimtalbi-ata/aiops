@@ -12,7 +12,7 @@ PHASES = ("BASELINE", "DEGRADED", "RESTORED")
 class HostEvidenceTests(unittest.TestCase):
     def call(self, result, receipts=None):
         enterprise = Mock()
-        enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN}
+        enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN, "authorized": True}
         enterprise.verify_three_phase_sources.return_value = {
             "schema": "aiops.demo.enterprise-three-phase-readback.v1",
             "source_readback_verified": True,
@@ -47,7 +47,7 @@ class HostEvidenceTests(unittest.TestCase):
         with patch("gamma_observed_e17.read_ontap_dossier",
                    return_value=SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)):
             enterprise = Mock()
-            enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN}
+            enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN, "authorized": True}
             enterprise.verify_three_phase_sources.return_value = {"source_readback_verified": True}
             result = gamma_enterprise_evidence_panel(
                 object(), RUN, scoped=object(), owners=object(),
@@ -56,13 +56,31 @@ class HostEvidenceTests(unittest.TestCase):
                 enterprise_adapter=enterprise)
             self.assertIsNone(result)
 
+    def test_unapproved_adapter_never_reads_enterprise(self):
+        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
+                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
+                                    "source_packet_bytes_verified": True,
+                                    "observations": [{"phase": p} for p in PHASES]}}
+        enterprise = Mock()
+        enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN,
+                                    "authorized": False}
+        with patch("gamma_observed_e17.read_ontap_dossier",
+                   return_value=SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)):
+            value = gamma_enterprise_evidence_panel(
+                object(), RUN, scoped=object(), owners=object(),
+                grant_store=object(), plays=object(), adapter=object(),
+                receipts=[{"phase": p, "core_run_id": RUN, "tenant_id": "tenant-a"}
+                          for p in PHASES], enterprise_adapter=enterprise)
+        self.assertIsNone(value)
+        enterprise.verify_three_phase_sources.assert_not_called()
+
     def test_foreign_adapter_authorization_rejected_before_network(self):
         dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
                    "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
                                     "source_packet_bytes_verified": True,
                                     "observations": [{"phase": p} for p in PHASES]}}
         enterprise = Mock()
-        enterprise.authorization = {"tenant_id": "tenant-b", "core_run_id": RUN}
+        enterprise.authorization = {"tenant_id": "tenant-b", "core_run_id": RUN, "authorized": True}
         with patch("gamma_observed_e17.read_ontap_dossier",
                    return_value=SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)):
             value = gamma_enterprise_evidence_panel(
