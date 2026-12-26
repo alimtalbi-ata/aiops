@@ -196,6 +196,9 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                             "state":"REFERENCES_ONLY" if entries else "NO_LOCAL_REFERENCE",
                                             "cases":[{"case":c,"case_sha256":"c"*64} for c in entries]}
                                 page.locator('.gamma-journey [data-ux="4"]').click()
+                                kpis=page.locator(".gamma-studio-context .overview-kpis")
+                                expect(kpis).to_be_hidden()
+                                expect(page.locator("section[aria-label='Measured resolution memory']")).to_be_visible()
                                 for entries in ([reference],[]):
                                     page.route(memory_endpoint,lambda route:route.fulfill(json=memory_response(entries)))
                                     page.locator("#overview-memory-read").click()
@@ -211,6 +214,11 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     expect(memory_result).to_be_empty()
                                     page.unroute(memory_endpoint)
                                 page.locator('.gamma-journey [data-ux="1"]').click()
+                                expect(kpis).to_be_visible()
+                                expect(page.locator("#overview-identity")).to_contain_text(a)
+                                expect(outcome).to_have_text("NOT_RECOVERED")
+                                expect(history_state).to_contain_text("Verified historical dossier / DENY")
+                                kpis.scroll_into_view_if_needed()
                                 for field,value in (("run_id",b),("action_authorized",True),("learn_eligible",True),("comparison_run_id",a)):
                                     bad=deepcopy(dossier);bad[field]=value
                                     page.route(history_endpoint,lambda route:route.fulfill(json=bad))
