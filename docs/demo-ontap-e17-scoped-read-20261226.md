@@ -36,9 +36,14 @@ These are synthetic transitions shared across model profiles. They do not measur
 
 [Code 68c6e0cf33](https://github.com/alimtalbi-ata/aiops/commit/68c6e0cf33097abeab19d66b45c3fb8133a9eb2a) · [OCI CI 51936185797](https://github.com/alimtalbi-ata/aiops/actions/runs/51936185797/job/160576139594) passed. Chromium exercised all 42 scenarios including 18 catch-up phases at 1920×1080. FlashBlade quota and PowerMax replication-link checks also ran at 1600×1000 and 1440×900. [15 screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51936185797/artifacts/17907377758) include six new SAN and NAS captures. No installed Enterprise connection was used.
 
-### Expanded catalog startup on Ubuntu, 26 December 2026
+### Expanded catalog startup and browser verification on Ubuntu, 26 December 2026
 
-Following the multi-vendor update instructions, the operator reported a 2.4 s image build and a healthy optional container after 15.8 s. This verifies the Compose health check. The output does not establish a deployed Git SHA or image digest. Chromium coverage for the expanded catalog is from CI. The earlier browser result applies to the previous installation.
+Following the multi-vendor update instructions, the operator reported a 2.4 s image build and a healthy optional container after 15.8 s. This verifies the Compose health check. The output does not establish a deployed Git SHA or image digest. The operator subsequently regenerated the synthetic bundle and ran `qualify_optional_ontap_oci_chromium.py` against the installed Demo.
+
+- `STORAGE_EXPANDED_42_SCENARIOS_18_CATCHUPS_PASS` confirms all 42 scenarios at 1920×1080, including 18 catch-up phases.
+- `OPTIONAL_OCI_HTTP_CHROMIUM_PASS` covers the desktop flow at 1920×1080, 1600×1000 and 1440×900, including the expanded FlashBlade quota and PowerMax replication-link examples at each resolution.
+
+The reported timeline HTML SHA-256 was `2c8edd4c48fce0399494f47343e18711ff352839c3280274505f787eeda4217d`. The inputs were synthetic. The result explicitly reports `enterprise_connected=false` and `gamma_integration_qualified=false`. This operator report is independent of CI.
 
 ### Earlier Ubuntu operator report, 26 December 2026
 
