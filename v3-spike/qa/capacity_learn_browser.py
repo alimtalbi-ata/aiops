@@ -10,6 +10,23 @@ class NoRedirect(HTTPRedirectHandler):
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
+def visit_operator_stage(page, stage, target):
+    """Use the operator's step controls, allowing flat pages from older OCI builds."""
+    step=page.locator(f'.gamma-journey button[data-ux="{stage}"]')
+    if step.count():
+        step.click()
+    page.locator(target).wait_for(state="visible")
+
+
+def open_telemetry(page):
+    target=page.locator("#ai-telemetry-read")
+    if not target.is_visible():
+        menu=page.locator("header details")
+        if menu.count() and not menu.evaluate("(el)=>el.open"):
+            menu.locator(":scope > summary").click()
+    target.wait_for(state="visible")
+
+
 def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_network=False):
     """Reuse the actual desktop journey against either qualified launcher."""
     from playwright.sync_api import sync_playwright, expect
@@ -44,14 +61,6 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
         page.locator("#overview-persisted-refresh").click()
         page.wait_for_function("document.querySelector('#overview-persisted-status').textContent.includes('persisted DEMO runs')")
         selected=page.locator("#overview-persisted")
-        def stage(index):
-            nav=page.locator("#ux-case nav button")
-            if nav.count() and page.locator("#ux-case").is_visible():
-                nav.nth(index).click()
-        def technical():
-            menu=page.locator("header details")
-            if menu.count() and not menu.evaluate("(el)=>el.open"):
-                menu.locator("summary").click()
         for case in report["cases"]+report["negative_cases"]:
             runs=[case["original_run_id"]]
             if case["status"]=="RECOVERED":runs.append(case["comparison_run_id"])
@@ -65,11 +74,11 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     learned=case["learn"]["record"]
                     assert expected["cases"]==[{"case":learned,"case_sha256":digest(learned)}]
                 else:assert expected["cases"]==[]
-                stage(0)
+                visit_operator_stage(page,0,"#overview-persisted")
                 selected.select_option(rid)
                 page.locator("#overview-persisted-open").click()
                 page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
-                stage(3)
+                visit_operator_stage(page,3,"#overview-autonomy-read")
                 expect(page.locator("#overview-autonomy-read")).to_be_visible()
                 page.locator("#overview-autonomy-read").click()
                 progress_state=page.locator("#overview-autonomy-state")
@@ -102,15 +111,15 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                         operator_views.append({"run_id":rid,"incident_type":case["incident_type"],
                             "review_id":case["review"]["review_id"],"stage":stage,"screenshot":shot.name,
                             "screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
-                    stage(1)
+                    visit_operator_stage(page,1,"#overview-context-summary")
                     operator_capture("context","#overview-context-summary")
                     progress=page.locator("#overview-autonomy-cards")
                     assert all(v in progress.inner_text() for v in (case["review"]["review_id"],
                         case["receipt_sha256"],case["comparison_run_id"],learned["case_id"]))
-                    stage(3)
+                    visit_operator_stage(page,3,"#overview-autonomy-read")
                     operator_capture("worker-verify","#overview-autonomy-cards")
                     review=case["review"]
-                    technical()
+                    open_telemetry(page)
                     page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
                     page.locator("#ai-telemetry-read").click()
                     page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()
@@ -119,7 +128,8 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     assert all(v in shown for v in (review["review_id"],rid,review["handoff"]["decision_sha256"]))
                     operator_capture("ai-decision","#ai-decision-result")
                     assert rid in page.locator("#overview-identity").inner_text()
-                stage(4)
+                progress_text=progress_state.text_content()
+                visit_operator_stage(page,4,"#overview-memory-read")
                 expect(page.locator("#overview-memory-read")).to_be_visible()
                 page.locator("#overview-memory-read").click()
                 state=page.locator("#overview-memory-state")
@@ -138,12 +148,12 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                 shot=out/("learn-"+case["incident_type"]+"-"+rid+".png")
                 page.screenshot(path=str(shot),animations="disabled")
                 records.append({"run_id":rid,"incident_type":case["incident_type"],"learned_reference_present":positive,
-                    "state":state.inner_text(),"autonomous_progress":progress_state.inner_text(),"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
+                    "state":state.inner_text(),"autonomous_progress":progress_text,"screenshot":shot.name,"screenshot_sha256":hashlib.sha256(shot.read_bytes()).hexdigest()})
         # Revisit both recovered and refused Runs, then return to the first.
         navigation_views=[]
         for record in navigation_plan(report):
             rid=record["run_id"]
-            stage(0)
+            visit_operator_stage(page,0,"#overview-persisted")
             previous=selected.input_value()
             selected.select_option(rid)
             if previous!=rid:
@@ -157,7 +167,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
                     assert page.locator(selector).is_disabled(),selector
             page.locator("#overview-persisted-open").click()
             page.wait_for_function("(rid)=>!document.querySelector('#overview-content').hidden && document.querySelector('#overview-identity').textContent.includes(rid)",arg=rid)
-            stage(4)
+            visit_operator_stage(page,4,"#overview-memory-read")
             expect(page.locator("#overview-memory-read")).to_be_visible()
             page.locator("#overview-memory-read").click()
             state=page.locator("#overview-memory-state")
@@ -194,7 +204,7 @@ def readback_views(report,clock,call,origin,out,*,catalog_reader=None,read_only_
             assert all(ref[k]==prior[k] for k in ("citation_id","reference_id","run_id","sha256","resource","version","observed_evidence"))
             assert ref["model_reviews"]=={role:v[ref["citation_id"]] for role,v in expected["model_reviews"].items()}
             assert case["worker_submissions"]==case["action_attempts"]==0 and case["workflow_readback"]=="NOT_FOUND"
-            technical()
+            open_telemetry(page)
             page.locator("#ai-telemetry-runs").fill("\n".join(review["run_ids"]))
             page.locator("#ai-telemetry-read").click()
             page.get_by_role("button",name="Read decision "+review["review_id"],exact=True).click()

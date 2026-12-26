@@ -30,6 +30,10 @@ class FreshReviewTests(unittest.TestCase):
                 with patch("enterprise_proxy_preaction_review.call",side_effect=answer) as calls:
                     result=review(owner,receipt,A,C)
                     self.assertEqual(calls.call_count,2)
+                    for invocation in calls.call_args_list:
+                        candidate = invocation.args[2]["candidates"][0]
+                        self.assertEqual(candidate["successful_probes"], {"baseline": 5, "incident": 0, "fresh": 0}, kind)
+                        self.assertEqual(candidate["probes_per_phase"], 5)
                     with self.assertRaises(ValueError):review(owner,receipt,A,C)
                     self.assertEqual(calls.call_count,2)
                 out=result["review"]
