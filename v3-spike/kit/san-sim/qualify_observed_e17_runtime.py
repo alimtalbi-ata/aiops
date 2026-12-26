@@ -3,6 +3,7 @@ from copy import deepcopy
 from contextlib import contextmanager, closing
 from dataclasses import replace
 from io import BytesIO
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 
 import observed_http as evidence
 from observed_e17_dossier import SCENARIO
+from observed_e17_capture import load_ontap_capture
 from observed_e17_play_store import ObservedPlayStore, read_ontap_dossier
 from observed_enterprise_http_adapter import EnterpriseObservedHTTPAdapter
 from observed_enterprise_exchange import publish_observed_sources_once, UnknownPublicationOutcome
@@ -32,6 +34,11 @@ ORIGIN = "https://evidence.test"
 
 
 def fixture():
+    if os.getenv("DEMO_E17_TEST_POSTGRES") == "1":
+        # Mandatory capture in CI. A missing, changed or partial play stops the job.
+        path = Path(os.environ["RUNNER_TEMP"]) / "ontap-play.json"
+        with path.open("rb") as stream:
+            return load_ontap_capture(stream, file_sha256=os.environ["ONTAP_CAPTURE_SHA256"])
     play = fixtures.BindingTests()
     play.setUp()
     plan = prepare_receiver_batch_from_play(play.receipt, SCENARIO, TENANT, RUN)
@@ -181,6 +188,22 @@ class RuntimeFixture(unittest.TestCase):
         return read_ontap_dossier(self.lab.request, RUN, scoped=self.lab.scoped,
                                   owners=self.lab.owners, grant_store=self.lab.grants,
                                   plays=self.store, adapter=self.adapter)
+
+
+class CaptureTests(unittest.TestCase):
+    def test_digest_required_and_duplicate_fields_rejected(self):
+        raw = b'{"complete":false,"complete":true}'
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            load_ontap_capture(BytesIO(raw), file_sha256="0" * 64)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            load_ontap_capture(BytesIO(raw), file_sha256=hashlib.sha256(raw).hexdigest())
+
+    def test_manual_binding_fixture_is_not_an_observer_capture(self):
+        original = fixtures.BindingTests()
+        original.setUp()
+        raw = json.dumps(original.receipt).encode()
+        with self.assertRaisesRegex(ValueError, "completed simulator capture"):
+            load_ontap_capture(BytesIO(raw), file_sha256=hashlib.sha256(raw).hexdigest())
 
 
 class RuntimeTests(RuntimeFixture):

@@ -11,6 +11,11 @@ on:
       - v3-spike/kit/san-sim/observed_source_presentation.py
       - v3-spike/kit/san-sim/ontap_path_symptoms.py
       - v3-spike/kit/san-sim/storage_play_*.py
+      - v3-spike/kit/san-sim/storage_play.py
+      - v3-spike/kit/san-sim/storage-*.mjs
+      - v3-spike/kit/san-sim/array-model.mjs
+      - v3-spike/kit/san-sim/mock-*.mjs
+      - v3-spike/kit/san-sim/server.mjs
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,6 +70,28 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ontap"
           "$RUNNER_TEMP/ontap/bin/python" -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5 'psycopg[binary]==3.2.9'
           echo "$RUNNER_TEMP/ontap/bin" >> "$GITHUB_PATH"
+      - name: Capture the ONTAP play through the simulator, mock API and observer
+        working-directory: demo/v3-spike/kit/san-sim
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir .secrets
+          compose=(docker compose -p aiops-demo-lab -f compose.yml -f compose.mock.yml -f compose.observer.yml -f compose.offline.yml --profile collect)
+          cleanup() {
+            "${compose[@]}" down --timeout 2 || true
+            rm -f .secrets/{sim_observer,sim_controller,mock_api_reader}
+          }
+          trap cleanup EXIT
+          for name in sim_observer sim_controller mock_api_reader; do
+            openssl rand -hex 32 > ".secrets/$name"
+            sudo chown 1000:1000 ".secrets/$name"
+          done
+          "${compose[@]}" build san-sim storage-mock-api storage-observer
+          "${compose[@]}" up -d --wait --wait-timeout 75 --no-build --pull never san-sim storage-mock-api
+          python storage_play.py --scenario storage.block.ontap.path-loss > "$RUNNER_TEMP/ontap-play.json"
+          fingerprint="$(sha256sum "$RUNNER_TEMP/ontap-play.json" | cut -d' ' -f1)"
+          echo "ONTAP_CAPTURE_SHA256=$fingerprint" >> "$GITHUB_ENV"
+          echo "ONTAP_SIMULATOR_CAPTURE_SHA256=$fingerprint"
       - name: Provision roles and one owned Run in disposable PostgreSQL
         env:
           PGHOST: 127.0.0.1
@@ -123,7 +150,7 @@ jobs:
           modules = ['qualify_observed_e17_runtime', 'test_observed_e17_composition', 'test_observed_e17_dossier']
           suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if result.skipped or result.testsRun < 24 or not result.wasSuccessful():
+          if result.skipped or result.testsRun < 26 or not result.wasSuccessful():
               raise SystemExit(1)
           print("ONTAP_E17_SIGNED_SESSION_POSTGRES_READ_PASS")
           PY
