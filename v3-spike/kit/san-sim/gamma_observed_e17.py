@@ -86,4 +86,19 @@ def gamma_enterprise_evidence_panel(request, run_id, *, scoped, owners,
             or verified.get("tenant_acl_qualified") is not False
             or verified.get("core_admitted") is not False):
         return None
+    phases = verified.get("phases")
+    if (type(phases) is not list or len(phases) != 3
+            or any(type(row) is not dict
+                   or row.get("phase") != expected
+                   or row.get("external_id") != receipt.get("external_id")
+                   or row.get("evidence_id") != receipt.get("evidence_id")
+                   or row.get("source_sha256") != receipt.get("source_sha256")
+                   or type(row.get("evidence_id")) is not str
+                   or not row["evidence_id"]
+                   or type(row.get("source_sha256")) is not str
+                   or len(row["source_sha256"]) != 64
+                   or any(ch not in "0123456789abcdef" for ch in row["source_sha256"])
+                   for row, receipt, expected in zip(
+                       phases, receipts, ("BASELINE", "DEGRADED", "RESTORED"), strict=True))):
+        return None
     return verified
