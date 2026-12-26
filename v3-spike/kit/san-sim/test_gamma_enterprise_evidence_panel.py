@@ -38,6 +38,19 @@ class HostEvidenceTests(unittest.TestCase):
         return value, reader, enterprise
 
 
+    def test_http_reader_factory_denied_session_never_looks_up_enterprise_credentials(self):
+        receipts = Mock(side_effect=AssertionError("no receipt lookup"))
+        enterprise = Mock(side_effect=AssertionError("no credential lookup"))
+        callback = make_gamma_enterprise_reader(
+            scoped=object(), owners=object(), grant_store=object(),
+            plays=object(), adapter=object(), receipts_for_run=receipts,
+            enterprise_adapter_for_run=enterprise)
+        with patch("gamma_observed_e17.read_ontap_dossier",
+                   return_value=SimpleNamespace(state=DossierReadState.DENIED, data=None)):
+            self.assertIsNone(callback(object(), RUN))
+        receipts.assert_not_called()
+        enterprise.assert_not_called()
+
     def test_http_reader_factory_passes_only_run_to_trusted_providers(self):
         dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
                    "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
