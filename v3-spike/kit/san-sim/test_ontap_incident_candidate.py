@@ -34,6 +34,22 @@ def dossier():
 
 
 class IncidentCandidateTests(unittest.TestCase):
+    def test_timeline_rejects_malformed_evidence_and_revision(self):
+        import copy
+        item = candidate(dossier())
+        bad_ids = copy.deepcopy(item)
+        bad_ids["evidence_ids"] = [item["evidence_ids"][0]] * 3
+        with self.assertRaises(ValueError):
+            incident_timeline(bad_ids, dossier())
+        missing_ids = copy.deepcopy(item)
+        missing_ids["evidence_ids"] = []
+        with self.assertRaises(ValueError):
+            incident_timeline(missing_ids, dossier())
+        bad_revision = dossier()
+        bad_revision["presentation"]["observations"][1]["revision"] = 99
+        with self.assertRaises(ValueError):
+            incident_timeline(item, bad_revision)
+
     def test_authorized_core_readback_uses_server_e17_scope(self):
         item = candidate(dossier())
         observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
