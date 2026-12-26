@@ -117,8 +117,13 @@ def make_gamma_enterprise_reader(*, scoped, owners, grant_store, plays,
     def read(request, run_id):
         if type(run_id) is not str or not re.fullmatch(r"RUN-[A-F0-9]{16}", run_id):
             return None
-        # The authorized E17 dossier is always checked by the panel itself.
-        # Providers must be trusted server-side implementations, not HTTP inputs.
+        # Fail closed before looking up Enterprise credentials or receipts.
+        # The panel independently revalidates E17 after the provider lookup.
+        authorized = read_ontap_dossier(
+            request, run_id, scoped=scoped, owners=owners,
+            grant_store=grant_store, plays=plays, adapter=adapter)
+        if authorized.state is not DossierReadState.ALLOWED:
+            return None
         receipts = receipts_for_run(run_id)
         enterprise_adapter = enterprise_adapter_for_run(run_id)
         return gamma_enterprise_evidence_panel(
