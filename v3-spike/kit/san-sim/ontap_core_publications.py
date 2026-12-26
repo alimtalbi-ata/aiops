@@ -49,7 +49,7 @@ class OntapCorePublications:
         Local receipt state is not proof of Enterprise ACL, provenance,
         diagnosis, remediation, or runtime availability.
         """
-        if (scope.tenant != "synthetic-demo"
+        if ((type(scope.tenant) is not str or not scope.tenant)
                 or type(scope.run_id) is not str
                 or re.fullmatch(r"RUN-[A-F0-9]{16}", scope.run_id) is None):
             raise ValueError("invalid or foreign ONTAP scope")
@@ -71,7 +71,7 @@ class OntapCorePublications:
                 or receipt.get("source_fingerprint") != fingerprint
                 or run.get("run_id") != core_run
                 or run.get("mode") != "DEMO"
-                or core.get("production_authorized") is not False):
+                or core.get("production_authorized", False) is not False):
             raise ValueError("invalid ONTAP publication receipt")
         ids = receipt.get("published_evidence_ids")
         if ids is not None and (not isinstance(ids, list)
@@ -102,8 +102,8 @@ class OntapCorePublications:
         verified = read(scope)
         if verified["scope"] != scope:
             raise ValueError("foreign ONTAP play")
-        if scope.tenant != 'synthetic-demo':
-            raise ValueError('Core synthetic tenant does not match E17 scope')
+        if type(scope.tenant) is not str or not scope.tenant:
+            raise ValueError('missing E17 tenant binding')
         dossier = verified["dossier"]
         candidate = incident_candidate(dossier, scope=scope)
         timeline = incident_timeline(candidate, dossier)
@@ -114,7 +114,7 @@ class OntapCorePublications:
         signal = dossier["symptoms"]["observations"][1]
         if signal["phase"] != degraded["phase"] or not 0 <= signal["active_paths"] < signal["expected_paths"]:
             raise ValueError("no verified ONTAP path loss")
-        records = [dict(kind="event", synthetic=True, tenant="synthetic-demo",
+        records = [dict(kind="event", synthetic=True, tenant=scope.tenant,
                         id="ontap-" + fingerprint, source="ontap-paths-" + degraded["phase"].lower(),
                         resource="ontap-paths-" + fingerprint[:16], severity="warning")]
         with closing(sqlite3.connect(self.path)) as db:
