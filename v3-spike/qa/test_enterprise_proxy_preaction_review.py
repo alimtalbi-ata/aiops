@@ -22,6 +22,98 @@ def answer(role,provider,payload,timeout_seconds,*,domain):
 
 
 class TransportRetryTests(unittest.TestCase):
+
+    def test_critic_recovers_after_first_attempt_timeout(self):
+        import json
+        from unittest.mock import MagicMock
+        from dual_model_advisory import call, _validate
+        from ai_invocation_ledger import validate_receipt
+
+        candidate = {
+            "candidate_id": "C001",
+            "evidence_ids": ["O001", "O002", "O003"]
+        }
+        context = {
+            "candidates": [candidate],
+            "analyst_selection": {
+                **candidate, "verdict": "SELECT_CANDIDATE"
+            }
+        }
+        decision = {
+            **candidate, "verdict": "AGREE_CANDIDATE"
+        }
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps({
+            "model": C["model"],
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {"content": json.dumps(decision)}
+            }]
+        }).encode()
+
+        with patch("dual_model_advisory.build_opener") as opener:
+            opener.return_value.open.side_effect = [
+                TimeoutError(), response
+            ]
+            with patch("dual_model_advisory.time.monotonic",
+                       side_effect=[100, 140]):
+                result, receipt = call(
+                    "CRITIC", C, context, 60,
+                    domain="ENTERPRISE_PROXY_PREACTION_V1"
+                )
+
+            calls = opener.return_value.open.call_args_list
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0].kwargs["timeout"], 40)
+            self.assertEqual(calls[1].kwargs["timeout"], 20)
+            self.assertEqual(receipt["request_count"], 2)
+            self.assertEqual(receipt["retry_count"], 1)
+            self.assertEqual(receipt["prompt_version"], "E33_V4")
+            self.assertEqual(receipt["status"], "RECEIVED")
+            checked = _validate(
+                result, {"C001": candidate}, "CRITIC", "C001"
+            )
+            self.assertEqual(checked["verdict"], "AGREE_CANDIDATE")
+            receipt["status"] = "VALIDATED"
+            validate_receipt(receipt)
+
+
+    def test_enterprise_first_attempt_reserves_retry_budget(self):
+        from dual_model_advisory import call
+        context={"candidates":[{"candidate_id":"C001","evidence_ids":["O001"]}]}
+        for budget,first in ((60,40),(30,20),(10,7),(3,2),(2,2),(1,1)):
+            with self.subTest(budget=budget):
+                with patch("dual_model_advisory.build_opener") as opener:
+                    opener.return_value.open.side_effect=TimeoutError()
+                    with patch("dual_model_advisory.time.monotonic",
+                               side_effect=[100,100+first]):
+                        result,receipt=call(
+                            "ANALYST",A,context,budget,
+                            domain="ENTERPRISE_PROXY_PREACTION_V1")
+                    calls=opener.return_value.open.call_args_list
+                    self.assertEqual(calls[0].kwargs["timeout"],first)
+                    self.assertEqual(len(calls),2 if budget>first else 1)
+                    if budget>first:
+                        self.assertEqual(calls[1].kwargs["timeout"],budget-first)
+                    self.assertEqual(receipt["request_count"],len(calls))
+                    self.assertEqual(receipt["retry_count"],len(calls)-1)
+                    self.assertIsNone(result)
+
+    def test_other_domains_keep_original_timeout(self):
+        from dual_model_advisory import call
+        context={"candidates":[{"candidate_id":"C001","evidence_ids":["O001"]}]}
+        with patch("dual_model_advisory.build_opener") as opener:
+            opener.return_value.open.side_effect=TimeoutError()
+            with patch("dual_model_advisory.time.monotonic",
+                       side_effect=[100,101]):
+                result,receipt=call(
+                    "ANALYST",A,context,60,
+                    domain=None)
+            self.assertEqual(opener.return_value.open.call_count,1)
+            self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"],60)
+            self.assertEqual(receipt["retry_count"],0)
+            self.assertIsNone(result)
+
     def test_enterprise_http_retry_and_accounting(self):
         import json
         from urllib.error import HTTPError
