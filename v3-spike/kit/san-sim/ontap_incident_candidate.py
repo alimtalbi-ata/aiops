@@ -190,6 +190,8 @@ def reconcile_published_core_run(dossier, *, scope, publication, read_run):
         raise ValueError("independent Core reader required")
     if type(publication) is not dict or publication.get("production_authorized") is not False:
         raise ValueError("unqualified Core publication")
+    if "source_fingerprint" in publication and publication["source_fingerprint"] != source["fingerprint"]:
+        raise ValueError("foreign ONTAP publication")
     if publication.get("stored_evidence") is not None and type(publication["stored_evidence"]) is not list:
         raise ValueError("invalid Core Evidence receipt")
     core = publication.get("core")

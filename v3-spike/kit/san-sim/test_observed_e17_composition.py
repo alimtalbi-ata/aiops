@@ -1,5 +1,6 @@
 """Cross-repository LAB test. Add the #1162 app directory to PYTHONPATH."""
 import unittest
+import os
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -86,6 +87,8 @@ class E17CompositionTests(unittest.TestCase):
 
 
 class GammaLoopbackTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("ONTAP_TEST_CORE_PORT"),
+                         "requires isolated Core and PostgreSQL")
     def test_core_mapping_rechecks_persisted_grant_after_core_get(self):
         from http.client import HTTPConnection
         import json
@@ -151,14 +154,32 @@ class GammaLoopbackTests(unittest.TestCase):
                          expected_sha256=fixture.row["play_receipt_sha256"],
                          acknowledgements=acks)
 
-        published = dict(run_id="RUN-3333333333333333", mode="DEMO", status="CREATED",
-                         incident_id="INC-CI-INGEST-" + "c" * 32)
-        publication = Mock(return_value=dict(production_authorized=False, core=dict(
-            classification="SYNTHETIC_CANONICAL_RUN", run=published,
-            production_authorized=False, tenant_acl_qualified=False)))
+        import psycopg
+        from bounded_http_transport import get_json
+        from ontap_core_publications import OntapCorePublications
+
+        port = int(os.environ["ONTAP_TEST_CORE_PORT"])
+        token = os.environ["AIOPS_INTERNAL_TOKEN"]
+        ledger = OntapCorePublications(tmp.name + "/publications.sqlite")
+        with open_context() as ctx:
+            def publish(store):
+                return store.publish(scope, plays=ctx["plays"], adapter=fixture.adapter,
+                                     core_port=port, core_token=token)
+            receipt = publish(ledger)
+            # Replay after a process restart and after loss of the local receipt.
+            reopened = OntapCorePublications(ledger.path)
+            self.assertEqual(publish(reopened), receipt)
+            self.assertEqual(publish(OntapCorePublications(tmp.name + "/retry.sqlite")), receipt)
+        published = receipt["core"]["run"]
+        self.assertEqual(published["status"], "CREATED")
+        with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+            self.assertEqual(db.execute(
+                "SELECT count(*) FROM aiops.runs WHERE incident_id=%s",
+                (published["incident_id"],)).fetchone(), (1,))
+        publication = Mock(wraps=reopened.for_run)
         http = make_gamma_ontap_server(open_context=open_context,
             receipts_for_run=Mock(), enterprise_adapter_for_run=Mock(),
-            publication_for_run=publication, core_port=18081, core_token="x" * 32)
+            publication_for_run=publication, core_port=port, core_token=token)
         self.addCleanup(http.server_close)
         thread = threading.Thread(target=http.serve_forever, daemon=True)
         thread.start()
@@ -175,10 +196,7 @@ class GammaLoopbackTests(unittest.TestCase):
                 return response.status, json.loads(response.read())
 
         denied = (404, {"error": "ONTAP_CORE_MAPPING_UNAVAILABLE"})
-        payload = dict(run=published, data_classification="SYNTHETIC_CANONICAL_RUN",
-                       live_remediation_authorized=False, tenant_acl_qualified=False,
-                       runtime_authenticated=False)
-        with patch("core_read.get_json", return_value=payload) as transport:
+        with patch("core_read.get_json", wraps=get_json) as transport:
             self.assertEqual(get(), denied)
             self.assertEqual(get(cookie, cookie), denied)
             publication.assert_not_called()
@@ -189,13 +207,13 @@ class GammaLoopbackTests(unittest.TestCase):
             self.assertEqual(data["published_core_run_id"], published["run_id"])
             self.assertFalse(data["source_evidence_attached_to_core"])
             publication.assert_called_once_with(run)
-            transport.assert_called_once_with(18081, "x" * 32,
+            transport.assert_called_once_with(port, token,
                                               "/api/noc/runs/" + published["run_id"])
 
             def revoke_during_get(*args):
                 with open_context() as other:
                     other["grant_store"].revoke(scope)
-                return payload
+                return get_json(*args)
 
             transport.side_effect = revoke_during_get
             self.assertEqual(get(cookie), denied)
