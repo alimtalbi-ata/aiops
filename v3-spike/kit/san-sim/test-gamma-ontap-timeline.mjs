@@ -12,7 +12,10 @@ for (const phrase of [
   'Diagnostic IA non exécuté',
   'Aucune remédiation exécutée',
   'new Set(rows.map(r => r.evidence)).size !== 3',
-  'data.replaceChildren(grid, timeline,'
+  'data.replaceChildren(grid, timeline,',
+  'event.evidence_id !== r.evidence',
+  'result.core_admitted !== false',
+  'result.diagnosis_status !== "NOT_EXECUTED"'
 ]) assert.ok(source.includes(phrase), 'Missing read-only timeline invariant: ' + phrase);
 assert.doesNotThrow(() => new Function(source));
 console.log('GAMMA_ONTAP_E17_TIMELINE_STATIC_PASS');
