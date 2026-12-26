@@ -157,6 +157,39 @@ class EnterpriseObservedHTTPAdapter:
                 "source_to_core_provenance_verified": False,
                 "tenant_acl_qualified": False}
 
+    def verify_three_phase_sources(self, acknowledgements):
+        """Reconcile three stored source receipts for a read-only operator view.
+
+        Ordered inputs are BASELINE, DEGRADED, RESTORED. This does not claim
+        E17-to-Core provenance, tenant ACL qualification or Core admission.
+        """
+        if type(acknowledgements) is not list or len(acknowledgements) != 3:
+            raise ValueError("three Enterprise source receipts required")
+        phases = ("BASELINE", "DEGRADED", "RESTORED")
+        seen_external, seen_evidence = set(), set()
+        for phase, receipt in zip(phases, acknowledgements, strict=True):
+            if (type(receipt) is not dict or receipt.get("phase") != phase
+                    or type(receipt.get("external_id")) is not str
+                    or type(receipt.get("evidence_id")) is not str
+                    or receipt["external_id"] in seen_external
+                    or receipt["evidence_id"] in seen_evidence):
+                raise ValueError("duplicate or unordered Enterprise source receipt")
+            seen_external.add(receipt["external_id"])
+            seen_evidence.add(receipt["evidence_id"])
+        verified = [self.verify_acknowledged_source(receipt)
+                    for receipt in acknowledgements]
+        return {"schema": "aiops.demo.enterprise-three-phase-readback.v1",
+                "phases": [{"phase": phase, "external_id": receipt["external_id"],
+                            "evidence_id": result["evidence_id"],
+                            "source_sha256": result["source_sha256"]}
+                           for phase, receipt, result in zip(
+                               phases, acknowledgements, verified, strict=True)],
+                "source_readback_verified": True,
+                "source_to_core_provenance_verified": False,
+                "source_evidence_attached_to_core": False,
+                "tenant_acl_qualified": False,
+                "core_admitted": False}
+
     def read(self, tenant_id, core_run_id, external_id):
         self.read_source(tenant_id, core_run_id, external_id)
         # Enterprise stores original packet bytes; Demo expects the entire draft.
