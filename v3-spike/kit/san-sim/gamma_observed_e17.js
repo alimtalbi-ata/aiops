@@ -1,5 +1,5 @@
 /* Load after GAMMA operator.html. Only the authenticated host supplies read(run). */
-function mountGammaOntap(read, readCoreMapping) {
+function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
   "use strict";
   const status = document.querySelector("#e17-recovery #e17-state");
   const input = document.getElementById("e17-original");
@@ -34,7 +34,7 @@ function mountGammaOntap(read, readCoreMapping) {
     <div class="ot-head"><div><div class="ot-label">STOCKAGE · DONNÉES SYNTHÉTIQUES</div>
       <h3>Redondance des chemins ONTAP</h3></div>
       <button type="button">Lire les observations</button></div>
-    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>
+    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>\n    <div class="ot-core ot-evidence" hidden><button type="button" class="ot-evidence-read">Relire les Evidence Enterprise</button><div class="ot-evidence-result" role="status"></div></div>
     <div class="ot-message" role="status"></div><div class="ot-data"></div>`;
   status.after(panel);
   const message = panel.querySelector(".ot-message");
@@ -43,14 +43,14 @@ function mountGammaOntap(read, readCoreMapping) {
   const corePanel = panel.querySelector(".ot-core");
   const coreButton = panel.querySelector(".ot-core-read");
   const coreResult = panel.querySelector(".ot-core-result");
-  let loadedRun = null;
+  const evidencePanel = panel.querySelector(".ot-evidence");\n  const evidenceButton = panel.querySelector(".ot-evidence-read");\n  const evidenceResult = panel.querySelector(".ot-evidence-result");\n  let evidenceRequest = 0;\n  let loadedRun = null;
   let loadedIncident = null;
   let loadedEvidence = null;
   let generation = 0;
   let coreRequest = 0;
   function clear() {
     generation++;
-    coreRequest++;
+    coreRequest++;\n    evidenceRequest++;\n    evidenceButton.disabled = false;\n    evidencePanel.hidden = true;\n    evidenceResult.replaceChildren();
     coreButton.disabled = false;
     data.replaceChildren();
     loadedRun = null;
@@ -106,7 +106,7 @@ function mountGammaOntap(read, readCoreMapping) {
       loadedRun = run;
       loadedIncident = result.incident;
       loadedEvidence = rows.map(r => r.evidence);
-      corePanel.hidden = typeof readCoreMapping !== "function";
+      corePanel.hidden = typeof readCoreMapping !== "function";\n      evidencePanel.hidden = typeof readEnterpriseEvidence !== "function";
       const timeline = document.createElement("ol");
       timeline.className = "ot-timeline";
       timeline.setAttribute("aria-label", "Chronologie des observations Evidence");
@@ -123,6 +123,42 @@ function mountGammaOntap(read, readCoreMapping) {
         data.replaceChildren();
         message.textContent = "Observations indisponibles pour cette session.";
       }
+    }
+  });
+  evidenceButton.addEventListener("click", async () => {
+    const run = loadedRun, evidence = loadedEvidence, ticket = generation;
+    if (!run || typeof readEnterpriseEvidence !== "function" || evidenceButton.disabled) return;
+    const requestId = ++evidenceRequest;
+    evidenceButton.disabled = true;
+    evidenceResult.textContent = "Relecture des trois Evidence Enterprise…";
+    try {
+      // The authenticated host owns authorization and bearer; the browser passes only the selected run.
+      const result = await readEnterpriseEvidence(run);
+      if (ticket !== generation || requestId !== evidenceRequest ||
+          loadedRun !== run || input.value.trim() !== run) return;
+      if (result?.schema !== "aiops.demo.enterprise-three-phase-readback.v1" ||
+          result.source_readback_verified !== true ||
+          result.source_to_core_provenance_verified !== false ||
+          result.source_evidence_attached_to_core !== false ||
+          result.tenant_acl_qualified !== false || result.core_admitted !== false ||
+          !Array.isArray(result.phases) || result.phases.length !== 3 ||
+          !result.phases.every((p, i) =>
+            p?.phase === ["BASELINE", "DEGRADED", "RESTORED"][i] &&
+            typeof p.external_id === "string" && p.external_id.length > 0 &&
+            typeof p.evidence_id === "string" && p.evidence_id.length > 0 &&
+            /^[a-f0-9]{64}$/.test(p.source_sha256)) ||
+          new Set(result.phases.map(p => p.evidence_id)).size !== 3 ||
+          new Set(result.phases.map(p => p.external_id)).size !== 3)
+        throw new Error("Unverified Enterprise readback");
+      evidenceResult.replaceChildren(
+        node("b", "Trois sources Enterprise relues et vérifiées"),
+        ...result.phases.map(p => node("code", p.phase + " · " + p.evidence_id + " · SHA256 " + p.source_sha256.slice(0, 12) + "…")),
+        node("small", "Identifiants Evidence Enterprise distincts des observations E17. Provenance vers Core et rattachement au Run non vérifiés."));
+    } catch {
+      if (ticket === generation && requestId === evidenceRequest && loadedRun === run)
+        evidenceResult.textContent = "Relecture Enterprise indisponible ou non vérifiée.";
+    } finally {
+      if (ticket === generation && requestId === evidenceRequest) evidenceButton.disabled = false;
     }
   });
   coreButton.addEventListener("click", async () => {
