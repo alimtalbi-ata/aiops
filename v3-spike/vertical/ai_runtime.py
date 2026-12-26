@@ -29,7 +29,9 @@ def read_config(root):
     return data
 
 class AdvisoryRuntime:
-    def __init__(self,clock,providers,forbidden_ports=()):
+    def __init__(self,clock,providers,forbidden_ports=(),*,include_sre=False):
+        if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+        self.include_sre=include_sre
         if clock is None:raise ValueError("dedicated clock required")
         self.providers=provider_pair(providers,forbidden_ports)
         self.ledger=InvocationLedger(clock.path.parent.parent)
@@ -39,7 +41,8 @@ class AdvisoryRuntime:
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
             history=history_loader()
-            result=self.ledger.execute_rag(history,*self.providers,timeout_seconds=120)
+            options={"include_sre":True} if self.include_sre else {}
+            result=self.ledger.execute_rag(history,*self.providers,timeout_seconds=120,**options)
             persisted=self.ledger.read(result["review_id"])
             if persisted["receipt_sha256"]!=result["receipt_sha256"] or persisted["record"]["invocations"]!=result["assessment"]["invocations"]:
                 raise ValueError("unverified persisted review")
