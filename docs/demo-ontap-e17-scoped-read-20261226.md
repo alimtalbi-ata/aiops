@@ -7,24 +7,41 @@
 A server may attach a synthetic `storage.block.ontap.path-loss` play to an existing E17 dossier. In the verified example, active paths go from 2 to 1 to 2. A path returning to service establishes neither business recovery nor the cause of the incident.
 
 1. An independent server authority must already own the Run-to-tenant, incident and canonical context binding. It must provision the E17 read grant separately. Never derive either from a browser upload or a service credential.
-2. The trusted provisioner initializes a dedicated private SQLite database with `ObservedPlayStore.initialize()`. Its `record` method takes a full server scope, the ownership store, original receipt, independently retained play digest and the ordered list of acknowledgements from a previously verified source exchange. For `publish_observed_sources_once` this list is `exchange["acknowledgements"]`. Attaching does not publish, grant access or admit an incident.
+2. The trusted provisioner initializes a dedicated private SQLite database with `ObservedPlayStore.initialize()`. Supply the entire retained `publish_observed_sources_once` result to `record_exchange` alongside the original receipt and an independently retained play digest. Attaching does not publish, grant access or admit an incident.
 3. One immutable play is allowed per Run. Exact replay is idempotent. Explicit actor links are required. Open the attachment database in read-only mode for serving. Protect this database as private source material. A digest check alone cannot establish its origin.
 4. The private host calls `read_ontap_dossier(request, run_id, scoped=scoped, owners=owners, grant_store=grants, plays=plays, adapter=adapter)`. E17 resolves the session, owner, grant and canonical context before and after the callback. The attachment lookup matches issuer, audience, subject, tenant, Run, incident and context fingerprint in one query.
 5. The separate Evidence service identity is checked by the receiver. The callback compares three GET results with the stored Evidence IDs and the original validated packets. Only an allowed result carries the bounded incident, phase, revision, identifiers, packet digests and simulator symptoms. No source bytes, access tokens or user identity enter the projection.
 
 The viewer grant and service credential have distinct purposes. A changed context or grant revoked during the read suppresses the response. The two permission checks do not form a distributed transaction. Source hashes are independent of canonical E17 payload hashes.
 
+## Provision from a retained exchange
+
+Run this only in a trusted server process. Both the receipt and exchange must come from the server's own archive for the independently authorized Run. The reader needs a separate short-lived service identity scoped by the receiver. Never take the actor, grant, service token, Run ownership or expected play digest from a browser.
+
+```python
+plays.record_exchange(
+    scope, owners=owners, receipt=original_play, expected_sha256=retained_play_digest,
+    exchange=retained_exchange, adapter=evidence_reader,
+)
+```
+
+The provisioner verifies the owner, the LAB play, the prior readback and all three acknowledgements. A fresh GET for each phase checks the server's Evidence ID and packet bytes. A second owner check runs before the play and viewer link are committed in one SQLite transaction. No database write lock spans the GETs. Serving a later dossier still requires a separate E17 viewer grant and fresh reads.
+
+On a failed verification, keep the same original play, digest and exchange. Once the failure is resolved, repeat only `record_exchange`. An interrupted GET causes no new binding. A failed viewer insert rolls back both rows, including in SQLite autocommit mode. A conflicting existing binding is preserved. Never retry an uncertain publication or invent missing acknowledgements. If the exchange itself is incomplete, reconcile with the source service before provisioning. The lower-level offline `record` method is reserved for a trusted provisioner that already verified the IDs independently.
+
 ## Verified scope
 
-[Code b6fa068043](https://github.com/alimtalbi-ata/aiops/commit/b6fa0680431e1e60b17e9bb67bceb1066d63ba65) · [GitHub Actions 51932781092, job 160565365210](https://github.com/alimtalbi-ata/aiops/actions/runs/51932781092/job/160565365210) · **19 passed, zero skipped**. The job printed `ONTAP_E17_SIGNED_SESSION_POSTGRES_READ_PASS`. Nine runtime tests exercise signed fixture login and portal session, three exercise the E17 composition, and seven cover the reader contract.
+[Code ecd123146b](https://github.com/alimtalbi-ata/aiops/commit/ecd123146b876650fbda52bff052386700ad7e97) · [GitHub Actions 51933508746, job 160567683069](https://github.com/alimtalbi-ata/aiops/actions/runs/51933508746/job/160567683069) · **24 passed, zero skipped**. This extends the [19-test pre-seeded baseline](https://github.com/alimtalbi-ata/aiops/actions/runs/51932781092/job/160565365210). The current check has 14 runtime, three composition and seven reader tests.
 
-The job seeds a disposable PostgreSQL 16 instance from the receiver migrations, then reads as a separate login with the `aiops_observed_reader` role. The real FastAPI router runs in process with test service tokens. Coverage includes attachment restart, no grant or wrong tenant before I/O, missing actor link despite a grant, a foreign service identity, changed packets or IDs, conflicting attachment, context drift and revocation during the last GET. The runtime tests check that no Policy or submission call occurs.
+The isolated PostgreSQL 16 job uses the pinned receiver migrations. Setup provisions an owned synthetic Run and two logins. In a separate process the existing publisher sends exactly three signed POSTs through the in-process FastAPI router. Each response must report a new insert. Three GETs confirm the packet bytes. The job checks the table holds exactly three rows and disables login for the writer before running the attachment and E17 tests. The reader process receives only the read-only database URL. The two log markers are `ONTAP_EVIDENCE_THREE_COMMITS_THREE_GETS_PASS` and `ONTAP_E17_SIGNED_SESSION_POSTGRES_READ_PASS`.
 
-The local 19/19 check uses a read-only SQLite receiver fixture. To reproduce it, place three checkouts under a common directory.
+Tests cover wrong tenant, actor or service identity, skipped or altered phases, mismatched server IDs, interrupted reads, idempotent attachment, loss of ownership, transaction rollback, reopening the attachment database read-only, scope changes and grant revocation during a read. No Policy call, action submission or pending approval is expected.
+
+The local 24/24 check uses a disposable SQLite receiver with the same in-process router and separate connections for writes and reads. To reproduce it, place three checkouts under a common directory.
 
 | Checkout | Revision |
 | --- | --- |
-| demo | `b6fa0680431e1e60b17e9bb67bceb1066d63ba65` |
+| demo | `ecd123146b876650fbda52bff052386700ad7e97` |
 | e17 | `23be6901d7cc45c687a287efdb2ea385797c50bf` from #1162 |
 | receiver | `3154f39948172947d8bcae33abb981bcc6f05613` from #1168 |
 
@@ -44,4 +61,4 @@ The [CI workflow](../.github/workflows/v3-demo-ontap-e17-read.yml) contains the 
 
 ## Deployment boundary
 
-The standalone Demo image, Compose stack and Enterprise services remain unchanged. No public route, remote IdP, live ingestion, installed GAMMA readback, AI diagnosis or remediation was exercised. The test provisioner creates synthetic bindings and acknowledgements. The next integration step is to feed the store from an authoritative server exchange for an independently owned Run, then qualify an authenticated read on the installed services with a separate revocation check.
+The standalone Demo image, Compose stack and Enterprise services remain unchanged. No public route, remote IdP, live ingestion, installed GAMMA readback, AI diagnosis or remediation was exercised. The receiver generates Evidence IDs and acknowledgements. The original play, service identity, signed portal login, owner and viewer grant remain controlled LAB fixtures. The remaining deployment step is to source the retained exchange and authority records from an installed server, then verify the private read and grant revocation before exposing any projection to GAMMA.
