@@ -65,6 +65,7 @@ def gamma_enterprise_evidence_panel(request, run_id, *, scoped, owners,
         return None
     authorization = getattr(enterprise_adapter, "authorization", None)
     if (type(authorization) is not dict
+            or authorization.get("authorized") is not True
             or authorization.get("tenant_id") != dossier["presentation"].get("tenant_id")
             or authorization.get("core_run_id") != run_id
             or not callable(getattr(enterprise_adapter, "verify_three_phase_sources", None))):
