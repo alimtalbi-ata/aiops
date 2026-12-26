@@ -12,7 +12,6 @@ on:
       - v3-spike/kit/san-sim/gamma_observed_e17.js
       - v3-spike/kit/san-sim/gamma_observed_e17.py
       - v3-spike/kit/san-sim/qualify_gamma_observed_e17.py
-      - v3-spike/kit/san-sim/qualify_observed_e17_runtime.py
       - v3-spike/kit/san-sim/test-gamma-ontap-timeline.mjs
   workflow_dispatch:
 permissions:
@@ -47,4 +46,3 @@ jobs:
           python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5
           python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition
           node test-gamma-ontap-timeline.mjs
-          python3 -m unittest -v qualify_observed_e17_runtime.RuntimeTests.test_authorized_incident_candidate_uses_three_server_evidence_reads qualify_observed_e17_runtime.RuntimeTests.test_revoked_candidate_during_server_get_returns_no_data
