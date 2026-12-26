@@ -59,6 +59,16 @@ cd "$root/demo/v3-spike/kit/san-sim"
 
 The [CI workflow](../.github/workflows/v3-demo-ontap-e17-read.yml) contains the separate disposable PostgreSQL procedure. Never seed the installed Enterprise database with these fixtures.
 
+## Optional GAMMA panel
+
+The optional view reuses the Run field in GAMMA's E17 verification section. Select the incident Run and press **Lire les observations**. The three cards show the baseline, path loss and return of redundancy with the corresponding Evidence identifiers. They leave the existing Verify verdict untouched. Changing the selection clears the cards. A new read immediately removes previous results. Failed, denied or malformed responses show a generic unavailable message. A grant change takes effect on the next read. There is no live push invalidation.
+
+The host loads `gamma_observed_e17.js` after the GAMMA operator and calls `mountGammaOntap(read)` exactly once. The trusted host supplies an asynchronous `read(run)` callback. Its server side must call `gamma_ontap_panel(request, run, scoped=scoped, owners=owners, grant_store=grants, plays=plays, adapter=adapter)` from `gamma_observed_e17.py` with the current authenticated request. The browser only supplies the Run. The returned allowlist contains a schema identifier, Run, incident, phase, revision, path counts and Evidence IDs. No bearer, raw packet or tenant selection enters this interface.
+
+The qualification loads the original GAMMA operator from [#1175](https://github.com/alimtalbi-ata/aiops/pull/1175) at `62557da6791ed31dd8b57400529b5711b2b12edf` (blob `8bb7d6cadefacd17baea264ed23af9fcbca57446`). Playwright supplies a process-local bridge to the signed test session. Browser network requests are intercepted. The test checks the three generated Evidence IDs and path counts at 1920×1080, 1600×1000 and 1440×900, clears the Run and revokes the grant. The next click must return no cards and cause no additional Evidence GET. This is a private LAB composition. The installed host still needs an authenticated transport, session lifecycle handling and no-store responses. No public route or dependency was added to the standalone image.
+
+[GAMMA code cbaeecea91](https://github.com/alimtalbi-ata/aiops/commit/cbaeecea913f4552367ceb24b9cc1cf04ac5fe75) · [CI 51934166966](https://github.com/alimtalbi-ata/aiops/actions/runs/51934166966/job/160569775560) passed 24 PostgreSQL-backed suite checks and one Chromium test across three desktop sizes. [Panel screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51934166966/artifacts/17905549966) have 14-day retention.
+
 ## Deployment boundary
 
 The standalone Demo image, Compose stack and Enterprise services remain unchanged. No public route, remote IdP, live ingestion, installed GAMMA readback, AI diagnosis or remediation was exercised. The receiver generates Evidence IDs and acknowledgements. The original play, service identity, signed portal login, owner and viewer grant remain controlled LAB fixtures. The remaining deployment step is to source the retained exchange and authority records from an installed server, then verify the private read and grant revocation before exposing any projection to GAMMA.
