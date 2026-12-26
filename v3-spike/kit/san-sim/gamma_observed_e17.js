@@ -1,3 +1,28 @@
+/* Optional same-origin transport for the trusted Demo HTTP route.
+ * The server owns E17 authorization and Enterprise bearer credentials.
+ * Never send tenant, token, receipt, or Evidence IDs from the browser.
+ */
+async function readGammaOntapEnterpriseEvidence(runId) {
+  "use strict";
+  if (typeof runId !== "string" || !/^RUN-[A-F0-9]{16}$/.test(runId))
+    throw new Error("Invalid Core Run identifier");
+  const response = await fetch(
+    "/api/v1/demo/ontap-enterprise-evidence?run_id=" + encodeURIComponent(runId),
+    {method: "GET", credentials: "same-origin", redirect: "error",
+     cache: "no-store", headers: {"Accept": "application/json"}}
+  );
+  if (!response.ok) throw new Error("Enterprise Evidence readback unavailable");
+  const result = await response.json();
+  if (!result || result.schema !== "aiops.demo.enterprise-three-phase-readback.v1"
+      || result.source_readback_verified !== true
+      || result.core_admitted !== false
+      || !Array.isArray(result.phases) || result.phases.length !== 3
+      || result.phases.some((phase, index) =>
+           phase.phase !== ["BASELINE", "DEGRADED", "RESTORED"][index]))
+    throw new Error("Unverified Enterprise Evidence readback");
+  return result;
+}
+
 /* Load after GAMMA operator.html. Only the authenticated host supplies read(run). */
 function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
   "use strict";
