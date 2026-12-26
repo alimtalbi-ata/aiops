@@ -392,7 +392,21 @@ class Handler(BaseHTTPRequestHandler):
                         or any(len({p[key] for p in result["phases"]}) != 3
                                for key in ("external_id", "evidence_id", "source_sha256"))):
                     raise ValueError("unverified reader response")
-                self.reply(200, json.dumps(result, separators=(",", ":")).encode())
+                # Only expose an allowlisted read-only projection.
+                public = {
+                    "schema": result["schema"],
+                    "source_readback_verified": True,
+                    "source_to_core_provenance_verified": False,
+                    "source_evidence_attached_to_core": False,
+                    "tenant_acl_qualified": False,
+                    "core_admitted": False,
+                    "phases": [
+                        {key: phase[key] for key in
+                         ("phase", "external_id", "evidence_id", "source_sha256")}
+                        for phase in result["phases"]
+                    ],
+                }
+                self.reply(200, json.dumps(public, separators=(",", ":")).encode())
             except Exception:
                 self.reply(404, b'{"error":"ONTAP_EVIDENCE_UNAVAILABLE"}')
             return
