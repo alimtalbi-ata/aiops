@@ -267,3 +267,31 @@ class SreRagIntegrationTests(unittest.TestCase):
                         finally:
                             http.shutdown()
                             thread.join(5)
+
+
+    def test_dgx_default_provider_contract(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ai_runtime import read_config,provider_pair
+        from dual_model_advisory import config,DGX_ENDPOINT,DGX_MODEL
+        dgx={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL}
+        with TemporaryDirectory() as root:
+            root=Path(root)
+            default=read_config(root)
+            self.assertEqual(default,{"analyst":dgx,"critic":dgx})
+            self.assertEqual(provider_pair(default),(dgx,dgx))
+            with self.assertRaises(ValueError):provider_pair(default,(8000,))
+            for invalid in (dict(dgx,endpoint="http://10.79.94.32:8000/v1/chat/completions"),
+                            dict(dgx,model="unreviewed"),dict(dgx,endpoint=DGX_ENDPOINT+"/")):
+                with self.assertRaises(ValueError):config(invalid)
+            local={role:{"endpoint":f"http://127.0.0.1:{port}/v1/chat/completions","model":role}
+                   for role,port in (("analyst",18011),("critic",18012))}
+            path=root/"ai-runtime.json"
+            path.write_text(json.dumps(local))
+            path.chmod(0o600)
+            self.assertEqual(read_config(root),local)
+            with self.assertRaises(ValueError):
+                provider_pair({"analyst":local["analyst"],"critic":local["analyst"]})
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):read_config(root)
