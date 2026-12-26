@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from dgx_fallback_router import DGXFallbackRouter
 from dual_model_advisory import DGX_MODEL
 
@@ -42,6 +43,18 @@ class TestFallbackRouter(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.router.invoke("ANALYST", transport)
         self.assertFalse(self.router.breaker.snapshot()["in_flight"])
+
+    def test_deadline_failure_routes_to_fallback(self):
+        with patch.object(self.router.deadline, "run", side_effect=TimeoutError):
+            for _ in range(3):
+                _, receipt, attempts = self.router.invoke("ANALYST", self.transport)
+                self.assertEqual(receipt["model"], A["model"])
+                self.assertEqual(attempts[0]["reason"], "CALLER_DEADLINE_OR_BUSY")
+                self.assertEqual(len(attempts), 2)
+            _, receipt, attempts = self.router.invoke("CRITIC", self.transport)
+            self.assertEqual(receipt["model"], C["model"])
+            self.assertEqual(len(attempts), 1)
+            self.assertEqual(self.router.breaker.snapshot()["state"], "OPEN")
 
     def test_duplicate_provider_rejected(self):
         with self.assertRaises(ValueError):
