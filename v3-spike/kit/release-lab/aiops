@@ -24,6 +24,7 @@ Usage:
   bash aiops preflight
   bash aiops update-impact BASE_SHA TARGET_SHA
   bash aiops update-plan BASE_BOM TARGET_BOM
+  bash aiops update-stage CONFIG --authorized-lab
   bash aiops update-verify MANIFEST SIG PUBLIC_DER TRUSTED_KEY_SHA BASE_BOM PARTIAL_BOM ARCHIVE EXPECTED_BASE_SHA EXPECTED_TARGET_SOURCE
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
@@ -66,6 +67,14 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  update-stage)
+    [[ $# == 2 && "$2" == "--authorized-lab" ]] || {
+      usage >&2
+      exit 2
+    }
+    [[ "$(id -u)" != 0 ]] || exit 2
+    python3 "$kit/oci_delta_stage.py" "$1"
+    ;;
   update-verify)
     [[ $# == 9 ]] || { usage >&2; exit 2; }
     python3 "$kit/oci_delta_signature.py" "$@"

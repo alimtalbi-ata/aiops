@@ -246,3 +246,60 @@ def stage_browser(port, base, partial, files, receipt):
         "activated": False,
         "production_authorized": False,
     }
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Stage an authenticated LAB OCI delta"
+    )
+    parser.add_argument("configuration", type=Path)
+    options = parser.parse_args()
+
+    config = parse(
+        read_regular(options.configuration, 64 * 1024)
+    )
+
+    expected = {
+        "base_manifest",
+        "base_signature",
+        "base_public",
+        "base_trust",
+        "base_source",
+        "base_daemon",
+        "expected_base_sha",
+        "delta_manifest",
+        "delta_signature",
+        "delta_public",
+        "delta_trust",
+        "target_source",
+        "base_bom",
+        "partial_bom",
+        "archive",
+        "base_store",
+    }
+
+    require(
+        isinstance(config, dict)
+        and set(config) == expected,
+        "invalid staging configuration",
+    )
+
+    require(
+        all(
+            isinstance(value, str) and value
+            for value in config.values()
+        ),
+        "invalid configuration value",
+    )
+
+    print(json.dumps(
+        stage(port=15083, **config),
+        indent=2,
+        sort_keys=True,
+    ))
+
+
+if __name__ == "__main__":
+    main()
