@@ -172,7 +172,7 @@ def read_authorized_core_binding(dossier, *, scope, core_port, token):
     return read_existing_core_binding(verified_candidate, core_port, token)
 
 
-def reconcile_published_core_run(dossier, *, scope, publication):
+def reconcile_published_core_run(dossier, *, scope, publication, read_run):
     """Compare an independently published canonical Run without conflating E17 IDs.
 
     The caller must supply a receipt from the existing Core ingestion publisher.
@@ -180,6 +180,8 @@ def reconcile_published_core_run(dossier, *, scope, publication):
     Core admission or tenant ACL proof.
     """
     source = incident_candidate(dossier, scope=scope)
+    if not callable(read_run):
+        raise ValueError("independent Core reader required")
     if type(publication) is not dict or publication.get("production_authorized") is not False:
         raise ValueError("unqualified Core publication")
     core = publication.get("core")
@@ -197,6 +199,14 @@ def reconcile_published_core_run(dossier, *, scope, publication):
         raise ValueError("invalid canonical Core identity")
     if run["run_id"] == source["core_run_id"] or run["incident_id"] == source["incident_id"]:
         raise ValueError("E17 source identity must not masquerade as a newly published Core Run")
+    independent = read_run(run["run_id"])
+    if (type(independent) is not dict
+            or independent.get("classification") != "SYNTHETIC_CANONICAL_RUN"
+            or independent.get("production_authorized") is not False
+            or independent.get("tenant_acl_qualified") is not False
+            or type(independent.get("run")) is not dict
+            or independent["run"] != run):
+        raise ValueError("independent Core readback mismatch")
     return {
         "schema": "aiops.demo.ontap-core-publication-map.v1",
         "source_fingerprint": source["fingerprint"],
