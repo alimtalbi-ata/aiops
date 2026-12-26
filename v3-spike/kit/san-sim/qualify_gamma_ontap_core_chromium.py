@@ -89,7 +89,7 @@ with sync_playwright() as playwright:
         page.get_by_role("button", name="Vérifier le Run Core").click()
         page.get_by_text(CORE_RUN).wait_for()
         assert "provenance ONTAP" in page.locator(".ot-core-result").inner_text()
-        page.get_by_text("3 copies vérifiées sur le Run Core", exact=True).wait_for()
+        page.get_by_text("3 copies Evidence relues pour le Run Core", exact=True).wait_for()
         assert page.locator(".ot-core-result code").count() == 5
         page.screenshot(path=str(SCREENSHOTS / f"ontap-core-{width}x{height}.png"), full_page=True)
         page.locator("#e17-original").fill("RUN-" + "C" * 16)
