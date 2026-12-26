@@ -1,10 +1,13 @@
-"""Standalone routing contract; caller supplies bounded, validated transport.
-
-Not wired into GAMMA or the ledger. Preserve every attempt for audit.
+"""Process-local routing for the opt-in GAMMA RAG runtime.
 """
 from dgx_deadline import InferenceDeadline
 from dgx_circuit_breaker import DGXCircuitBreaker, DGX_TIMEOUT_SECONDS
 from dual_model_advisory import config, DGX_ENDPOINT, DGX_MODEL
+
+
+def lab_pair():
+    return ({"endpoint": "http://llm-analyst:11434/v1/chat/completions", "model": "qwen2.5:0.5b-instruct"},
+            {"endpoint": "http://llm-critic:11434/v1/chat/completions", "model": "qwen2.5:7b-instruct"})
 
 
 class DGXFallbackRouter:

@@ -39,6 +39,17 @@ class AdvisoryRuntime:
         self.include_sre=include_sre
         if clock is None:raise ValueError("dedicated clock required")
         self.providers=provider_pair(providers,forbidden_ports)
+        self.router=None
+        fallback=os.getenv("AIOPS_V3_GAMMA_DGX_FALLBACK_LAB","0")
+        if fallback not in ("0","1"):
+            raise ValueError("invalid fallback mode")
+        if fallback=="1":
+            if (os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB")!="1" or os.getenv("AIOPS_V3_GAMMA_DGX_LAB")!="1"
+                    or any(p["endpoint"]!=DGX_ENDPOINT for p in self.providers)):
+                raise ValueError("fallback requires the pinned container DGX pair")
+            from dgx_fallback_router import DGXFallbackRouter,lab_pair
+            a,c=lab_pair()
+            self.router=DGXFallbackRouter(*provider_pair({"analyst":a,"critic":c},forbidden_ports))
         self.ledger=InvocationLedger(clock.path.parent.parent)
         if self.ledger.clock.path!=clock.path:raise ValueError("ledger clock mismatch")
         self.lock=threading.Lock()
@@ -47,6 +58,7 @@ class AdvisoryRuntime:
         try:
             history=history_loader()
             options={"include_sre":True} if self.include_sre else {}
+            if self.router is not None:options["router"]=self.router
             result=self.ledger.execute_rag(history,*self.providers,timeout_seconds=120,**options)
             persisted=self.ledger.read(result["review_id"])
             if persisted["receipt_sha256"]!=result["receipt_sha256"] or persisted["record"]["invocations"]!=result["assessment"]["invocations"]:
