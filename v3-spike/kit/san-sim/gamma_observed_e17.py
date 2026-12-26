@@ -137,7 +137,7 @@ def make_gamma_enterprise_reader(*, scoped, owners, grant_store, plays,
                 or len(dossier["presentation"]["observations"]) != 3
                 or any(type(obs) is not dict or obs.get("phase") != phase
                        for obs, phase in zip(dossier["presentation"]["observations"],
-                                             ("BASELINE", "DEGRADED", "RESTORED"))):
+                                             ("BASELINE", "DEGRADED", "RESTORED")))):
             return None
         receipts = receipts_for_run(run_id)
         enterprise_adapter = enterprise_adapter_for_run(run_id)
