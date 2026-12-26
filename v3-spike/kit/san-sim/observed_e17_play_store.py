@@ -183,3 +183,41 @@ def read_ontap_incident_candidate(request, run_id, *, scoped, owners, grant_stor
     return read_e17_from_scoped_submission(
         request, run_id, scoped=scoped, owners=owners, grant_store=grant_store,
         read_owner_bound=project)
+
+
+def make_gamma_core_mapping_reader(*, scoped, owners, grant_store, plays, adapter,
+                                   publication_for_run, core_read_run):
+    """Trusted optional Demo callback: E17 revalidates after independent Core I/O.
+
+    Publication and Core credentials belong to the host, never to the browser.
+    No Core writes, tenant ACL promotion, or inferred ONTAP provenance.
+    """
+    from portal.e17_read_service import read_e17_from_scoped_submission
+    from ontap_incident_candidate import reconcile_published_core_run
+
+    if (type(plays) is not ObservedPlayStore or not callable(publication_for_run)
+            or not callable(core_read_run)):
+        raise ValueError("explicit trusted Core mapping dependencies required")
+    reader = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
+
+    def authorized(request, run_id):
+        def project(scope):
+            verified = reader(scope)
+            if type(verified) is not dict or verified.get("scope") != scope:
+                raise ValueError("foreign E17 reader scope")
+            publication = publication_for_run(scope.run_id)
+            mapping = reconcile_published_core_run(
+                verified["dossier"], scope=scope, publication=publication,
+                read_run=core_read_run)
+            if mapping["source_e17_run_id"] != run_id:
+                raise ValueError("foreign Core mapping")
+            return {"scope": scope, "dossier": mapping}
+
+        result = read_e17_from_scoped_submission(
+            request, run_id, scoped=scoped, owners=owners,
+            grant_store=grant_store, read_owner_bound=project)
+        if type(result) is not dict:
+            raise ValueError("E17 Core mapping unavailable")
+        return result
+
+    return authorized
