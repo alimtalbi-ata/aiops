@@ -165,11 +165,55 @@ class LiveRuntime:
         return api("ai-decision", {"run_ids": self.ids, "review_id": review_id})
 
 
+def readback(review_id):
+    """Read the exact persisted scenario pair without publishing or invoking models."""
+    from dgx_gamma_trial import scenarios, ingest, digest
+    known = catalogue()
+    keys = ["INC-CI-INGEST-" + digest(ingest(batch)["incidents"][0])[:32]
+            for batch in scenarios()]
+    require(all(key in known for key in keys), "scenario pair absent from catalogue")
+    ids = sorted(known[key] for key in keys)
+    require(len(set(ids)) == 2, "ambiguous scenario pair")
+    report = api("ai-telemetry", {"run_ids":ids})
+    require(report["classification"] == "SYNTHETIC_GAMMA_AI_TELEMETRY_E26"
+            and report["run_ids"] == ids and report["production_authorized"] is False
+            and report["operational_decision"] == "DENY", "telemetry scope")
+    rows = [r for r in report["reviews"] if r["run_ids"] == ids
+            and (review_id is None or r["review_id"] == review_id)]
+    require(rows, "no matching review")
+    row = max(rows, key=lambda r: (r["recorded_at"],r["review_id"]))
+    data = api("ai-decision", {"run_ids":ids, "review_id":row["review_id"]})
+    decision = data["decision"]
+    require(data["classification"] == "SYNTHETIC_GAMMA_AI_DECISION_READBACK"
+            and data["inference_performed"] is False and digest(decision) == data["decision_sha256"]
+            and data["review_id"] == decision["review_id"] == row["review_id"]
+            and data["run_ids"] == decision["run_ids"] == ids
+            and data["receipt_sha256"] == decision["receipt_sha256"] == row["receipt_sha256"]
+            and decision["context_sha256"] == row["context_sha256"]
+            and decision["state"] == row["state"]
+            and all(obj["production_authorized"] is False and obj["action_authorized"] is False
+                    and obj["operational_decision"] == "DENY" for obj in (data,decision)),
+            "unverified stored decision")
+    print("GAMMA", row["review_id"], row["recorded_at"], row["state"], "DENY")
+    print("Runs", *ids)
+    for role in ("analyst","critic"):
+        print(role.upper(), (decision[role] or {}).get("verdict","UNKNOWN"))
+    print("Evidence", len(decision["observed_evidence"]), "Learn references",
+          len(decision.get("learned_references", [])))
+    print("Receipt SHA256", row["receipt_sha256"])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install","restore","publish","integrate"])
-    action = parser.parse_args().action
-    if action=="restore":
+    parser.add_argument("action", choices=["install","restore","publish","integrate","readback"])
+    parser.add_argument("--review-id")
+    args = parser.parse_args()
+    action = args.action
+    if args.review_id is not None and action != "readback":
+        parser.error("--review-id requires readback")
+    if action=="readback":
+        readback(args.review_id)
+    elif action=="restore":
         restore()
     else:
         if action=="install":

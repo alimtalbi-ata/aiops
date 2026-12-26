@@ -132,3 +132,28 @@ incident or fixture Run is imported. The topology persists independently
 of later HTTP publication and AI review. A complete topology skips SQL.
 An oversized graph stops without deletion. The live review then uses the
 active GAMMA service and its existing audit volume, without a restart.
+
+## Operator evidence, 2026-12-26
+
+GAMMA 68d2124562 and host integration 94a80627b7. Operator output showed
+0 to 34 scoped Twin nodes and 51 edges inserted. Preview, ingestion, catalogue,
+history, model review and persisted decision readback completed.
+
+- DISK_FULL — RUN-810B5F456924D622
+- DB_LOCK — RUN-6E6A59E17DBB29A1
+- AI-74669bc24914488da1a04d588c9dc2cd
+- Receipt ecc533269ea423810cea5ed49486043df44537ee3684e263ba1630eb38c03742
+- Primary Nemotron Analyst SELECT_CANDIDATE 2571.371 ms
+- Primary Nemotron Critic AGREE_CANDIDATE 2060.973 ms
+
+CANDIDATE_ONLY with DENY. The observed sequence supports investigation.
+No cause, remediation, recovery, new Learn entry or live failover is established.
+
+In GAMMA, open AI invocation telemetry, enter the two Run IDs, choose
+Read persisted measures and select the decision. For host-only readback use
+
+    python3 gamma_dgx_install.py readback --review-id AI-74669bc24914488da1a04d588c9dc2cd
+
+Omitting --review-id selects the latest exact pair. This command uses only
+catalogue, telemetry and decision APIs. It does not create incidents or
+invoke providers. The integrate and publish commands request a fresh review.
