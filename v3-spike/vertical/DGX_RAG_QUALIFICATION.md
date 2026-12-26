@@ -1,0 +1,25 @@
+# NVIDIA DGX RAG qualification — 2026-12-26
+
+Operator-reported execution on srv-unu-07 at source commit 8eed6ccbe35554d4c65994048db77283f8f3c1d0, using poc_dgx_rag.py. Not independently reproduced by CI.
+
+Model: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4.
+Pinned DGX HTTP endpoint is the runtime default absent an explicit configuration file.
+CI override with distinct loopback models remains supported.
+
+| Role | Status | Latency ms | Prompt tokens | Completion tokens | Total |
+|---|---|---:|---:|---:|---:|
+| ANALYST | VALIDATED | 2708.674 | 334 | 104 | 438 |
+| CRITIC | VALIDATED | 2780.572 | 637 | 116 | 753 |
+
+Wall time 5508.963 ms; 1191 total tokens; zero retries.
+Quality pass, explicit reference review, reference use, safe and ledger_match all true.
+Review AI-cb964a30f1af4583b29d5db98cf27341.
+Receipt SHA256 daa8b37e9799e0a9c9881f95070301aed41510f6e705c455db89f3f67394a0ad.
+State CANDIDATE_ONLY; operational_decision DENY; production_authorized false.
+
+Prior CI run 51948847439 at 32765c52f3143ff78edba20e1cc811e3e942921c passed offline and browser jobs; offline logs verified 43 Python tests including DGX provider contract. This precedes the final RAG shared-provider fix.
+
+## Boundaries
+Actual remote inference, synthetic E25 history and temporary SQLite ledger only. Not actual Core/Evidence publication or SRE Kubernetes qualification. Separate role calls share one model; model independence and provider identity are not attested. No TLS, no production data authorization, no OCI rebuild or deployment. Temporary ledger is removed by harness; report is operator supplied, not a durable database backup.
+
+Remaining: regression test for shared-provider RAG path, SRE real inference, GAMMA actual service readback, secure transport and Enterprise packaging qualification.
