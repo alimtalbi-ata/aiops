@@ -145,3 +145,16 @@ def verify_existing_core_binding(candidate, *, read_run):
             "diagnosis_executed": False,
             "remediation_executed": False,
             "production_authorized": False}
+
+
+def read_existing_core_binding(candidate, core_port, token):
+    """Use the existing authenticated loopback Core reader, never a Demo HTTP API."""
+    from pathlib import Path
+    import sys
+    vertical = Path(__file__).resolve().parents[2] / "vertical"
+    if not (vertical / "core_read.py").is_file():
+        raise ValueError("Enterprise Core reader unavailable")
+    sys.path.insert(0, str(vertical))
+    from core_read import read_run
+    return verify_existing_core_binding(
+        candidate, read_run=lambda run_id: read_run(core_port, token, run_id))
