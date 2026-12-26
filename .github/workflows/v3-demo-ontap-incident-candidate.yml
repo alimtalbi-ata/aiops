@@ -5,6 +5,8 @@ on:
       - feat/demo-ontap-incident-candidate-20261226
     paths:
       - .github/workflows/v3-demo-ontap-incident-candidate.yml
+      - v3-spike/vertical/core_read.py
+      - v3-spike/vertical/bounded_http_transport.py
       - v3-spike/kit/san-sim/ontap_incident_candidate.py
       - v3-spike/kit/san-sim/observed_e17_play_store.py
       - v3-spike/kit/san-sim/test_observed_e17_composition.py
@@ -24,7 +26,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: demo
-          sparse-checkout: v3-spike/kit/san-sim
+          sparse-checkout: |
+            v3-spike/kit/san-sim
+            v3-spike/vertical/core_read.py
+            v3-spike/vertical/bounded_http_transport.py
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,7 +43,7 @@ jobs:
       - name: Validate exact head and read-only candidate contract
         working-directory: demo/v3-spike/kit/san-sim
         env:
-          PYTHONPATH: ${{ github.workspace }}/e17/app:${{ github.workspace }}/e17/v3-spike/vertical:${{ github.workspace }}/e17/tests
+          PYTHONPATH: ${{ github.workspace }}/demo/v3-spike/vertical:${{ github.workspace }}/e17/app:${{ github.workspace }}/e17/v3-spike/vertical:${{ github.workspace }}/e17/tests
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
