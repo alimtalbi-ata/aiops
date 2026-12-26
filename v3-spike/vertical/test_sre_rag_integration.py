@@ -189,3 +189,40 @@ class SreRagIntegrationTests(unittest.TestCase):
                 with patch.object(clock,"_historical_read_only",True,create=True):
                     with self.assertRaisesRegex(ValueError,"explicit isolated advisory LAB"):
                         server(**config,include_sre=True)
+
+
+    def test_kubernetes_durable_campaign(self):
+        from enterprise_clock import EnterpriseClock
+        from sre_catalog_activation import persist_candidate,record_approval
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            calls=[]
+            def publish(rows):
+                calls.append(rows)
+                number=len(calls)
+                return {"production_authorized":False,
+                        "core":{"run":{"mode":"DEMO","run_id":f"RUN-{number:016X}",
+                                       "incident_id":f"INC-CI-INGEST-{number:032x}"}},
+                        "stored_evidence":[{"evidence_id":f"E{number}-{i}","payload_hash":str(i)*64}
+                                           for i in range(4)]}
+            resources=("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY")
+            clock.advance(1,publish)
+            for resource in resources: persist_candidate(clock,resource)
+            clock.advance(2,publish)
+            for resource in resources: record_approval(clock,resource)
+            clock.advance(3,publish)
+            result=clock.capture_scenarios(3,publish,campaign="SRE_K8S")
+            self.assertEqual(result["state"],"PUBLISHED")
+            self.assertEqual([r["scenario_id"] for r in result["incidents"]],
+                             ["K8S_CAPACITY","POD_CRASH_LOOP"])
+            self.assertEqual([r["resource"] for r in result["incidents"]],list(resources))
+            self.assertEqual(sum(len(r["evidence"]) for r in result["incidents"]),8)
+            self.assertEqual(len({r["run_id"] for r in result["incidents"]}),2)
+            count=len(calls)
+            clock=EnterpriseClock(root)
+            self.assertEqual(clock.capture_scenarios(3,publish,campaign="SRE_K8S"),result)
+            self.assertEqual(clock.status()["latest"]["scenario_capture"],result)
+            with self.assertRaises(ValueError): clock.capture_scenarios(3,publish)
+            with self.assertRaises(ValueError): clock.capture_scenarios(3,publish,campaign="unknown")
+            self.assertEqual(len(calls),count)
