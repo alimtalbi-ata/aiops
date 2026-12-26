@@ -83,3 +83,46 @@ for(const status of [401,403])test('clear selection on HTTP '+status,async()=>{
  h.$('ai-decision-list').textContent='selected';response={status,ok:false};await h.read(data.review);
  assert.equal(h.result(),'');assert.equal(h.$('ai-decision-list').textContent,'');assert.match(h.$('ai-telemetry-state').textContent,/Access refused/);
 });
+
+test('a non-citing Critic on the same candidate must have a review',async()=>{
+ const data=sample();
+ delete data.ref.model_reviews.CRITIC;
+ const h=harness(async()=>data.response);
+ await h.read(data.review);
+ assert.equal(h.result(),'');
+ assert.match(h.$('ai-decision-state').textContent,/unverified/);
+ data.decision.critic={candidate_id:null,verdict:'ABSTAIN',evidence_ids:[],reference_ids:[]};
+ await h.read(data.review);
+ assert.match(h.result(),/CRITIC: ABSTAIN/);
+});
+
+const routeScope={};
+vm.runInNewContext(html.slice(html.indexOf('function invocationDetails('),html.indexOf('function verifyAIReview(')),routeScope);
+const show=call=>routeScope.ragRouteDetails(call).join('\n');
+function routedCall(){
+ const base={role:'CRITIC',model:'qwen2.5:7b-instruct',prompt_version:'E25_V5',status:'VALIDATED',
+  request_count:1,request_bytes:111,retry_count:0,latency_ms:22,cost:null,ttft_ms:null,
+  usage_source:'unavailable',provider_identity_attested:false,prompt_tokens:null,completion_tokens:null,total_tokens:null};
+ return {...base,dgx_attempt:{...base,model:'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4',status:'UNAVAILABLE_OR_INVALID'}};
+}
+test('routing is read-only and optional, no inferred circuit state',()=>{
+ const call=routedCall();
+ assert.match(show(call),/Routing records: 2.*Circuit state unavailable/);
+ assert.match(show(call),/Qwen fallback/);
+ assert.match(show({...call,dgx_attempt:null}),/No DGX attempt recorded/);
+ delete call.dgx_attempt;
+ assert.equal(show(call),routeScope.invocationDetails(call).join('\n'));
+});
+test('refuse fallback after verdict or foreign receipt',()=>{
+ for(const delta of [{status:'REJECTED'},{status:'VALIDATED'},{role:'ANALYST'},{model:'unverified'},{prompt_version:'E25_V4'},{dgx_attempt:null}]){
+  const c=routedCall();Object.assign(c.dgx_attempt,delta);assert.throws(()=>show(c));
+ }
+ assert.throws(()=>show({...routedCall(),model:'qwen2.5:0.5b-instruct'}));
+});
+test('deadline is unknown, never zero or proof of a delivered request',()=>{
+ const call={...routedCall(),reason:'CALLER_DEADLINE_OR_BUSY',request_count:null,latency_ms:null,request_bytes:null,status:'UNAVAILABLE_OR_INVALID'};
+ assert.match(show(call),/Request count, latency and usage unknown/);
+ for(const delta of [{latency_ms:0},{request_count:1},{status:'VALIDATED'},{provider_identity_attested:true}]){
+  assert.throws(()=>show({...call,...delta}));
+ }
+});

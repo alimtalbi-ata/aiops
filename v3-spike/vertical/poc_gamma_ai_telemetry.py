@@ -97,6 +97,27 @@ with tempfile.TemporaryDirectory() as root:
                         if width==1920 and os.environ.get("SRE_HD_CAPTURE"):
                             result.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
                             page.screenshot(path=os.environ["SRE_HD_CAPTURE"],animations="disabled")
+                        # Missing non-citing review is not an abstention.
+                        def edit_review(route,verdict):
+                            response=route.fetch()
+                            assert response.status==200
+                            body=response.json()
+                            reviews=body["decision"]["sre_references"][0]["model_reviews"]
+                            if verdict is None:
+                                del reviews["CRITIC"]
+                            else:
+                                reviews["CRITIC"]=verdict
+                            body["decision_sha256"]=digest(body["decision"])
+                            route.fulfill(response=response,json=body)
+                        page.route("**/api/v1/ai-decision",lambda route:edit_review(route,"UNCERTAIN"),times=1)
+                        button.click()
+                        expect(result).to_contain_text("CRITIC SRE: UNCERTAIN")
+                        page.route("**/api/v1/ai-decision",lambda route:edit_review(route,None),times=1)
+                        button.click()
+                        expect(page.locator("#ai-decision-state")).to_have_text("UNKNOWN / DENY — decision unavailable or unverified")
+                        expect(result).to_be_empty()
+                        button.click()
+                        expect(result).to_contain_text("CRITIC SRE: NOT_APPLICABLE")
                         # Alter only the client response, preserving the valid SQLite source.
                         def swap_scope(route):
                             response=route.fetch()

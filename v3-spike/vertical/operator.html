@@ -1774,7 +1774,7 @@ async function readPersistedDecision(review){
     for(const role of ["ANALYST","CRITIC"]){
      const verdict=ref.model_reviews[role],output=r[role.toLowerCase()];
      const cited=output!==null&&output.reference_ids.includes(ref.citation_id);
-     if(verdict===undefined){if(cited)throw Error("missing SRE model review");lines.push(role+" SRE: not recorded");continue;}
+     if(verdict===undefined){if(cited||(output!==null&&output.candidate_id!==null))throw Error("missing SRE model review");lines.push(role+" SRE: not recorded");continue;}
      if(!["APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN"].includes(verdict)||output===null||output.candidate_id===null||
         cited!==(verdict==="APPLICABLE_CHECK"))throw Error("SRE model verdict");
      lines.push(role+" SRE: "+verdict);
@@ -1862,6 +1862,35 @@ function invocationDetails(call){
   "Latency "+call.latency_ms+" ms | Tokens IN/OUT/total "+tokens.map(n=>n===null?"unavailable":String(n)).join(" / ")+" | "+call.usage_source,
   "Provider identity not attested; cost and TTFT unavailable."];
 }
+function ragRouteDetails(call){
+ // E25_V5 routing metadata is optional. A missing field is a legacy receipt.
+ if(!Object.hasOwn(call,"dgx_attempt")){
+  if(Object.hasOwn(call,"reason"))throw Error("unbound routing reason");
+  return invocationDetails(call);
+ }
+ const backup={ANALYST:"qwen2.5:0.5b-instruct",CRITIC:"qwen2.5:7b-instruct"}[call.role];
+ const primary="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4";
+ const fields="completion_tokens,cost,latency_ms,model,prompt_tokens,prompt_version,provider_identity_attested,request_bytes,request_count,retry_count,role,status,total_tokens,ttft_ms,usage_source";
+ function attempt(item,model){
+  if(!item||item.role!==call.role||item.model!==model||item.prompt_version!=="E25_V5"||
+     Object.keys(item).filter(k=>k!=="reason").sort().join(",")!==fields)throw Error("unbound RAG provider");
+  if(!Object.hasOwn(item,"reason"))return invocationDetails(item);
+  if(item.reason!=="CALLER_DEADLINE_OR_BUSY"||item.status!=="UNAVAILABLE_OR_INVALID"||
+     item.provider_identity_attested!==false||item.retry_count!==0||item.usage_source!=="unavailable"||
+     !["request_count","request_bytes","latency_ms","cost","ttft_ms","prompt_tokens","completion_tokens","total_tokens"].every(k=>item[k]===null))
+   throw Error("invalid routing deadline");
+  return [item.role+" | "+item.status+" | Model: "+model+" | CALLER_DEADLINE_OR_BUSY",
+          "Request count, latency and usage unknown. Provider identity not attested."];
+ }
+ const {dgx_attempt:first,...last}=call;
+ const lines=["LAB · "+call.role+" · Routing records: "+(first===null?1:2)+" · Circuit state unavailable"];
+ if(first===null)lines.push("No DGX attempt recorded.");
+ else{
+  if(first.status!=="UNAVAILABLE_OR_INVALID")throw Error("fallback after verdict");
+  lines.push("DGX",...attempt(first,primary));
+ }
+ return [...lines,"Qwen fallback",...attempt(last,backup)];
+}
 function verifyAIReview(d,runIds){
  const a=d?.assessment,roles=["ANALYST","CRITIC"];
  if(d?.classification!=="SYNTHETIC_GAMMA_AI_RUNTIME_E27"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.tenant_acl_qualified!==false||
@@ -1875,7 +1904,7 @@ function verifyAIReview(d,runIds){
  for(let i=0;i<a.invocations.length;i++){
   const call=a.invocations[i],role=roles[i],result=a[role.toLowerCase()];
   if(call.role!==role||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status))throw Error("invocation");
-  lines.push(...invocationDetails(call));
+  lines.push(...ragRouteDetails(call));
   if(result!==null){
    const decisions=a.reference_reviews[role];
    if(call.status!=="VALIDATED"||!decisions||Array.isArray(decisions)||typeof decisions!=="object"||
