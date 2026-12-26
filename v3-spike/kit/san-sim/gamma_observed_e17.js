@@ -158,7 +158,8 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
             typeof p.evidence_id === "string" && p.evidence_id.length > 0 &&
             /^[a-f0-9]{64}$/.test(p.source_sha256)) ||
           new Set(result.phases.map(p => p.evidence_id)).size !== 3 ||
-          new Set(result.phases.map(p => p.external_id)).size !== 3)
+          new Set(result.phases.map(p => p.external_id)).size !== 3 ||
+          new Set(result.phases.map(p => p.source_sha256)).size !== 3)
         throw new Error("Unverified Enterprise readback");
       evidenceResult.replaceChildren(
         node("b", "Trois sources Enterprise relues et vérifiées"),
