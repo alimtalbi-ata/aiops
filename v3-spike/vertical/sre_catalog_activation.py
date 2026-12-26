@@ -76,8 +76,11 @@ def read_candidates(clock, resource, historical_tick):
 
 
 # Maintainer-reviewed immutable entries: (resource, id, version, sha256, effective_tick).
-# Empty until documentary review and qualification are complete.
-APPROVED_EXCERPTS = frozenset()
+# LAB-only reviewed tuples; see SRE_DOCUMENT_REVIEW.md. Receipt still required.
+APPROVED_EXCERPTS = frozenset({
+    ('NODE-CI-ENT-K8S-PAR', 'SRE-K8S-TRIAGE-001', 1, 'dc2c23998bda7ce4d7d3ab9d257b818638328a47d65eb0a17c4fc5497c3187cc', 3),
+    ('NODE-CI-ENT-POD-PAY', 'SRE-K8S-TRIAGE-001', 1, 'a4ae3b508e665f5b9814836dfdd801ed993014ac7ee361eeddd17fc597d5e075', 3),
+})
 
 def approved_excerpts(clock, resource, historical_tick):
     """Offline approval projection; no caller-provided approval or raw skill text."""
