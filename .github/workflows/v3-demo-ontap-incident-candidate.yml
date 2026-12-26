@@ -64,3 +64,11 @@ jobs:
           python3 -m pip install playwright==1.58.0
           python3 -m playwright install --with-deps chromium
           python3 qualify_gamma_ontap_core_chromium.py
+      - name: Publish qualified Chromium operator screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-ontap-gamma-core-chromium
+          path: demo/v3-spike/kit/san-sim/gamma-core-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7
