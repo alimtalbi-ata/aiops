@@ -66,12 +66,19 @@ function mountGammaOntap(read) {
           typeof result.incident !== "string" || !/^INC-CI-INGEST-[a-f0-9]{32}$/.test(result.incident) ||
           !Array.isArray(rows) || rows.length !== 3 || new Set(rows.map(r => r.evidence)).size !== 3)
         throw new Error();
+      const events = result.timeline;
+      if (!Array.isArray(events) || events.length !== 3 || result.core_admitted !== false ||
+          result.diagnosis_status !== "NOT_EXECUTED" || result.remediation_status !== "NOT_EXECUTED")
+        throw new Error();
       const grid = document.createElement("div");
       grid.className = "ot-grid";
       for (const [i,r] of rows.entries()) {
         if (r.phase !== ["BASELINE","DEGRADED","RESTORED"][i] || r.revision !== i+1 ||
             r.expected !== 2 || r.active !== [2,1,2][i] || typeof r.evidence !== "string" ||
             !/^EVD-[A-F0-9]{16}$/.test(r.evidence)) throw new Error();
+        const event = events[i];
+        if (event?.phase !== r.phase || event.revision !== r.revision ||
+            event.evidence_id !== r.evidence || event.source !== "SYNTHETIC_LAB") throw new Error();
         const card = ontapPhaseCard(i, r, r.evidence);
         grid.append(card);
       }
