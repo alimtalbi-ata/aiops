@@ -3,7 +3,7 @@ no caller context, no provider discovery. Separate reference and Evidence IDs.
 Independent of E21's benchmark; the existing E20 API remains unchanged.
 """
 import json
-from dual_model_advisory import config,strict_json,NoRedirect,usage
+from dual_model_advisory import config,strict_json,NoRedirect,usage,DGX_ENDPOINT,DGX_MODEL
 from enterprise_context import digest
 from historical_rag_context import build
 from learned_rag_references import references as learned_references
@@ -13,8 +13,9 @@ import time
 
 PROMPT_VERSION="E25_V5"
 REFERENCE_VERDICTS=("APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN")
-def prepare(history,clock):
-    rag=build(history,clock,approved_excerpts=True)
+def prepare(history,clock,*,include_sre=False):
+    if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+    rag=build(history,clock,approved_excerpts=True,include_sre=True) if include_sre else build(history,clock,approved_excerpts=True)
     baseline=assess(history)["analyst"]
     if rag["correlation_sha256"]!=baseline["correlation_sha256"]:raise ValueError("unbound retrieval")
     runs={r["run_id"]:r for r in rag["runs"]}
@@ -180,11 +181,13 @@ def invoke(provider,role,context,candidates,timeout_seconds):
     receipt["latency_ms"]=round((time.monotonic_ns()-start)/1e6,3)
     return result,receipt
 
-def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None):
+def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None,include_sre=False):
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:raise ValueError("invalid socket timeout")
     a,c=config(analyst_provider),config(critic_provider)
-    if a["model"]==c["model"] or a["endpoint"]==c["endpoint"]:raise ValueError("distinct providers required")
-    context=prepare(history,clock)
+    shared_dgx=all(p=={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL} for p in (a,c))
+    if not shared_dgx and (a["model"]==c["model"] or a["endpoint"]==c["endpoint"]):raise ValueError("distinct providers required")
+    if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+    context=prepare(history,clock,include_sre=True) if include_sre else prepare(history,clock)
     # Private ledger callback; no context or excerpts returned to callers.
     if context_sink is not None:context_sink(context)
     result={"classification":"SYNTHETIC_RAG_ADVISORY_E24","context_sha256":digest(context),

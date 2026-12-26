@@ -9,7 +9,8 @@ from enterprise_hybrid import METHOD
 
 MAX_CONTEXT_BYTES=65536
 SCORE_FIELDS={"bm25_score","vector_cosine","rrf_score"}
-def build(history,clock,*,approved_excerpts=False):
+def build(history,clock,*,approved_excerpts=False,include_sre=False):
+    if type(include_sre) is not bool or (include_sre and not approved_excerpts):raise ValueError("invalid SRE excerpt mode")
     if type(approved_excerpts) is not bool:raise ValueError("invalid excerpt mode")
     baseline=assess(history)
     if baseline["analyst"]["candidates_truncated"]:raise ValueError("partial correlation")
@@ -80,6 +81,19 @@ def build(history,clock,*,approved_excerpts=False):
                     row["references"].append(ref)
         elif state not in ("UNBOUND_LEGACY","PRE_E7_UNAVAILABLE"):
             raise ValueError("unknown historical state")
+        if include_sre and state=="HISTORICAL_LOGICAL_VERSION":
+            from sre_skill_candidate import SCOPES
+            if resource in SCOPES:
+                from sre_catalog_activation import approved_excerpts as sre_excerpts
+                projection=sre_excerpts(clock,resource,row["logical_tick"])
+                for ref in projection["references"]:
+                    ident=ref["reference_id"]
+                    if ident in seen or ident in entry["evidence_ids"]:raise ValueError("ambiguous SRE reference")
+                    seen.add(ident)
+                    row["references"].append({"reference_id":ident,"version":ref["version"],
+                        "sha256":ref["sha256"],"valid_from_tick":ref["approval_effective_tick"],
+                        "retrieval_channel":"sre_approved","observed_evidence":False,
+                        "approved_excerpt":ref["approved_excerpt"]})
         result["runs"].append(row)
     result["reference_count"]=sum(len(r["references"]) for r in result["runs"])
     if approved_excerpts:

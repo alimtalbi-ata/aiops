@@ -62,6 +62,33 @@ class RestoreTests(unittest.TestCase):
     def run_restore(self): return restore(self.root, self.expected, self.port)
     def test_roundtrip(self):
         r=self.run_restore(); self.assertEqual(len(r['manifests']),10); self.assertEqual(len(self.items),30); self.assertEqual(self.writes,50)
+    def test_incremental_replay(self):
+        self.run_restore()
+        tags = dict(self.tags)
+        writes = self.writes
+        result = restore(self.root, self.expected, self.port, incremental=True)
+        self.assertEqual(self.writes, writes)
+        self.assertEqual(self.tags, tags)
+        self.assertEqual(result['uploaded_blob_refs'], 0)
+        self.assertEqual(result['reused_blob_refs'], 20)
+        self.assertFalse(result['activated'])
+        self.corrupt = True
+        with self.assertRaises(ValueError):
+            restore(self.root, self.expected, self.port, incremental=True)
+        self.assertEqual(self.writes, writes)
+        self.assertEqual(self.tags, tags)
+
+    def test_incremental_empty_registry(self):
+        result = restore(self.root, self.expected, self.port, incremental=True)
+        self.assertEqual(result['uploaded_blob_refs'], 20)
+        self.assertEqual(result['reused_blob_refs'], 0)
+        self.assertEqual(len(result['manifests']), 10)
+        self.assertFalse(any(k.endswith('/transport') for k in self.tags))
+        self.assertFalse(result['activated'])
+        writes = self.writes
+        restore(self.root, self.expected, self.port, incremental=True)
+        self.assertEqual(self.writes, writes)
+
     def test_wrong_expected(self):
         self.expected='sha256:'+'0'*64
         with self.assertRaises(ValueError): self.run_restore()

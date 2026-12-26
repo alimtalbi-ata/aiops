@@ -22,6 +22,43 @@ Usage:
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
+  bash aiops doctor
+  bash aiops update check RECEIVER TARGET_BOM
+  bash aiops update plan RECEIVER TARGET_BOM PROJECT
+  bash aiops update validate RECEIVER TARGET_BOM PROJECT
+  bash aiops update prepare BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON PORT --authorized-lab
+  bash aiops update status RECEIVER PROJECT
+  bash aiops update-plan BASELINE_BOM TARGET_BOM
+  bash aiops activation-preview RECEIVER TARGET_BOM PROJECT
+  bash aiops compose-preview RECEIVER TARGET_BOM PROJECT
+  bash aiops compose-validate RECEIVER TARGET_BOM PROJECT
+  bash aiops backup-inventory PROJECT
+  bash aiops backup-plan PROJECT
+  bash aiops backup-app-inventory PROJECT
+  bash aiops backup-app-readiness PROJECT
+  bash aiops backup-sqlite PROJECT NEW_DIRECTORY
+  bash aiops backup-files PROJECT NEW_DIRECTORY
+  bash aiops backup PROJECT NEW_DIRECTORY
+  bash aiops restore-plan DIRECTORY
+  bash aiops restore-proof DIRECTORY NEW_DIRECTORY PG_IMAGE_ID MARIADB_IMAGE_ID
+  bash aiops restore-sql DIRECTORY PG_IMAGE_ID MARIADB_IMAGE_ID
+  bash aiops restore-sql-retain DIRECTORY NEW_DIRECTORY PG_IMAGE_ID MARIADB_IMAGE_ID
+  bash aiops restore-stage DIRECTORY NEW_DIRECTORY
+  bash aiops restore-archives DIRECTORY NEW_DIRECTORY
+  bash aiops backup-prometheus PROJECT NEW_DIRECTORY
+  bash aiops backup-postgres-inventory PROJECT
+  bash aiops backup-mariadb-inventory PROJECT
+  bash aiops backup-mariadb PROJECT NEW_DIRECTORY
+  bash aiops backup-postgres PROJECT NEW_DIRECTORY
+  bash aiops backup-config PROJECT NEW_DIRECTORY
+  bash aiops backup-verify DIRECTORY
+  bash aiops installed-update-plan RECEIVER TARGET_BOM
+  bash aiops delta-inventory BASELINE_CONTENT TARGET_CONTENT
+  bash aiops delta-pack BASELINE_CONTENT TARGET_CONTENT NEW_ARCHIVE
+  bash aiops update-prepare BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON PORT --authorized-lab
+  bash aiops delta-stage TARGET_RECEIVER CONTENT REVIEWED_PINS_JSON PORT --authorized-lab
+  bash aiops delta-admit BASE_RECEIVER TARGET_RECEIVER ARCHIVE NEW_CONTENT STATEMENT SIGNATURE REVIEWED_PINS_JSON
+  bash aiops delta-reconstruct BASELINE_CONTENT ARCHIVE NEW_CONTENT STATEMENT SIGNATURE PUBLIC_KEY KEY_SHA SOURCE DAEMON BASE_SHA TARGET_SHA ARCHIVE_SHA DELTA_SHA TARGET_STATEMENT_SHA
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
@@ -63,6 +100,48 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  update)
+    [[ $# -ge 1 ]] || { usage >&2; exit 2; }
+    action="$1"; shift
+    case "$action" in
+      check) exec bash "$kit/aiops" installed-update-plan "$@" ;;
+      plan) exec bash "$kit/aiops" compose-preview "$@" ;;
+      validate) exec bash "$kit/aiops" compose-validate "$@" ;;
+      prepare) exec bash "$kit/aiops" update-prepare "$@" ;;
+      status)
+        [[ $# == 2 ]] || { usage >&2; exit 2; }
+        python3 - "$kit" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_transport import digest
+from oci_update_plan import live_activation_preview, read_bom
+raw = (Path(sys.argv[2]) / "full-receiver-content/image-bom.json").read_bytes()
+sha = digest(raw)
+report = live_activation_preview(raw, raw, sha, sha, sys.argv[3])
+observed = report["observed_services"]
+drift = set(report["baseline_drift"]) | set(report["engine_image_drift"])
+result = {
+    "classification": "V3_ENTERPRISE_UPDATE_STATUS_ONLY",
+    "project": sys.argv[3],
+    "reference_bom_sha256": sha,
+    "reference_source_sha": report["baseline_source_sha"],
+    "running_service_count": len(observed),
+    "running_services": {role: {"state": "running", "matches_reference": role not in drift,
+                               "engine_image_id": row["engine_image_id"]}
+                         for role, row in sorted(observed.items())},
+    "inactive_roles": sorted(set(read_bom(raw)["images"]) - set(observed)),
+    "drift_roles": sorted(drift),
+    "observed_inventory_matches_reference": report["observed_inventory_matches_baseline"],
+    "functional_qualification": False,
+    "activation_performed": False,
+}
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
+        ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
   qualified-gamma-prepare)
     [[ $# == 4 ]] || { usage >&2; exit 2; }
     archives="$(cd -- "$1" && pwd -P)"
@@ -108,7 +187,211 @@ case "$op" in
     [[ $# == 4 && "$4" == --authorized-lab ]] || { usage >&2; exit 2; }
     python3 "$kit/enterprise_config.py" "$1" --deploy --archives "$2" --receiver "$3" --authorized-lab
     ;;
-  preflight)
+  update-prepare)
+    [[ $# == 9 && "$9" == --authorized-lab ]] || { usage >&2; exit 2; }
+    preflight >&2
+    # Keep admission and staging receipts separate; never activate services here.
+    admission="$(bash "$kit/aiops" delta-admit "${@:1:7}")"
+    printf '%s\n' "$admission" >&2
+    bash "$kit/aiops" delta-stage "$2" "$4" "$7" "$8" "$9"
+    ;;
+  delta-stage)
+    [[ $# == 5 && "$5" == --authorized-lab ]] || { usage >&2; exit 2; }
+    preflight >&2
+    python3 - "$kit" "$1" "$2" "$3" "$4" <<'PY'
+import importlib, json, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from distribution_manifest import read_regular, require
+root, content, pins_path = map(Path, sys.argv[2:5])
+port = int(sys.argv[5])
+require(1024 <= port <= 65535, "invalid LAB registry port")
+row = json.loads(read_regular(pins_path, 8192))["target"]
+args = SimpleNamespace(**{k: row[k] for k in ("key_sha", "producer_daemon", "bom_sha", "archive_sha")})
+receiver = importlib.import_module("full-enterprise-cold-oci")
+result = receiver.stage_admitted_incremental(root, args, content, source=row["source"], port=port)
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
+    ;;
+  delta-admit)
+    [[ $# == 7 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$@" <<'PY'
+import importlib, json, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from distribution_manifest import read_regular
+base, target, archive, dest, statement, signature, pins_path = map(Path, sys.argv[2:])
+pins = json.loads(read_regular(pins_path, 8192))
+def release(name):
+    row = pins[name]
+    return SimpleNamespace(**{k: row[k] for k in ("key_sha", "producer_daemon", "bom_sha", "archive_sha")})
+receiver = importlib.import_module("full-enterprise-cold-oci")
+result = receiver.reconstruct_admitted_delta(
+    base, release("baseline"), target, release("target"),
+    archive, dest, statement, signature,
+    baseline_source=pins["baseline"]["source"], source=pins["target"]["source"],
+    delta_archive_sha=pins["delta_archive_sha"], delta_sha=pins["delta_sha"])
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
+    ;;
+  delta-reconstruct)
+    [[ $# == 14 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_delta_unpack import reconstruct_signed
+paths = list(map(Path, sys.argv[2:8]))
+pins = sys.argv[8:]
+print(json.dumps(reconstruct_signed(*paths, *pins), indent=2, sort_keys=True))
+PY
+    ;;
+  delta-inventory|delta-pack)
+    if [[ "$op" == delta-inventory ]]; then
+      [[ $# == 2 ]] || { usage >&2; exit 2; }
+    else
+      [[ $# == 3 ]] || { usage >&2; exit 2; }
+    fi
+    python3 - "$kit" "$op" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_transport import digest
+from oci_delta_inventory import inventory
+from oci_delta_pack import pack_delta
+op = sys.argv[2]
+base, target = map(Path, sys.argv[3:5])
+pins = [digest((p / "image-bom.json").read_bytes()) for p in (base, target)]
+if op == "delta-inventory":
+    result = inventory(base, target, *pins)
+else:
+    result = pack_delta(base, target, Path(sys.argv[5]), *pins)
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
+    ;;
+  backup-verify)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import verify_backup; print(json.dumps(verify_backup(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-config)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_inventory, backup_configuration; print(json.dumps(backup_configuration(backup_inventory(sys.argv[2]),sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup-postgres)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_postgres; print(json.dumps(backup_postgres(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup-mariadb)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_mariadb; print(json.dumps(backup_mariadb(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup-mariadb-inventory)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import mariadb_backup_inventory; print(json.dumps(mariadb_backup_inventory(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-postgres-inventory)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import postgres_backup_inventory; print(json.dumps(postgres_backup_inventory(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-prometheus)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_prometheus_blocks; print(json.dumps(backup_prometheus_blocks(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_enterprise; print(json.dumps(backup_enterprise(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  restore-archives)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_archive_stage; print(json.dumps(restore_archive_stage(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  restore-stage)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_stage; print(json.dumps(restore_stage(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  restore-sql-retain)
+    [[ $# == 4 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_sql_retain; print(json.dumps(restore_sql_retain(*sys.argv[2:]),indent=2,sort_keys=True))' "$kit" "$@"
+    ;;
+  restore-sql)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_sql; print(json.dumps(restore_sql(*sys.argv[2:]),indent=2,sort_keys=True))' "$kit" "$@"
+    ;;
+  restore-proof)
+    [[ $# == 4 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_enterprise_proof; print(json.dumps(restore_enterprise_proof(*sys.argv[2:]),indent=2,sort_keys=True))' "$kit" "$@"
+    ;;
+  restore-plan)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import restore_plan; print(json.dumps(restore_plan(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-files)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_application_files; print(json.dumps(backup_application_files(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup-sqlite)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_sqlite; print(json.dumps(backup_sqlite(sys.argv[2],sys.argv[3]),indent=2,sort_keys=True))' "$kit" "$1" "$2"
+    ;;
+  backup-app-readiness)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import application_backup_readiness; print(json.dumps(application_backup_readiness(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-app-inventory)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import application_backup_inventory; print(json.dumps(application_backup_inventory(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-plan)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_inventory, backup_plan; print(json.dumps(backup_plan(backup_inventory(sys.argv[2])),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  backup-inventory)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import backup_inventory; print(json.dumps(backup_inventory(sys.argv[2]),indent=2,sort_keys=True))' "$kit" "$1"
+    ;;
+  compose-validate)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    preview="$(bash "$kit/aiops" compose-preview "$@")" || exit 1
+    printf '%s\n' "$preview" | python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import validate_compose_preview, local_image_readiness; print(json.dumps(local_image_readiness(validate_compose_preview(json.load(sys.stdin))),indent=2,sort_keys=True))' "$kit"
+    ;;
+  compose-preview)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    bash "$kit/aiops" activation-preview "$@" | python3 -c 'import json,sys; sys.path.insert(0,sys.argv[1]); from oci_update_plan import compose_preview; print(json.dumps(compose_preview(json.load(sys.stdin)),indent=2,sort_keys=True))' "$kit"
+    ;;
+  activation-preview)
+    [[ $# == 3 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_transport import digest
+from oci_update_plan import live_activation_preview
+receiver, target, project = sys.argv[2:]
+before = (Path(receiver) / "full-receiver-content" / "image-bom.json").read_bytes()
+after = Path(target).read_bytes()
+print(json.dumps(live_activation_preview(before, after, digest(before), digest(after), project),
+                 indent=2, sort_keys=True))
+PY
+    ;;
+  installed-update-plan)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    bash "$kit/aiops" update-plan "$1/full-receiver-content/image-bom.json" "$2"
+    ;;
+  update-plan)
+    [[ $# == 2 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$1" "$2" <<'PY'
+import json,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from oci_transport import digest
+from oci_update_plan import plan
+before,after=(Path(p).read_bytes() for p in sys.argv[2:])
+print(json.dumps(plan(before,after,digest(before),digest(after)),indent=2,sort_keys=True))
+PY
+    ;;
+  preflight|doctor)
     [[ $# == 0 ]] || { usage >&2; exit 2; }
     preflight
     ;;
