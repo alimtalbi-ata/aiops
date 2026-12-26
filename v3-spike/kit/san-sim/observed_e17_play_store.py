@@ -216,8 +216,9 @@ def make_gamma_core_mapping_reader(*, scoped, owners, grant_store, plays, adapte
         result = read_e17_from_scoped_submission(
             request, run_id, scoped=scoped, owners=owners,
             grant_store=grant_store, read_owner_bound=project)
-        if type(result) is not dict:
+        from portal.e17_authorized_dossier_read import DossierReadState
+        if result.state is not DossierReadState.ALLOWED or type(result.data) is not dict:
             raise ValueError("E17 Core mapping unavailable")
-        return result
+        return result.data
 
     return authorized
