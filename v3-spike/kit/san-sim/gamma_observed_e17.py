@@ -33,3 +33,43 @@ def gamma_ontap_panel(request, run_id, *, scoped, owners, grant_store, plays, ad
                 incident=dossier["incident_id"], observations=rows,
                 timeline=timeline, core_admitted=False,
                 diagnosis_status="NOT_EXECUTED", remediation_status="NOT_EXECUTED")
+
+
+def gamma_enterprise_evidence_panel(request, run_id, *, scoped, owners,
+                                    grant_store, plays, adapter, receipts,
+                                    enterprise_adapter):
+    """Host-only Enterprise readback for an E17-authorized operator session.
+
+    The browser supplies only run_id; Enterprise authorization, receipts and
+    credentials remain on the host. This function performs no POST or Core write.
+    """
+    if type(run_id) is not str or not re.fullmatch(r"RUN-[A-F0-9]{16}", run_id):
+        return None
+    authorized = read_ontap_dossier(
+        request, run_id, scoped=scoped, owners=owners,
+        grant_store=grant_store, plays=plays, adapter=adapter)
+    if authorized.state is not DossierReadState.ALLOWED:
+        return None
+    dossier = authorized.data
+    if (type(dossier) is not dict or dossier.get("synthetic_ui_fixture") is not True
+            or dossier.get("production_authorized") is not False
+            or type(dossier.get("presentation")) is not dict
+            or dossier["presentation"].get("core_run_id") != run_id
+            or dossier["presentation"].get("source_packet_bytes_verified") is not True):
+        return None
+    observations = dossier["presentation"].get("observations")
+    if (type(observations) is not list or len(observations) != 3
+            or any(type(obs) is not dict or obs.get("phase") != phase
+                   for obs, phase in zip(observations,
+                       ("BASELINE", "DEGRADED", "RESTORED"), strict=True))):
+        return None
+    if not callable(getattr(enterprise_adapter, "verify_three_phase_sources", None)):
+        return None
+    if (type(receipts) is not list or len(receipts) != 3
+            or any(type(item) is not dict or item.get("phase") != phase
+                   or item.get("core_run_id") != run_id
+                   or item.get("tenant_id") != dossier["presentation"].get("tenant_id")
+                   for item, phase in zip(receipts,
+                       ("BASELINE", "DEGRADED", "RESTORED"), strict=True))):
+        return None
+    return enterprise_adapter.verify_three_phase_sources(receipts)
