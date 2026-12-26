@@ -149,6 +149,11 @@ class IncidentCandidateTests(unittest.TestCase):
             self.assertFalse(result["source_to_core_provenance_verified"])
             self.assertFalse(result["source_evidence_attached_to_core"])
             self.assertFalse(result["tenant_acl_qualified"])
+            import copy
+            malformed = copy.deepcopy(published)
+            malformed["stored_evidence"] = {"untrusted": True}
+            with self.assertRaises(ValueError):
+                reconcile_published_core_run(dossier(), scope=Scope(), publication=malformed, read_run=reader)
             with self.assertRaises(ValueError):
                 reconcile_published_core_run(dossier(), scope=Scope(), publication=published,
                                              read_run=lambda rid: {"classification": "SYNTHETIC_CANONICAL_RUN",
