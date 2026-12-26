@@ -205,14 +205,23 @@ class GammaLoopbackTests(unittest.TestCase):
                 WHERE a.run_id=%s AND b.run_id=%s AND a.source_bytes=b.source_bytes
                 AND a.evidence_id<>b.evidence_id""", (run, rid)).fetchone(), (3,))
         publication = Mock(wraps=OntapCorePublications(ledger.path).for_run)
+        phases = ("BASELINE", "DEGRADED", "RESTORED")
+        receipts = [dict(ack, phase=phase) for ack, phase in zip(
+            exchange["acknowledgements"], phases, strict=True)]
         http = make_gamma_ontap_server(open_context=open_context,
-            receipts_for_run=Mock(), enterprise_adapter_for_run=receiver.adapter,
+            receipts_for_run=lambda key: receipts if key == run else None,
+            enterprise_adapter_for_run=receiver.adapter,
             publication_for_run=publication, core_port=port, core_token=token)
         self.addCleanup(http.server_close)
         thread = threading.Thread(target=http.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(thread.join, 5)
         self.addCleanup(http.shutdown)
+
+        if os.environ.get("ONTAP_TEST_BROWSER") == "1":
+            from ci_ontap_evidence import exercise_operator
+            exercise_operator(http.server_port, cookie, run, source_ids, attached)
+            publication.reset_mock()
 
         def get(*cookies):
             with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as client:

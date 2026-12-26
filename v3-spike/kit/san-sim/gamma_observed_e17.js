@@ -262,7 +262,7 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
       evidenceResult.replaceChildren(
         node("b", "Trois sources Enterprise relues et vérifiées"),
         ...result.phases.map(p => node("code", p.phase + " · " + p.evidence_id + " · SHA256 " + p.source_sha256.slice(0, 12) + "…")),
-        node("small", "Identifiants Evidence Enterprise distincts des observations E17. Provenance vers Core et rattachement au Run non vérifiés."));
+        node("small", "Sources E17 relues. La provenance et le rattachement au Run publié restent non vérifiés par cette lecture."));
     } catch {
       if (ticket === generation && requestId === evidenceRequest && loadedRun === run)
         evidenceResult.textContent = "Relecture Enterprise indisponible ou non vérifiée.";

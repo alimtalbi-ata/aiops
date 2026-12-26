@@ -5,6 +5,7 @@ on:
       - feat/demo-ontap-incident-candidate-20261226
     paths:
       - .github/workflows/v3-demo-ontap-incident-candidate.yml
+      - v3-spike/vertical/operator.html
       - v3-spike/vertical/http_demo.py
       - v3-spike/vertical/test_gamma_ontap_enterprise_http.py
       - v3-spike/vertical/core_read.py
@@ -73,6 +74,9 @@ jobs:
           test "$(git -C "$GITHUB_WORKSPACE/e17" rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
           python3 -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5
           python3 -m pip install uvicorn==0.35.0 'psycopg[binary]==3.2.9' requests==2.32.4
+          python3 -m pip install playwright==1.58.0
+          python3 -m playwright install --with-deps chromium
+          export ONTAP_TEST_BROWSER=1
           export PATH="$(pg_config --bindir):$PATH"
           pgdata=$(mktemp -d)
           initdb -D "$pgdata" --auth=trust --no-locale -E UTF8
@@ -102,12 +106,10 @@ jobs:
           python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition test_observed_enterprise_http_adapter test_gamma_enterprise_evidence_panel
           python3 -m unittest -v test_gamma_ontap_enterprise_http
           node test-gamma-ontap-timeline.mjs
-      - name: Exercise optional GAMMA Core panel in Chromium
+      - name: Exercise refusal cases in isolated GAMMA panel
         working-directory: demo/v3-spike/kit/san-sim
         run: |
           set -euo pipefail
-          python3 -m pip install playwright==1.58.0
-          python3 -m playwright install --with-deps chromium
           python3 qualify_gamma_ontap_core_chromium.py
       - name: Publish qualified Chromium operator screenshots
         if: always()
