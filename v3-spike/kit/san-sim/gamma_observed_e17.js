@@ -31,6 +31,27 @@ async function readGammaOntapEnterpriseEvidence(runId) {
   return result;
 }
 
+async function readGammaOntapObservations(runId) {
+  "use strict";
+  if (typeof runId !== "string" || !/^RUN-[A-F0-9]{16}$/.test(runId))
+    throw new Error("Invalid ONTAP Run identifier");
+  const response = await fetch(
+    "/api/v1/demo/ontap-observations?run_id=" + encodeURIComponent(runId),
+    {method: "GET", credentials: "same-origin", redirect: "error",
+     cache: "no-store", headers: {"Accept": "application/json"}}
+  );
+  if (!response.ok) throw new Error("ONTAP observations unavailable");
+  const result = await response.json();
+  if (result?.schema !== "gamma.ontap.synthetic-paths.v1" ||
+      result.run !== runId || result.core_admitted !== false ||
+      result.diagnosis_status !== "NOT_EXECUTED" ||
+      result.remediation_status !== "NOT_EXECUTED" ||
+      !Array.isArray(result.observations) || result.observations.length !== 3 ||
+      !Array.isArray(result.timeline) || result.timeline.length !== 3)
+    throw new Error("Unverified ONTAP observations");
+  return result;
+}
+
 /* Load after GAMMA operator.html. Only the authenticated host supplies read(run). */
 function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
   "use strict";
