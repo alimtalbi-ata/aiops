@@ -448,6 +448,22 @@ class Handler(BaseHTTPRequestHandler):
             operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
             if getattr(self.server, "enterprise_status_enabled", False):
                 operator = enterprise_link(operator)
+            # Opt-in only: mount the ONTAP panel when the host explicitly
+            # supplies its authorized dossier reader. The Enterprise bearer
+            # and E17 grant stay on the server, never in the HTML.
+            if getattr(self.server, "ontap_enterprise_reader", None) is not None:
+                marker = b"</body>"
+                if operator.count(marker) != 1:
+                    self.reply(503, b'{"error":"ONTAP_UI_MOUNT_UNAVAILABLE"}')
+                    return
+                script = (b'<script src="/api/v1/demo/ontap-operator.js" defer></script>'
+                          b'<script defer>window.addEventListener("DOMContentLoaded",function(){'
+                          b'if(typeof window.gammaOntapRead==="function" && '
+                          b'typeof window.mountGammaOntap==="function"){'
+                          b'window.mountGammaOntap(window.gammaOntapRead,'
+                          b'window.gammaOntapCoreRead,'
+                          b'window.readGammaOntapEnterpriseEvidence);}});</script>')
+                operator = operator.replace(marker, script + marker)
             self.reply(200, operator, "text/html; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
