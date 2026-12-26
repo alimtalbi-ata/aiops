@@ -33,7 +33,7 @@ class GammaTests(runtime.RuntimeFixture):
             page.evaluate("mountGammaOntap(privateReader)")
             page.locator("#e17-original").fill(runtime.RUN)
             panel = page.locator("#ontap-e17")
-            button = panel.locator("button")
+            button = panel.get_by_role("button", name="Lire les observations", exact=True)
             ids = [r["evidence_id"] for r in self.exchange["acknowledgements"]]
             for w, h in ((1920,1080), (1600,1000), (1440,900)):
                 page.set_viewport_size(dict(width=w, height=h))
