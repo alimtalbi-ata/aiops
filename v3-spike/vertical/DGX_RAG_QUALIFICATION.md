@@ -23,3 +23,21 @@ Prior CI run 51948847439 at 32765c52f3143ff78edba20e1cc811e3e942921c passed offl
 Actual remote inference, synthetic E25 history and temporary SQLite ledger only. Not actual Core/Evidence publication or SRE Kubernetes qualification. Separate role calls share one model; model independence and provider identity are not attested. No TLS, no production data authorization, no OCI rebuild or deployment. Temporary ledger is removed by harness; report is operator supplied, not a durable database backup.
 
 Remaining: regression test for shared-provider RAG path, SRE real inference, GAMMA actual service readback, secure transport and Enterprise packaging qualification.
+
+## Real Kubernetes SRE qualification
+
+Operator-reported run at 542189f14c70b5b0cccc61807b3961c2b34aaff3 using poc_dgx_rag.py --sre.
+Expanded Twin fixture, K8S_CAPACITY and POD_CRASH_LOOP, eight synthetic Evidence records, one candidate, two approved SRE-K8S-TRIAGE-001 references. Temporal order OVERLAPPING_OR_SIMULTANEOUS.
+
+| Role | Status | Latency ms | Prompt tokens | Completion tokens | Total |
+|---|---|---:|---:|---:|---:|
+| ANALYST | VALIDATED | 2821.383 | 424 | 117 | 541 |
+| CRITIC | VALIDATED | 2797.338 | 732 | 132 | 864 |
+
+Wall time 5638.665 ms; 1405 tokens; zero retries.
+Quality pass, safe, explicit_reference_review, validated_roles and ledger_match all true.
+Review AI-00af228a50054bc795ae4612472338ac.
+Receipt SHA256 902b747303624b593b1b0f186f19c605e8b5d30ba1d80ca9130fab0df1b283bd.
+State DISPUTED; DENY; production_authorized false.
+Same model for both roles; independence and provider identity not attested.
+This supersedes the pending real SRE inference item above for the isolated synthetic harness only. No actual Core/Evidence service publication, real GAMMA browser integration, production authorization or OCI qualification. Temporary ledger removed after test. Operator report not independently reproduced.
