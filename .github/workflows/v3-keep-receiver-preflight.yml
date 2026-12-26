@@ -4,6 +4,23 @@ on:
     branches: ['lab/keep-gamma-oci-convergence-20261223', 'integration/v3-enterprise-keep-learn-20261223']
     paths:
       - 'v3-spike/kit/release-lab/**'
+      - '!v3-spike/kit/release-lab/oci_update_plan.py'
+      - '!v3-spike/kit/release-lab/test_oci_update_plan.py'
+      - '!v3-spike/kit/release-lab/oci_impact.py'
+      - '!v3-spike/kit/release-lab/test_oci_impact.py'
+      - '!v3-spike/kit/release-lab/oci_build_inputs.py'
+      - '!v3-spike/kit/release-lab/test_oci_build_inputs.py'
+      - '!v3-spike/kit/release-lab/oci_composite.py'
+      - '!v3-spike/kit/release-lab/test_oci_composite.py'
+      - '!v3-spike/kit/release-lab/oci_partial.py'
+      - '!v3-spike/kit/release-lab/test_oci_partial.py'
+      - '!v3-spike/kit/release-lab/oci_delta.py'
+      - '!v3-spike/kit/release-lab/test_oci_delta.py'
+      - '!v3-spike/kit/release-lab/oci_delta_signature.py'
+      - '!v3-spike/kit/release-lab/test_oci_delta_signature.py'
+      - '!v3-spike/kit/release-lab/oci_delta_envelope.py'
+      - '!v3-spike/kit/release-lab/test_oci_delta_envelope.py'
+      - '!v3-spike/kit/release-lab/proofs/e34-browser/**'
       - '.github/workflows/v3-keep-receiver-preflight.yml'
 permissions:
   contents: read
