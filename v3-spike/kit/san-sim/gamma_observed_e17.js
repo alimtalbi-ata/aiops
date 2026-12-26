@@ -23,7 +23,7 @@ function mountGammaOntap(read) {
       #ontap-e17 .ot-bar{display:flex;gap:5px;margin:4px 0 10px}
       #ontap-e17 .ot-bar i{flex:1;background:#258377;height:7px;border-radius:4px}
       #ontap-e17 [data-loss] .ot-bar i:last-child{background:repeating-linear-gradient(120deg,#f9dca8 0 4px,#fff3dd 4px 8px)}
-      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
+      #ontap-e17 .ot-timeline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0;list-style:none;margin:12px 0}\n      #ontap-e17 .ot-timeline li{border-left:3px solid #258377;padding:5px 10px;background:white;min-width:0}\n      #ontap-e17 .ot-timeline b{display:block;font:650 13px/1.5 system-ui}\n      @media(max-width:850px){#ontap-e17 .ot-grid,#ontap-e17 .ot-timeline{grid-template-columns:1fr}}\n      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
       #ontap-e17 .ot-message,#ontap-e17 small{display:block;margin:6px 0 0;color:#375168;font:13px/1.5 system-ui;overflow-wrap:anywhere}
     </style>
     <div class="ot-head"><div><div class="ot-label">STOCKAGE · DONNÉES SYNTHÉTIQUES</div>
@@ -76,7 +76,17 @@ function mountGammaOntap(read) {
         grid.append(card);
       }
       message.textContent = run + "  ·  " + result.incident;
-      data.replaceChildren(grid,node("small","Paquets sources vérifiés. Disponibilité du service et impact métier non établis. Aucune action exécutée."));
+      const timeline = document.createElement("ol");
+      timeline.className = "ot-timeline";
+      timeline.setAttribute("aria-label", "Chronologie des observations Evidence");
+      for (const [i, r] of rows.entries()) {
+        const event = document.createElement("li");
+        event.append(node("b", ["État initial", "Perte de redondance", "Retour à la redondance"][i]),
+                     node("code", "Révision " + r.revision + " · " + r.evidence));
+        timeline.append(event);
+      }
+      data.replaceChildren(grid, timeline,
+        node("small", "Chronologie issue des observations synthétiques relues via E17. Incident Core non confirmé ici. Diagnostic IA non exécuté. Aucune remédiation exécutée."));
     } catch {
       if (current()) {
         data.replaceChildren();
