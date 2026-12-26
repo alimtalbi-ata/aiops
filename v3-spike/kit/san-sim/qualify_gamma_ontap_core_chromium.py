@@ -41,6 +41,9 @@ enterprise = dict(schema="aiops.demo.enterprise-three-phase-readback.v1",
                                source_sha256=f"{i + 1:064x}")
                           for i, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED"))])
 
+SCREENSHOTS = HERE / "gamma-core-screenshots"
+SCREENSHOTS.mkdir(exist_ok=True)
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True)
     for width, height in ((1920, 1080), (1600, 1000), (1440, 900)):
@@ -82,6 +85,7 @@ with sync_playwright() as playwright:
         page.get_by_role("button", name="Vérifier le Run Core").click()
         page.get_by_text(CORE_RUN).wait_for()
         assert "provenance ONTAP" in page.locator(".ot-core-result").inner_text()
+        page.screenshot(path=str(SCREENSHOTS / f"ontap-core-{width}x{height}.png"), full_page=True)
         page.locator("#e17-original").fill("RUN-" + "C" * 16)
         assert page.locator("#ontap-e17 .ot-core:not(.ot-evidence)").is_hidden()
         assert page.locator(".ot-core-result").inner_text() == ""
