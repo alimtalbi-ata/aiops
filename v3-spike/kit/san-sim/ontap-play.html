@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>ONTAP · Redondance des chemins</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(1180px,94vw);background:#0b1727;color:#eaf2ff;font:16px/1.5 system-ui}
+nav,header,.actions,.path{display:flex;align-items:center;justify-content:space-between;gap:20px}
+nav{padding:24px 0;border-bottom:1px solid #30445e}a{color:#93d8ff;text-underline-offset:4px}
+header{margin:32px 0 22px}h1{font-size:32px;margin:6px 0}h2{font-size:21px;margin:0}
+small{color:#78decd;letter-spacing:1px;font-weight:650}p{color:#bacce1;margin:6px 0}
+#topology,.ot-phase{background:#14273f;border:1px solid #314963;border-radius:14px;padding:22px}
+#topology{display:grid;grid-template-columns:180px 1fr 180px;align-items:center;gap:24px;text-align:center}
+.endpoint{background:#203955;border-radius:10px;padding:22px 10px}.path{margin:14px 0;color:#78decd;font-weight:600}
+.path:before,.path:after{content:"";flex:1;border-top:3px solid currentColor}.down{color:#ffc480}.down:before,.down:after{border-top-style:dashed}
+.actions{margin:24px 0}.actions div:first-child{max-width:62%}
+button{color:#eaf2ff;background:none;border:1px solid #6887a7;padding:12px 18px;font:600 15px system-ui;border-radius:8px;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#next{background:#79e0d0;color:#10243c;border-color:transparent;margin-left:10px;min-width:215px}
+#frames{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:18px 0 24px}
+.ot-phase{min-height:168px}.ot-phase[aria-current]{outline:2px solid #9ed5ff}
+.ot-phase b,code{display:block;color:#b9cde3}strong{font-size:25px;color:#78decd}[data-loss] strong{color:#ffc480}
+.ot-bar{display:flex;gap:5px;margin:12px 0}.ot-bar i{flex:1;height:7px;background:#51c6b0;border-radius:4px}
+[data-loss] i:last-child{background:repeating-linear-gradient(120deg,#db9a4f 0 4px,#725236 4px 8px)}
+footer{font-size:14px;border-top:1px solid #30445e;padding:14px 0}
+</style></head>
+<body><nav><a href="/launch">← Accueil Demo</a><a href="/storage">Catalogue des 42 scénarios →</a></nav>
+<header><div><small>STOCKAGE BLOC · SIMULATION LOCALE</small><h1>Redondance des chemins ONTAP</h1>
+<p>Observez la liaison entre l’hôte et la baie quand un des deux chemins disparaît.</p></div><small>Données synthétiques</small></header>
+<main><div id="topology"><b class="endpoint">Hôte SAN</b><div><div class="path" id="a"></div><div class="path" id="b"></div></div><b class="endpoint">Baie ONTAP</b></div>
+<div class="actions"><div role="status"><h2 id="stage">Initialisation du modèle…</h2><p id="note"></p></div>
+<div><button id="reset">Réinitialiser</button><button id="next" disabled>Charger</button></div></div>
+<div id="frames"></div></main>
+<footer><p>Modèle SAN local · Aucune commande envoyée à une baie. Aucune connexion à Enterprise.</p>
+<p>Le nombre de chemins actifs ne permet pas de confirmer la disponibilité du service ni l’impact métier.</p></footer>
+<script src="/gamma_observed_e17.js"></script>
+<script type="module">
+import {arrayBaseline,arraySignals,arrayTransition} from "/array-model.mjs";
+const el=id=>document.getElementById(id);
+let state,step;
+function show(){
+  const active=arraySignals(state).active_paths;
+  for(const name of ["A","B"]){
+    const path=el(name.toLowerCase()), up=state.paths[name];
+    path.textContent="Chemin "+name+" · "+(up?"actif":"indisponible");
+    path.classList.toggle("down",!up);
+  }
+  el("stage").textContent=["Deux chemins disponibles","Redondance perdue","Redondance restaurée"][step];
+  el("note").textContent=["Les deux liaisons sont actives. Simulez une coupure sur le chemin A.",
+    "Seul B reste actif. Une seconde coupure isolerait l’hôte dans ce modèle.",
+    "Le chemin A est revenu. Comparez les mesures avec la référence."][step];
+  el("next").textContent=["Couper le chemin A","Restaurer le chemin A","Rejouer le scénario"][step];
+  el("next").disabled=false;
+  el("frames").lastElementChild?.removeAttribute("aria-current");
+  const card=ontapPhaseCard(step,{active,expected:2},"Modèle SAN · ONTAP");
+  card.setAttribute("aria-current","step");
+  el("frames").append(card);
+}
+function reset(){state=arrayBaseline();step=0;el("frames").replaceChildren();show()}
+el("reset").onclick=reset;
+el("next").onclick=()=>{
+  if(step===2)return reset();
+  const next=arrayTransition(state,"path-loss",step?"restore":"fault");
+  if(next.phase!==(step?"RESTORED":"DEGRADED"))throw Error("Phase ONTAP inattendue");
+  state=next.data;step++;show();
+};
+reset();
+</script></body></html>
