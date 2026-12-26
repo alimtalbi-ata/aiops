@@ -26,3 +26,7 @@ Digests calculated from the exact candidate fields using canonical sorted compac
 ## LAB allowlist qualification
 
 The operator reproduced both candidate hashes using the repository Python implementation. The exact tuples were allowlisted in 4da76816; no production authorization or receipt was created on the operator host. GitHub Actions run 51944206224 at bce0d201 passed offline and browser jobs (160601399815 and 160601400075). The real-model SRE campaign and HTTP runtime opt-in remain unqualified.
+
+## HTTP startup opt-in qualification
+
+Run 51945175045 at 1d6debf7 passed offline and browser jobs. HTTP startup tests exercise the real loopback listener with a mocked advisory runtime; explicit SRE opt-in defaults off and rejects incompatible profiles. This is not real-model qualification. No OCI rebuild or production authorization.
