@@ -52,7 +52,7 @@ jobs:
       - name: Test GAMMA SRE receipt
         run: node --test v3-spike/vertical/test_gamma_sre_receipt.cjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,7 @@ jobs:
       - name: Install isolated Playwright
         run: |
           python3 -m venv "$RUNNER_TEMP/sre-browser"
-          "$RUNNER_TEMP/sre-browser/bin/python" -m pip install playwright==1.58.2
+          "$RUNNER_TEMP/sre-browser/bin/python" -m pip install playwright==1.58.0
           "$RUNNER_TEMP/sre-browser/bin/python" -m playwright install --with-deps chromium
       - name: Test persisted GAMMA SRE in Chromium
         working-directory: v3-spike/vertical
