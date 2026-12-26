@@ -26,5 +26,10 @@ def gamma_ontap_panel(request, run_id, *, scoped, owners, grant_store, plays, ad
             return None
         rows.append(dict(phase=phase, revision=obs["revision"], evidence=obs["evidence_id"],
                          active=signal["active_paths"], expected=signal["expected_paths"]))
+    # Timeline comes from the same authorized E17 read, not browser-supplied phases.
+    timeline = [dict(phase=row["phase"], revision=row["revision"],
+                     evidence_id=row["evidence"], source="SYNTHETIC_LAB") for row in rows]
     return dict(schema="gamma.ontap.synthetic-paths.v1", run=run_id,
-                incident=dossier["incident_id"], observations=rows)
+                incident=dossier["incident_id"], observations=rows,
+                timeline=timeline, core_admitted=False,
+                diagnosis_status="NOT_EXECUTED", remediation_status="NOT_EXECUTED")
