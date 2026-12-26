@@ -356,6 +356,35 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        # Optional trusted Demo reader. The browser supplies only a Run identifier;
+        # authorization and Enterprise bearer remain inside the host callback.
+        if self.path.startswith("/api/v1/demo/ontap-enterprise-evidence"):
+            reader = getattr(self.server, "ontap_enterprise_reader", None)
+            match = re.fullmatch(
+                r"/api/v1/demo/ontap-enterprise-evidence\?run_id=(RUN-[A-F0-9]{16})",
+                self.path)
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (reader is None or match is None or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in (None, ["http://" + host])):
+                    raise ValueError("unavailable trusted reader")
+                result = reader(self, match.group(1))
+                if (type(result) is not dict
+                        or result.get("schema") != "aiops.demo.enterprise-three-phase-readback.v1"
+                        or result.get("source_readback_verified") is not True
+                        or any(result.get(key) is not False for key in
+                               ("source_to_core_provenance_verified",
+                                "source_evidence_attached_to_core", "tenant_acl_qualified",
+                                "core_admitted"))
+                        or type(result.get("phases")) is not list
+                        or len(result["phases"]) != 3):
+                    raise ValueError("unverified reader response")
+                self.reply(200, json.dumps(result, separators=(",", ":")).encode())
+            except Exception:
+                self.reply(404, b'{"error":"ONTAP_EVIDENCE_UNAVAILABLE"}')
+            return
         from enterprise_status_portal import dispatch as enterprise_dispatch, with_link as enterprise_link
         if enterprise_dispatch(self):
             return
@@ -816,7 +845,7 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None, ontap_enterprise_reader=None):
     if n8n_evidence_readback is not None:
         from n8n_guarded_evidence import N8nEvidenceReadback
         if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
@@ -895,6 +924,10 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    if ontap_enterprise_reader is not None and (not callable(ontap_enterprise_reader) or container_lab or historical_container_lab or enterprise_proxy_history is not None):
+        http.server_close()
+        raise ValueError("trusted ONTAP reader requires dedicated loopback Demo")
+    http.ontap_enterprise_reader = ontap_enterprise_reader
     http.n8n_evidence_readback = n8n_evidence_readback
     http.enterprise_status_enabled = enterprise_status_enabled
     http.e32_archive_html = e32_archive_html
