@@ -52,10 +52,13 @@ class ReadbackHttpTests(unittest.TestCase):
         return status, json.loads(body)
 
     def test_authorized_host_callback_and_no_browser_token(self):
+        self.result["bearer_token"] = "SECRET-NEVER-EXPOSE"
+        self.result["phases"][0]["internal_session"] = "SECRET-SESSION"
         status, body = self.get("/api/v1/demo/ontap-enterprise-evidence?run_id=" + RUN)
         self.assertEqual(status, 200)
         self.assertEqual(self.calls, [RUN])
         self.assertEqual(body["phases"], valid_result()["phases"])
+        self.assertNotIn("SECRET", json.dumps(body))
         self.assertNotIn("bearer", json.dumps(body).lower())
 
     def test_invalid_run_and_foreign_origin_never_call_reader(self):
