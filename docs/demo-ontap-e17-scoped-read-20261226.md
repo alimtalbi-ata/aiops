@@ -2,6 +2,24 @@
 
 26 December 2026 · [PR #1176](https://github.com/alimtalbi-ata/aiops/pull/1176) builds on [#1173](https://github.com/alimtalbi-ata/aiops/pull/1173) at `759a3927edbe5ccc22e1a27e26e4526331d0050f`.
 
+## Standalone OCI walkthrough
+
+After starting the optional service, open [Demo home](http://127.0.0.1:18773/launch) and select **Jouer la perte de chemin ONTAP**. The direct URL is [the ONTAP scenario](http://127.0.0.1:18773/ontap). The initial card shows both paths. **Couper le chemin A** simulates loss of A while B stays active. **Restaurer le chemin A** restores redundancy. Replay starts a fresh sequence. Reset clears the history at any step.
+
+The page uses the existing SAN array model and the same phase card renderer as the private GAMMA panel. It supplies local path counts and model labels only. The standalone container exposes neither a private E17 endpoint nor Evidence credentials. A configured GAMMA origin remains an outbound link. Only the authenticated host can supply the private reader described below.
+
+From a checkout of this revision, rebuild only the optional service. The command replaces that service on its loopback port and does not recreate Enterprise.
+
+```bash
+cd "$(git rev-parse --show-toplevel)"
+docker compose -f v3-spike/kit/san-sim/compose.ontap-demo-optional.yml up --build -d --wait --wait-timeout 60 ontap-demo-optional
+curl -fsS http://127.0.0.1:18773/healthz
+```
+
+The expected health state remains `OPTIONAL_DEMO_ONLY` with `enterprise_connected=false`. A browser on another computer needs a tunnel to the Docker host's loopback interface.
+
+[Code 4dec519a8f](https://github.com/alimtalbi-ata/aiops/commit/4dec519a8f0d2f303a6b2213f42902eb57c41df1) · [Standalone OCI validation](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026956) passed nine HTTP tests, Compose startup, reversible cockpit navigation and Chromium at 1920×1080, 1600×1000 and 1440×900. [Nine screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026956/artifacts/17906518797) cover the standalone path diagram, storage catalog and timeline. [Private GAMMA regression](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026988) passed 24 suite checks and one Chromium test against the shared renderer. Both runs used synthetic inputs.
+
 ## Read path
 
 A server may attach a synthetic `storage.block.ontap.path-loss` play to an existing E17 dossier. In the verified example, active paths go from 2 to 1 to 2. A path returning to service establishes neither business recovery nor the cause of the incident.
@@ -71,4 +89,4 @@ The qualification loads the original GAMMA operator from [#1175](https://github.
 
 ## Deployment boundary
 
-The standalone Demo image, Compose stack and Enterprise services remain unchanged. No public route, remote IdP, live ingestion, installed GAMMA readback, AI diagnosis or remediation was exercised. The receiver generates Evidence IDs and acknowledgements. The original play, service identity, signed portal login, owner and viewer grant remain controlled LAB fixtures. The remaining deployment step is to source the retained exchange and authority records from an installed server, then verify the private read and grant revocation before exposing any projection to GAMMA.
+Only the standalone image serves the new local scenario. Enterprise services remain unchanged. No public E17 route, remote IdP, live ingestion, installed GAMMA readback, AI diagnosis or remediation was exercised. The receiver generates Evidence IDs and acknowledgements. The original play, service identity, signed portal login, owner and viewer grant remain controlled LAB fixtures. The remaining deployment step is to source the retained exchange and authority records from an installed server, then verify the private read and grant revocation before exposing any projection to GAMMA.
