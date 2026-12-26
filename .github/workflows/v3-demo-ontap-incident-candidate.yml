@@ -11,6 +11,7 @@ on:
       - v3-spike/vertical/core_read.py
       - v3-spike/vertical/bounded_http_transport.py
       - v3-spike/kit/san-sim/ontap_core_publications.py
+      - v3-spike/kit/san-sim/test_ontap_publication_lock.py
       - v3-spike/kit/san-sim/ci_ontap_evidence.py
       - v3-spike/vertical/core_ingest.py
       - app/core/**
@@ -103,7 +104,7 @@ jobs:
           core_pid=$!
           curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$ONTAP_TEST_CORE_PORT/docs" >/dev/null
           kill -0 "$core_pid"
-          python3 -m unittest -v test_ontap_incident_candidate test_observed_e17_composition test_observed_enterprise_http_adapter test_gamma_enterprise_evidence_panel
+          python3 -m unittest -v test_ontap_publication_lock test_ontap_incident_candidate test_observed_e17_composition test_observed_enterprise_http_adapter test_gamma_enterprise_evidence_panel
           python3 -m unittest -v test_gamma_ontap_enterprise_http
           node test-gamma-ontap-timeline.mjs
       - name: Exercise refusal cases in isolated GAMMA panel
