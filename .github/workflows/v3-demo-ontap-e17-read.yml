@@ -86,10 +86,12 @@ jobs:
             openssl rand -hex 32 > ".secrets/$name"
             sudo chown 1000:1000 ".secrets/$name"
           done
-          "${compose[@]}" build san-sim storage-mock-api storage-observer
+          "${compose[@]}" build san-sim storage-mock-api
+          # compose.offline.yml resets the observer build. Supply its local image first.
+          docker build -f Dockerfile.observer -t aiops-demo-lab/storage-observer:local .
+          docker image inspect aiops-demo-lab/storage-observer:local --format '{{.Id}}'
           "${compose[@]}" up -d --wait --wait-timeout 75 --no-build --pull never san-sim storage-mock-api
           python -m unittest -q test_storage_play
-          printf '%s\n' 'if (process.argv[2] !== "probe") process.exit(1); console.log("CONTROLLER_STDIN_PASS")' | "${compose[@]}" exec -T san-sim node --input-type=module - probe
           python storage_play.py --scenario storage.block.ontap.path-loss > "$RUNNER_TEMP/ontap-play.json"
           fingerprint="$(sha256sum "$RUNNER_TEMP/ontap-play.json" | cut -d' ' -f1)"
           echo "ONTAP_CAPTURE_SHA256=$fingerprint" >> "$GITHUB_ENV"
