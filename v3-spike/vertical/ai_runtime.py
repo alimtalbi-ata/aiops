@@ -4,13 +4,49 @@ from urllib.parse import urlsplit
 from dual_model_advisory import config
 from ai_invocation_ledger import InvocationLedger
 
-def provider_pair(value,forbidden_ports=()):
-    if not isinstance(value,dict) or set(value)!={"analyst","critic"}:raise ValueError("explicit two providers required")
-    a,c=config(value["analyst"]),config(value["critic"])
-    ports=[urlsplit(p["endpoint"]).port for p in (a,c)]
-    if len(set(ports))!=2 or a["model"]==c["model"] or set(ports)&set(forbidden_ports):
+def provider_pair(value, forbidden_ports=()):
+    if not isinstance(value, dict) or set(value) != {
+        "analyst", "critic"
+    }:
+        raise ValueError("explicit two providers required")
+
+    from dgx_fallback_router import lab_pair
+
+    lab_analyst, lab_critic = lab_pair()
+
+    # Exact role-bound LAB pair only.
+    if (
+        value["analyst"] == lab_analyst
+        and value["critic"] == lab_critic
+    ):
+        ports = {
+            urlsplit(p["endpoint"]).port
+            for p in (lab_analyst, lab_critic)
+        }
+
+        if ports & set(forbidden_ports):
+            raise ValueError("forbidden provider port")
+
+        return dict(lab_analyst), dict(lab_critic)
+
+    # Preserve the historical Enterprise validation.
+    a = config(value["analyst"])
+    c = config(value["critic"])
+
+    ports = [
+        urlsplit(p["endpoint"]).port
+        for p in (a, c)
+    ]
+
+    if (
+        len(set(ports)) != 2
+        or a["model"] == c["model"]
+        or set(ports) & set(forbidden_ports)
+    ):
         raise ValueError("distinct isolated providers required")
-    return a,c
+
+    return a, c
+
 
 def read_config(root):
     # Explicit file only, not environment-discovered or caller-supplied endpoints.

@@ -1,0 +1,76 @@
+"""Process-local routing for the opt-in GAMMA RAG runtime.
+"""
+from dgx_deadline import InferenceDeadline
+from dgx_circuit_breaker import DGXCircuitBreaker, DGX_TIMEOUT_SECONDS
+from dual_model_advisory import config, DGX_ENDPOINT, DGX_MODEL
+
+
+def lab_pair():
+    return ({"endpoint": "http://llm-analyst:11434/v1/chat/completions", "model": "qwen2.5:0.5b-instruct"},
+            {"endpoint": "http://llm-critic:11434/v1/chat/completions", "model": "qwen2.5:7b-instruct"})
+
+
+def fallback_config(value):
+    """Explicit LAB providers; preserve Enterprise config."""
+    if isinstance(value, dict) and set(value) == {
+        "endpoint", "model"
+    }:
+        for provider in lab_pair():
+            if value == provider:
+                return dict(provider)
+
+    return config(value)
+
+
+class DGXFallbackRouter:
+    def __init__(self, analyst, critic, *, breaker=None):
+        a, c = fallback_config(analyst), fallback_config(critic)
+        if a["endpoint"] == c["endpoint"] or a["model"] == c["model"]:
+            raise ValueError("distinct fallback providers required")
+        if any(p["endpoint"] == DGX_ENDPOINT for p in (a, c)):
+            raise ValueError("fallback must be isolated from DGX")
+        self.deadline = InferenceDeadline()
+        self.fallback_deadlines = {role: InferenceDeadline() for role in ("ANALYST", "CRITIC")}
+        self.providers = {"ANALYST": a, "CRITIC": c}
+        self.breaker = breaker if breaker is not None else DGXCircuitBreaker()
+
+    def invoke(self, role, transport, *, fallback_timeout=120):
+        """Transport(provider, timeout) returns (output, receipt).
+
+        Transport must enforce its own wall-clock deadline. RECEIVED and
+        VALIDATED are transport successes, including valid abstentions.
+        Unexpected exceptions propagate rather than silently bypassing checks.
+        """
+        fallback = self.providers[role]
+        if type(fallback_timeout) is not int or not 1 <= fallback_timeout <= 120:
+            raise ValueError("invalid fallback timeout")
+        attempts = []
+        token = self.breaker.acquire()
+        if token is not None:
+            success = False
+            try:
+                try:
+                    output, receipt = self.deadline.run(
+                        lambda: transport({"endpoint": DGX_ENDPOINT, "model": DGX_MODEL},
+                                          DGX_TIMEOUT_SECONDS), DGX_TIMEOUT_SECONDS)
+                except TimeoutError:
+                    output, receipt = None, {"role": role, "model": DGX_MODEL,
+                        "status": "UNAVAILABLE_OR_INVALID",
+                        "reason": "CALLER_DEADLINE_OR_BUSY"}
+                attempts.append(receipt)
+                status = receipt["status"]
+                success = status in ("RECEIVED", "VALIDATED")
+                if success:
+                    return output, receipt, attempts
+                if status != "UNAVAILABLE_OR_INVALID":
+                    return output, receipt, attempts
+            finally:
+                self.breaker.complete(token, success=success)
+        try:
+            output, receipt = self.fallback_deadlines[role].run(
+                lambda: transport(dict(fallback), fallback_timeout), fallback_timeout)
+        except TimeoutError:
+            output, receipt = None, {"role": role, "model": fallback["model"],
+                "status": "UNAVAILABLE_OR_INVALID", "reason": "CALLER_DEADLINE_OR_BUSY"}
+        attempts.append(receipt)
+        return output, receipt, attempts
