@@ -100,6 +100,9 @@ if __name__=="__main__":
     history=os.getenv("AIOPS_V3_GAMMA_HISTORY_LAB","0")
     if history not in ("0","1"):
         raise SystemExit("invalid GAMMA LAB profile")
+    dgx=os.getenv("AIOPS_V3_GAMMA_DGX_LAB","0")
+    if dgx not in ("0","1") or (dgx=="1" and history=="1"):
+        raise SystemExit("invalid DGX synthetic LAB profile")
     if history=="1":
         if os.getenv("AIOPS_V3_GAMMA_E32_ARCHIVE_LAB","0")!="0":
             raise SystemExit("separate historical profiles required")
@@ -128,10 +131,14 @@ if __name__=="__main__":
     enterprise_status=os.getenv("AIOPS_V3_GAMMA_ENTERPRISE_STATUS","0")
     if enterprise_status not in ("0","1"):
         raise SystemExit("invalid Enterprise status profile")
+    providers=None
+    if dgx=="1":
+        from dual_model_advisory import DGX_ENDPOINT,DGX_MODEL
+        providers={role:{"endpoint":DGX_ENDPOINT,"model":DGX_MODEL} for role in ("analyst","critic")}
     with ExitStack() as stack:
         for port in PORTS: stack.enter_context(relay(port))
         with server(port=18080,core_config=(18110,TOKEN,"RUN-CI-CONTEXT"),
                     context_config=(18111,18112,"NODE-CI-ROOT","INC-CI-CONTEXT"),
                     policy_port=18113,enterprise_clock=EnterpriseClock(root),container_lab=True,e32_archive_html=archive_page,
-                    enterprise_status_enabled=enterprise_status=="1") as gamma_http:
+                    enterprise_status_enabled=enterprise_status=="1",ai_providers=providers) as gamma_http:
             gamma_http.serve_forever()
