@@ -38,6 +38,28 @@ class HostEvidenceTests(unittest.TestCase):
         return value, reader, enterprise
 
 
+    def test_http_reader_factory_rechecks_e17_after_provider_lookup(self):
+        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
+                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
+                                    "source_packet_bytes_verified": True,
+                                    "observations": [{"phase": p} for p in PHASES]}}
+        enterprise = Mock()
+        enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN, "authorized": True}
+        receipt_provider = Mock(return_value=receipts_for())
+        adapter_provider = Mock(return_value=enterprise)
+        callback = make_gamma_enterprise_reader(
+            scoped=object(), owners=object(), grant_store=object(),
+            plays=object(), adapter=object(), receipts_for_run=receipt_provider,
+            enterprise_adapter_for_run=adapter_provider)
+        with patch("gamma_observed_e17.read_ontap_dossier", side_effect=[
+                SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier),
+                SimpleNamespace(state=DossierReadState.DENIED, data=None)]) as authorize:
+            self.assertIsNone(callback(object(), RUN))
+        self.assertEqual(authorize.call_count, 2)
+        receipt_provider.assert_called_once_with(RUN)
+        adapter_provider.assert_called_once_with(RUN)
+        enterprise.verify_three_phase_sources.assert_not_called()
+
     def test_http_reader_factory_denied_session_never_looks_up_enterprise_credentials(self):
         receipts = Mock(side_effect=AssertionError("no receipt lookup"))
         enterprise = Mock(side_effect=AssertionError("no credential lookup"))
