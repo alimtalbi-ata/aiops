@@ -983,7 +983,7 @@ class GammaHttpTests(unittest.TestCase):
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             try:
-                for width,height in ((1920,1080),(1440,900)):
+                for width,height in ((1920,1080),(1600,1000),(1440,900)):
                     with self.subTest(width=width,height=height):
                         page=browser.new_page(viewport={"width":width,"height":height})
                         requests=[]
@@ -991,9 +991,9 @@ class GammaHttpTests(unittest.TestCase):
                             page.route("**/*",lambda route:(requests.append(route.request.url),route.abort()))
                             page.set_content(html)
                             for rid in ("RUN-"+"A"*16,"RUN-"+"B"*16):
-                                # Inject only the selection, not the navigation or Verify outcome.
+                                # Use the product selection handler without starting backend reads.
                                 page.evaluate("""rid=>{
-                                    selectedDynamicRun=rid;
+                                    selectDynamicRun(rid);
                                     document.querySelector('#overview-identity').textContent=rid+' · INC-FIXTURE';
                                     document.querySelector('#overview-content').hidden=false;
                                 }""",rid)
@@ -1009,6 +1009,32 @@ class GammaHttpTests(unittest.TestCase):
                                 self.assertEqual(requests,[])
                                 page.locator("header details > summary").click()
                                 expect(page.locator("#e17-recovery")).to_be_hidden()
+                                if rid == "RUN-"+"A"*16:
+                                    # Simulate a previous result behind the closed menu, then
+                                    # change the overview selection without opening Verify again.
+                                    page.evaluate("""nextRun=>{
+                                        rememberOverviewRun(nextRun,"Second run");
+                                        document.querySelector("#e17-comparison").value="RUN-"+"C".repeat(16);
+                                        const state=document.querySelector("#e17-state");
+                                        state.textContent="RECOVERED";
+                                        state.dataset.verdict="RECOVERED";
+                                        document.querySelector("#e17-proof").textContent="old receipt";
+                                        const candidates=document.querySelector("#e17-catalog-choice");
+                                        candidates.append(new Option("Old candidate","RUN-"+"C".repeat(16)));
+                                        candidates.disabled=false;
+                                        const select=document.querySelector("#overview-run");
+                                        select.value=nextRun;
+                                        select.dispatchEvent(new Event("change",{bubbles:true}));
+                                    }""","RUN-"+"B"*16)
+                                    expect(page.locator("#overview-run")).to_have_value("RUN-"+"B"*16)
+                                    expect(page.locator("#e17-original")).to_have_value("")
+                                    expect(page.locator("#e17-comparison")).to_have_value("")
+                                    expect(page.locator("#e17-state")).to_contain_text("UNKNOWN / DENY")
+                                    self.assertIsNone(page.locator("#e17-state").get_attribute("data-verdict"))
+                                    expect(page.locator("#e17-proof")).to_be_empty()
+                                    expect(page.locator("#e17-catalog-choice")).to_be_disabled()
+                                    expect(page.locator("#e17-catalog-choice option")).to_have_count(1)
+                                    self.assertEqual(requests,[])
                         finally:
                             page.close()
             finally:
