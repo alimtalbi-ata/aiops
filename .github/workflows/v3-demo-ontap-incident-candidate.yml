@@ -1,0 +1,37 @@
+name: Demo ONTAP incident candidate contract
+on:
+  push:
+    branches:
+      - feat/demo-ontap-incident-candidate-20261226
+    paths:
+      - .github/workflows/v3-demo-ontap-incident-candidate.yml
+      - v3-spike/kit/san-sim/ontap_incident_candidate.py
+      - v3-spike/kit/san-sim/test_ontap_incident_candidate.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: demo
+          sparse-checkout: v3-spike/kit/san-sim
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 23be6901d7cc45c687a287efdb2ea385797c50bf
+          path: e17
+          sparse-checkout: app/portal
+          persist-credentials: false
+      - name: Validate exact head and read-only candidate contract
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          PYTHONPATH: ${{ github.workspace }}/e17/app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$GITHUB_WORKSPACE/e17" rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
+          python3 -m unittest -v test_ontap_incident_candidate
