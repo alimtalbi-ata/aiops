@@ -41,6 +41,23 @@ td small{display:block;font:12px/1.5 ui-monospace,monospace}
 #archive{margin-top:18px}#archive p{margin:10px 0}summary{cursor:pointer;font-weight:650}
 footer{color:var(--muted);font-size:13px;margin:16px 0}
 @media(max-width:1100px){main{grid-template-columns:1fr}.stats span:last-child{margin:0}}
+#focus{font-size:14px;color:var(--aqua)}
+body[data-expanded=true] main{display:block;max-width:1230px;margin:auto}
+body[data-expanded=true] main>section:first-child{display:none}
+body[data-expanded=true] #detail{padding:22px 28px}
+body[data-expanded=true] #explanation{min-height:0}
+body[data-expanded=true] #steps{margin-top:12px}
+#history{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:16px 0}
+#history article{background:#152c44;border:1px solid #324d67;border-radius:10px;padding:14px 18px;--accent:var(--aqua)}
+#history article[data-phase=DEGRADED]{--accent:#ffc383}
+#history article[data-phase=CATCHING_UP]{--accent:#c0b9ff}
+#history article[aria-current]{border-color:var(--accent)}
+#history h3{color:var(--accent);margin-bottom:9px}
+#history strong{display:block;font:650 24px/1.35 system-ui;color:#fafcff}
+#history small{display:block;font-size:14px}
+#history .scale{background:#344a62;height:8px;margin:10px 0;border-radius:6px;position:relative}
+#history .scale i{display:block;height:100%;border-radius:6px;background:var(--accent)}
+#history .scale b{position:absolute;height:14px;width:2px;top:-3px;background:white}
 </style></head>
 <body>
 <header><div><div class="eyebrow">AIOps V3 · Demo locale</div><h1>Simulateur de stockage</h1></div>
@@ -61,13 +78,15 @@ footer{color:var(--muted);font-size:13px;margin:16px 0}
 <p id="empty" hidden>Aucun résultat. Essayez un profil comme PowerStore ou FlashBlade.</p></div>
 </section>
 <section class="panel" id="detail" aria-labelledby="title">
-<div class="eyebrow">Simulation pas à pas</div>
+<div class="bar"><div class="eyebrow">Simulation pas à pas</div>
+<button id="focus" type="button" aria-expanded="false" aria-controls="history" hidden>Agrandir le scénario</button></div>
 <h2 id="title">Sélectionnez un scénario</h2><p id="identity"></p>
 <div id="session" hidden>
 <div id="steps"></div>
+<div id="history" hidden aria-label="Évolution des mesures"></div>
 <p id="explanation" role="status"></p>
 <table><thead><tr><th>Indicateur</th><th>Référence</th><th>Incident</th><th>Étape active</th></tr></thead><tbody id="metrics"></tbody></table>
-<div class="tools" id="actions"><button id="next" type="button">Simuler la panne</button><button id="reset" type="button">Revenir au début</button></div>
+<div class="tools" id="actions"><button id="next" type="button">Simuler la panne</button><button id="previous" type="button" hidden>Étape précédente</button><button id="reset" type="button">Revenir au début</button></div>
 <p>Les mesures proviennent du modèle local. Elles ne confirment ni l’impact applicatif ni le rétablissement du service réel.</p>
 </div>
 <a id="timeline" target="_blank" rel="noopener noreferrer" href="./observed_source_timeline.html" hidden>Ouvrir la chronologie ONTAP</a>
@@ -124,8 +143,47 @@ function cell(parent, tag, text) {
  parent.appendChild(node);
  return node;
 }
+let expanded = false;
+function showHistory() {
+ const history = el('history');
+ history.replaceChildren();
+ history.hidden = !expanded;
+ if (!expanded) return;
+ const reached = playbackFrames.slice(0,step+1);
+ const max = Math.max(1,...reached.map(f => Math.max(f.indicator.limit, f.indicator.value)));
+ reached.forEach(({phase,indicator},i) => {
+  const card = cell(history,'article','');
+  card.dataset.phase = phase;
+  if (i===step) card.setAttribute('aria-current','step');
+  cell(card,'h3',String(i+1).padStart(2,'0') + ' · ' + phases[phase][0]);
+  cell(card,'small',indicator.label);
+  cell(card,'strong',indicator.display);
+  const scale = cell(card,'div','');
+  scale.className='scale';
+  scale.setAttribute('aria-hidden','true');
+  cell(scale,'i','').style.width = (100*indicator.value/max) + '%';
+  if(indicator.limit>0 && indicator.limit<max)
+   cell(scale,'b','').style.left = (100*indicator.limit/max) + '%';
+  cell(card,'small',indicator.detail);
+ });
+}
+function setExpanded(on) {
+ expanded = on;
+ document.body.dataset.expanded=String(on);
+ el('focus').textContent=on?'Retour au catalogue':'Agrandir le scénario';
+ el('focus').setAttribute('aria-expanded',String(on));
+ el('previous').hidden=!on;
+ showHistory();
+}
+el('focus').addEventListener('click',()=>setExpanded(!expanded));
+el('previous').addEventListener('click',()=>{ if(step>0) showStep(step-1); });
+document.addEventListener('keydown',event=>{
+ if (expanded && event.key==='Escape') { setExpanded(false); el('focus').focus(); }
+});
 function showStep(index) {
  step = index;
+ el('previous').disabled=step===0;
+ showHistory();
  const frame = playbackFrames[step];
  el('steps').replaceChildren();
  playbackFrames.forEach(({phase}, i) => {
@@ -150,6 +208,8 @@ function updateTimeline() {
  el('timeline').hidden = !(timelineAvailable && selected?.id === ontapId);
 }
 function selectRow(row) {
+ if (expanded) setExpanded(false);
+ el('focus').hidden=true;
  selected = row;
  playbackFrames = [];
  el('session').hidden = true;
@@ -164,6 +224,7 @@ function selectRow(row) {
  try {
   playbackFrames = simulateModel(row);
   showStep(0);
+  el('focus').hidden=false;
   el('session').hidden = false;
  } catch {
   playbackFrames = [];
