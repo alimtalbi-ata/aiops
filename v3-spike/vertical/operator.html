@@ -2596,6 +2596,20 @@ function describeMeasuredMemory(c){
   if(m.within_baseline_tolerance!==true)throw Error("unverified HTTP recovery");
   return {title:"RECOVERED · measured HTTP LAB reference",metric:Number.isFinite(m.recovery_ms)?m.recovery_ms.toFixed(2)+" ms after action":"Within recorded baseline tolerance",scope:c.scope};
  }
+ if(c.reference_profile==="ENTERPRISE_PROXY_HISTORICAL_ONLY_V1"){
+  const profiles={NETWORK_PACKET_LOSS:["RESTORE_LAB_UDP_ECHO_PROXY","NODE-CI-ENT-NET-PAR","LOOPBACK_UDP_ECHO_PROXY"],VCENTER_API_DOWN:["RESTORE_LAB_HTTP_MANAGEMENT_PROXY","NODE-CI-ENT-ESXI-PAR","LOOPBACK_HTTP_MANAGEMENT_PROXY"],NAS_PROTOCOL_UNAVAILABLE:["RESTORE_LAB_FILE_READ_PROXY","NODE-CI-ENT-NAS-LYO","TEMP_DIRECTORY_SHARE_READ_PROXY"]};
+  const p=profiles[c.incident_type];
+  if(!Object.hasOwn(profiles,c.incident_type)||c.classification!=="SYNTHETIC_MEASURED_RESOLUTION_REFERENCE"||c.action!==p[0]||c.scope!==p[1]||c.measurement_classification!==p[2]||!rid(c.source_run_id)||!rid(c.comparison_run_id)||c.source_run_id===c.comparison_run_id||c.root_cause!=="UNKNOWN"||c.historical_only!==true||c.recurrence_advice_only!==true||c.worker_identity_attested!==false||!refs(c.original_evidence,4)||!refs(c.comparison_evidence,3)||new Set([...c.original_evidence,...c.comparison_evidence].map(e=>e.evidence_id)).size!==7||![c.plan_sha256,c.review_receipt_sha256,c.action_receipt_sha256,c.policy_readback_sha256,c.verification_sha256,c.comparison_sha256,c.temporal_history_sha256,c.temporal_proof_sha256].every(sha)||!/^PAI-[a-f0-9]{32}$/.test(c.review_id||""))throw Error("unverified Enterprise reference");
+  const phases=["baseline","incident","after"];
+  if(Object.keys(m).length!==3)throw Error("invalid Enterprise phases");
+  let last=-Infinity;
+  for(const [i,k] of phases.entries()){
+   const v=m[k],t=Date.parse(v?.observed_at);
+   if(!Number.isFinite(t)||t<last||!Array.isArray(v.samples)||v.samples.length!==5||v.samples.some(x=>x.status!==(i===1?"UNAVAILABLE":"SUCCESS")||!Number.isSafeInteger(x.elapsed_ns)||x.elapsed_ns<=0||x.elapsed_ns>60000000000))throw Error("invalid Enterprise recovery");
+   last=t;
+  }
+  return {title:"RECOVERED · "+c.incident_type,metric:"5/5 → 0/5 → 5/5",scope:c.scope};
+ }
  const specs={CPU_SATURATION:["STOP_LAB_CPU_LOAD","NODE-CI-ENT-LINUX-PAR","LAB_BOUNDED_PROCESS_PROXY","CPU process proxy"],
   DISK_CAPACITY:["REMOVE_LAB_FIXTURE_FILES","NODE-CI-ENT-STORAGE-PAR","LAB_LOGICAL_QUOTA","Storage logical quota"],
   DB_CONNECTION_SATURATION:["RELEASE_LAB_CONNECTIONS","NODE-CI-ENT-DB-PAY","LAB_SIMULATED_POOL","SQL simulated pool"]};
