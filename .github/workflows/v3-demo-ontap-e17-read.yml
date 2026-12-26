@@ -1,0 +1,185 @@
+name: Demo ONTAP E17 signed session and scoped Evidence reads
+on:
+  push:
+    branches: [feat/demo-ontap-e17-scoped-read-20261225, integration/demo-observed-source-convergence-20261225]
+    paths:
+      - .github/workflows/v3-demo-ontap-e17-read.yml
+      - v3-spike/kit/san-sim/*observed_e17*.py
+      - v3-spike/kit/san-sim/gamma_observed_e17.js
+      - v3-spike/kit/san-sim/observed_enterprise_*.py
+      - v3-spike/kit/san-sim/observed_receiver_preflight.py
+      - v3-spike/kit/san-sim/observed_source_presentation.py
+      - v3-spike/kit/san-sim/ontap_path_symptoms.py
+      - v3-spike/kit/san-sim/storage_play_*.py
+      - v3-spike/kit/san-sim/storage_play.py
+      - v3-spike/kit/san-sim/storage-*.mjs
+      - v3-spike/kit/san-sim/array-model.mjs
+      - v3-spike/kit/san-sim/mock-*.mjs
+      - v3-spike/kit/san-sim/server.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  scoped-read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: aiops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aiops_test"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      PYTHONPATH: ${{ github.workspace }}/e17/app:${{ github.workspace }}/e17/v3-spike/vertical:${{ github.workspace }}/e17/tests:${{ github.workspace }}/receiver/app:${{ github.workspace }}/receiver/app/evidence
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: demo
+          sparse-checkout: v3-spike/kit/san-sim
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 23be6901d7cc45c687a287efdb2ea385797c50bf
+          path: e17
+          sparse-checkout: |
+            app/portal
+            tests
+            v3-spike/vertical
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3154f39948172947d8bcae33abb981bcc6f05613
+          path: receiver
+          sparse-checkout: |
+            app/evidence
+            app/shared
+            db/migrations
+          persist-credentials: false
+      - name: Check revisions and prepare isolated dependencies
+        run: |
+          set -euo pipefail
+          test "$(git -C demo rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C e17 rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
+          test "$(git -C receiver rev-parse HEAD)" = 3154f39948172947d8bcae33abb981bcc6f05613
+          python3 -m venv "$RUNNER_TEMP/ontap"
+          "$RUNNER_TEMP/ontap/bin/python" -m pip install fastapi==0.116.1 httpx==0.28.1 cryptography==46.0.5 'psycopg[binary]==3.2.9'
+          echo "$RUNNER_TEMP/ontap/bin" >> "$GITHUB_PATH"
+      - name: Capture the ONTAP play through the simulator, mock API and observer
+        working-directory: demo/v3-spike/kit/san-sim
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir .secrets
+          compose=(docker compose -p aiops-demo-lab -f compose.yml -f compose.mock.yml -f compose.observer.yml -f compose.offline.yml --profile collect)
+          cleanup() {
+            "${compose[@]}" down --timeout 2 || true
+            rm -f .secrets/{sim_observer,sim_controller,mock_api_reader}
+          }
+          trap cleanup EXIT
+          for name in sim_observer sim_controller mock_api_reader; do
+            openssl rand -hex 32 > ".secrets/$name"
+            sudo chown 1000:1000 ".secrets/$name"
+          done
+          "${compose[@]}" build san-sim storage-mock-api
+          # compose.offline.yml resets the observer build. Supply its local image first.
+          docker build -f Dockerfile.observer -t aiops-demo-lab/storage-observer:local .
+          docker image inspect aiops-demo-lab/storage-observer:local --format '{{.Id}}'
+          "${compose[@]}" up -d --wait --wait-timeout 75 --no-build --pull never san-sim storage-mock-api
+          python -m unittest -q test_storage_play
+          python storage_play.py --scenario storage.block.ontap.path-loss > "$RUNNER_TEMP/ontap-play.json"
+          fingerprint="$(sha256sum "$RUNNER_TEMP/ontap-play.json" | cut -d' ' -f1)"
+          echo "ONTAP_CAPTURE_SHA256=$fingerprint" >> "$GITHUB_ENV"
+          echo "ONTAP_SIMULATOR_CAPTURE_SHA256=$fingerprint"
+      - name: Provision roles and one owned Run in disposable PostgreSQL
+        env:
+          PGHOST: 127.0.0.1
+          PGDATABASE: aiops_test
+          PGUSER: postgres
+          PGPASSWORD: local_ci_only
+        run: |
+          set -euo pipefail
+          for script in 001_schema 002_integrity 014_observed_evidence_storage 014_observed_evidence_roles_optional; do
+            psql -v ON_ERROR_STOP=1 -f "receiver/db/migrations/$script.sql"
+          done
+          cd demo/v3-spike/kit/san-sim
+          python - <<'PY'
+          import psycopg
+          from qualify_observed_e17_runtime import RUN, TENANT, SCENARIO
+          from test_e17_scoped_read_runtime import INC
+          with psycopg.connect() as db, db.cursor() as cur:
+              cur.execute("CREATE ROLE demo_reader LOGIN PASSWORD 'reader_ci_only'")
+              cur.execute("GRANT aiops_observed_reader TO demo_reader")
+              cur.execute("CREATE ROLE demo_writer LOGIN PASSWORD 'writer_ci_only'")
+              cur.execute("GRANT aiops_observed_writer TO demo_writer")
+              cur.execute("""INSERT INTO aiops.runs
+                  (run_id,incident_id,mode,scenario_id,status,idempotency_key)
+                  VALUES (%s,%s,'DEMO',%s,'CREATED','demo-e17-ci')""", (RUN, INC, SCENARIO))
+              cur.execute("INSERT INTO aiops.observed_run_owners(run_id,tenant_id) VALUES (%s,%s)",
+                          (RUN, TENANT))
+          PY
+      - name: Publish once through the signed Evidence router and retain the exchange
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          DEMO_E17_TEST_POSTGRES: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          python -c 'from qualify_observed_e17_runtime import seed_ci_exchange; seed_ci_exchange()'
+          echo ONTAP_EVIDENCE_THREE_COMMITS_THREE_GETS_PASS
+      - name: Disable the disposable writer before attachment and dossier reads
+        env:
+          PGHOST: 127.0.0.1
+          PGDATABASE: aiops_test
+          PGUSER: postgres
+          PGPASSWORD: local_ci_only
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE demo_writer NOLOGIN'
+          test "$(psql -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM aiops.observed_evidence')" = 3
+      - name: Exercise E17 and the Evidence GET route under the read-only role
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          DEMO_E17_TEST_POSTGRES: '1'
+          AIOPS_OBSERVED_READER_DATABASE_URL: postgresql://demo_reader:reader_ci_only@127.0.0.1:5432/aiops_test
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import unittest
+          modules = ['qualify_observed_e17_runtime', 'test_observed_e17_composition', 'test_observed_e17_dossier']
+          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.skipped or result.testsRun < 26 or not result.wasSuccessful():
+              raise SystemExit(1)
+          print("ONTAP_E17_SIGNED_SESSION_POSTGRES_READ_PASS")
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 62557da6791ed31dd8b57400529b5711b2b12edf
+          path: gamma
+          sparse-checkout: v3-spike/vertical/operator.html
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify the optional panel in the pinned GAMMA operator
+        working-directory: demo/v3-spike/kit/san-sim
+        env:
+          DEMO_E17_TEST_POSTGRES: '1'
+          AIOPS_OBSERVED_READER_DATABASE_URL: postgresql://demo_reader:reader_ci_only@127.0.0.1:5432/aiops_test
+          GAMMA_OPERATOR: ${{ github.workspace }}/gamma/v3-spike/vertical/operator.html
+        run: |
+          set -euo pipefail
+          test "$(git hash-object "$GAMMA_OPERATOR")" = 8bb7d6cadefacd17baea264ed23af9fcbca57446
+          python -m pip install playwright==1.58.0
+          python -m playwright install chromium --only-shell
+          python -m unittest -v qualify_gamma_observed_e17
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gamma-ontap-private-lab
+          path: demo/v3-spike/kit/san-sim/gamma-ontap-*.png
+          if-no-files-found: error
+          retention-days: 14

@@ -23,6 +23,60 @@ def verify_timeline(response, expected):
         raise AssertionError("Running timeline differs from the checked-out HTML")
 
 
+def check_expanded(page, width, height):
+    if width == 1920:
+        counts = page.evaluate("""() => {
+          const ids = new Set();
+          const by = id => document.getElementById(id);
+          let catchups = 0;
+          for (const choose of document.querySelectorAll('#rows button')) {
+            choose.click();
+            ids.add(by('identity').textContent);
+            by('focus').click();
+            const phases = [...by('steps').children].map(el => el.dataset.phase);
+            for (const [i,phase] of phases.entries()) {
+              const card = by('history').lastElementChild;
+              if (!card || card.dataset.phase !== phase || by('history').childElementCount !== i+1 ||
+                  !card.getBoundingClientRect().width || by('history').scrollWidth > by('history').clientWidth)
+                throw Error(by('identity').textContent + ' ' + phase);
+              if (phase === 'CATCHING_UP') catchups++;
+              by('next').click();
+            }
+            by('focus').click();
+          }
+          return [ids.size,catchups];
+        }""")
+        assert counts == [42, 18], counts
+        print("STORAGE_EXPANDED_42_SCENARIOS_18_CATCHUPS_PASS")
+    history = page.locator("#history strong")
+    search = page.locator("#search")
+    search.fill("FlashBlade quota")
+    page.locator("#next").click()
+    page.locator("#focus").click()
+    expect(history).to_have_text(["35 Gio", "0 Gio"])
+    page.locator("#next").click()
+    expect(history).to_have_text(["35 Gio", "0 Gio", "25 Gio"])
+    page.screenshot(path=str(OUT / f"oci-ontap-nas-quota-{width}x{height}.png"))
+    page.locator("#previous").click()
+    expect(history).to_have_text(["35 Gio", "0 Gio"])
+    page.keyboard.press("Escape")
+    expect(search).to_have_value("FlashBlade quota")
+    expect(page.locator("#steps [aria-current]")).to_have_text("Dégradation")
+    search.fill("PowerMax replication-link")
+    page.locator("#focus").click()
+    expect(history).to_have_text(["30 s"])
+    for _ in range(2):
+        page.locator("#next").click()
+    expect(page.locator("#history [aria-current]")).to_contain_text("Rattrapage")
+    expect(history).to_have_text(["30 s", "1800 s", "1800 s"])
+    page.locator("#next").click()
+    expect(history).to_have_text(["30 s", "1800 s", "1800 s", "30 s"])
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(OUT / f"oci-ontap-san-replication-{width}x{height}.png"))
+    page.locator("#focus").click()
+    page.locator("#clear").click()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--origin", default="http://127.0.0.1:18773")
@@ -45,9 +99,29 @@ def main():
             response = page.goto(args.origin + "/launch", wait_until="load")
             assert response is not None and response.status == 200
             expect(page.get_by_role("heading", name="Extension Demo ONTAP")).to_be_visible()
+            page.get_by_role("link", name="Jouer la perte de chemin ONTAP").click()
+            expect(page).to_have_url(args.origin + "/ontap")
+            cards = page.locator("#frames strong")
+            expect(cards).to_have_text(["2 / 2 chemins actifs"])
+            page.locator("#next").click()
+            expect(page.locator("#a")).to_contain_text("indisponible")
+            expect(page.locator("#b")).to_have_text("Chemin B · actif")
+            page.locator("#next").click()
+            expect(cards).to_have_text(["2 / 2 chemins actifs", "1 / 2 chemin actif", "2 / 2 chemins actifs"])
+            expect(page.locator("#a")).to_have_text("Chemin A · actif")
+            assert "EVD-" not in page.locator("body").inner_text()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=str(OUT / f"oci-ontap-panel-{width}x{height}.png"))
+            page.locator("#next").click()
+            expect(cards).to_have_count(1)
+            page.locator("#next").click()
+            page.locator("#reset").click()
+            expect(cards).to_have_text(["2 / 2 chemins actifs"])
+            page.get_by_role("link", name="Accueil Demo").click()
             page.get_by_role("link", name="Explorer les 42 scénarios de stockage").click()
             expect(page).to_have_url(args.origin + "/storage")
             check_playback(page, args.origin, OUT / f"oci-ontap-storage-{width}x{height}.png")
+            check_expanded(page, width, height)
             page.get_by_role("link", name="Accueil Demo").click()
             expect(page).to_have_url(args.origin + "/launch")
             with page.expect_response(args.origin + "/") as navigation:

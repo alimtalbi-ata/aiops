@@ -37,6 +37,42 @@ function measurements(block, scenario, state) {
   }
 }
 
+// Keep numeric comparisons independent of the localized metric strings.
+function indicator(block, key, state) {
+  const x = block ? arraySignals(state) : nasView(state);
+  const age = block ? x.snapshot_age_seconds : x.snapshot_last_success_age_seconds;
+  const lag = (seconds, target) => ({
+    label: 'Retard', value: seconds, display: seconds + ' s',
+    limit: target, detail: 'Objectif RPO · ' + target + ' s'
+  });
+  switch (key) {
+    case 'capacity':
+      return {label:'Espace libre', value:x.pool_free_bytes, display:gib(x.pool_free_bytes),
+              limit:x.pool_min_free_bytes, detail:'Seuil minimum · ' + gib(x.pool_min_free_bytes)};
+    case 'quota-exhaustion':
+      return {label:'Quota libre', value:x.quota_free_bytes, display:gib(x.quota_free_bytes),
+              limit:x.quota_limit_bytes, detail:'Quota total · ' + gib(x.quota_limit_bytes)};
+    case 'path-loss':
+      return {label:'Chemins actifs', value:x.active_paths, display:x.active_paths + ' / 2', limit:2,
+              detail:Object.entries(state.paths).map(([id,up])=>id + (up?' actif':' coupé')).join(' · ')};
+    case 'nfs-unavailable':
+    case 'smb-unavailable': {
+      const nfs = key === 'nfs-unavailable', up = nfs ? x.nfs_available : x.smb_available;
+      return {label:nfs?'Accès NFS':'Accès SMB', value:Number(up), display:available(up), limit:1,
+              detail:(nfs?'SMB':'NFS') + ' · ' + available(nfs ? x.smb_available : x.nfs_available)};
+    }
+    case 'snapshot-failure':
+      return {label:'Âge du dernier succès', value:age, display:seconds(age), limit:0,
+              detail:'Instantané · ' + ((block ? x.snapshot_ok : x.snapshot_status === 'READY')?'Prêt':'Échec')};
+    case 'snapshot-copy-lag':
+      return lag(x.snapshot_copy_lag_seconds, state.copy.rpo_seconds);
+    case 'replication-link':
+    case 'replication-lag':
+      return lag(x.replication_lag_seconds, x.replication_rpo_seconds);
+    default: throw Error('Indicateur absent');
+  }
+}
+
 export function simulate(row) {
   const {family, profile, scenario, simulator_scenario: key} = row;
   const block = family === 'block';
@@ -48,11 +84,12 @@ export function simulate(row) {
   }
   const transition = block ? arrayTransition : nasTransition;
   let state = block ? arrayBaseline() : nasBaseline();
-  const frames = [{phase: 'BASELINE', metrics: measurements(block, key, state)}];
+  const capture = phase => ({phase, metrics: measurements(block, key, state), indicator: indicator(block, key, state)});
+  const frames = [capture('BASELINE')];
   function step(operation) {
     const next = transition(state, key, operation);
     state = next.data;
-    frames.push({phase: next.phase, metrics: measurements(block, key, state)});
+    frames.push(capture(next.phase));
     return next.phase;
   }
   if (step('fault') !== 'DEGRADED') throw Error('Dégradation absente');
