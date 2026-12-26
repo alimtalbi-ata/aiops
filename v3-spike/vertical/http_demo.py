@@ -452,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
             # supplies its authorized dossier reader. The Enterprise bearer
             # and E17 grant stay on the server, never in the HTML.
             if getattr(self.server, "ontap_enterprise_reader", None) is not None:
-                marker = b"</body>"
+                marker = b"</html>"
                 if operator.count(marker) != 1:
                     self.reply(503, b'{"error":"ONTAP_UI_MOUNT_UNAVAILABLE"}')
                     return
