@@ -31,6 +31,16 @@ mapping = dict(schema="aiops.demo.ontap-core-publication-map.v1",
                remediation_executed=False, published_core_run_id=CORE_RUN,
                published_core_incident_id=CORE_INCIDENT, published_core_status="CREATED")
 
+enterprise = dict(schema="aiops.demo.enterprise-three-phase-readback.v1",
+                  source_readback_verified=True,
+                  source_to_core_provenance_verified=False,
+                  source_evidence_attached_to_core=False,
+                  tenant_acl_qualified=False, core_admitted=False,
+                  phases=[dict(phase=phase, external_id="sim:" + phase,
+                               evidence_id="EVD-ENT-" + phase,
+                               source_sha256="a" * 64)
+                          for phase in ("BASELINE", "DEGRADED", "RESTORED")])
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True)
     for width, height in ((1920, 1080), (1440, 900)):
@@ -38,16 +48,28 @@ with sync_playwright() as playwright:
         page.set_content('<section id="e17-recovery"><div id="e17-state"></div>'
                          '<input id="e17-original"></section>')
         page.add_script_tag(path=str(HERE / "gamma_observed_e17.js"))
-        page.evaluate("""({source, mapping}) => {
+        page.evaluate("""({source, mapping, enterprise}) => {
             window.readSource = async () => source;
             window.currentMapping = mapping;
             window.readCore = async () => window.currentMapping;
-            mountGammaOntap(window.readSource, window.readCore);
-        }""", {"source": source, "mapping": mapping})
+            window.currentEnterprise = enterprise;\n            window.readEnterprise = async () => window.currentEnterprise;\n            mountGammaOntap(window.readSource, window.readCore, window.readEnterprise);
+        }""", {"source": source, "mapping": mapping, "enterprise": enterprise})
         page.locator("#e17-original").fill(RUN)
         page.get_by_role("button", name="Lire les observations").click()
         page.get_by_text("Perte de redondance").wait_for()
         assert page.locator("#ontap-e17 .ot-phase").count() == 3
+        page.get_by_role("button", name="Relire les Evidence Enterprise").click()
+        page.get_by_text("Trois sources Enterprise relues et vérifiées").wait_for()
+        assert page.locator(".ot-evidence-result code").count() == 3
+        assert "non vérifiés" in page.locator(".ot-evidence-result").inner_text()
+        page.evaluate("""() => {
+            window.currentEnterprise = {...window.currentEnterprise,
+              source_readback_verified: false};
+        }""")
+        page.get_by_role("button", name="Relire les Evidence Enterprise").click()
+        page.get_by_text("Relecture Enterprise indisponible ou non vérifiée.").wait_for()
+        assert page.locator(".ot-evidence-result code").count() == 0
+        page.evaluate("""enterprise => { window.currentEnterprise = enterprise; }""", enterprise)
         page.get_by_role("button", name="Vérifier le Run Core").click()
         page.get_by_text(CORE_RUN).wait_for()
         assert "provenance ONTAP" in page.locator(".ot-core-result").inner_text()
