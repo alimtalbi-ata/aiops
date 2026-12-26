@@ -1676,11 +1676,29 @@ function resetTelemetry(message="UNKNOWN / DENY"){
 $("ai-telemetry-runs").addEventListener("input",()=>resetTelemetry("UNKNOWN / DENY — selection changed"));
 $("clear").addEventListener("click",()=>{$("ai-telemetry-runs").value="";resetTelemetry();});
 $("ai-telemetry-use-assessment").addEventListener("click",()=>{$("ai-telemetry-runs").value=$("assessment-runs").value;resetTelemetry("UNKNOWN / DENY — selection changed");});
+window.addEventListener("pagehide",()=>resetTelemetry());
+async function verifySreBinding(ref){
+ // Pinned v1 catalogue from sre_skill_candidate.candidate, one digest per scope.
+ const pins=new Map([
+  ["NODE-CI-ENT-K8S-PAR","dc2c23998bda7ce4d7d3ab9d257b818638328a47d65eb0a17c4fc5497c3187cc"],
+  ["NODE-CI-ENT-POD-PAY","a4ae3b508e665f5b9814836dfdd801ed993014ac7ee361eeddd17fc597d5e075"]
+ ]);
+ if(!pins.has(ref.resource)||pins.get(ref.resource)!==ref.sha256||ref.reference_id!=="SRE-K8S-TRIAGE-001"||
+    typeof ref.run_id!=="string"||!/^RUN-[A-F0-9]{16}$/.test(ref.run_id))throw Error("SRE scope digest");
+ const raw=JSON.stringify({reference_id:ref.reference_id,run_id:ref.run_id,sha256:ref.sha256});
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw));
+ const hash=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+ if(ref.citation_id!=="REF-"+hash)throw Error("SRE citation digest");
+}
 async function readPersistedDecision(review){
  resetDecision("Loading persisted decision / DENY");
  const generation=decisionGeneration;
  try{
   const response=await fetch("/api/v1/ai-decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({review_id:review.review_id,run_ids:review.run_ids}),cache:"no-store"});
+  if(generation!==decisionGeneration)return;
+  if(response.status===401||response.status===403){
+   resetTelemetry("Access refused / DENY");return;
+  }
   if(!response.ok)throw Error("decision unavailable");
   const d=await response.json(),r=d?.decision;
   if(generation!==decisionGeneration)return;
@@ -1732,6 +1750,12 @@ async function readPersistedDecision(review){
     }
     lines.push("Reference SHA256 "+ref.sha256+" | no action authority");
    }
+  }
+  if(Array.isArray(r.sre_references)&&r.sre_references.length){
+   if(r.sre_references.length>10)throw Error("SRE reference inventory");
+   await Promise.all(r.sre_references.map(verifySreBinding));
+   if(generation!==decisionGeneration)return;
+   lines.push("","LAB · SRE advisory only · Production DENY");
   }
   if(r.sre_references===undefined){
    lines.push("SRE review details not recorded (legacy receipt).");

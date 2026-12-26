@@ -1,5 +1,5 @@
 """Actual Chromium + loopback HTTP + persistent synthetic fixture ledger."""
-import tempfile,threading
+import os,tempfile,threading
 from playwright.sync_api import sync_playwright,expect
 from ai_invocation_ledger import InvocationLedger
 from test_gamma_ai_telemetry import fixture
@@ -93,6 +93,24 @@ with tempfile.TemporaryDirectory() as root:
                         for value in ("SRE knowledge (not Evidence): SRE-K8S-TRIAGE-001","ANALYST SRE: APPLICABLE_CHECK","CRITIC SRE: NOT_APPLICABLE","no action authority"):
                             expect(result).to_contain_text(value)
                         expect(page.locator("#ai-decision-state")).to_have_text("Persisted decision verified / no new inference / DENY")
+                        expect(result).to_contain_text("LAB · SRE advisory only · Production DENY")
+                        if width==1920 and os.environ.get("SRE_HD_CAPTURE"):
+                            result.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+                            page.screenshot(path=os.environ["SRE_HD_CAPTURE"],animations="disabled")
+                        # Alter only the client response, preserving the valid SQLite source.
+                        def swap_scope(route):
+                            response=route.fetch()
+                            assert response.status==200
+                            body=response.json()
+                            body["decision"]["sre_references"][0]["resource"]="NODE-CI-ENT-POD-PAY"
+                            body["decision_sha256"]=digest(body["decision"])
+                            route.fulfill(response=response,json=body)
+                        page.route("**/api/v1/ai-decision",swap_scope,times=1)
+                        button.click()
+                        expect(page.locator("#ai-decision-state")).to_have_text("UNKNOWN / DENY — decision unavailable or unverified")
+                        expect(result).to_be_empty()
+                        button.click()
+                        expect(result).to_contain_text("ANALYST SRE: APPLICABLE_CHECK")
                         ref["observed_evidence"]=True
                         with closing(ledger.clock.connect()) as db,db:
                             db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",(json.dumps(decision),digest(decision),review))
@@ -102,6 +120,13 @@ with tempfile.TemporaryDirectory() as root:
                         ref["observed_evidence"]=False
                         with closing(ledger.clock.connect()) as db,db:
                             db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",(json.dumps(decision),digest(decision),review))
+                        button.click()
+                        expect(result).to_contain_text("ANALYST SRE: APPLICABLE_CHECK")
+                        page.route("**/api/v1/ai-decision",lambda route:route.fulfill(status=403),times=1)
+                        button.click()
+                        expect(page.locator("#ai-telemetry-state")).to_have_text("Access refused / DENY")
+                        expect(page.locator("#ai-decision-list")).to_be_empty()
+                        expect(result).to_be_empty()
                         page.close()
                         print("SRE synthetic persisted readback and tamper rejection PASS %dx%d"%(width,height))
                 finally:browser.close()

@@ -68,6 +68,14 @@ jobs:
         working-directory: v3-spike/vertical
         run: |
           set -o pipefail
+          export SRE_HD_CAPTURE="$RUNNER_TEMP/sre-synthetic-1920x1080.png"
           "$RUNNER_TEMP/sre-browser/bin/python" poc_gamma_ai_telemetry.py | tee "$RUNNER_TEMP/sre-browser-proof.log"
           grep -Fx 'SRE synthetic persisted readback and tamper rejection PASS 1920x1080' "$RUNNER_TEMP/sre-browser-proof.log"
           grep -Fx 'SRE synthetic persisted readback and tamper rejection PASS 1440x900' "$RUNNER_TEMP/sre-browser-proof.log"
+      - name: Save synthetic SRE desktop proof
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sre-synthetic-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/sre-synthetic-1920x1080.png
+          if-no-files-found: error
+          retention-days: 7
