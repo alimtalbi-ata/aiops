@@ -33,6 +33,7 @@ class NamedComposeTests(unittest.TestCase):
         s=runpy.run_path(str(Path(__file__).with_name("stage-e17-target.py")))
         names=({"kit/"+n for n in s["KIT"]}|{"vertical/"+n+".py" for n in s["VERTICAL"]}
                |{"vertical/policy/"+n+".py" for n in s["POLICY"]}|{"vertical/"+n for n in s["PRIVATE"]}
+               |{"kit/"+n for n in s["NAMED_KIT"]}
                |{"Dockerfile","wheels/requirements.lock"}
                |{"wheels/"+n+"-"+v+"-py3-none-any.whl" for n,v in s["WHEEL_VERSIONS"].items()})
         self.context.write_text(json.dumps({"classification":s["NAMED"],"runtime":"NOT_RUN",
