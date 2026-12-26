@@ -154,8 +154,11 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 outcome=page.locator("#overview-measured-outcome")
                                 expect(outcome).to_have_text("NOT_READ")
                                 self.assertLessEqual(page.locator(".gamma-queue-scroll").evaluate("el => el.clientHeight"),132)
-                                for recovered in (True,False):
+                                for version,recovered,retry in (("E33_V2",True,0),("E33_V2",False,0),("E33_V4",True,0),("E33_V4",True,1),("E33_V4",False,1)):
                                     body=deepcopy(dossier)
+                                    for call in body["diagnostic"]["invocations"]:
+                                        call["prompt_version"]=version
+                                    body["diagnostic"]["invocations"][1].update(request_count=1+retry,retry_count=retry)
                                     if not recovered:
                                         body["verify"]["verdict"]="NOT_RECOVERED"
                                         body["verify"]["measurements"]["after"]=probe("2026-01-01T10:00:04Z",False)
@@ -210,6 +213,16 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 page.locator('.gamma-journey [data-ux="1"]').click()
                                 for field,value in (("run_id",b),("action_authorized",True),("learn_eligible",True),("comparison_run_id",a)):
                                     bad=deepcopy(dossier);bad[field]=value
+                                    page.route(history_endpoint,lambda route:route.fulfill(json=bad))
+                                    history_button.click()
+                                    expect(history_state).to_contain_text("UNKNOWN / DENY")
+                                    expect(history_result).to_be_empty()
+                                    expect(outcome).to_have_text("NOT_READ")
+                                    page.unroute(history_endpoint)
+                                for version,request_count,retry_count in (("E33_V2",2,1),("E33_V4",2,0),("E33_V4",3,2),("E33_V9",1,0)):
+                                    bad=deepcopy(dossier)
+                                    for call in bad["diagnostic"]["invocations"]:
+                                        call.update(prompt_version=version,request_count=request_count,retry_count=retry_count)
                                     page.route(history_endpoint,lambda route:route.fulfill(json=bad))
                                     history_button.click()
                                     expect(history_state).to_contain_text("UNKNOWN / DENY")
