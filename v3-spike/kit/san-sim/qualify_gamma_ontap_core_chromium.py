@@ -82,6 +82,9 @@ with sync_playwright() as playwright:
         page.get_by_text("Relecture Enterprise indisponible ou non vérifiée.").wait_for()
         assert page.locator(".ot-evidence-result code").count() == 0
         page.evaluate("""enterprise => { window.currentEnterprise = enterprise; }""", enterprise)
+        page.get_by_role("button", name="Relire les Evidence Enterprise").click()
+        page.get_by_text("Trois sources Enterprise relues et vérifiées").wait_for()
+        assert page.locator(".ot-evidence-result code").count() == 3
         page.get_by_role("button", name="Vérifier le Run Core").click()
         page.get_by_text(CORE_RUN).wait_for()
         assert "provenance ONTAP" in page.locator(".ot-core-result").inner_text()
