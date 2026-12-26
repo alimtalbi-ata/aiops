@@ -62,3 +62,45 @@ def incident_candidate(dossier, *, scope):
         "diagnosis_executed": False,
         "remediation_executed": False,
     }
+
+
+def incident_timeline(candidate, dossier):
+    """Render a read-only three-phase incident timeline for GAMMA.
+
+    The caller must pass a candidate computed from the authoritative E17 scope.
+    This is presentation data only, not a Core incident or AI diagnosis.
+    """
+    if (type(candidate) is not dict or candidate.get("schema") != "aiops.demo.ontap-incident-candidate.v1"
+            or candidate.get("classification") != "SYNTHETIC_LAB_READ_ONLY"
+            or candidate.get("core_admitted") is not False
+            or candidate.get("diagnosis_executed") is not False
+            or candidate.get("remediation_executed") is not False):
+        raise ValueError("read-only incident candidate required")
+    if type(dossier) is not dict or dossier.get("synthetic_ui_fixture") is not True:
+        raise ValueError("synthetic dossier required")
+    if dossier.get("incident_id") != candidate.get("incident_id"):
+        raise ValueError("incident mismatch")
+    presentation = dossier.get("presentation")
+    if (type(presentation) is not dict
+            or presentation.get("tenant_id") != candidate.get("tenant_id")
+            or presentation.get("core_run_id") != candidate.get("core_run_id")):
+        raise ValueError("foreign dossier")
+    observations = presentation.get("observations")
+    if type(observations) is not list or len(observations) != 3:
+        raise ValueError("three verified phases required")
+    phases = ("BASELINE", "DEGRADED", "RESTORED")
+    timeline = []
+    for i, (item, expected) in enumerate(zip(observations, phases, strict=True)):
+        if (type(item) is not dict or item.get("phase") != expected
+                or item.get("evidence_id") != candidate["evidence_ids"][i]
+                or type(item.get("revision")) is not int):
+            raise ValueError("unverified phase binding")
+        timeline.append({"phase": expected, "revision": item["revision"],
+                         "evidence_id": item["evidence_id"], "source": "SYNTHETIC_LAB"})
+    return {"schema": "aiops.demo.ontap-incident-timeline.v1",
+            "incident_id": candidate["incident_id"],
+            "fingerprint": candidate["fingerprint"],
+            "tenant_id": candidate["tenant_id"],
+            "core_run_id": candidate["core_run_id"],
+            "events": timeline, "core_admitted": False,
+            "diagnosis_status": "NOT_EXECUTED", "remediation_status": "NOT_EXECUTED"}
