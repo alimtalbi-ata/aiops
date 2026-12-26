@@ -76,10 +76,13 @@ def main():
     # Read-only verification must not implicitly claim recovery.
     if 'resetE17("UNKNOWN / DENY' not in source:
         errors.append("verification selection must start DENY")
-    # Core's generic reference endpoint is not scoped by the selected Run.
-    # Refuse to display a different incident as the operator's active incident.
-    if 'r.run_id!==selectedDynamicRun' not in source or 'r.incident_id!==selectedCatalogueIncident' not in source:
-        errors.append("Core reference selection fence missing")
+    # A selected Run must use the scoped verified dynamic context, never a global reference.
+    if '"/api/v1/incident-context/dynamic?run_id="+encodeURIComponent(run)' not in source:
+        errors.append("selected Core Run endpoint missing")
+    if 'r.run_id!==run' not in source or 'r.incident_id!==incident' not in source:
+        errors.append("scoped Core Run/incident binding missing")
+    if 'data.binding!=="VERIFIED_DYNAMIC_LAB_NODE"' not in source or 'c.tenant_acl_qualified!==false' not in source:
+        errors.append("scoped Core safety fence missing")
     # Changing the active incident must invalidate pending Core responses and stale text.
     selection = source.split("function selectDynamicRun(run,catalogueIncident=null){", 1)
     if len(selection) != 2 or not selection[1].split("\n}", 1)[0].find("++coreGeneration;") >= 0:
@@ -87,7 +90,7 @@ def main():
     if len(selection) != 2 or '$("core-result").textContent="UNKNOWN / DENY — selection changed"' not in selection[1].split("\n}", 1)[0]:
         errors.append("stale Core projection not cleared on selection change")
     # Core unavailability must not leave the operator in an indefinite loading state.
-    if 'fetch("/api/v1/core-run",{cache:"no-store",signal:AbortSignal.timeout(8000)})' not in source:
+    if 'fetch(endpoint,{cache:"no-store",signal:AbortSignal.timeout(8000)})' not in source:
         errors.append("Core reference fetch requires a bounded timeout")
     if errors:
         print("GAMMA_OPERATOR_CONTRACT_FAIL")
