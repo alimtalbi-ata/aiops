@@ -38,8 +38,8 @@ enterprise = dict(schema="aiops.demo.enterprise-three-phase-readback.v1",
                   tenant_acl_qualified=False, core_admitted=False,
                   phases=[dict(phase=phase, external_id="sim:" + phase,
                                evidence_id="EVD-ENT-" + phase,
-                               source_sha256="a" * 64)
-                          for phase in ("BASELINE", "DEGRADED", "RESTORED")])
+                               source_sha256=f"{i + 1:064x}")
+                          for i, phase in enumerate(("BASELINE", "DEGRADED", "RESTORED"))])
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True)
@@ -62,6 +62,15 @@ with sync_playwright() as playwright:
         page.get_by_text("Trois sources Enterprise relues et vérifiées").wait_for()
         assert page.locator(".ot-evidence-result code").count() == 3
         assert "non vérifiés" in page.locator(".ot-evidence-result").inner_text()
+        page.evaluate("""() => {
+            window.currentEnterprise = {...window.currentEnterprise,
+              phases: window.currentEnterprise.phases.map((p, i) =>
+                i === 2 ? {...p, source_sha256: window.currentEnterprise.phases[0].source_sha256} : p)};
+        }""")
+        page.get_by_role("button", name="Relire les Evidence Enterprise").click()
+        page.get_by_text("Relecture Enterprise indisponible ou non vérifiée.").wait_for()
+        assert page.locator(".ot-evidence-result code").count() == 0
+        page.evaluate("""enterprise => { window.currentEnterprise = enterprise; }""", enterprise)
         page.evaluate("""() => {
             window.currentEnterprise = {...window.currentEnterprise,
               source_readback_verified: false};
