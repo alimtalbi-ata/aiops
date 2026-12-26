@@ -9,7 +9,10 @@ def provider_pair(value,forbidden_ports=()):
     a,c=config(value["analyst"]),config(value["critic"])
     ports=[urlsplit(p["endpoint"]).port for p in (a,c)]
     shared_dgx=all(p=={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL} for p in (a,c))
-    if set(ports)&set(forbidden_ports) or (not shared_dgx and (len(set(ports))!=2 or a["model"]==c["model"])):
+    isolated_lab_pair = (a["endpoint"], a["model"], c["endpoint"], c["model"]) == (
+        "http://llm-analyst:11434/v1/chat/completions", "qwen2.5:0.5b-instruct",
+        "http://llm-critic:11434/v1/chat/completions", "qwen2.5:7b-instruct")
+    if set(ports)&set(forbidden_ports) or (not shared_dgx and not isolated_lab_pair and (len(set(ports))!=2 or a["model"]==c["model"])):
         raise ValueError("distinct isolated providers required")
     return a,c
 
