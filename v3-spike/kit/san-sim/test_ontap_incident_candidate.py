@@ -16,7 +16,7 @@ def candidate(d, scope=None):
     with patch('portal.e17_read_scope.ReadScope', Scope):
         return incident_candidate(d, scope=scope or Scope())
 
-from ontap_incident_candidate import incident_candidate, incident_timeline
+from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding
 
 
 def dossier():
@@ -34,6 +34,39 @@ def dossier():
 
 
 class IncidentCandidateTests(unittest.TestCase):
+    def test_existing_core_readback_exact_identity(self):
+        item = candidate(dossier())
+        observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
+                    "production_authorized": False,
+                    "run": {"run_id": item["core_run_id"],
+                            "incident_id": item["incident_id"], "mode": "DEMO"}}
+        result = verify_existing_core_binding(item, read_run=lambda run_id: observed)
+        self.assertTrue(result["core_readback_verified"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        self.assertFalse(result["diagnosis_executed"])
+
+    def test_existing_core_readback_rejects_foreign_or_unqualified(self):
+        item = candidate(dossier())
+        base = {"classification": "SYNTHETIC_CANONICAL_RUN",
+                "production_authorized": False,
+                "run": {"run_id": item["core_run_id"],
+                        "incident_id": item["incident_id"], "mode": "DEMO"}}
+        import copy
+        for field, value in (("run_id", "RUN-FFFFFFFFFFFFFFFF"),
+                             ("incident_id", "INC-OTHER"), ("mode", "PROD")):
+            observed = copy.deepcopy(base)
+            observed["run"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify_existing_core_binding(item, read_run=lambda _: observed)
+        for field, value in (("classification", "UNVERIFIED"),
+                             ("production_authorized", True)):
+            observed = copy.deepcopy(base)
+            observed[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verify_existing_core_binding(item, read_run=lambda _: observed)
+        with self.assertRaises(ValueError):
+            verify_existing_core_binding(item, read_run=lambda _: None)
+
     def test_deterministic_replay(self):
         a = candidate(dossier())
         self.assertEqual(a, candidate(dossier()))
