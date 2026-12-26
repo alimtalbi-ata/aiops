@@ -25,7 +25,10 @@ def _require_current_agreement(a):
     calls=a["invocations"]
     require(len(calls)==2 and [c["role"] for c in calls]==["ANALYST","CRITIC"]
             and all(c["status"]=="VALIDATED" and c["prompt_version"]=="E33_V4"
-                    and c["request_count"]==1 and c["retry_count"]==0 for c in calls)
+                    and type(c["request_count"]) is int
+                    and type(c["retry_count"]) is int
+                    and (c["request_count"],c["retry_count"]) in ((1,0),(2,1))
+                    for c in calls)
             and calls[0]["model"]!=calls[1]["model"]
             and a["analyst"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"SELECT_CANDIDATE"}
             and a["critic"]=={"candidate_id":"C001","observation_aliases":aliases,"verdict":"AGREE_CANDIDATE"},
