@@ -24,6 +24,7 @@ Usage:
   bash aiops preflight
   bash aiops update-impact BASE_SHA TARGET_SHA
   bash aiops update-plan BASE_BOM TARGET_BOM
+  bash aiops update-verify MANIFEST SIG PUBLIC_DER TRUSTED_KEY_SHA BASE_BOM PARTIAL_BOM ARCHIVE EXPECTED_BASE_SHA EXPECTED_TARGET_SOURCE
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
@@ -65,6 +66,10 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  update-verify)
+    [[ $# == 9 ]] || { usage >&2; exit 2; }
+    python3 "$kit/oci_delta_signature.py" "$@"
+    ;;
   update-impact)
     [[ $# == 2 ]] || { usage >&2; exit 2; }
     [[ "$1" =~ ^[a-f0-9]{40}$ ]] || exit 2
