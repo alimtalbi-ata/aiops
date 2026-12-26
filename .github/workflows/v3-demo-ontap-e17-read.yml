@@ -88,6 +88,8 @@ jobs:
           done
           "${compose[@]}" build san-sim storage-mock-api storage-observer
           "${compose[@]}" up -d --wait --wait-timeout 75 --no-build --pull never san-sim storage-mock-api
+          python -m unittest -q test_storage_play
+          printf '%s\n' 'if (process.argv[2] !== "probe") process.exit(1); console.log("CONTROLLER_STDIN_PASS")' | "${compose[@]}" exec -T san-sim node --input-type=module - probe
           python storage_play.py --scenario storage.block.ontap.path-loss > "$RUNNER_TEMP/ontap-play.json"
           fingerprint="$(sha256sum "$RUNNER_TEMP/ontap-play.json" | cut -d' ' -f1)"
           echo "ONTAP_CAPTURE_SHA256=$fingerprint" >> "$GITHUB_ENV"

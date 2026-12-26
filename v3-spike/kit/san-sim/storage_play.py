@@ -22,7 +22,7 @@ CATCHUP = {"replication-link", "replication-lag", "snapshot-copy-lag"}
 CONTROLLER = """
 import {readFileSync} from 'node:fs';
 console.error('controller_stage=entered');
-const [run,operation,revision,profile,scenario]=process.argv.slice(1);
+const [run,operation,revision,profile,scenario]=process.argv.slice(2);
 if(!/^RUN-[A-F0-9]{16}$/.test(run))throw Error('invalid run');
 const create=operation==='create';
 if(!create&&!['fault','restore','converge'].includes(operation))throw Error('invalid operation');
@@ -48,9 +48,9 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def execute(arguments, runner):
+def execute(arguments, runner, *, script=None):
     result = runner(COMPOSE + arguments, cwd=ROOT, check=True,
-                    capture_output=True, text=True, timeout=60)
+                    capture_output=True, text=True, timeout=60, input=script)
     require(len(result.stdout) <= 262144, "oversized Demo response")
     return json.loads(result.stdout)
 
@@ -158,10 +158,10 @@ def play(scenario_id, *, stop_at_fault=False, runner=subprocess.run, run_id=None
     def step(operation, phase, revision):
         nonlocal instance, current_operation
         current_operation = operation
-        # Explicit option terminator prevents Compose from parsing Node -e flags.
-        doc = execute(["exec", "-T", "--", "san-sim", "node", "--input-type=module",
-                       "-e", CONTROLLER, run, operation, str(revision - 1),
-                       row["profile"], row["simulator_scenario"]], runner)
+        # Send the controller via stdin. Only bounded identifiers enter argv.
+        doc = execute(["exec", "-T", "san-sim", "node", "--input-type=module", "-",
+                       run, operation, str(revision - 1), row["profile"],
+                       row["simulator_scenario"]], runner, script=CONTROLLER)
         instance = view_identity(doc, run, row, phase, revision, instance)
         draft = observe(row, run, instance, revision, runner)
         check_symptom(row, phase, draft)

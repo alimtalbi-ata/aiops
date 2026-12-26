@@ -54,7 +54,10 @@ class StoragePlayTests(unittest.TestCase):
             args=call.args[0]
             self.assertEqual(args[:len(COMPOSE)],COMPOSE)
             if i%2==0:
-                self.assertEqual(args[len(COMPOSE):len(COMPOSE)+4],["exec","-T","--","san-sim"])
+                self.assertEqual(args[len(COMPOSE):len(COMPOSE)+6],
+                                 ["exec","-T","san-sim","node","--input-type=module","-"])
+                self.assertIn("process.argv.slice(2)", call.kwargs["input"])
+                self.assertNotIn(call.kwargs["input"], args)
                 self.assertEqual(args[-2:],list(row))
             else:
                 self.assertEqual(args[-6:],["storage-observer",row[0],RUN,INSTANCE,str(i//2+1),"--prepare-evidence"])
