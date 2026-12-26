@@ -1,5 +1,5 @@
 /* Load after GAMMA operator.html. Only the authenticated host supplies read(run). */
-function mountGammaOntap(read) {
+function mountGammaOntap(read, readCoreMapping) {
   "use strict";
   const status = document.querySelector("#e17-recovery #e17-state");
   const input = document.getElementById("e17-original");
@@ -23,17 +23,17 @@ function mountGammaOntap(read) {
       #ontap-e17 .ot-bar{display:flex;gap:5px;margin:4px 0 10px}
       #ontap-e17 .ot-bar i{flex:1;background:#258377;height:7px;border-radius:4px}
       #ontap-e17 [data-loss] .ot-bar i:last-child{background:repeating-linear-gradient(120deg,#f9dca8 0 4px,#fff3dd 4px 8px)}
-      #ontap-e17 .ot-timeline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0;list-style:none;margin:12px 0}\n      #ontap-e17 .ot-timeline li{border-left:3px solid #258377;padding:5px 10px;background:white;min-width:0}\n      #ontap-e17 .ot-timeline b{display:block;font:650 13px/1.5 system-ui}\n      @media(max-width:850px){#ontap-e17 .ot-grid,#ontap-e17 .ot-timeline{grid-template-columns:1fr}}\n      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
+      #ontap-e17 .ot-core{border:1px solid #b8cadb;background:white;border-radius:7px;padding:12px;margin:12px 0}\n      #ontap-e17 .ot-timeline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0;list-style:none;margin:12px 0}\n      #ontap-e17 .ot-timeline li{border-left:3px solid #258377;padding:5px 10px;background:white;min-width:0}\n      #ontap-e17 .ot-timeline b{display:block;font:650 13px/1.5 system-ui}\n      @media(max-width:850px){#ontap-e17 .ot-grid,#ontap-e17 .ot-timeline{grid-template-columns:1fr}}\n      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
       #ontap-e17 .ot-message,#ontap-e17 small{display:block;margin:6px 0 0;color:#375168;font:13px/1.5 system-ui;overflow-wrap:anywhere}
     </style>
     <div class="ot-head"><div><div class="ot-label">STOCKAGE · DONNÉES SYNTHÉTIQUES</div>
       <h3>Redondance des chemins ONTAP</h3></div>
-      <button type="button">Lire les observations</button></div>
+      <button type="button">Lire les observations</button></div>\n    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>
     <div class="ot-message" role="status"></div><div class="ot-data"></div>`;
   status.after(panel);
   const message = panel.querySelector(".ot-message");
   const data = panel.querySelector(".ot-data");
-  const button = panel.querySelector("button");
+  const button = panel.querySelector(".ot-head button");\n  const corePanel = panel.querySelector(".ot-core");\n  const coreButton = panel.querySelector(".ot-core-read");\n  const coreResult = panel.querySelector(".ot-core-result");\n  let loadedRun = null;
   let generation = 0;
   function clear() {
     generation++;
@@ -82,7 +82,7 @@ function mountGammaOntap(read) {
         const card = ontapPhaseCard(i, r, r.evidence);
         grid.append(card);
       }
-      message.textContent = run + "  ·  " + result.incident;
+      message.textContent = run + "  ·  " + result.incident;\n      loadedRun = run;\n      corePanel.hidden = typeof readCoreMapping !== "function";
       const timeline = document.createElement("ol");
       timeline.className = "ot-timeline";
       timeline.setAttribute("aria-label", "Chronologie des observations Evidence");
