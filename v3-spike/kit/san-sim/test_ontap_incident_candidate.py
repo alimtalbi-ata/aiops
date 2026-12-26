@@ -16,7 +16,7 @@ def candidate(d, scope=None):
     with patch('portal.e17_read_scope.ReadScope', Scope):
         return incident_candidate(d, scope=scope or Scope())
 
-from ontap_incident_candidate import incident_candidate
+from ontap_incident_candidate import incident_candidate, incident_timeline
 
 
 def dossier():
@@ -79,6 +79,29 @@ class IncidentCandidateTests(unittest.TestCase):
     def test_scope_participates_in_fingerprint(self):
         self.assertNotEqual(candidate(dossier())["fingerprint"],
                             candidate(dossier(), Scope(context_sha256="b" * 64))["fingerprint"])
+
+    def test_timeline_three_verified_phases(self):
+        d = dossier()
+        for item, phase in zip(d["presentation"]["observations"], ("BASELINE", "DEGRADED", "RESTORED")):
+            item["phase"] = phase
+        result = incident_timeline(candidate(d), d)
+        self.assertEqual([x["phase"] for x in result["events"]],
+                         ["BASELINE", "DEGRADED", "RESTORED"])
+        self.assertEqual(result["diagnosis_status"], "NOT_EXECUTED")
+        self.assertFalse(result["core_admitted"])
+
+    def test_timeline_rejects_relabelled_phase_or_identity(self):
+        d = dossier()
+        for item, phase in zip(d["presentation"]["observations"], ("BASELINE", "DEGRADED", "RESTORED")):
+            item["phase"] = phase
+        trusted = candidate(d)
+        d["presentation"]["observations"][1]["phase"] = "RESTORED"
+        with self.assertRaises(ValueError):
+            incident_timeline(trusted, d)
+        d["presentation"]["observations"][1]["phase"] = "DEGRADED"
+        d["presentation"]["observations"][1]["evidence_id"] = "EVD-FFFFFFFFFFFFFFFF"
+        with self.assertRaises(ValueError):
+            incident_timeline(trusted, d)
 
 
 if __name__ == "__main__":
