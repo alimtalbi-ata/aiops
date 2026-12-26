@@ -1,0 +1,21 @@
+name: GAMMA operator contract smoke
+
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/check_operator_contract.py'
+      - '.github/workflows/v3-gamma-operator-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  operator-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify GAMMA source contract
+        run: python3 v3-spike/vertical/check_operator_contract.py
