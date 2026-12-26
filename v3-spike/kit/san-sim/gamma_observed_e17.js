@@ -136,6 +136,15 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
     <div class="ot-core ot-evidence" hidden><button type="button" class="ot-evidence-read">Relire les Evidence Enterprise</button><div class="ot-evidence-result" role="status"></div></div>
     <div class="ot-message" role="status"></div><div class="ot-data"></div>`;
   status.after(panel);
+  const catalogue = document.querySelector(".gamma-catalogue .gamma-primary");
+  if (catalogue) {
+    const link = document.createElement("a");
+    link.className = "ux-back";
+    link.href = "#e17-recovery";
+    link.textContent = "Examiner un incident ONTAP";
+    link.addEventListener("click", () => input.focus({preventScroll: true}));
+    catalogue.append(link);
+  }
   const message = panel.querySelector(".ot-message");
   const data = panel.querySelector(".ot-data");
   const button = panel.querySelector(".ot-head button");

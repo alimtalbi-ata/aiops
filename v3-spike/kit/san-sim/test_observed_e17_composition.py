@@ -198,6 +198,7 @@ class GammaLoopbackTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as denied_read:
             receiver.adapter(rid, "other-tenant").read_source(
                 "other-tenant", rid, exchange["acknowledgements"][0]["external_id"])
+        denied_read.exception.close()
         self.assertEqual(denied_read.exception.code, 403)
         with psycopg.connect(os.environ["DATABASE_URL"]) as db:
             self.assertEqual(db.execute("""SELECT count(*) FROM aiops.observed_evidence a

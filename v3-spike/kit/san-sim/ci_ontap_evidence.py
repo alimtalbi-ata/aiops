@@ -33,7 +33,11 @@ class EvidenceProcess:
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
-            self.proc.wait(timeout=10)
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
 
     def start(self):
         self.stop()
@@ -86,6 +90,7 @@ def exercise_operator(port, cookie, run, source_ids, attached):
             page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
             panel = page.locator("#ontap-e17")
             try:
+                page.get_by_role("link", name="Examiner un incident ONTAP", exact=True).click()
                 page.locator("#e17-original").fill(run)
                 panel.get_by_role("button", name="Lire les observations").click()
                 panel.locator(".ot-phase").nth(2).wait_for()
