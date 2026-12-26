@@ -43,7 +43,7 @@ enterprise = dict(schema="aiops.demo.enterprise-three-phase-readback.v1",
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True)
-    for width, height in ((1920, 1080), (1440, 900)):
+    for width, height in ((1920, 1080), (1600, 1000), (1440, 900)):
         page = browser.new_page(viewport={"width": width, "height": height})
         page.set_content('<section id="e17-recovery"><div id="e17-state"></div>'
                          '<input id="e17-original"></section>')
