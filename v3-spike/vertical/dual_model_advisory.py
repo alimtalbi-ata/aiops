@@ -30,6 +30,11 @@ def config(value):
     match=re.fullmatch(r"http://127\.0\.0\.1:(\d{1,5})/v1/chat/completions",endpoint) if isinstance(endpoint,str) else None
     if endpoint == DGX_ENDPOINT and model == DGX_MODEL:
         return {"endpoint":endpoint,"model":model}
+    if (endpoint, model) in (
+        ("http://llm-analyst:11434/v1/chat/completions", "qwen2.5:0.5b-instruct"),
+        ("http://llm-critic:11434/v1/chat/completions", "qwen2.5:7b-instruct"),
+    ):
+        return {"endpoint":endpoint,"model":model}
     if not match or not 1024<=int(match[1])<=65535 or int(match[1]) in (7770,7777,7790):
         raise ValueError("isolated loopback model endpoint required")
     if not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}",model):
