@@ -48,5 +48,5 @@ jobs:
             test_oci_delta_signature \
             test_oci_delta_envelope \
             test_oci_delta_admission \
-            test_oci_delta_stage \
+            test_oci_delta_stage test_oci_delta_transaction \
             test_distribution_manifest
