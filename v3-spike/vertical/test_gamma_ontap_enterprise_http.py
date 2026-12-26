@@ -49,7 +49,10 @@ class ReadbackHttpTests(unittest.TestCase):
         response = conn.getresponse()
         status, body = response.status, response.read()
         conn.close()
-        return status, json.loads(body)
+        try:
+            return status, json.loads(body)
+        except (ValueError, UnicodeDecodeError):
+            return status, body
 
     def test_authorized_host_callback_and_no_browser_token(self):
         self.result["bearer_token"] = "SECRET-NEVER-EXPOSE"
