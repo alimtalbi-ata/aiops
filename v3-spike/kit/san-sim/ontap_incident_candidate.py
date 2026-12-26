@@ -173,10 +173,10 @@ def read_authorized_core_binding(dossier, *, scope, core_port, token):
 
 
 def reconcile_published_core_run(dossier, *, scope, publication):
-    """Bind an independently published canonical Run without conflating E17 IDs.
+    """Compare an independently published canonical Run without conflating E17 IDs.
 
     The caller must supply a receipt from the existing Core ingestion publisher.
-    This is a read-only identity mapping, not a Core admission or tenant ACL proof.
+    This is a read-only comparison, not a source-to-Core provenance link,\n    Core admission or tenant ACL proof.
     """
     source = incident_candidate(dossier, scope=scope)
     if type(publication) is not dict or publication.get("production_authorized") is not False:
@@ -207,6 +207,7 @@ def reconcile_published_core_run(dossier, *, scope, publication):
         "published_core_incident_id": run["incident_id"],
         "published_core_status": run["status"],
         "core_readback_verified": True,
+        "source_to_core_provenance_verified": False,
         "source_evidence_attached_to_core": False,
         "tenant_acl_qualified": False,
         "diagnosis_executed": False,
