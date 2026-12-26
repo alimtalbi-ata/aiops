@@ -20,6 +20,10 @@ The expected health state remains `OPTIONAL_DEMO_ONLY` with `enterprise_connecte
 
 [Code 4dec519a8f](https://github.com/alimtalbi-ata/aiops/commit/4dec519a8f0d2f303a6b2213f42902eb57c41df1) · [Standalone OCI validation](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026956) passed nine HTTP tests, Compose startup, reversible cockpit navigation and Chromium at 1920×1080, 1600×1000 and 1440×900. [Nine screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026956/artifacts/17906518797) cover the standalone path diagram, storage catalog and timeline. [Private GAMMA regression](https://github.com/alimtalbi-ata/aiops/actions/runs/51935026988) passed 24 suite checks and one Chromium test against the shared renderer. Both runs used synthetic inputs.
 
+### Ubuntu operator report, 26 December 2026
+
+Following the standalone upgrade instructions, Docker Compose reported both steps successful. Image build took 2.7 seconds and the optional container reached `Healthy` in 15.8 seconds. This confirms startup and the configured internal health check. The supplied output does not identify the running revision or demonstrate host port access, local Chromium navigation or Enterprise connectivity. The browser results above are from CI.
+
 ## Read path
 
 A server may attach a synthetic `storage.block.ontap.path-loss` play to an existing E17 dossier. In the verified example, active paths go from 2 to 1 to 2. A path returning to service establishes neither business recovery nor the cause of the incident.
