@@ -1,0 +1,50 @@
+name: V3 Incremental OCI
+
+on:
+  push:
+    paths:
+      - 'v3-spike/kit/release-lab/oci_*.py'
+      - 'v3-spike/kit/release-lab/test_oci_*.py'
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/aiops'
+      - '.github/workflows/v3-incremental-oci.yml'
+  pull_request:
+    paths:
+      - 'v3-spike/kit/release-lab/oci_*.py'
+      - 'v3-spike/kit/release-lab/test_oci_*.py'
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/aiops'
+      - '.github/workflows/v3-incremental-oci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: incremental-oci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  incremental-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Validate unified CLI
+        run: bash -n v3-spike/kit/release-lab/aiops
+
+      - name: Incremental OCI contracts
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          python3 -m unittest -v \
+            test_oci_update_plan \
+            test_oci_impact \
+            test_oci_build_inputs \
+            test_oci_composite \
+            test_oci_partial \
+            test_oci_delta \
+            test_oci_delta_signature \
+            test_oci_delta_envelope \
+            test_distribution_manifest

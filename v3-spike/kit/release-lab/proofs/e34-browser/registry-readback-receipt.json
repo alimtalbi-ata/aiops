@@ -1,0 +1,13 @@
+{
+  "result": "REGISTRY_MANIFEST_READBACK_PASS",
+  "registry": "127.0.0.1:15082",
+  "role": "enterprise-browser",
+  "previous_digest": "sha256:883d80c544188cd836208ae8a9b59f77bcfa905d2dd26a0ae3eafbe826259afa",
+  "candidate_digest": "sha256:7db125798e021e448aa9cf21bc173eaa0d09b5e82bc8ba113d9504716e1f321d",
+  "rollback_digest": "sha256:883d80c544188cd836208ae8a9b59f77bcfa905d2dd26a0ae3eafbe826259afa",
+  "rollback_manifest_available": true,
+  "services_restarted": 0,
+  "installation_authorized": false,
+  "activated": false,
+  "production_authorized": false
+}
