@@ -75,19 +75,26 @@ class IncidentCandidateTests(unittest.TestCase):
             "run": {"run_id": "RUN-AAAAAAAAAAAAAAAA",
                     "incident_id": "INC-CI-INGEST-" + "a" * 32,
                     "mode": "DEMO", "status": "CREATED"}}}
+        reader = lambda rid: published["core"] if rid == "RUN-AAAAAAAAAAAAAAAA" else None
         with patch("portal.e17_read_scope.ReadScope", Scope):
-            result = reconcile_published_core_run(dossier(), scope=Scope(), publication=published)
+            result = reconcile_published_core_run(dossier(), scope=Scope(), publication=published, read_run=reader)
             self.assertEqual(result["source_e17_run_id"], Scope().run_id)
             self.assertEqual(result["published_core_run_id"], "RUN-AAAAAAAAAAAAAAAA")
             self.assertFalse(result["source_to_core_provenance_verified"])
             self.assertFalse(result["source_evidence_attached_to_core"])
             self.assertFalse(result["tenant_acl_qualified"])
+            with self.assertRaises(ValueError):
+                reconcile_published_core_run(dossier(), scope=Scope(), publication=published,
+                                             read_run=lambda rid: {"classification": "SYNTHETIC_CANONICAL_RUN",
+                                                                    "production_authorized": False,
+                                                                    "tenant_acl_qualified": False,
+                                                                    "run": dict(published["core"]["run"], status="FAILED")})
             import copy
             for key, value in (("production_authorized", True), ("tenant_acl_qualified", True)):
                 bad = copy.deepcopy(published)
                 bad["core"][key] = value
                 with self.subTest(key=key), self.assertRaises(ValueError):
-                    reconcile_published_core_run(dossier(), scope=Scope(), publication=bad)
+                    reconcile_published_core_run(dossier(), scope=Scope(), publication=bad, read_run=reader)
             bad = copy.deepcopy(published)
             bad["core"]["run"]["run_id"] = Scope().run_id
             with self.assertRaises(ValueError):
