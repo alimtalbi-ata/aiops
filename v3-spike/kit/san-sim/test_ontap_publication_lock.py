@@ -53,7 +53,7 @@ class PublicationLockTests(unittest.TestCase):
             store = OntapCorePublications(path)
             scope = SimpleNamespace(tenant="synthetic-demo", run_id="RUN-AAAAAAAAAAAAAAAA")
             self.assertFalse(store.publication_status(scope)["core_published"])
-            receipt = {"production_authorized": False, "source_fingerprint": "fingerprint",
+            receipt = {"production_authorized": False, "source_tenant": "synthetic-demo", "source_fingerprint": "fingerprint",
                        "core": {"production_authorized": False,
                                 "run": {"run_id": "RUN-CORE-1", "incident_id": "INC-CORE-1",
                                         "mode": "DEMO"}}}
