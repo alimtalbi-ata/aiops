@@ -68,6 +68,51 @@ class IncidentCandidateTests(unittest.TestCase):
                     read_existing_core_binding(changed, 18080, "x" * 32)
                 reader.assert_not_called()
 
+    def test_existing_core_reader_real_loopback_http_transport(self):
+        """Real bounded HTTP GET against a local stub, not an Enterprise Core deployment."""
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        item = candidate(dossier())
+        token = "t" * 32
+        requests = []
+        class CoreStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get("Authorization")))
+                if (self.path != "/api/noc/runs/" + item["core_run_id"]
+                        or self.headers.get("Authorization") != "Bearer " + token):
+                    self.send_error(403)
+                    return
+                body = json.dumps({
+                    "data_classification": "SYNTHETIC_CANONICAL_RUN",
+                    "live_remediation_authorized": False,
+                    "tenant_acl_qualified": False,
+                    "runtime_authenticated": False,
+                    "run": {"run_id": item["core_run_id"],
+                            "incident_id": item["incident_id"],
+                            "mode": "DEMO", "status": "CREATED"}
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), CoreStub) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(read_existing_core_binding(
+                    item, server.server_port, token)["core_readback_verified"])
+                self.assertEqual(requests, [
+                    ("/api/noc/runs/" + item["core_run_id"], "Bearer " + token)])
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
+
     def test_existing_core_reader_transport_is_reused(self):
         item = candidate(dossier())
         observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
