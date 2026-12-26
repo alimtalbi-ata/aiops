@@ -28,6 +28,14 @@ def failure_summary(doc):
                     and 0 <= i["latency_ms"] <= 120000 for i in invocations):
                 row["admission_diagnostics"]["invocation_latency_ms"] = [
                     round(i["latency_ms"]) for i in invocations]
+            # Keep the E33_V4 ledger order. Missing counters never mean zero retries.
+            if type(invocations) is list and 1 <= len(invocations) <= 2 and all(
+                    type(i) is dict and i.get("role") == role and i.get("prompt_version") == "E33_V4"
+                    and type(i.get("request_count")) is int and type(i.get("retry_count")) is int
+                    and (i["request_count"], i["retry_count"]) in ((1, 0), (2, 1))
+                    for role, i in zip(("ANALYST", "CRITIC"), invocations)):
+                row["admission_diagnostics"]["invocation_attempts"] = [
+                    {k: i[k] for k in ("role", "request_count", "retry_count")} for i in invocations]
             statuses = diagnostics.get("invocation_statuses")
             if type(statuses) is list and len(statuses) <= 2 and all(
                     type(status) is str and status in ("VALIDATED", "FAILED", "REJECTED",
