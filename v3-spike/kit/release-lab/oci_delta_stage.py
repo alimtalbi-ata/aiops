@@ -1,0 +1,248 @@
+"""Authenticated incremental staging into a LAB registry.
+
+No service activation, tag replacement or production authority.
+"""
+import hashlib
+import http.client
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from distribution_manifest import (
+    read_regular, require, sha, write_new,
+)
+from oci_transport import MANIFESTS, read_bom, parse
+from oci_import import location_path
+from oci_delta_admission import admit
+from oci_delta_signature import MAX_BOM, MAX_DELTA
+from oci_delta_envelope import inspect_archive
+
+
+def stage(*, port=15083, **admission):
+    require(port == 15083, "dedicated LAB registry required")
+
+    # Authenticate and stage the same private snapshot.
+    with TemporaryDirectory(prefix="e34-stage-") as tmp:
+        root = Path(tmp)
+        args = dict(admission)
+
+        for key, limit in (
+            ("base_bom", MAX_BOM),
+            ("partial_bom", MAX_BOM),
+            ("archive", MAX_DELTA),
+        ):
+            data = read_regular(args[key], limit)
+            path = root / key
+            write_new(path, data)
+            args[key] = path
+
+        receipt = admit(**args)
+
+        require(
+            receipt["result"]
+            == "AUTHENTICATED_DELTA_CONTENT_ONLY",
+            "admission required",
+        )
+
+        base = read_bom(args["base_bom"].read_bytes())
+        partial = json.loads(args["partial_bom"].read_bytes())
+
+        require(
+            receipt["replaced_roles"] == ["enterprise-browser"],
+            "unsupported staging scope",
+        )
+
+        files = inspect_archive(
+            args["archive"].read_bytes(),
+            receipt["archive_sha256"],
+        )
+
+        return stage_browser(
+            port, base, partial, files, receipt
+        )
+
+
+def stage_browser(port, base, partial, files, receipt):
+    role = "enterprise-browser"
+    prefix = "/v2/aiops-v3/" + role
+
+    old = base["images"][role]["manifest_digest"]
+    new = partial["images"][role]["manifest_digest"]
+
+    accept = {"Accept": ", ".join(sorted(MANIFESTS))}
+
+    def request(method, path, statuses,
+                body=None, headers=None, check=None):
+        conn = http.client.HTTPConnection(
+            "127.0.0.1", port, timeout=60
+        )
+        try:
+            conn.request(
+                method, path,
+                body=body, headers=headers or {},
+            )
+            response = conn.getresponse()
+
+            require(
+                response.status in statuses,
+                f"{method}: unexpected status {response.status}",
+            )
+
+            if check:
+                check(response)
+
+            return response.status, response.getheaders()
+        finally:
+            conn.close()
+
+    def verify_bytes(response, value, size=None):
+        require(
+            response.getheader("Docker-Content-Digest") == value,
+            "registry digest header mismatch",
+        )
+
+        h = hashlib.sha256()
+        total = 0
+        limit = size if size is not None else 1024**2
+
+        while chunk := response.read(1024**2):
+            total += len(chunk)
+            require(total <= limit, "oversize readback")
+            h.update(chunk)
+
+        require(
+            size is None or total == size,
+            "registry size mismatch",
+        )
+        require(
+            "sha256:" + h.hexdigest() == value,
+            "registry content mismatch",
+        )
+
+    def verify_manifest(value):
+        request(
+            "GET", prefix + "/manifests/" + value,
+            {200}, headers=accept,
+            check=lambda r: verify_bytes(r, value),
+        )
+
+    # Rollback manifest must exist before any mutation.
+    verify_manifest(old)
+
+    manifest_raw = files["blobs/" + new[7:]]
+    require(sha(manifest_raw) == new, "manifest mismatch")
+
+    manifest = parse(manifest_raw)
+
+    descriptors = {
+        d["digest"]: d["size"]
+        for d in [manifest["config"], *manifest["layers"]]
+    }
+
+    uploaded = []
+    reused = []
+
+    # Validate all existing dependencies before uploading.
+    missing = []
+
+    for value, size in sorted(descriptors.items()):
+        endpoint = prefix + "/blobs/" + value
+        status, _ = request("HEAD", endpoint, {200, 404})
+
+        if status == 404:
+            require(
+                "blobs/" + value[7:] in files,
+                "missing original dependency",
+            )
+            missing.append(value)
+        else:
+            request(
+                "GET", endpoint, {200},
+                check=lambda r, v=value, s=size:
+                    verify_bytes(r, v, s),
+            )
+            reused.append(value)
+
+    for value in missing:
+        data = files["blobs/" + value[7:]]
+
+        _, headers = request(
+            "POST", prefix + "/blobs/uploads/",
+            {202}, body=b"",
+            headers={"Content-Length": "0"},
+        )
+
+        locations = [
+            v for k, v in headers
+            if k.lower() == "location"
+        ]
+        require(len(locations) == 1, "invalid upload location")
+
+        upload = location_path(
+            locations[0], role, port, value
+        )
+
+        request(
+            "PUT", upload, {201}, body=data,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(len(data)),
+            },
+            check=lambda r: require(
+                r.getheader("Docker-Content-Digest") == value,
+                "upload digest mismatch",
+            ),
+        )
+
+        request(
+            "GET", prefix + "/blobs/" + value, {200},
+            check=lambda r: verify_bytes(r, value, len(data)),
+        )
+
+        uploaded.append(value)
+
+    # Publish only by immutable digest, never by active tag.
+    status, _ = request(
+        "HEAD", prefix + "/manifests/" + new,
+        {200, 404}, headers=accept,
+    )
+
+    published = status == 404
+
+    if published:
+        request(
+            "PUT", prefix + "/manifests/" + new,
+            {201}, body=manifest_raw,
+            headers={"Content-Type": manifest["mediaType"]},
+            check=lambda r: require(
+                r.getheader("Docker-Content-Digest") == new,
+                "published manifest mismatch",
+            ),
+        )
+
+    verify_manifest(new)
+    verify_manifest(old)
+
+    return {
+        **receipt,
+        "result": "AUTHENTICATED_LAB_DELTA_STAGED",
+        "registry": f"127.0.0.1:{port}",
+        "previous_digest": old,
+        "candidate_digest": new,
+        "rollback_digest": old,
+        "uploaded_blobs": uploaded,
+        "reused_blobs": reused,
+        "uploaded_blob_bytes": sum(
+            len(files["blobs/" + v[7:]])
+            for v in uploaded
+        ),
+        "manifest_published": published,
+        "manifest_bytes_uploaded":
+            len(manifest_raw) if published else 0,
+        "rollback_manifest_available": True,
+        "services_restarted": 0,
+        "qualification_verified": False,
+        "installation_authorized": False,
+        "activated": False,
+        "production_authorized": False,
+    }
