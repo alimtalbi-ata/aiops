@@ -34,6 +34,19 @@ def dossier():
 
 
 class IncidentCandidateTests(unittest.TestCase):
+    def test_existing_core_reader_rejects_malformed_candidate_before_transport(self):
+        import copy
+        item = candidate(dossier())
+        for field, value in (("tenant_id", ""), ("evidence_ids", []),
+                             ("evidence_ids", [item["evidence_ids"][0]] * 3),
+                             ("evidence_ids", ["EVD-INVALID"] * 3)):
+            changed = copy.deepcopy(item)
+            changed[field] = value
+            with self.subTest(field=field, value=value):
+                with patch("core_read.read_run") as reader, self.assertRaises(ValueError):
+                    read_existing_core_binding(changed, 18080, "x" * 32)
+                reader.assert_not_called()
+
     def test_existing_core_reader_transport_is_reused(self):
         item = candidate(dossier())
         observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
