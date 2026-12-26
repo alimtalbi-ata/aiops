@@ -1,6 +1,7 @@
 """Private Demo provisioner. Never invoke from a GAMMA GET or an E17 read grant."""
 import json
 import os
+import re
 import sqlite3
 import fcntl
 from contextlib import contextmanager
@@ -48,8 +49,10 @@ class OntapCorePublications:
         Local receipt state is not proof of Enterprise ACL, provenance,
         diagnosis, remediation, or runtime availability.
         """
-        if scope.tenant != "synthetic-demo":
-            raise ValueError("foreign tenant")
+        if (scope.tenant != "synthetic-demo"
+                or type(scope.run_id) is not str
+                or re.fullmatch(r"RUN-[A-F0-9]{16}", scope.run_id) is None):
+            raise ValueError("invalid or foreign ONTAP scope")
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute(
                 "SELECT fingerprint, core_run, receipt FROM ontap_core_publications "
@@ -57,7 +60,9 @@ class OntapCorePublications:
         if row is None:
             return dict(source_run_id=scope.run_id, core_published=False,
                         evidence_copied=False, production_authorized=False,
-                        core_readback_verified=False, tenant_acl_qualified=False)
+                        core_readback_verified=False, tenant_acl_qualified=False,
+                        evidence_readback_verified=False,
+                        source_to_core_provenance_verified=False)
         fingerprint, core_run, raw = row
         receipt = json.loads(raw)
         core = receipt.get("core", {})
@@ -79,7 +84,8 @@ class OntapCorePublications:
                     evidence_copied=ids is not None,
                     published_evidence_ids=list(ids) if ids is not None else [],
                     production_authorized=False, core_readback_verified=False,
-                    tenant_acl_qualified=False, diagnosis_executed=False,
+                    tenant_acl_qualified=False, evidence_readback_verified=False,
+                    source_to_core_provenance_verified=False, diagnosis_executed=False,
                     remediation_executed=False)
 
     def publish(self, scope, *, plays, adapter, core_port, core_token):
