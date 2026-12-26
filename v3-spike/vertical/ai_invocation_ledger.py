@@ -41,6 +41,34 @@ def validate_receipt(r):
         raise ValueError("unavailable usage must remain null")
     return dict(r)
 
+def validate_rag_receipt(r):
+    if not isinstance(r,dict) or "dgx_attempt" not in r:
+        return validate_receipt(r)
+    from dgx_fallback_router import lab_pair
+    PROMPT_VERSION="E25_V5"  # Persisted routing contract
+    a,c=lab_pair()
+    final=dict(r)
+    primary=final.pop("dgx_attempt")
+    def check(item,model):
+        if (not isinstance(item,dict) or item.get("model")!=model or item.get("role")!=final.get("role")
+                or item.get("prompt_version")!=PROMPT_VERSION):
+            raise ValueError("unbound routing receipt")
+        if "reason" not in item:
+            validate_receipt(item)
+            return
+        if (set(item)!=FIELDS|{"reason"} or item["reason"]!="CALLER_DEADLINE_OR_BUSY"
+                or item["status"]!="UNAVAILABLE_OR_INVALID" or item["usage_source"]!="unavailable"
+                or item["provider_identity_attested"] is not False or type(item["retry_count"]) is not int
+                or item["retry_count"]!=0 or any(item[k] is not None for k in
+                (*TOKENS,"request_count","request_bytes","latency_ms","cost","ttft_ms"))):
+            raise ValueError("invalid deadline receipt")
+    check(final,(a if final.get("role")=="ANALYST" else c)["model"])
+    if primary is not None:
+        check(primary,DGX_MODEL)
+        if primary["status"]!="UNAVAILABLE_OR_INVALID":
+            raise ValueError("fallback after a verdict")
+    return r
+
 def validate_record(r):
     if not isinstance(r,dict) or set(r)!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
         raise ValueError("invalid record")
@@ -52,7 +80,7 @@ def validate_record(r):
         or sorted(set(r["run_ids"]))!=r["run_ids"] or not isinstance(r["invocations"],list) or len(r["invocations"])>2):
         raise ValueError("invalid record binding")
     if datetime.fromisoformat(r["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None):raise ValueError("invalid recorded time")
-    calls=[validate_receipt(x) for x in r["invocations"]]
+    calls=[validate_rag_receipt(x) for x in r["invocations"]]
     if [x["role"] for x in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]):raise ValueError("invalid role sequence")
     if len(calls)==2 and calls[0]["status"]!="VALIDATED":raise ValueError("critic after rejected analyst")
     if r["state"]!="UNKNOWN" and (len(calls)!=2 or any(x["status"]!="VALIDATED" for x in calls)):
@@ -136,7 +164,7 @@ def validate_modeled_record(record,projection):
             or any(out[k] is not False for k in ("causality_established","action_authorized","production_authorized","tenant_acl_qualified","model_independence_attested"))):
         raise ValueError("unbound modeled assessment")
     if not isinstance(out["invocations"],list) or len(out["invocations"])>2:raise ValueError("invalid modeled invocations")
-    calls=[validate_receipt(r) for r in out["invocations"]]
+    calls=[validate_rag_receipt(r) for r in out["invocations"]]
     if [r["role"] for r in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]) or any(r["prompt_version"]!=prompt for r in calls):
         raise ValueError("invalid modeled role sequence")
     if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or calls[0]["model"]==calls[1]["model"]):
@@ -911,10 +939,10 @@ class InvocationLedger:
                 db.execute("INSERT INTO ai_decision_handoffs VALUES(?,?,?)",(record["review_id"],json.dumps(decision,sort_keys=True,separators=(",",":"),allow_nan=False),digest(decision)))
     def execute(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
         return self._execute(history,lambda:review(history,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
-    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
+    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10,router=None):
         from rag_model_advisory import review_with_rag
         captured=[]
-        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append),rag_context=captured)
+        return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append,router=router),rag_context=captured)
     def _execute(self,history,perform,*,rag_context=None):
         baseline=assess(history)
         # No model call if the ledger is already full. Concurrent saturation
@@ -1020,18 +1048,20 @@ class InvocationLedger:
         if not isinstance(review_ids,list) or not 1<=len(review_ids)<=100 or len(set(review_ids))!=len(review_ids):
             raise ValueError("bounded distinct review IDs required")
         records=[self.read(i)["record"] for i in review_ids]
-        calls=[c for r in records for c in r["invocations"]]
+        calls=[x for r in records for c in r["invocations"] for x in (c.get("dgx_attempt"),c) if x is not None]
         groups=[]
         for role,model,prompt in sorted({(x["role"],x["model"],x["prompt_version"]) for x in calls}):
             subset=[x for x in calls if (x["role"],x["model"],x["prompt_version"])==(role,model,prompt)]
             reported=[x for x in subset if x["usage_source"]=="provider_reported"]
-            latencies=sorted(x["latency_ms"] for x in subset)
+            latencies=sorted(x["latency_ms"] for x in subset if x["latency_ms"] is not None)
             groups.append({"role":role,"model":model,"prompt_version":prompt,"invocations":len(subset),
                 "validated":sum(x["status"]=="VALIDATED" for x in subset),"usage_reported_count":len(reported),
-                "latency_p50_ms":latencies[math.ceil(.5*len(latencies))-1],
-                "latency_p95_ms":latencies[math.ceil(.95*len(latencies))-1],
+                "latency_p50_ms":latencies[math.ceil(.5*len(latencies))-1] if latencies else None,
+                "latency_p95_ms":latencies[math.ceil(.95*len(latencies))-1] if latencies else None,
                 "reported_partial_total_tokens":sum(x["total_tokens"] for x in reported) if reported else None,
                 **{k:sum(x[k] for x in reported) if len(reported)==len(subset) else None for k in TOKENS},
                 "cost":None,"ttft_ms":None})
         return {"classification":"SYNTHETIC_AI_INVOCATION_AGGREGATE_E23","reviews":len(records),
                 "invocations":len(calls),"groups":groups,"production_authorized":False,"operational_decision":"DENY"}
+
+from dual_model_advisory import DGX_MODEL

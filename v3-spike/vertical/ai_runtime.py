@@ -68,6 +68,51 @@ class AdvisoryRuntime:
     def __init__(self,clock,providers,forbidden_ports=()):
         if clock is None:raise ValueError("dedicated clock required")
         self.providers=provider_pair(providers,forbidden_ports)
+
+        self.rag_providers=self.providers
+        self.router=None
+
+        fallback=os.getenv(
+            "AIOPS_V3_GAMMA_DGX_FALLBACK_LAB","0"
+        )
+
+        if fallback not in ("0","1"):
+            raise ValueError("invalid fallback mode")
+
+        if fallback=="1":
+            if (
+                os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB")!="1"
+                or os.getenv("AIOPS_V3_GAMMA_DGX_LAB")!="1"
+            ):
+                raise ValueError("explicit DGX LAB required")
+
+            from dual_model_advisory import DGX_ENDPOINT,DGX_MODEL
+            from dgx_fallback_router import DGXFallbackRouter,lab_pair
+
+            primary={
+                "endpoint":DGX_ENDPOINT,
+                "model":DGX_MODEL
+            }
+
+            a,c=lab_pair()
+
+            ports={
+                urlsplit(p["endpoint"]).port
+                for p in (primary,a,c)
+            }
+
+            if ports & set(forbidden_ports):
+                raise ValueError("forbidden DGX provider port")
+
+            self.router=DGXFallbackRouter(
+                *provider_pair(
+                    {"analyst":a,"critic":c},
+                    forbidden_ports
+                )
+            )
+
+            self.rag_providers=(dict(primary),dict(primary))
+
         self.ledger=InvocationLedger(clock.path.parent.parent)
         if self.ledger.clock.path!=clock.path:raise ValueError("ledger clock mismatch")
         self.lock=threading.Lock()
@@ -75,7 +120,7 @@ class AdvisoryRuntime:
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
             history=history_loader()
-            result=self.ledger.execute_rag(history,*self.providers,timeout_seconds=120)
+            result=self.ledger.execute_rag(history,*self.rag_providers,timeout_seconds=120,router=self.router)
             persisted=self.ledger.read(result["review_id"])
             if persisted["receipt_sha256"]!=result["receipt_sha256"] or persisted["record"]["invocations"]!=result["assessment"]["invocations"]:
                 raise ValueError("unverified persisted review")
