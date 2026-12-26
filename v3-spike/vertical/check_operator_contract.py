@@ -86,6 +86,9 @@ def main():
         errors.append("Core request generation not invalidated on selection change")
     if len(selection) != 2 or '$("core-result").textContent="UNKNOWN / DENY — selection changed"' not in selection[1].split("\n}", 1)[0]:
         errors.append("stale Core projection not cleared on selection change")
+    # Core unavailability must not leave the operator in an indefinite loading state.
+    if 'fetch("/api/v1/core-run",{cache:"no-store",signal:AbortSignal.timeout(8000)})' not in source:
+        errors.append("Core reference fetch requires a bounded timeout")
     if errors:
         print("GAMMA_OPERATOR_CONTRACT_FAIL")
         print("\n".join(errors))
