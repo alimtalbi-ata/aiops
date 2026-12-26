@@ -441,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/v1/demo/ontap-core-mapping"):
             reader = getattr(self.server, "ontap_core_mapping_reader", None)
             match = re.fullmatch(
-                r"/api/v1/demo/ontap-core-mapping\\?run_id=(RUN-[A-F0-9]{16})",
+                r"/api/v1/demo/ontap-core-mapping\?run_id=(RUN-[A-F0-9]{16})",
                 self.path)
             try:
                 address, port = self.server.server_address[:2]
