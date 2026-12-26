@@ -979,6 +979,11 @@ $("load-core").addEventListener("click",async()=>{
   if(!response.ok)throw Error("Core unavailable");
   const data=await response.json(), r=data.run;
   if(data.classification!=="SYNTHETIC_CANONICAL_RUN"||data.production_authorized!==false||data.tenant_acl_qualified!==false||data.policy!=="DENY"||data.rca!=="UNKNOWN"||!r||!["DEMO","REPLAY","STORY"].includes(r.mode)||![r.run_id,r.incident_id,r.status].every(validString))throw Error("unverified Core projection");
+  // A global Core reference must never be presented as the selected incident.
+  // Keep the projection read-only and fail closed on a Run or incident mismatch.
+  if(selectedDynamicRun&&(r.run_id!==selectedDynamicRun||
+      (selectedCatalogueIncident&&r.incident_id!==selectedCatalogueIncident)))
+    throw Error("Core reference does not match selected incident");
   if(generation===coreGeneration)target.textContent=[r.run_id,r.incident_id,r.mode+" | "+r.status,"RCA: UNKNOWN","Policy: DENY","Tenant ACL: unqualified"].join("\n");
  }catch(_err){if(generation===coreGeneration)target.textContent="UNKNOWN / DENY — Core unavailable or unverified";}
 });
