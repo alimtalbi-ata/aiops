@@ -155,3 +155,31 @@ def read_ontap_dossier(request, run_id, *, scoped, owners, grant_store, plays, a
     reader = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
     return read_e17_from_scoped_submission(request, run_id, scoped=scoped, owners=owners,
                                            grant_store=grant_store, read_owner_bound=reader)
+
+
+def read_ontap_incident_candidate(request, run_id, *, scoped, owners, grant_store, plays, adapter):
+    """E17-gated read-only incident projection; revalidate grant after Evidence I/O.
+
+    No Core mutation, no new HTTP route, no browser-provided scope.
+    """
+    from portal.e17_read_service import read_e17_from_scoped_submission
+    from ontap_incident_candidate import incident_candidate, incident_timeline
+
+    if type(plays) is not ObservedPlayStore:
+        raise ValueError("explicit ONTAP attachment store required")
+    reader = make_ontap_reader(load_bound_play=plays.load_bound_play, adapter=adapter)
+
+    def project(scope):
+        verified = reader(scope)
+        if verified["scope"] != scope:
+            raise ValueError("foreign E17 reader scope")
+        dossier = verified["dossier"]
+        candidate = incident_candidate(dossier, scope=scope)
+        return {"scope": scope, "dossier": {
+            "candidate": candidate,
+            "timeline": incident_timeline(candidate, dossier),
+        }}
+
+    return read_e17_from_scoped_submission(
+        request, run_id, scoped=scoped, owners=owners, grant_store=grant_store,
+        read_owner_bound=project)
