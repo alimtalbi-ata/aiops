@@ -142,7 +142,8 @@ class EnterpriseObservedHTTPAdapter:
                 or len(acknowledgement["source_sha256"]) != 64
                 or any(c not in "0123456789abcdef" for c in acknowledgement["source_sha256"])
                 or type(acknowledgement.get("evidence_id")) is not str
-                or not acknowledgement["evidence_id"]):
+                or not acknowledgement["evidence_id"]
+                or len(acknowledgement["evidence_id"]) > 256):
             raise ValueError("untrusted Enterprise acknowledgement")
         observed = self.read_source(
             acknowledgement["tenant_id"], acknowledgement["core_run_id"],
