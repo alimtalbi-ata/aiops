@@ -15,10 +15,18 @@ async function readGammaOntapEnterpriseEvidence(runId) {
   const result = await response.json();
   if (!result || result.schema !== "aiops.demo.enterprise-three-phase-readback.v1"
       || result.source_readback_verified !== true
+      || result.source_to_core_provenance_verified !== false
+      || result.source_evidence_attached_to_core !== false
+      || result.tenant_acl_qualified !== false
       || result.core_admitted !== false
       || !Array.isArray(result.phases) || result.phases.length !== 3
       || result.phases.some((phase, index) =>
-           phase.phase !== ["BASELINE", "DEGRADED", "RESTORED"][index]))
+           phase?.phase !== ["BASELINE", "DEGRADED", "RESTORED"][index]
+           || typeof phase.external_id !== "string" || !phase.external_id
+           || typeof phase.evidence_id !== "string" || !phase.evidence_id
+           || !/^[a-f0-9]{64}$/.test(phase.source_sha256))
+      || ["external_id", "evidence_id", "source_sha256"].some(
+           key => new Set(result.phases.map(phase => phase[key])).size !== 3))
     throw new Error("Unverified Enterprise Evidence readback");
   return result;
 }
