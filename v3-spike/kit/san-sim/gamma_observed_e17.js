@@ -1,3 +1,39 @@
+/* Optional authenticated same-origin Core mapping. The server independently
+ * authorizes E17 and reads the canonical Core Run; no browser-supplied tenant.
+ */
+async function readGammaOntapCoreMapping(runId) {
+  "use strict";
+  if (typeof runId !== "string" || !/^RUN-[A-F0-9]{16}$/.test(runId))
+    throw new Error("Invalid ONTAP Run identifier");
+  const response = await fetch(
+    "/api/v1/demo/ontap-core-mapping?run_id=" + encodeURIComponent(runId),
+    {method: "GET", credentials: "same-origin", redirect: "error",
+     cache: "no-store", headers: {"Accept": "application/json"}}
+  );
+  if (!response.ok) throw new Error("Core mapping unavailable");
+  const result = await response.json();
+  if (result?.schema !== "aiops.demo.ontap-core-publication-map.v1" ||
+      result.source_e17_run_id !== runId ||
+      result.core_readback_verified !== true ||
+      result.source_to_core_provenance_verified !== false ||
+      result.source_evidence_attached_to_core !== false ||
+      result.tenant_acl_qualified !== false ||
+      result.production_authorized !== false ||
+      result.diagnosis_executed !== false ||
+      result.remediation_executed !== false ||
+      !/^INC-CI-INGEST-[a-f0-9]{32}$/.test(result.source_e17_incident_id) ||
+      !/^RUN-[A-F0-9]{16}$/.test(result.published_core_run_id) ||
+      result.published_core_run_id === runId ||
+      !/^INC-CI-INGEST-[a-f0-9]{32}$/.test(result.published_core_incident_id) ||
+      !["CREATED", "RUNNING", "WAITING", "BLOCKED", "RESOLVED", "FAILED", "CANCELLED"].includes(result.published_core_status) ||
+      !Array.isArray(result.source_evidence_ids) ||
+      result.source_evidence_ids.length !== 3 ||
+      new Set(result.source_evidence_ids).size !== 3 ||
+      result.source_evidence_ids.some(id => !/^EVD-[A-F0-9]{16}$/.test(id)))
+    throw new Error("Unverified Core mapping");
+  return result;
+}
+
 /* Optional same-origin transport for the trusted Demo HTTP route.
  * The server owns E17 authorization and Enterprise bearer credentials.
  * Never send tenant, token, receipt, or Evidence IDs from the browser.
