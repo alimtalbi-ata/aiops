@@ -313,10 +313,10 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
         node("code", mapping.published_core_run_id),
         node("code", mapping.published_core_incident_id),
         ...(mapping.published_evidence_ids ? [
-          node("b", "3 copies vérifiées sur le Run Core"),
+          node("b", "3 copies Evidence relues pour le Run Core"),
           ...mapping.published_evidence_ids.map((id, i) =>
             node("code", ["Avant", "Incident", "Retour à la normale"][i] + " · " + id)),
-          node("small", "Les trois paquets correspondent aux sources E17. La provenance ONTAP complète reste à vérifier. Aucun diagnostic IA ni action exécutée.")
+          node("small", "Les trois copies Evidence ont été relues pour l’identifiant du Run publié. Leur rattachement natif au Core et la provenance ONTAP complète restent non qualifiés. Aucun diagnostic IA ni action exécutée.")
         ] : [node("small", "Correspondance indicative : provenance ONTAP → Core non vérifiée. Evidence non rattachées. Aucun diagnostic IA ni action exécutée.")]));
     } catch {
       if (ticket === generation && requestId === coreRequest && loadedRun === run)
