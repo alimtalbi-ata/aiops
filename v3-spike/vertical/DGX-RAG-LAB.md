@@ -37,3 +37,24 @@ Local LAB check from v3-spike/vertical on 2026-12-26
 challenge, abstention, invalid verdict, dual timeout, delayed response and opt-out.
 Model HTTP responses and historical inputs were simulated. Live inference, DNS,
 container packaging and a real incident remain unverified.
+
+## Live preflight from the server checkout
+
+From v3-spike/vertical run python3 dgx_gamma_probe.py. This sends four synthetic
+inference requests from v3-lab-enterprise-gamma-1 via rootless Docker, one per
+DGX role and one per backup. Allow about seven minutes. The probe streams
+checkout validators over stdin without installing files or restarting services.
+No incident content is sent to models. The catalogue count is informational.
+The fixed Critic input tests its schema independently of the Analyst result.
+This is not a live workflow or a Learn qualification.
+
+- Exit 0 means four valid responses (including abstentions), matching checked
+  files and flags, enabled runtime and readable catalogue.
+- Exit 1 from the probe means at least one provider check failed. A gaierror
+  points to DNS resolution in the container. Docker failures can also exit 1.
+- Exit 2 means all model checks passed but runtime checks were incomplete.
+  DIFFERENT compares deployed file bytes to this checkout, not running Python
+  bytecode. Inspect differences before changing the deployment.
+
+Server tests reported by operator at 47b43db05f passed 20/20.
+Local tests with simulated HTTP and DNS passed 22/22 including probe checks.
