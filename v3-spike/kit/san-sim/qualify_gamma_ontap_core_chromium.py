@@ -56,7 +56,7 @@ with sync_playwright() as playwright:
         }""", {"source": source, "mapping": mapping, "enterprise": enterprise})
         page.locator("#e17-original").fill(RUN)
         page.get_by_role("button", name="Lire les observations").click()
-        page.get_by_text("Perte de redondance").wait_for()
+        page.locator("#ontap-e17 .ot-timeline b").get_by_text("Perte de redondance", exact=True).wait_for()
         assert page.locator("#ontap-e17 .ot-phase").count() == 3
         page.get_by_role("button", name="Relire les Evidence Enterprise").click()
         page.get_by_text("Trois sources Enterprise relues et vérifiées").wait_for()
@@ -87,7 +87,7 @@ with sync_playwright() as playwright:
         assert page.locator(".ot-core-result").inner_text() == ""
         page.locator("#e17-original").fill(RUN)
         page.get_by_role("button", name="Lire les observations").click()
-        page.get_by_text("Perte de redondance").wait_for()
+        page.locator("#ontap-e17 .ot-timeline b").get_by_text("Perte de redondance", exact=True).wait_for()
         page.evaluate("""() => {
             window.currentMapping = {...window.currentMapping,
               source_e17_incident_id: 'INC-CI-INGEST-' + 'f'.repeat(32)};
