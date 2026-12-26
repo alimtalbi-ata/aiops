@@ -245,6 +245,9 @@ $("hitl-approve").addEventListener("click",()=>hitl("decide",true));
 $("hitl-deny").addEventListener("click",()=>hitl("decide",false));
 let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null,selectedCatalogueIncident=null;
 function selectDynamicRun(run,catalogueIncident=null){
+ // Invalidate any pending Core reference fetch and hide the previous incident immediately.
+ ++coreGeneration;
+ $("core-result").textContent="UNKNOWN / DENY — selection changed";
  selectedCatalogueIncident=catalogueIncident;resetSignalTimeline();
  selectedDynamicRun=run;hybridVerifiedRun=null;
  resetOverview("UNKNOWN / DENY — selection changed");
