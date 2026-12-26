@@ -1,0 +1,57 @@
+"""Host-side ONTAP Evidence authorization boundary, focused offline tests."""
+import unittest
+from unittest.mock import patch, Mock
+from types import SimpleNamespace
+from gamma_observed_e17 import gamma_enterprise_evidence_panel
+from portal.e17_authorized_dossier_read import DossierReadState
+
+RUN = "RUN-ABCDEF0123456789"
+PHASES = ("BASELINE", "DEGRADED", "RESTORED")
+
+
+class HostEvidenceTests(unittest.TestCase):
+    def call(self, result, receipts=None):
+        enterprise = Mock()
+        enterprise.verify_three_phase_sources.return_value = {"source_readback_verified": True}
+        if receipts is None:
+            receipts = [{"phase": p, "core_run_id": RUN, "tenant_id": "tenant-a"}
+                        for p in PHASES]
+        with patch("gamma_observed_e17.read_ontap_dossier", return_value=result) as reader:
+            value = gamma_enterprise_evidence_panel(
+                object(), RUN, scoped=object(), owners=object(),
+                grant_store=object(), plays=object(), adapter=object(),
+                receipts=receipts, enterprise_adapter=enterprise)
+        return value, reader, enterprise
+
+    def test_authorized_readback(self):
+        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
+                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
+                                    "source_packet_bytes_verified": True,
+                                    "observations": [{"phase": p} for p in PHASES]}}
+        result = SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)
+        value, _, enterprise = self.call(result)
+        self.assertTrue(value["source_readback_verified"])
+        enterprise.verify_three_phase_sources.assert_called_once()
+
+    def test_denied_session_never_reads_enterprise(self):
+        result = SimpleNamespace(state=None, data=None)
+        value, _, enterprise = self.call(result)
+        self.assertIsNone(value)
+        enterprise.verify_three_phase_sources.assert_not_called()
+
+    def test_foreign_receipt_never_reads_enterprise(self):
+        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
+                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
+                                    "source_packet_bytes_verified": True,
+                                    "observations": [{"phase": p} for p in PHASES]}}
+        receipts = [{"phase": p, "core_run_id": RUN,
+                     "tenant_id": "tenant-b" if i == 2 else "tenant-a"}
+                    for i, p in enumerate(PHASES)]
+        value, _, enterprise = self.call(
+            SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier), receipts)
+        self.assertIsNone(value)
+        enterprise.verify_three_phase_sources.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
