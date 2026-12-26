@@ -7,6 +7,8 @@ on:
       - .github/workflows/v3-demo-ontap-incident-candidate.yml
       - v3-spike/kit/san-sim/ontap_incident_candidate.py
       - v3-spike/kit/san-sim/test_ontap_incident_candidate.py
+      - v3-spike/kit/san-sim/gamma_observed_e17.js
+      - v3-spike/kit/san-sim/test-gamma-ontap-timeline.mjs
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,3 +37,4 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C "$GITHUB_WORKSPACE/e17" rev-parse HEAD)" = 23be6901d7cc45c687a287efdb2ea385797c50bf
           python3 -m unittest -v test_ontap_incident_candidate
+          node test-gamma-ontap-timeline.mjs
