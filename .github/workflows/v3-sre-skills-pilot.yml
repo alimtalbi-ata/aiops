@@ -26,6 +26,7 @@ on:
       - 'v3-spike/vertical/historical_analyst_critic.py'
       - 'v3-spike/vertical/analyst_critic.py'
       - 'v3-spike/vertical/ai_invocation_ledger.py'
+      - 'v3-spike/vertical/ai_runtime.py'
       - 'v3-spike/vertical/learned_decision_projection.py'
       - 'v3-spike/vertical/test_sre_rag_integration.py'
       - 'v3-spike/vertical/gamma_ai_telemetry.py'
