@@ -76,6 +76,19 @@ class ReadbackHttpTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(body["error"], "ONTAP_EVIDENCE_UNAVAILABLE")
 
+    def test_operator_page_mount_is_explicitly_opt_in(self):
+        status, page = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIsInstance(page, bytes)
+        self.assertEqual(page.count(b'/api/v1/demo/ontap-operator.js'), 1)
+        self.assertIn(b'window.readGammaOntapEnterpriseEvidence', page)
+        self.assertIn(b'window.gammaOntapRead', page)
+        self.http.ontap_enterprise_reader = None
+        status, page = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'/api/v1/demo/ontap-operator.js', page)
+        self.assertNotIn(b'window.readGammaOntapEnterpriseEvidence', page)
+
     def test_optional_operator_asset_served_only_with_trusted_reader(self):
         status, _ = self.get("/api/v1/demo/ontap-operator.js")
         self.assertEqual(status, 200)
