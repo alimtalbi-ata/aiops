@@ -1,0 +1,36 @@
+# Optional isolated Demo; published only on the Docker host's loopback interface.
+# Works with rootless Docker where network_mode: host has a separate network namespace.
+# No Enterprise service, volume, network or deployment dependency.
+services:
+  ontap-demo-optional:
+    build:
+      context: ../../..
+      dockerfile: v3-spike/kit/san-sim/ontap-demo-optional.Dockerfile
+    ports:
+      - "127.0.0.1:18773:18773"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 128m
+    restart: "no"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client, json, sys;
+          conn = http.client.HTTPConnection("127.0.0.1", 18773, timeout=2);
+          conn.request("GET", "/healthz");
+          res = conn.getresponse();
+          sys.exit(0 if res.status == 200 and json.load(res).get("state") == "OPTIONAL_DEMO_ONLY" else 1)
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    # Optional outbound navigation only; no Enterprise API or credential access.
+    # Set AIOPS_DEMO_GAMMA_HTTPS_ORIGIN=https://gamma.example.org to expose a link.
+    command: ["--bind-host", "0.0.0.0", "--port", "18773", "--cockpit-url", "${AIOPS_DEMO_GAMMA_HTTPS_ORIGIN:-}"]
