@@ -23,21 +23,38 @@ function mountGammaOntap(read, readCoreMapping) {
       #ontap-e17 .ot-bar{display:flex;gap:5px;margin:4px 0 10px}
       #ontap-e17 .ot-bar i{flex:1;background:#258377;height:7px;border-radius:4px}
       #ontap-e17 [data-loss] .ot-bar i:last-child{background:repeating-linear-gradient(120deg,#f9dca8 0 4px,#fff3dd 4px 8px)}
-      #ontap-e17 .ot-core{border:1px solid #b8cadb;background:white;border-radius:7px;padding:12px;margin:12px 0}\n      #ontap-e17 .ot-timeline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0;list-style:none;margin:12px 0}\n      #ontap-e17 .ot-timeline li{border-left:3px solid #258377;padding:5px 10px;background:white;min-width:0}\n      #ontap-e17 .ot-timeline b{display:block;font:650 13px/1.5 system-ui}\n      @media(max-width:850px){#ontap-e17 .ot-grid,#ontap-e17 .ot-timeline{grid-template-columns:1fr}}\n      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
+      #ontap-e17 .ot-core{border:1px solid #b8cadb;background:white;border-radius:7px;padding:12px;margin:12px 0}
+      #ontap-e17 .ot-timeline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0;list-style:none;margin:12px 0}
+      #ontap-e17 .ot-timeline li{border-left:3px solid #258377;padding:5px 10px;background:white;min-width:0}
+      #ontap-e17 .ot-timeline b{display:block;font:650 13px/1.5 system-ui}
+      @media(max-width:850px){#ontap-e17 .ot-grid,#ontap-e17 .ot-timeline{grid-template-columns:1fr}}
+      #ontap-e17 code{display:block;color:#465d74;font:12px/1.6 monospace;overflow-wrap:anywhere;white-space:normal}
       #ontap-e17 .ot-message,#ontap-e17 small{display:block;margin:6px 0 0;color:#375168;font:13px/1.5 system-ui;overflow-wrap:anywhere}
     </style>
     <div class="ot-head"><div><div class="ot-label">STOCKAGE · DONNÉES SYNTHÉTIQUES</div>
       <h3>Redondance des chemins ONTAP</h3></div>
-      <button type="button">Lire les observations</button></div>\n    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>
+      <button type="button">Lire les observations</button></div>
+    <div class="ot-core" hidden><button type="button" class="ot-core-read">Vérifier le Run Core</button><div class="ot-core-result" role="status"></div></div>
     <div class="ot-message" role="status"></div><div class="ot-data"></div>`;
   status.after(panel);
   const message = panel.querySelector(".ot-message");
   const data = panel.querySelector(".ot-data");
-  const button = panel.querySelector(".ot-head button");\n  const corePanel = panel.querySelector(".ot-core");\n  const coreButton = panel.querySelector(".ot-core-read");\n  const coreResult = panel.querySelector(".ot-core-result");\n  let loadedRun = null;\n  let loadedIncident = null;\n  let loadedEvidence = null;
+  const button = panel.querySelector(".ot-head button");
+  const corePanel = panel.querySelector(".ot-core");
+  const coreButton = panel.querySelector(".ot-core-read");
+  const coreResult = panel.querySelector(".ot-core-result");
+  let loadedRun = null;
+  let loadedIncident = null;
+  let loadedEvidence = null;
   let generation = 0;
   function clear() {
     generation++;
     data.replaceChildren();
+    loadedRun = null;
+    loadedIncident = null;
+    loadedEvidence = null;
+    corePanel.hidden = true;
+    coreResult.replaceChildren();
     message.textContent = "Lecture seule du Run de l’incident.";
   }
   clear();
@@ -82,7 +99,11 @@ function mountGammaOntap(read, readCoreMapping) {
         const card = ontapPhaseCard(i, r, r.evidence);
         grid.append(card);
       }
-      message.textContent = run + "  ·  " + result.incident;\n      loadedRun = run;\n      loadedIncident = result.incident;\n      loadedEvidence = rows.map(r => r.evidence);\n      corePanel.hidden = typeof readCoreMapping !== "function";
+      message.textContent = run + "  ·  " + result.incident;
+      loadedRun = run;
+      loadedIncident = result.incident;
+      loadedEvidence = rows.map(r => r.evidence);
+      corePanel.hidden = typeof readCoreMapping !== "function";
       const timeline = document.createElement("ol");
       timeline.className = "ot-timeline";
       timeline.setAttribute("aria-label", "Chronologie des observations Evidence");
@@ -99,6 +120,41 @@ function mountGammaOntap(read, readCoreMapping) {
         data.replaceChildren();
         message.textContent = "Observations indisponibles pour cette session.";
       }
+    }
+  });
+  coreButton.addEventListener("click", async () => {
+    const run = loadedRun, incident = loadedIncident, evidence = loadedEvidence, ticket = generation;
+    if (!run || typeof readCoreMapping !== "function") return;
+    coreResult.textContent = "Relecture authentifiée du Run Core…";
+    try {
+      const mapping = await readCoreMapping(run);
+      if (ticket !== generation || loadedRun !== run || input.value.trim() !== run) return;
+      if (mapping?.schema !== "aiops.demo.ontap-core-publication-map.v1" ||
+          mapping.source_e17_run_id !== run ||
+          mapping.source_e17_incident_id !== incident ||
+          mapping.core_readback_verified !== true ||
+          mapping.source_to_core_provenance_verified !== false ||
+          mapping.source_evidence_attached_to_core !== false ||
+          mapping.tenant_acl_qualified !== false ||
+          mapping.production_authorized !== false ||
+          mapping.diagnosis_executed !== false ||
+          mapping.remediation_executed !== false ||
+          !/^RUN-[A-F0-9]{16}$/.test(mapping.published_core_run_id) ||
+          !/^INC-CI-INGEST-[a-f0-9]{32}$/.test(mapping.published_core_incident_id) ||
+          mapping.published_core_run_id === run ||
+          !Array.isArray(mapping.source_evidence_ids) ||
+          mapping.source_evidence_ids.length !== 3 ||
+          !mapping.source_evidence_ids.every((id, i) => /^EVD-[A-F0-9]{16}$/.test(id) &&
+            id === evidence?.[i]))
+        throw new Error("Unverified Core mapping");
+      coreResult.replaceChildren(
+        node("b", "Run Core relu · " + mapping.published_core_status),
+        node("code", mapping.published_core_run_id),
+        node("code", mapping.published_core_incident_id),
+        node("small", "Correspondance indicative : provenance ONTAP → Core non vérifiée. Evidence non rattachées. Aucun diagnostic IA ni action exécutée."));
+    } catch {
+      if (ticket === generation && loadedRun === run)
+        coreResult.textContent = "Correspondance Core indisponible ou non vérifiée.";
     }
   });
 }
