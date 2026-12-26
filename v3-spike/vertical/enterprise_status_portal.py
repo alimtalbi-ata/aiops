@@ -82,9 +82,10 @@ def wants_html(header):
 
 
 def with_link(operator):
-    if operator.count(b"</header>") != 1:
-        raise ValueError("operator header mismatch")
-    return operator.replace(b"</header>", LINK + b"</header>", 1)
+    anchor = b"<!-- GAMMA_ENTERPRISE_NAV -->"
+    if operator.count(anchor) != 1:
+        raise ValueError("operator navigation anchor mismatch")
+    return operator.replace(anchor, LINK, 1)
 
 def dispatch(handler):
     if handler.path != ROUTE:
