@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch, Mock
 from types import SimpleNamespace
-from gamma_observed_e17 import gamma_enterprise_evidence_panel
+from gamma_observed_e17 import gamma_enterprise_evidence_panel, make_gamma_enterprise_reader
 from portal.e17_authorized_dossier_read import DossierReadState
 
 RUN = "RUN-ABCDEF0123456789"
@@ -36,6 +36,39 @@ class HostEvidenceTests(unittest.TestCase):
                 grant_store=object(), plays=object(), adapter=object(),
                 receipts=receipts, enterprise_adapter=enterprise)
         return value, reader, enterprise
+
+
+    def test_http_reader_factory_passes_only_run_to_trusted_providers(self):
+        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
+                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
+                                    "source_packet_bytes_verified": True,
+                                    "observations": [{"phase": p} for p in PHASES]}}
+        enterprise = Mock()
+        enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN, "authorized": True}
+        enterprise.verify_three_phase_sources.return_value = {
+            "schema": "aiops.demo.enterprise-three-phase-readback.v1",
+            "source_readback_verified": True,
+            "source_to_core_provenance_verified": False,
+            "source_evidence_attached_to_core": False,
+            "tenant_acl_qualified": False, "core_admitted": False,
+            "phases": [{key: item[key] for key in
+                        ("phase", "external_id", "evidence_id", "source_sha256")}
+                       for item in receipts_for()]}
+        receipt_provider = Mock(return_value=receipts_for())
+        adapter_provider = Mock(return_value=enterprise)
+        callback = make_gamma_enterprise_reader(
+            scoped=object(), owners=object(), grant_store=object(),
+            plays=object(), adapter=object(), receipts_for_run=receipt_provider,
+            enterprise_adapter_for_run=adapter_provider)
+        with patch("gamma_observed_e17.read_ontap_dossier",
+                   return_value=SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)):
+            value = callback(object(), RUN)
+        self.assertTrue(value["source_readback_verified"])
+        receipt_provider.assert_called_once_with(RUN)
+        adapter_provider.assert_called_once_with(RUN)
+        self.assertIsNone(callback(object(), "RUN-invalid"))
+        self.assertEqual(receipt_provider.call_count, 1)
+        self.assertEqual(adapter_provider.call_count, 1)
 
     def test_authorized_readback(self):
         dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
