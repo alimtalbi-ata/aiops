@@ -130,6 +130,31 @@ class AdapterTests(unittest.TestCase):
             self.make(transport).verify_acknowledged_source(receipt)
         self.assertEqual(requests, [])
 
+    def test_three_phase_source_readback_and_duplicate_rejection(self):
+        phases = ("BASELINE", "DEGRADED", "RESTORED")
+        receipts = [{"phase": phase, "tenant_id": TENANT, "core_run_id": RUN,
+                     "external_id": "sim:" + phase, "source_sha256": DIGEST,
+                     "evidence_id": "EVD-" + phase} for phase in phases]
+        requests = []
+        def transport(req, timeout):
+            requests.append(req.get_method())
+            external = req.full_url.rsplit("/", 1)[-1]
+            from urllib.parse import unquote
+            external = unquote(external)
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": external, "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"],
+                             "evidence_id": "EVD-" + external.split(":")[-1]})
+        adapter = self.make(transport)
+        result = adapter.verify_three_phase_sources(receipts)
+        self.assertEqual([x["phase"] for x in result["phases"]], list(phases))
+        self.assertEqual(requests, ["GET", "GET", "GET"])
+        self.assertFalse(result["core_admitted"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[0], receipts[2]])
+        self.assertEqual(len(requests), 3)
+
     def test_get_packet_does_not_forge_provenance(self):
         def transport(req, timeout):
             self.assertEqual(req.get_method(), "GET")
