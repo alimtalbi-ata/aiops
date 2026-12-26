@@ -47,8 +47,11 @@ function mountGammaOntap(read, readCoreMapping) {
   let loadedIncident = null;
   let loadedEvidence = null;
   let generation = 0;
+  let coreRequest = 0;
   function clear() {
     generation++;
+    coreRequest++;
+    coreButton.disabled = false;
     data.replaceChildren();
     loadedRun = null;
     loadedIncident = null;
@@ -124,11 +127,13 @@ function mountGammaOntap(read, readCoreMapping) {
   });
   coreButton.addEventListener("click", async () => {
     const run = loadedRun, incident = loadedIncident, evidence = loadedEvidence, ticket = generation;
-    if (!run || typeof readCoreMapping !== "function") return;
+    if (!run || typeof readCoreMapping !== "function" || coreButton.disabled) return;
+    const requestId = ++coreRequest;
+    coreButton.disabled = true;
     coreResult.textContent = "Relecture authentifiée du Run Core…";
     try {
       const mapping = await readCoreMapping(run);
-      if (ticket !== generation || loadedRun !== run || input.value.trim() !== run) return;
+      if (ticket !== generation || requestId !== coreRequest || loadedRun !== run || input.value.trim() !== run) return;
       if (mapping?.schema !== "aiops.demo.ontap-core-publication-map.v1" ||
           mapping.source_e17_run_id !== run ||
           mapping.source_e17_incident_id !== incident ||
@@ -139,6 +144,7 @@ function mountGammaOntap(read, readCoreMapping) {
           mapping.production_authorized !== false ||
           mapping.diagnosis_executed !== false ||
           mapping.remediation_executed !== false ||
+          !["CREATED", "RUNNING", "WAITING", "BLOCKED", "RESOLVED", "FAILED", "CANCELLED"].includes(mapping.published_core_status) ||
           !/^RUN-[A-F0-9]{16}$/.test(mapping.published_core_run_id) ||
           !/^INC-CI-INGEST-[a-f0-9]{32}$/.test(mapping.published_core_incident_id) ||
           mapping.published_core_run_id === run ||
@@ -153,8 +159,10 @@ function mountGammaOntap(read, readCoreMapping) {
         node("code", mapping.published_core_incident_id),
         node("small", "Correspondance indicative : provenance ONTAP → Core non vérifiée. Evidence non rattachées. Aucun diagnostic IA ni action exécutée."));
     } catch {
-      if (ticket === generation && loadedRun === run)
+      if (ticket === generation && requestId === coreRequest && loadedRun === run)
         coreResult.textContent = "Correspondance Core indisponible ou non vérifiée.";
+    } finally {
+      if (ticket === generation && requestId === coreRequest) coreButton.disabled = false;
     }
   });
 }
