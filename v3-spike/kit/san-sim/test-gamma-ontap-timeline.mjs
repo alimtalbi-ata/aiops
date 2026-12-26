@@ -1,0 +1,18 @@
+// Minimal static guard for the private GAMMA E17 timeline extension.
+// The existing Chromium E17 suite covers authenticated DOM behavior separately.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const source = fs.readFileSync(new URL('./gamma_observed_e17.js', import.meta.url), 'utf8');
+for (const phrase of [
+  'Chronologie des observations Evidence',
+  'État initial',
+  'Perte de redondance',
+  'Retour à la redondance',
+  'Incident Core non confirmé ici',
+  'Diagnostic IA non exécuté',
+  'Aucune remédiation exécutée',
+  'new Set(rows.map(r => r.evidence)).size !== 3',
+  'data.replaceChildren(grid, timeline,'
+]) assert.ok(source.includes(phrase), 'Missing read-only timeline invariant: ' + phrase);
+assert.doesNotThrow(() => new Function(source));
+console.log('GAMMA_ONTAP_E17_TIMELINE_STATIC_PASS');
