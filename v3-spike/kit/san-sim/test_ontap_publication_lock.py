@@ -51,7 +51,7 @@ class PublicationLockTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "publication.sqlite")
             store = OntapCorePublications(path)
-            scope = SimpleNamespace(tenant="synthetic-demo", run_id="E17-1")
+            scope = SimpleNamespace(tenant="synthetic-demo", run_id="RUN-AAAAAAAAAAAAAAAA")
             self.assertFalse(store.publication_status(scope)["core_published"])
             receipt = {"production_authorized": False, "source_fingerprint": "fingerprint",
                        "core": {"production_authorized": False,
@@ -64,12 +64,15 @@ class PublicationLockTests(unittest.TestCase):
             self.assertTrue(status["core_published"])
             self.assertFalse(status["evidence_copied"])
             self.assertFalse(status["core_readback_verified"])
+            self.assertFalse(status["evidence_readback_verified"])
+            self.assertFalse(status["source_to_core_provenance_verified"])
             receipt["published_evidence_ids"] = ["EVD-COPY-1", "EVD-COPY-2"]
             with sqlite3.connect(path) as db:
                 db.execute("UPDATE ontap_core_publications SET receipt=? WHERE source_run=?",
                            (json.dumps(receipt), scope.run_id))
             status = store.publication_status(scope)
             self.assertTrue(status["evidence_copied"])
+            self.assertFalse(status["evidence_readback_verified"])
             self.assertEqual(status["published_evidence_ids"], ["EVD-COPY-1", "EVD-COPY-2"])
             with self.assertRaises(ValueError):
                 store.publication_status(SimpleNamespace(tenant="other", run_id=scope.run_id))
