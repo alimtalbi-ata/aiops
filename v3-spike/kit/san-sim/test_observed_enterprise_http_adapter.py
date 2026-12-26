@@ -132,8 +132,12 @@ class AdapterTests(unittest.TestCase):
 
     def test_three_phase_source_readback_and_duplicate_rejection(self):
         phases = ("BASELINE", "DEGRADED", "RESTORED")
+        packets = {phase: json.dumps({"phase": phase, "synthetic": True}).encode()
+                   for phase in phases}
+        digests = {phase: hashlib.sha256(raw).hexdigest()
+                   for phase, raw in packets.items()}
         receipts = [{"phase": phase, "tenant_id": TENANT, "core_run_id": RUN,
-                     "external_id": "sim:" + phase, "source_sha256": DIGEST,
+                     "external_id": "sim:" + phase, "source_sha256": digests[phase],
                      "evidence_id": "EVD-" + phase} for phase in phases]
         requests = []
         def transport(req, timeout):
@@ -142,8 +146,10 @@ class AdapterTests(unittest.TestCase):
             from urllib.parse import unquote
             external = unquote(external)
             return Response({"tenant_id": TENANT, "run_id": RUN,
-                             "external_id": external, "source_sha256": DIGEST,
-                             "source_base64": DRAFT["payload"]["source_packet_base64"],
+                             "external_id": external,
+                             "source_sha256": digests[external.split(":")[-1]],
+                             "source_base64": base64.b64encode(
+                                 packets[external.split(":")[-1]]).decode(),
                              "evidence_id": "EVD-" + external.split(":")[-1]})
         adapter = self.make(transport)
         result = adapter.verify_three_phase_sources(receipts)
@@ -160,6 +166,9 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
             adapter.verify_three_phase_sources([receipts[0], receipts[1],
                 {**receipts[2], "source_sha256": "bad"}])
+        with self.assertRaisesRegex(ValueError, "duplicate or unordered"):
+            adapter.verify_three_phase_sources([receipts[0], receipts[1],
+                {**receipts[2], "source_sha256": receipts[0]["source_sha256"]}])
         self.assertEqual(len(requests), 3)
 
     def test_get_packet_does_not_forge_provenance(self):
