@@ -16,7 +16,7 @@ def candidate(d, scope=None):
     with patch('portal.e17_read_scope.ReadScope', Scope):
         return incident_candidate(d, scope=scope or Scope())
 
-from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding
+from ontap_incident_candidate import incident_candidate, incident_timeline, verify_existing_core_binding, read_existing_core_binding
 
 
 def dossier():
@@ -34,6 +34,17 @@ def dossier():
 
 
 class IncidentCandidateTests(unittest.TestCase):
+    def test_existing_core_reader_transport_is_reused(self):
+        item = candidate(dossier())
+        observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
+                    "production_authorized": False,
+                    "run": {"run_id": item["core_run_id"],
+                            "incident_id": item["incident_id"], "mode": "DEMO"}}
+        with patch("core_read.read_run", return_value=observed) as reader:
+            result = read_existing_core_binding(item, 18080, "x" * 32)
+        reader.assert_called_once_with(18080, "x" * 32, item["core_run_id"])
+        self.assertTrue(result["core_readback_verified"])
+
     def test_existing_core_readback_exact_identity(self):
         item = candidate(dossier())
         observed = {"classification": "SYNTHETIC_CANONICAL_RUN",
