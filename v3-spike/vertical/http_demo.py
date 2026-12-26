@@ -517,9 +517,9 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 script = (b'<script src="/api/v1/demo/ontap-operator.js" defer></script>'
                           b'<script defer>window.addEventListener("DOMContentLoaded",function(){'
-                          b'if(typeof window.gammaOntapRead==="function" && '
+                          b'if(typeof window.readGammaOntapObservations==="function" && '
                           b'typeof window.mountGammaOntap==="function"){'
-                          b'window.mountGammaOntap(window.gammaOntapRead,'
+                          b'window.mountGammaOntap(window.readGammaOntapObservations,'
                           b'window.gammaOntapCoreRead,'
                           b'window.readGammaOntapEnterpriseEvidence);}});</script>')
                 operator = operator.replace(marker, script + marker)
