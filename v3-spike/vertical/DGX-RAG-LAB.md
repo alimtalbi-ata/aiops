@@ -90,3 +90,29 @@ This does not activate AI in the live UI or claim remediation or Learn success.
 
 24 local tests passed with simulated HTTP services, real scenario generators,
 historical correlation, RAG and SQLite. Live Docker trial pending.
+
+## Direct rootless LAB installation
+
+The operator observed HTTP 503 at preview on the old container before any
+publication. The underlying exception was absent from the client trace.
+The live path now sends a fixed pair selector. GAMMA regenerates the canonical
+batches and validates them against Twin before ingestion.
+
+From v3-spike/vertical use python3 gamma_dgx_install.py install.
+This briefly interrupts GAMMA. The installer uses Docker directly and keeps
+the old Compose container stopped under the suffix -before-dgx. Avoid
+Compose reconciliation until restoring it. The replacement reuses the image,
+private networks, audit volume, loopback port and internal token. It mounts
+committed Python sources from ~/.local/share/aiops-gamma-dgx read-only.
+It is a LAB override outside the original image, not a signed deployment.
+Custom Compose labels, aliases and service overrides are not replicated.
+
+Startup failure triggers restoration. Once the AI status and catalogue
+respond, publication failures leave the new runtime active and print bounded
+relay diagnostics. Use python3 gamma_dgx_install.py publish to resume.
+The review now uses the server AI endpoint and persisted decision readback.
+Both DEMO incidents and the audit records persist across rollback.
+
+Use python3 gamma_dgx_install.py restore to return to the previous container.
+Older readers may not recognize the new fallback receipts.
+No live installation was performed by the author.

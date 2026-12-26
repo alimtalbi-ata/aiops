@@ -197,6 +197,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path=="/api/v1/enterprise-correlation/preview":
                 from enterprise_correlation import preview
+                if data == {"scenario_pair":"DISK_FULL_DB_LOCK"}:
+                    from enterprise_clock import model as scenario_step
+                    from enterprise_scenarios import batches as scenario_batches
+                    records=[]
+                    for tick,name in ((1,"DISK_FULL"),(2,"DB_LOCK")):
+                        records.extend(next(b for b in scenario_batches(scenario_step(tick))
+                                            if b[0]["enterprise"]["scenario"]["scenario_id"]==name))
+                    data={"records":records,"window_seconds":120}
                 if not isinstance(data,dict) or set(data)!={"records","window_seconds"}:
                     raise ValueError("invalid correlation preview")
                 twin,_,_,_=self.server.context_config

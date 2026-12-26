@@ -30,7 +30,7 @@ def api(path, payload=None):
     request = Request(ORIGIN + "/api/v1/" + path, data=raw,
                       headers={"Origin": ORIGIN, "Content-Type": "application/json"})
     print("GAMMA", path, flush=True)
-    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=40) as response:
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=390 if path == CORRELATION + "ai-review" else 40) as response:
         data = response.read(1048577)
     require(len(data) <= 1048576, "oversized GAMMA response")
     return strict_json(data)
@@ -52,12 +52,13 @@ def catalogue():
     return {i["incident_id"]: i["run_id"] for i in items}
 
 
-def trial(runtime, publish):
+def trial(runtime, publish, *, server_pair=False):
     import rag_model_advisory  # Check runtime dependencies before any publication.
     pair = scenarios()
     expected = ["INC-CI-INGEST-" + digest(ingest(b)["incidents"][0])[:32] for b in pair]
     known = catalogue()
-    preview = api(CORRELATION + "preview", {"records": pair[0]+pair[1], "window_seconds": 120})
+    payload = {"scenario_pair":"DISK_FULL_DB_LOCK"} if server_pair else {"records": pair[0]+pair[1], "window_seconds": 120}
+    preview = api(CORRELATION + "preview", payload)
     require(preview["classification"] == "SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW"
             and preview["production_authorized"] is False and preview["operational_decision"] == "DENY"
             and preview["candidate_count"] == 1

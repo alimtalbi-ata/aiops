@@ -25,17 +25,17 @@ def snapshot(clock,run_ids):
             selected.append({"record":rec,"receipt_sha256":sha})
     if len(selected)>100:raise ValueError("too many scoped reviews")
     selected.sort(key=lambda r:(r["record"]["recorded_at"],r["record"]["review_id"]))
-    calls=[c for r in selected for c in r["record"]["invocations"]]
+    calls=[x for r in selected for c in r["record"]["invocations"] for x in (c.get("dgx_attempt"),c) if x is not None]
     groups=[]
     import math
     for role,model,prompt in sorted({(x["role"],x["model"],x["prompt_version"]) for x in calls}):
         sub=[x for x in calls if (x["role"],x["model"],x["prompt_version"])==(role,model,prompt)]
         reported=[x for x in sub if x["usage_source"]=="provider_reported"]
-        lat=sorted(x["latency_ms"] for x in sub)
+        lat=sorted(x["latency_ms"] for x in sub if x["latency_ms"] is not None)
         groups.append({"role":role,"model":model,"prompt_version":prompt,"invocations":len(sub),
             "validated":sum(x["status"]=="VALIDATED" for x in sub),"usage_reported_count":len(reported),
             "status_counts":{status:sum(x["status"]==status for x in sub) for status in ("VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID")},
-            "latency_p50_ms":lat[math.ceil(.5*len(lat))-1],"latency_p95_ms":lat[math.ceil(.95*len(lat))-1],
+            "latency_p50_ms":lat[math.ceil(.5*len(lat))-1] if lat else None,"latency_p95_ms":lat[math.ceil(.95*len(lat))-1] if lat else None,
             **{k:sum(x[k] for x in reported) if len(reported)==len(sub) else None for k in ("prompt_tokens","completion_tokens","total_tokens")},
             "reported_partial_total_tokens":sum(x["total_tokens"] for x in reported) if reported else None,"cost":None,"ttft_ms":None})
     return {"classification":"SYNTHETIC_GAMMA_AI_TELEMETRY_E26","state":"AVAILABLE" if selected else "NO_RECEIPTS",
