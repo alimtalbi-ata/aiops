@@ -41,7 +41,7 @@ function node(){
 async function run(payload,timelineAvailable=true){
  const ids=Array.from(html.matchAll(/ id="([\w-]+)"/g), m=>m[1]);
  const elements=Object.fromEntries(ids.map(id=>[id,node()]));
- const document={getElementById(id){assert.ok(elements[id]);return elements[id]},createElement(){return node()}};
+ const document={body:node(),addEventListener(){},getElementById(id){assert.ok(elements[id]);return elements[id]},createElement(){return node()}};
  const sandbox={document,location:{pathname:'/'},crypto:webcrypto,atob,btoa,TextDecoder,Uint8Array,fetch:async url=>{
   if(url==='./observed_source_timeline.html')return {ok:timelineAvailable};
   if(url==='./gamma-storage-view.json')return {ok:true,json:async()=>payload};
@@ -78,7 +78,17 @@ for(const row of good.rows.children){
  assert.deepEqual(frames.map(f=>f.phase),expected);
  assert.notDeepEqual(frames[0].metrics,frames[1].metrics);
  assert.equal(good.session.hidden,false);
+ good.focus.listeners.click();
+ assert.equal(good.history.hidden,false);
  for(const frame of frames){
+  const cards=good.history.children;
+  assert.equal(cards.length,expected.indexOf(frame.phase)+1);
+  assert.equal(cards.at(-1).dataset.phase,frame.phase);
+  assert.equal(cards.at(-1).children[2].textContent,frame.indicator.display);
+  assert.ok(Object.values(frame.metrics).includes(frame.indicator.display));
+  assert.ok(Number.isFinite(frame.indicator.value) && frame.indicator.value>=0);
+  const width=parseFloat(cards.at(-1).children[3].children[0].style.width);
+  assert.ok(width>=0 && width<=100);
   const current=good.steps.children.filter(n=>n.attrs['aria-current']==='step');
   assert.equal(current.length,1);
   assert.equal(current[0].dataset.phase,frame.phase);
@@ -90,6 +100,9 @@ for(const row of good.rows.children){
   good.next.listeners.click();
  }
  assert.equal(good.reset.disabled,true);
+ assert.equal(good.history.children.length,1);
+ good.focus.listeners.click();
+ assert.equal(good.history.hidden,true);
 }
 assert.equal(visited.size,42);
 assert.equal(convergenceCount,18);

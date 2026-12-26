@@ -1,8 +1,10 @@
 name: Demo ONTAP optional OCI runtime qualification
 on:
   push:
-    branches: [integration/demo-observed-source-convergence-20261225]
+    branches: [feat/demo-ontap-e17-scoped-read-20261225, integration/demo-observed-source-convergence-20261225]
     paths:
+      - v3-spike/kit/san-sim/ontap-play.html
+      - v3-spike/kit/san-sim/gamma_observed_e17.js
       - v3-spike/kit/san-sim/array-model.mjs
       - v3-spike/kit/san-sim/nas-model.mjs
       - v3-spike/kit/san-sim/storage-playback.mjs

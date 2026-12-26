@@ -23,6 +23,8 @@ COCKPIT_URL = None  # Configured opt-in at startup, never inferred from Enterpri
 
 # Only these packaged assets are public. No directory listing or user-provided files.
 STORAGE = {
+    "/ontap": ((HERE / "ontap-play.html").read_bytes(), "text/html; charset=utf-8"),
+    "/gamma_observed_e17.js": ((HERE / "gamma_observed_e17.js").read_bytes(), "text/javascript; charset=utf-8"),
     "/storage": ((HERE / "gamma-storage-catalog.html").read_bytes(), "text/html; charset=utf-8"),
     "/gamma-storage-view.json": (json.dumps(view(catalog()), sort_keys=True).encode(), "application/json"),
     **{url: (body, "text/javascript; charset=utf-8") for url, body in playback_modules(HERE).items()},
@@ -46,6 +48,8 @@ class Handler(BaseHTTPRequestHandler):
                     'small{color:#63e2cf}p{color:#becfe4;margin:8px 0}</style>'
                     '<body><main><small>AIOps V3 · Simulateur de stockage</small>'
                     '<h1>Extension Demo ONTAP — données synthétiques</h1>'
+                    '<section><h2><a href="/ontap">Jouer la perte de chemin ONTAP</a></h2>'
+                    '<p>Simulez la perte puis le retour du chemin A. Aucun fichier à importer.</p></section>'
                     '<section><h2><a href="/storage">Explorer les 42 scénarios de stockage</a></h2>'
                     '<p>Choisissez une baie bloc ou un NAS. Simulez une panne, puis comparez les mesures '
                     'pendant la reprise. Les archives ONTAP restent dans votre navigateur.</p></section>'
@@ -80,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", CATALOG_CSP if self.path == "/storage" else "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", CATALOG_CSP if self.path in ("/storage", "/ontap") else "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self.end_headers()
         if body:
             self.wfile.write(body)

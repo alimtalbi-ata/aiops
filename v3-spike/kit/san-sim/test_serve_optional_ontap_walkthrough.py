@@ -55,6 +55,19 @@ class DeliveryTests(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(fetch(base + path)[0], 404)
 
+    def test_local_panel_only_exposes_model_and_display(self):
+        with local_server() as base:
+            self.assertIn(b'href="/ontap"', fetch(base + "/launch")[2])
+            for url, name in (("/ontap", "ontap-play.html"),
+                              ("/gamma_observed_e17.js", "gamma_observed_e17.js")):
+                status, _, body = fetch(base + url)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, (Path(__file__).parent / name).read_bytes())
+                self.assertEqual(fetch(base + url + "?run=x")[0], 404)
+                self.assertEqual(fetch(base + url, method="POST")[0], 405)
+            for url in ("/gamma_observed_e17.py", "/observed_e17_play_store.py", "/api/e17"):
+                self.assertEqual(fetch(base + url)[0], 404)
+
     def test_storage_launcher_serves_exact_model_assets_only(self):
         root = Path(__file__).parent
         with local_server() as base:
