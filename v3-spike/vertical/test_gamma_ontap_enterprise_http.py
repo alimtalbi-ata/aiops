@@ -82,7 +82,7 @@ class ReadbackHttpTests(unittest.TestCase):
         self.assertIsInstance(page, bytes)
         self.assertEqual(page.count(b'/api/v1/demo/ontap-operator.js'), 1)
         self.assertIn(b'window.readGammaOntapEnterpriseEvidence', page)
-        self.assertIn(b'window.gammaOntapRead', page)
+        self.assertIn(b'window.readGammaOntapObservations', page)
         self.http.ontap_enterprise_reader = None
         status, page = self.get("/")
         self.assertEqual(status, 200)
