@@ -127,6 +127,35 @@ class EnterpriseObservedHTTPAdapter:
                 "external_id": external_id, "source_sha256": result["source_sha256"],
                 "source_bytes": raw, "evidence_id": result.get("evidence_id")}
 
+    def verify_acknowledged_source(self, acknowledgement):
+        """Read back a prior Enterprise acknowledgement without another POST.
+
+        This verifies original source bytes and the persisted Evidence identity,
+        not E17 provenance, Core incident admission, or tenant ACL qualification.
+        """
+        if (type(acknowledgement) is not dict
+                or acknowledgement.get("tenant_id") != self.authorization["tenant_id"]
+                or acknowledgement.get("core_run_id") != self.authorization["core_run_id"]
+                or type(acknowledgement.get("external_id")) is not str
+                or not acknowledgement["external_id"]
+                or type(acknowledgement.get("source_sha256")) is not str
+                or len(acknowledgement["source_sha256"]) != 64
+                or any(c not in "0123456789abcdef" for c in acknowledgement["source_sha256"])
+                or type(acknowledgement.get("evidence_id")) is not str
+                or not acknowledgement["evidence_id"]):
+            raise ValueError("untrusted Enterprise acknowledgement")
+        observed = self.read_source(
+            acknowledgement["tenant_id"], acknowledgement["core_run_id"],
+            acknowledgement["external_id"])
+        if (observed["source_sha256"] != acknowledgement["source_sha256"]
+                or observed["evidence_id"] != acknowledgement["evidence_id"]):
+            raise ValueError("Enterprise acknowledgement/readback mismatch")
+        return {"source_readback_verified": True,
+                "evidence_id": observed["evidence_id"],
+                "source_sha256": observed["source_sha256"],
+                "source_to_core_provenance_verified": False,
+                "tenant_acl_qualified": False}
+
     def read(self, tenant_id, core_run_id, external_id):
         self.read_source(tenant_id, core_run_id, external_id)
         # Enterprise stores original packet bytes; Demo expects the entire draft.
