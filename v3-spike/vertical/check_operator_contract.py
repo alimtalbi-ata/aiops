@@ -80,6 +80,12 @@ def main():
     # Refuse to display a different incident as the operator's active incident.
     if 'r.run_id!==selectedDynamicRun' not in source or 'r.incident_id!==selectedCatalogueIncident' not in source:
         errors.append("Core reference selection fence missing")
+    # Changing the active incident must invalidate pending Core responses and stale text.
+    selection = source.split("function selectDynamicRun(run,catalogueIncident=null){", 1)
+    if len(selection) != 2 or not selection[1].split("\n}", 1)[0].find("++coreGeneration;") >= 0:
+        errors.append("Core request generation not invalidated on selection change")
+    if len(selection) != 2 or '$("core-result").textContent="UNKNOWN / DENY — selection changed"' not in selection[1].split("\n}", 1)[0]:
+        errors.append("stale Core projection not cleared on selection change")
     if errors:
         print("GAMMA_OPERATOR_CONTRACT_FAIL")
         print("\n".join(errors))
