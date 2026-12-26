@@ -121,8 +121,9 @@ class ActivationTests(unittest.TestCase):
             clock.advance(1, lambda _: self.fail("unexpected publication"))
             persist_candidate(clock,self.resource)
             clock.advance(2, lambda _: self.fail("unexpected publication"))
-            with self.assertRaises(ValueError):
-                record_approval(clock,self.resource)
+            with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset()):
+                with self.assertRaises(ValueError):
+                    record_approval(clock,self.resource)
             with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key})):
                 receipt = record_approval(clock,self.resource)
                 self.assertEqual(receipt["effective_tick"],3)
@@ -140,3 +141,36 @@ class ActivationTests(unittest.TestCase):
                 with closing(clock.connect()) as db, db:
                     db.execute("DELETE FROM sre_approval_receipt")
                 self.assertEqual(approved_excerpts(reader,self.resource,3)["references"],[])
+
+
+    def test_reviewed_lab_tuples(self):
+        from tempfile import TemporaryDirectory
+        from enterprise_clock import EnterpriseClock
+        from sre_catalog_activation import APPROVED_EXCERPTS, persist_candidate, record_approval, approved_excerpts
+        from sre_skill_candidate import candidate
+        resources=("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY")
+        expected=frozenset((r,candidate(r)["id"],1,candidate(r)["sha256"],3) for r in resources)
+        self.assertEqual(APPROVED_EXCERPTS,expected)
+        with TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            clock.advance(1,lambda _: self.fail("unexpected publication"))
+            for r in resources:
+                persist_candidate(clock,r)
+                with self.assertRaises(ValueError):
+                    record_approval(clock,r)
+            clock.advance(2,lambda _: self.fail("unexpected publication"))
+            for r in resources:
+                self.assertEqual(approved_excerpts(clock,r,2)["references"],[])
+                self.assertEqual(record_approval(clock,r)["effective_tick"],3)
+                self.assertEqual(approved_excerpts(clock,r,2)["references"],[])
+            def publish(_):
+                return {"production_authorized":False,"core":{"run":{"mode":"DEMO","run_id":"RUN-"+"A"*16,"incident_id":"INC-CI-INGEST-"+"a"*32}},
+                        "stored_evidence":[{"evidence_id":str(i),"payload_hash":"a"*64} for i in range(4)]}
+            clock.advance(3,publish)
+            reader=EnterpriseClock.open_historical(root)
+            for r in resources:
+                refs=approved_excerpts(reader,r,3)["references"]
+                self.assertEqual(len(refs),1)
+                self.assertEqual(refs[0]["sha256"],candidate(r)["sha256"])
+                self.assertIs(refs[0]["observed_evidence"],False)
+                self.assertEqual(approved_excerpts(reader,r,2)["references"],[])
