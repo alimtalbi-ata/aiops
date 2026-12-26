@@ -147,3 +147,46 @@ def make_gamma_enterprise_reader(*, scoped, owners, grant_store, plays,
             receipts=receipts, enterprise_adapter=enterprise_adapter)
 
     return read
+
+
+def make_gamma_ontap_server(*, open_context, receipts_for_run,
+                            enterprise_adapter_for_run, publication_for_run,
+                            core_port, core_token, port=0):
+    """Private loopback only, behind a trusted same-process portal host.
+
+    open_context() yields keyword arguments scoped, owners, grant_store,
+    plays and adapter with request-local SQLite connections. The host must
+    share the portal session registry and forward the original Cookie fields.
+    """
+    from functools import partial
+    from starlette.requests import Request
+    from core_read import read_run
+    from http_demo import server
+    from observed_e17_play_store import make_gamma_core_mapping_reader
+
+    if not all(map(callable, (open_context, receipts_for_run,
+                              enterprise_adapter_for_run, publication_for_run))):
+        raise ValueError("trusted ONTAP providers required")
+
+    def bridge(factory, **options):
+        def read(handler, run_id):
+            # Preserve duplicates for the portal's cookie ambiguity check.
+            cookies = handler.headers.get_all("Cookie", [])
+            request = Request({"type": "http", "headers": [
+                (b"cookie", value.encode("latin-1")) for value in cookies]})
+            with open_context() as context:
+                return factory(**context, **options)(request, run_id)
+        return read
+
+    def observations(**context):
+        return partial(gamma_ontap_panel, **context)
+
+    return server(
+        port=port,
+        ontap_observations_reader=bridge(observations),
+        ontap_enterprise_reader=bridge(
+            make_gamma_enterprise_reader, receipts_for_run=receipts_for_run,
+            enterprise_adapter_for_run=enterprise_adapter_for_run),
+        ontap_core_mapping_reader=bridge(
+            make_gamma_core_mapping_reader, publication_for_run=publication_for_run,
+            core_read_run=partial(read_run, core_port, core_token)))

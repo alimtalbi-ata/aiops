@@ -83,3 +83,124 @@ class E17CompositionTests(unittest.TestCase):
             result = self.invoke([self.allowed, second])
             self.assertEqual(result.state.value, "DENIED")
             self.assertIsNone(result.data)
+
+
+class GammaLoopbackTests(unittest.TestCase):
+    def test_core_mapping_rechecks_persisted_grant_after_core_get(self):
+        from http.client import HTTPConnection
+        import json
+        import sqlite3
+        import tempfile
+        import threading
+        import time
+        from contextlib import closing, contextmanager
+        from unittest.mock import patch
+
+        import test_e17_identity_binding as donor
+        from gamma_observed_e17 import make_gamma_ontap_server
+        from observed_e17_play_store import ObservedPlayStore, SCENARIO
+        from observed_receiver_preflight import prepare_receiver_batch_from_play
+        from portal.e17_identity_binding import _live_session
+        from portal.e17_read_grant_store import ReadGrantStore
+        from portal.e17_read_scope import ReadScope
+        from portal.e17_run_ownership_store import RunOwnershipStore
+
+        login = donor.E17IdentityBindingTests()
+        self.addCleanup(login.doCleanups)
+        login.setUp()
+        cookie = login.login()
+        actor = _live_session(login.request(cookie)).identity
+        fixture = source.ReaderTests()
+        fixture.setUp()
+        run = fixture.scope.run_id
+        scope = ReadScope(actor.issuer, actor.audience, actor.subject,
+                          actor.tenant_id, run, login.scope["incident_id"], "d" * 64)
+        fixture.adapter.authorize.return_value["tenant_id"] = scope.tenant
+        clock = object()
+        gate = Mock(clock=clock)
+        gate.action_scope.side_effect = donor.DurableApprovalGate.action_scope
+        gate.binding.return_value = scope.context_sha256
+        lookup = Mock(return_value=dict(run_id=run, incident_id=scope.incident_id,
+                      mode="DEMO", evidence=[{"fixture": True}],
+                      lab_action=login.scope["lab_action"]))
+        scoped = donor.ScopedSubmission(gate, Mock(clock=clock), lookup, Mock(), Mock())
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = tmp.name + "/grants.sqlite"
+
+        @contextmanager
+        def open_context():
+            with closing(sqlite3.connect(path)) as db:
+                yield dict(scoped=scoped, owners=RunOwnershipStore(db),
+                           grant_store=ReadGrantStore(db), plays=ObservedPlayStore(db),
+                           adapter=fixture.adapter)
+
+        with open_context() as ctx:
+            owners, grants, plays = ctx["owners"], ctx["grant_store"], ctx["plays"]
+            owners.initialize()
+            grants.initialize()
+            plays.initialize()
+            owners.record(run, scope.incident_id, scope.tenant, scope.context_sha256)
+            grants.grant(scope, int(time.time()) + 600)
+            receipt = fixture.row["receipt"]
+            plan = prepare_receiver_batch_from_play(receipt, SCENARIO, scope.tenant, run)
+            acks = [dict(item, inserted=True, evidence_id=eid, tenant_id=scope.tenant,
+                         core_run_id=run) for item, eid in zip(
+                             plan["observations"], fixture.ids, strict=True)]
+            plays.record(scope, owners=owners, receipt=receipt,
+                         expected_sha256=fixture.row["play_receipt_sha256"],
+                         acknowledgements=acks)
+
+        published = dict(run_id="RUN-3333333333333333", mode="DEMO", status="CREATED",
+                         incident_id="INC-CI-INGEST-" + "c" * 32)
+        publication = Mock(return_value=dict(production_authorized=False, core=dict(
+            classification="SYNTHETIC_CANONICAL_RUN", run=published,
+            production_authorized=False, tenant_acl_qualified=False)))
+        http = make_gamma_ontap_server(open_context=open_context,
+            receipts_for_run=Mock(), enterprise_adapter_for_run=Mock(),
+            publication_for_run=publication, core_port=18081, core_token="x" * 32)
+        self.addCleanup(http.server_close)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(http.shutdown)
+
+        def get(*cookies):
+            with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as client:
+                client.putrequest("GET", "/api/v1/demo/ontap-core-mapping?run_id=" + run)
+                for value in cookies:
+                    client.putheader("Cookie", value)
+                client.endheaders()
+                response = client.getresponse()
+                return response.status, json.loads(response.read())
+
+        denied = (404, {"error": "ONTAP_CORE_MAPPING_UNAVAILABLE"})
+        payload = dict(run=published, data_classification="SYNTHETIC_CANONICAL_RUN",
+                       live_remediation_authorized=False, tenant_acl_qualified=False,
+                       runtime_authenticated=False)
+        with patch("core_read.get_json", return_value=payload) as transport:
+            self.assertEqual(get(), denied)
+            self.assertEqual(get(cookie, cookie), denied)
+            publication.assert_not_called()
+            transport.assert_not_called()
+            status, data = get(cookie)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["source_evidence_ids"], fixture.ids)
+            self.assertEqual(data["published_core_run_id"], published["run_id"])
+            self.assertFalse(data["source_evidence_attached_to_core"])
+            publication.assert_called_once_with(run)
+            transport.assert_called_once_with(18081, "x" * 32,
+                                              "/api/noc/runs/" + published["run_id"])
+
+            def revoke_during_get(*args):
+                with open_context() as other:
+                    other["grant_store"].revoke(scope)
+                return payload
+
+            transport.side_effect = revoke_during_get
+            self.assertEqual(get(cookie), denied)
+            self.assertEqual(transport.call_count, 2)
+            with open_context() as other:
+                self.assertTrue(other["grant_store"].read(scope).revoked)
+            self.assertEqual(get(cookie), denied)
+            self.assertEqual(transport.call_count, 2)
