@@ -1,0 +1,48 @@
+"""Standalone routing contract; caller supplies bounded, validated transport.
+
+Not wired into GAMMA or the ledger. Preserve every attempt for audit.
+"""
+from dgx_circuit_breaker import DGXCircuitBreaker, DGX_TIMEOUT_SECONDS
+from dual_model_advisory import config, DGX_ENDPOINT, DGX_MODEL
+
+
+class DGXFallbackRouter:
+    def __init__(self, analyst, critic, *, breaker=None):
+        a, c = config(analyst), config(critic)
+        if a["endpoint"] == c["endpoint"] or a["model"] == c["model"]:
+            raise ValueError("distinct fallback providers required")
+        if any(p["endpoint"] == DGX_ENDPOINT for p in (a, c)):
+            raise ValueError("fallback must be isolated from DGX")
+        self.providers = {"ANALYST": a, "CRITIC": c}
+        self.breaker = breaker if breaker is not None else DGXCircuitBreaker()
+
+    def invoke(self, role, transport, *, fallback_timeout=120):
+        """Transport(provider, timeout) returns (output, receipt).
+
+        Transport must enforce its own wall-clock deadline. RECEIVED and
+        VALIDATED are transport successes, including valid abstentions.
+        Unexpected exceptions propagate rather than silently bypassing checks.
+        """
+        fallback = self.providers[role]
+        if type(fallback_timeout) is not int or not 1 <= fallback_timeout <= 120:
+            raise ValueError("invalid fallback timeout")
+        attempts = []
+        token = self.breaker.acquire()
+        if token is not None:
+            success = False
+            try:
+                output, receipt = transport(
+                    {"endpoint": DGX_ENDPOINT, "model": DGX_MODEL},
+                    DGX_TIMEOUT_SECONDS)
+                attempts.append(receipt)
+                status = receipt["status"]
+                success = status in ("RECEIVED", "VALIDATED")
+                if success:
+                    return output, receipt, attempts
+                if status != "UNAVAILABLE_OR_INVALID":
+                    return output, receipt, attempts
+            finally:
+                self.breaker.complete(token, success=success)
+        output, receipt = transport(dict(fallback), fallback_timeout)
+        attempts.append(receipt)
+        return output, receipt, attempts
