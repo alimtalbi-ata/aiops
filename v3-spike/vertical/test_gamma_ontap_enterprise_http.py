@@ -103,6 +103,42 @@ class ReadbackHttpTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(body["error"], "ONTAP_UI_UNAVAILABLE")
 
+    def test_optional_core_mapping_requires_trusted_callback_and_strips_secrets(self):
+        from unittest.mock import Mock
+        source = {
+            "schema": "aiops.demo.ontap-core-publication-map.v1",
+            "source_e17_run_id": RUN,
+            "source_e17_incident_id": "INC-CI-INGEST-" + "a" * 32,
+            "source_evidence_ids": ["EVD-" + x * 16 for x in "ABC"],
+            "published_core_run_id": "RUN-" + "B" * 16,
+            "published_core_incident_id": "INC-CI-INGEST-" + "b" * 32,
+            "published_core_status": "CREATED",
+            "core_readback_verified": True,
+            "source_to_core_provenance_verified": False,
+            "source_evidence_attached_to_core": False,
+            "tenant_acl_qualified": False,
+            "production_authorized": False,
+            "diagnosis_executed": False,
+            "remediation_executed": False,
+            "bearer_token": "SECRET",
+        }
+        reader = Mock(return_value=source)
+        self.http.ontap_core_mapping_reader = reader
+        route = "/api/v1/demo/ontap-core-mapping?run_id=" + RUN
+        status, body = self.get(route)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["published_core_run_id"], "RUN-" + "B" * 16)
+        self.assertNotIn("SECRET", json.dumps(body))
+        reader.assert_called_once()
+        self.assertEqual(reader.call_args.args[1], RUN)
+        self.assertEqual(self.get(route, {"Origin": "https://foreign.example"})[0], 404)
+        self.assertEqual(self.get(route.replace(RUN, "bad"))[0], 404)
+        self.assertEqual(reader.call_count, 1)
+        source["tenant_acl_qualified"] = True
+        self.assertEqual(self.get(route)[0], 404)
+        self.http.ontap_core_mapping_reader = None
+        self.assertEqual(self.get(route)[0], 404)
+
     def test_missing_reader_disabled_by_default(self):
         self.http.ontap_enterprise_reader = None
         self.assertEqual(self.get("/api/v1/demo/ontap-enterprise-evidence?run_id=" + RUN)[0], 404)
