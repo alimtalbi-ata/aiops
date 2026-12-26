@@ -189,4 +189,5 @@ def make_gamma_ontap_server(*, open_context, receipts_for_run,
             enterprise_adapter_for_run=enterprise_adapter_for_run),
         ontap_core_mapping_reader=bridge(
             make_gamma_core_mapping_reader, publication_for_run=publication_for_run,
+            published_adapter_for_run=enterprise_adapter_for_run,
             core_read_run=partial(read_run, core_port, core_token)))

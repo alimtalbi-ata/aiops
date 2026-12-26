@@ -72,3 +72,47 @@ class OntapCorePublications:
             if saved != (fingerprint, run["run_id"]):
                 raise ValueError("conflicting Core publication")
         return self.for_run(scope.run_id)
+
+    def publish_evidence(self, scope, *, plays, adapter, destination, core_port, core_token):
+        """After independent owner provisioning, copy verified packets to the Core Run.
+
+        No ownership mutation, no browser trigger, no automatic retry after a
+        partial exchange. The new IDs refer to copies, never the E17 originals.
+        """
+        from observed_e17_dossier import SCENARIO, checked_ids, verify_bound_sources
+        from observed_enterprise_exchange import publish_observed_sources_once
+        from observed_receiver_preflight import prepare_receiver_batch_from_play
+        from ontap_incident_candidate import reconcile_published_core_run
+        from functools import partial
+        from core_read import read_run
+
+        if type(plays) is not ObservedPlayStore:
+            raise ValueError("bound play store required")
+        row = plays.load_bound_play(scope)
+        if not row:
+            raise ValueError("missing ONTAP source")
+        verified = make_ontap_reader(load_bound_play=lambda _: row, adapter=adapter)(scope)
+        publication = self.for_run(scope.run_id)
+        mapping = reconcile_published_core_run(verified["dossier"], scope=scope,
+            publication=publication, read_run=partial(read_run, core_port, core_token))
+        rid = mapping["published_core_run_id"]
+        plan = prepare_receiver_batch_from_play(row["receipt"], SCENARIO, scope.tenant, rid)
+        if "published_evidence_ids" in publication:
+            ids = publication["published_evidence_ids"]
+        else:
+            exchange = publish_observed_sources_once(
+                row["receipt"], SCENARIO, scope.tenant, rid, adapter=destination)
+            ids = [ack["evidence_id"] for ack in exchange["acknowledgements"]]
+        if set(checked_ids(ids)).intersection(mapping["source_evidence_ids"]):
+            raise ValueError("overlapping Evidence identities")
+        verify_bound_sources(row["receipt"], plan, ids, adapter=destination)
+        if "published_evidence_ids" not in publication:
+            updated = dict(publication, published_evidence_ids=ids)
+            with closing(sqlite3.connect(self.path)) as db, db:
+                cur = db.execute("""UPDATE ontap_core_publications SET receipt=?
+                    WHERE source_run=? AND core_run=? AND fingerprint=? AND receipt=?""",
+                    (json.dumps(updated), scope.run_id, rid, mapping["source_fingerprint"],
+                     json.dumps(publication)))
+                if cur.rowcount != 1:
+                    raise ValueError("publication changed during Evidence exchange")
+        return self.for_run(scope.run_id)

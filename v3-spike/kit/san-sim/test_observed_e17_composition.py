@@ -102,7 +102,9 @@ class GammaLoopbackTests(unittest.TestCase):
         import test_e17_identity_binding as donor
         from gamma_observed_e17 import make_gamma_ontap_server
         from observed_e17_play_store import ObservedPlayStore, SCENARIO
-        from observed_receiver_preflight import prepare_receiver_batch_from_play
+        from observed_enterprise_exchange import publish_observed_sources_once
+        from ci_ontap_evidence import EvidenceProcess
+        import psycopg
         from portal.e17_identity_binding import _live_session
         from portal.e17_read_grant_store import ReadGrantStore
         from portal.e17_read_scope import ReadScope
@@ -118,7 +120,6 @@ class GammaLoopbackTests(unittest.TestCase):
         run = fixture.scope.run_id
         scope = ReadScope(actor.issuer, actor.audience, actor.subject,
                           actor.tenant_id, run, login.scope["incident_id"], "d" * 64)
-        fixture.adapter.authorize.return_value["tenant_id"] = scope.tenant
         clock = object()
         gate = Mock(clock=clock)
         gate.action_scope.side_effect = donor.DurableApprovalGate.action_scope
@@ -130,13 +131,25 @@ class GammaLoopbackTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = tmp.name + "/grants.sqlite"
+        receiver = EvidenceProcess(tmp.name, scope.tenant)
+        self.addCleanup(receiver.stop)
+        receiver.start()
+        # The test provisioner owns both bindings. Neither Demo nor the
+        # Evidence service has privileges to create an owner at runtime.
+        with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+            db.execute("""INSERT INTO aiops.runs(run_id,incident_id,mode,scenario_id,
+                       status,idempotency_key) VALUES (%s,%s,'DEMO','E17','CREATED','ci-e17')""",
+                       (run, scope.incident_id))
+            db.execute("INSERT INTO aiops.observed_run_owners(run_id,tenant_id) VALUES (%s,%s)",
+                       (run, scope.tenant))
+        source_adapter = receiver.adapter(run)
 
         @contextmanager
         def open_context():
             with closing(sqlite3.connect(path)) as db:
                 yield dict(scoped=scoped, owners=RunOwnershipStore(db),
                            grant_store=ReadGrantStore(db), plays=ObservedPlayStore(db),
-                           adapter=fixture.adapter)
+                           adapter=source_adapter)
 
         with open_context() as ctx:
             owners, grants, plays = ctx["owners"], ctx["grant_store"], ctx["plays"]
@@ -146,15 +159,13 @@ class GammaLoopbackTests(unittest.TestCase):
             owners.record(run, scope.incident_id, scope.tenant, scope.context_sha256)
             grants.grant(scope, int(time.time()) + 600)
             receipt = fixture.row["receipt"]
-            plan = prepare_receiver_batch_from_play(receipt, SCENARIO, scope.tenant, run)
-            acks = [dict(item, inserted=True, evidence_id=eid, tenant_id=scope.tenant,
-                         core_run_id=run) for item, eid in zip(
-                             plan["observations"], fixture.ids, strict=True)]
-            plays.record(scope, owners=owners, receipt=receipt,
-                         expected_sha256=fixture.row["play_receipt_sha256"],
-                         acknowledgements=acks)
+            exchange = publish_observed_sources_once(
+                receipt, SCENARIO, scope.tenant, run, adapter=source_adapter)
+            source_ids = [ack["evidence_id"] for ack in exchange["acknowledgements"]]
+            plays.record_exchange(scope, owners=owners, receipt=receipt,
+                expected_sha256=fixture.row["play_receipt_sha256"],
+                exchange=exchange, adapter=source_adapter)
 
-        import psycopg
         from bounded_http_transport import get_json
         from ontap_core_publications import OntapCorePublications
 
@@ -163,7 +174,7 @@ class GammaLoopbackTests(unittest.TestCase):
         ledger = OntapCorePublications(tmp.name + "/publications.sqlite")
         with open_context() as ctx:
             def publish(store):
-                return store.publish(scope, plays=ctx["plays"], adapter=fixture.adapter,
+                return store.publish(scope, plays=ctx["plays"], adapter=source_adapter,
                                      core_port=port, core_token=token)
             receipt = publish(ledger)
             # Replay after a process restart and after loss of the local receipt.
@@ -176,9 +187,26 @@ class GammaLoopbackTests(unittest.TestCase):
             self.assertEqual(db.execute(
                 "SELECT count(*) FROM aiops.runs WHERE incident_id=%s",
                 (published["incident_id"],)).fetchone(), (1,))
-        publication = Mock(wraps=reopened.for_run)
+            rid = published["run_id"]
+            db.execute("INSERT INTO aiops.observed_run_owners(run_id,tenant_id) VALUES (%s,%s)",
+                       (rid, scope.tenant))
+        with open_context() as ctx:
+            attached = reopened.publish_evidence(scope, plays=ctx["plays"], adapter=source_adapter,
+                destination=receiver.adapter(rid), core_port=port, core_token=token)
+        receiver.start()  # A fresh HTTPS process must recover the committed packets.
+        from urllib.error import HTTPError
+        with self.assertRaises(HTTPError) as denied_read:
+            receiver.adapter(rid, "other-tenant").read_source(
+                "other-tenant", rid, exchange["acknowledgements"][0]["external_id"])
+        self.assertEqual(denied_read.exception.code, 403)
+        with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+            self.assertEqual(db.execute("""SELECT count(*) FROM aiops.observed_evidence a
+                JOIN aiops.observed_evidence b USING(tenant_id,external_id,source_sha256)
+                WHERE a.run_id=%s AND b.run_id=%s AND a.source_bytes=b.source_bytes
+                AND a.evidence_id<>b.evidence_id""", (run, rid)).fetchone(), (3,))
+        publication = Mock(wraps=OntapCorePublications(ledger.path).for_run)
         http = make_gamma_ontap_server(open_context=open_context,
-            receipts_for_run=Mock(), enterprise_adapter_for_run=Mock(),
+            receipts_for_run=Mock(), enterprise_adapter_for_run=receiver.adapter,
             publication_for_run=publication, core_port=port, core_token=token)
         self.addCleanup(http.server_close)
         thread = threading.Thread(target=http.serve_forever, daemon=True)
@@ -203,7 +231,9 @@ class GammaLoopbackTests(unittest.TestCase):
             transport.assert_not_called()
             status, data = get(cookie)
             self.assertEqual(status, 200)
-            self.assertEqual(data["source_evidence_ids"], fixture.ids)
+            self.assertEqual(data["source_evidence_ids"], source_ids)
+            self.assertEqual(data["published_evidence_ids"], attached["published_evidence_ids"])
+            self.assertEqual(len(set(source_ids + data["published_evidence_ids"])), 6)
             self.assertEqual(data["published_core_run_id"], published["run_id"])
             self.assertFalse(data["source_evidence_attached_to_core"])
             publication.assert_called_once_with(run)

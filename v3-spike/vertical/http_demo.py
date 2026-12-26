@@ -484,6 +484,14 @@ class Handler(BaseHTTPRequestHandler):
                         "source_evidence_attached_to_core", "tenant_acl_qualified",
                         "production_authorized", "diagnosis_executed",
                         "remediation_executed")
+                if "published_evidence_ids" in result:
+                    ids = result["published_evidence_ids"]
+                    if (type(ids) is not list or len(ids) != 3
+                            or any(type(eid) is not str or not re.fullmatch(r"EVD-[A-F0-9]{16}", eid)
+                                   for eid in ids)
+                            or len(set(ids + result["source_evidence_ids"])) != 6):
+                        raise ValueError("unverified Evidence copies")
+                    keys += ("published_evidence_ids",)
                 public = {key: result[key] for key in keys}
                 self.reply(200, json.dumps(public, separators=(",", ":")).encode())
             except Exception:

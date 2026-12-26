@@ -25,6 +25,7 @@ source = dict(schema="gamma.ontap.synthetic-paths.v1", run=RUN,
 mapping = dict(schema="aiops.demo.ontap-core-publication-map.v1",
                source_e17_run_id=RUN, source_e17_incident_id=INCIDENT,
                source_evidence_ids=EVIDENCE, core_readback_verified=True,
+               published_evidence_ids=["EVD-" + x * 16 for x in "456"],
                source_to_core_provenance_verified=False,
                source_evidence_attached_to_core=False, tenant_acl_qualified=False,
                production_authorized=False, diagnosis_executed=False,
@@ -88,6 +89,8 @@ with sync_playwright() as playwright:
         page.get_by_role("button", name="Vérifier le Run Core").click()
         page.get_by_text(CORE_RUN).wait_for()
         assert "provenance ONTAP" in page.locator(".ot-core-result").inner_text()
+        page.get_by_text("3 copies vérifiées sur le Run Core", exact=True).wait_for()
+        assert page.locator(".ot-core-result code").count() == 5
         page.screenshot(path=str(SCREENSHOTS / f"ontap-core-{width}x{height}.png"), full_page=True)
         page.locator("#e17-original").fill("RUN-" + "C" * 16)
         assert page.locator("#ontap-e17 .ot-core:not(.ot-evidence)").is_hidden()

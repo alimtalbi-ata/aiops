@@ -1,3 +1,10 @@
+function validOntapCopies(mapping) {
+  const ids = mapping.published_evidence_ids;
+  return ids === undefined || (Array.isArray(ids) && ids.length === 3 &&
+    ids.every(id => typeof id === "string" && /^EVD-[A-F0-9]{16}$/.test(id)) &&
+    new Set([...mapping.source_evidence_ids, ...ids]).size === 6);
+}
+
 /* Optional authenticated same-origin Core mapping. The server independently
  * authorizes E17 and reads the canonical Core Run; no browser-supplied tenant.
  */
@@ -28,6 +35,7 @@ async function readGammaOntapCoreMapping(runId) {
       !["CREATED", "RUNNING", "WAITING", "BLOCKED", "RESOLVED", "FAILED", "CANCELLED"].includes(result.published_core_status) ||
       !Array.isArray(result.source_evidence_ids) ||
       result.source_evidence_ids.length !== 3 ||
+      !validOntapCopies(result) ||
       new Set(result.source_evidence_ids).size !== 3 ||
       result.source_evidence_ids.some(id => !/^EVD-[A-F0-9]{16}$/.test(id)))
     throw new Error("Unverified Core mapping");
@@ -287,6 +295,7 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
           mapping.published_core_run_id === run ||
           !Array.isArray(mapping.source_evidence_ids) ||
           mapping.source_evidence_ids.length !== 3 ||
+          !validOntapCopies(mapping) ||
           !mapping.source_evidence_ids.every((id, i) => /^EVD-[A-F0-9]{16}$/.test(id) &&
             id === evidence?.[i]))
         throw new Error("Unverified Core mapping");
@@ -294,7 +303,12 @@ function mountGammaOntap(read, readCoreMapping, readEnterpriseEvidence) {
         node("b", "Run Core relu · " + mapping.published_core_status),
         node("code", mapping.published_core_run_id),
         node("code", mapping.published_core_incident_id),
-        node("small", "Correspondance indicative : provenance ONTAP → Core non vérifiée. Evidence non rattachées. Aucun diagnostic IA ni action exécutée."));
+        ...(mapping.published_evidence_ids ? [
+          node("b", "3 copies vérifiées sur le Run Core"),
+          ...mapping.published_evidence_ids.map((id, i) =>
+            node("code", ["Avant", "Incident", "Retour à la normale"][i] + " · " + id)),
+          node("small", "Les trois paquets correspondent aux sources E17. La provenance ONTAP complète reste à vérifier. Aucun diagnostic IA ni action exécutée.")
+        ] : [node("small", "Correspondance indicative : provenance ONTAP → Core non vérifiée. Evidence non rattachées. Aucun diagnostic IA ni action exécutée.")]));
     } catch {
       if (ticket === generation && requestId === coreRequest && loadedRun === run)
         coreResult.textContent = "Correspondance Core indisponible ou non vérifiée.";

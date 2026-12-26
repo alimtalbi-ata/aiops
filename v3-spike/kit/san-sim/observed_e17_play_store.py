@@ -186,7 +186,8 @@ def read_ontap_incident_candidate(request, run_id, *, scoped, owners, grant_stor
 
 
 def make_gamma_core_mapping_reader(*, scoped, owners, grant_store, plays, adapter,
-                                   publication_for_run, core_read_run):
+                                   publication_for_run, core_read_run,
+                                   published_adapter_for_run=None):
     """Trusted optional Demo callback: E17 revalidates after independent Core I/O.
 
     Publication and Core credentials belong to the host, never to the browser.
@@ -211,6 +212,23 @@ def make_gamma_core_mapping_reader(*, scoped, owners, grant_store, plays, adapte
                 read_run=core_read_run)
             if mapping["source_e17_run_id"] != run_id:
                 raise ValueError("foreign Core mapping")
+            if "published_evidence_ids" in publication:
+                ids = publication["published_evidence_ids"]
+                if (publication.get("source_fingerprint") != mapping["source_fingerprint"]
+                        or set(checked_ids(ids)).intersection(mapping["source_evidence_ids"])):
+                    raise ValueError("foreign Evidence copies")
+                row = plays.load_bound_play(scope)
+                if row["evidence_ids"] != mapping["source_evidence_ids"]:
+                    raise ValueError("source changed during read")
+                rid = mapping["published_core_run_id"]
+                plan = prepare_receiver_batch_from_play(row["receipt"], SCENARIO, scope.tenant, rid)
+                copies = verify_bound_sources(row["receipt"], plan, ids,
+                                               adapter=published_adapter_for_run(rid))
+                originals = verified["dossier"]["presentation"]["observations"]
+                for original, copy in zip(originals, copies["observations"], strict=True):
+                    if any(original[key] != copy[key] for key in ("phase", "external_id", "source_sha256")):
+                        raise ValueError("published source mismatch")
+                mapping["published_evidence_ids"] = list(ids)
             return {"scope": scope, "dossier": mapping}
 
         result = read_e17_from_scoped_submission(

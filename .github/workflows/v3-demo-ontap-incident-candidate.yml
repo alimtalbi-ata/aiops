@@ -10,6 +10,7 @@ on:
       - v3-spike/vertical/core_read.py
       - v3-spike/vertical/bounded_http_transport.py
       - v3-spike/kit/san-sim/ontap_core_publications.py
+      - v3-spike/kit/san-sim/ci_ontap_evidence.py
       - v3-spike/vertical/core_ingest.py
       - app/core/**
       - app/shared/**
@@ -53,7 +54,16 @@ jobs:
             tests
             v3-spike/vertical
           persist-credentials: false
-      - name: Validate exact head and read-only candidate contract
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3154f39948172947d8bcae33abb981bcc6f05613
+          path: receiver
+          sparse-checkout: |
+            app/evidence
+            app/shared
+            db/migrations
+          persist-credentials: false
+      - name: Validate Core and observed Evidence across HTTPS and restart
         working-directory: demo/v3-spike/kit/san-sim
         env:
           PYTHONPATH: ${{ github.workspace }}/demo/v3-spike/vertical:${{ github.workspace }}/e17/app:${{ github.workspace }}/e17/v3-spike/vertical:${{ github.workspace }}/e17/tests
@@ -69,9 +79,20 @@ jobs:
           pg_ctl -D "$pgdata" -o "-k $pgdata -c listen_addresses=''" -w start
           trap 'if [[ -n "${core_pid:-}" ]]; then kill "$core_pid" || true; fi; pg_ctl -D "$pgdata" -m fast -w stop' EXIT
           export DATABASE_URL="postgresql:///postgres?host=$pgdata"
-          for migration in 001_schema 004_operational_model 008_event_idempotency; do
+          for migration in 001_schema 002_integrity 004_operational_model 008_event_idempotency; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/demo/db/migrations/$migration.sql"
           done
+          export OBSERVED_TEST_APP="$GITHUB_WORKSPACE/receiver/app"
+          test "$(git -C "$GITHUB_WORKSPACE/receiver" rev-parse HEAD)" = 3154f39948172947d8bcae33abb981bcc6f05613
+          for migration in 014_observed_evidence_storage 014_observed_evidence_roles_optional; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/receiver/db/migrations/$migration.sql"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE ci_reader LOGIN IN ROLE aiops_observed_reader;
+          CREATE ROLE ci_writer LOGIN IN ROLE aiops_observed_writer;
+          SQL
+          export AIOPS_OBSERVED_WRITER_DATABASE_URL="postgresql://ci_writer@/postgres?host=$pgdata"
+          export AIOPS_OBSERVED_READER_DATABASE_URL="postgresql://ci_reader@/postgres?host=$pgdata"
           export AIOPS_INTERNAL_TOKEN="$(openssl rand -hex 32)"
           export ONTAP_TEST_CORE_PORT=18081
           PYTHONPATH="$GITHUB_WORKSPACE/demo/app" python3 -m uvicorn core.main:app --host 127.0.0.1 --port "$ONTAP_TEST_CORE_PORT" &
