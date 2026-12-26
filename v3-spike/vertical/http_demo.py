@@ -379,7 +379,18 @@ class Handler(BaseHTTPRequestHandler):
                                 "source_evidence_attached_to_core", "tenant_acl_qualified",
                                 "core_admitted"))
                         or type(result.get("phases")) is not list
-                        or len(result["phases"]) != 3):
+                        or len(result["phases"]) != 3
+                        or any(type(p) is not dict or p.get("phase") != phase
+                               or type(p.get("external_id")) is not str
+                               or not 0 < len(p["external_id"]) <= 256
+                               or type(p.get("evidence_id")) is not str
+                               or not 0 < len(p["evidence_id"]) <= 256
+                               or type(p.get("source_sha256")) is not str
+                               or re.fullmatch(r"[a-f0-9]{64}", p["source_sha256"]) is None
+                               for p, phase in zip(result["phases"],
+                                                   ("BASELINE", "DEGRADED", "RESTORED")))
+                        or any(len({p[key] for p in result["phases"]}) != 3
+                               for key in ("external_id", "evidence_id", "source_sha256"))):
                     raise ValueError("unverified reader response")
                 self.reply(200, json.dumps(result, separators=(",", ":")).encode())
             except Exception:
