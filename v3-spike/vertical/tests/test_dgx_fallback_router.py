@@ -56,6 +56,30 @@ class TestFallbackRouter(unittest.TestCase):
             self.assertEqual(len(attempts), 1)
             self.assertEqual(self.router.breaker.snapshot()["state"], "OPEN")
 
+    def test_fallback_deadline_is_role_specific(self):
+        with patch.object(self.router.fallback_deadlines["ANALYST"], "run", side_effect=TimeoutError):
+            output, receipt, attempts = self.router.invoke("ANALYST", self.transport)
+            self.assertIsNone(output)
+            self.assertEqual(receipt["model"], A["model"])
+            self.assertEqual(receipt["status"], "UNAVAILABLE_OR_INVALID")
+            self.assertEqual(receipt["reason"], "CALLER_DEADLINE_OR_BUSY")
+            self.assertEqual(len(attempts), 2)
+            _, receipt, attempts = self.router.invoke("CRITIC", self.transport)
+            self.assertEqual(receipt["model"], C["model"])
+            self.assertEqual(receipt["status"], "RECEIVED")
+            self.assertEqual(len(attempts), 2)
+
+    def test_exact_container_pair(self):
+        from ai_runtime import provider_pair
+        a = dict(A, endpoint="http://llm-analyst:11434/v1/chat/completions")
+        c = dict(C, endpoint="http://llm-critic:11434/v1/chat/completions")
+        self.assertEqual(provider_pair({"analyst": a, "critic": c}), (a, c))
+        with self.assertRaises(ValueError):
+            provider_pair({"analyst": c, "critic": a})
+        with self.assertRaises(ValueError):
+            provider_pair({"analyst": a, "critic": c}, (11434,))
+        DGXFallbackRouter(a, c)
+
     def test_duplicate_provider_rejected(self):
         with self.assertRaises(ValueError):
             DGXFallbackRouter(A, A)
