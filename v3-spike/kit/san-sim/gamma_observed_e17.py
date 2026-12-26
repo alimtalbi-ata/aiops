@@ -72,4 +72,13 @@ def gamma_enterprise_evidence_panel(request, run_id, *, scoped, owners,
                    for item, phase in zip(receipts,
                        ("BASELINE", "DEGRADED", "RESTORED"), strict=True))):
         return None
-    return enterprise_adapter.verify_three_phase_sources(receipts)
+    verified = enterprise_adapter.verify_three_phase_sources(receipts)
+    if (type(verified) is not dict
+            or verified.get("schema") != "aiops.demo.enterprise-three-phase-readback.v1"
+            or verified.get("source_readback_verified") is not True
+            or verified.get("source_to_core_provenance_verified") is not False
+            or verified.get("source_evidence_attached_to_core") is not False
+            or verified.get("tenant_acl_qualified") is not False
+            or verified.get("core_admitted") is not False):
+        return None
+    return verified
