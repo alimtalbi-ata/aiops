@@ -2,7 +2,6 @@
 
 Does not qualify Enterprise authorization or actual Core/E17 transport.
 """
-import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -41,7 +40,8 @@ with sync_playwright() as playwright:
         page.add_script_tag(path=str(HERE / "gamma_observed_e17.js"))
         page.evaluate("""({source, mapping}) => {
             window.readSource = async () => source;
-            window.readCore = async () => mapping;
+            window.currentMapping = mapping;
+            window.readCore = async () => window.currentMapping;
             mountGammaOntap(window.readSource, window.readCore);
         }""", {"source": source, "mapping": mapping})
         page.locator("#e17-original").fill(RUN)
@@ -54,12 +54,26 @@ with sync_playwright() as playwright:
         page.locator("#e17-original").fill("RUN-" + "C" * 16)
         assert page.locator(".ot-core").is_hidden()
         assert page.locator(".ot-core-result").inner_text() == ""
-        page.evaluate("""mapping => {
-            document.querySelector('#e17-original').value = mapping.source_e17_run_id;
-            document.querySelector('#e17-original').dispatchEvent(new Event('input'));
-            window.readCore = async () => ({...mapping, source_e17_incident_id: 'INC-CI-INGEST-' + 'f'.repeat(32)});
-        }""", mapping)
-        # Remounting is deliberately forbidden: use an injected mutable mapping for negative cases
+        page.locator("#e17-original").fill(RUN)
+        page.get_by_role("button", name="Lire les observations").click()
+        page.get_by_text("Perte de redondance").wait_for()
+        page.evaluate("""() => {
+            window.currentMapping = {...window.currentMapping,
+              source_e17_incident_id: 'INC-CI-INGEST-' + 'f'.repeat(32)};
+        }""")
+        page.get_by_role("button", name="Vérifier le Run Core").click()
+        page.get_by_text("Correspondance Core indisponible ou non vérifiée.").wait_for()
+        assert CORE_RUN not in page.locator(".ot-core-result").inner_text()
+        page.evaluate("""mapping => { window.currentMapping = mapping; }""", mapping)
+        page.get_by_role("button", name="Vérifier le Run Core").click()
+        page.get_by_text(CORE_RUN).wait_for()
+        page.evaluate("""() => {
+            window.currentMapping = {...window.currentMapping,
+              source_evidence_ids: ['EVD-' + 'F'.repeat(16), ...window.currentMapping.source_evidence_ids.slice(1)]};
+        }""")
+        page.get_by_role("button", name="Vérifier le Run Core").click()
+        page.get_by_text("Correspondance Core indisponible ou non vérifiée.").wait_for()
+        assert CORE_RUN not in page.locator(".ot-core-result").inner_text()
         page.close()
         print(f"GAMMA_ONTAP_CORE_CHROMIUM_PASS {width}x{height}")
     browser.close()
