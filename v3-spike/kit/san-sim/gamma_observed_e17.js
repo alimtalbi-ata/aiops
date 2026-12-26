@@ -33,7 +33,7 @@ function mountGammaOntap(read, readCoreMapping) {
   status.after(panel);
   const message = panel.querySelector(".ot-message");
   const data = panel.querySelector(".ot-data");
-  const button = panel.querySelector(".ot-head button");\n  const corePanel = panel.querySelector(".ot-core");\n  const coreButton = panel.querySelector(".ot-core-read");\n  const coreResult = panel.querySelector(".ot-core-result");\n  let loadedRun = null;
+  const button = panel.querySelector(".ot-head button");\n  const corePanel = panel.querySelector(".ot-core");\n  const coreButton = panel.querySelector(".ot-core-read");\n  const coreResult = panel.querySelector(".ot-core-result");\n  let loadedRun = null;\n  let loadedIncident = null;\n  let loadedEvidence = null;
   let generation = 0;
   function clear() {
     generation++;
@@ -82,7 +82,7 @@ function mountGammaOntap(read, readCoreMapping) {
         const card = ontapPhaseCard(i, r, r.evidence);
         grid.append(card);
       }
-      message.textContent = run + "  ·  " + result.incident;\n      loadedRun = run;\n      corePanel.hidden = typeof readCoreMapping !== "function";
+      message.textContent = run + "  ·  " + result.incident;\n      loadedRun = run;\n      loadedIncident = result.incident;\n      loadedEvidence = rows.map(r => r.evidence);\n      corePanel.hidden = typeof readCoreMapping !== "function";
       const timeline = document.createElement("ol");
       timeline.className = "ot-timeline";
       timeline.setAttribute("aria-label", "Chronologie des observations Evidence");
