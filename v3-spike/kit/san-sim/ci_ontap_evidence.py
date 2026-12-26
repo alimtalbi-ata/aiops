@@ -100,7 +100,7 @@ def exercise_operator(port, cookie, run, source_ids, attached):
                     if eid not in panel.locator(".ot-evidence-result").inner_text():
                         raise AssertionError("E17 identity missing from GAMMA")
                 panel.get_by_role("button", name="Vérifier le Run Core").click()
-                panel.get_by_text("3 copies vérifiées sur le Run Core", exact=True).wait_for()
+                panel.get_by_text("3 copies Evidence relues pour le Run Core", exact=True).wait_for()
                 detail = panel.locator(".ot-core-result").inner_text()
                 if not all(key in detail for key in [
                         attached["core"]["run"]["run_id"], *attached["published_evidence_ids"]]):
