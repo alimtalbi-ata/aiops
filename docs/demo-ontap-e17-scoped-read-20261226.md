@@ -32,11 +32,15 @@ Each card presents a model measurement with its unit and context. Bars share a s
 | `PowerMax replication-link` | Lag goes from 30 s to 1,800 s and stays there during catch-up even after the link returns. It finishes at 30 s, below the 300 s objective. |
 | `PowerScale nfs-unavailable` | NFS is unavailable during the incident while SMB stays available. |
 
-These are synthetic transitions shared across model profiles. They do not measure vendor equipment or business availability. The Ubuntu report below predates this extension.
+These are synthetic transitions shared across model profiles. They do not measure vendor equipment or business availability. The earlier Ubuntu browser report below predates this extension.
 
 [Code 68c6e0cf33](https://github.com/alimtalbi-ata/aiops/commit/68c6e0cf33097abeab19d66b45c3fb8133a9eb2a) · [OCI CI 51936185797](https://github.com/alimtalbi-ata/aiops/actions/runs/51936185797/job/160576139594) passed. Chromium exercised all 42 scenarios including 18 catch-up phases at 1920×1080. FlashBlade quota and PowerMax replication-link checks also ran at 1600×1000 and 1440×900. [15 screenshots](https://github.com/alimtalbi-ata/aiops/actions/runs/51936185797/artifacts/17907377758) include six new SAN and NAS captures. No installed Enterprise connection was used.
 
-### Ubuntu operator report, 26 December 2026
+### Expanded catalog startup on Ubuntu, 26 December 2026
+
+Following the multi-vendor update instructions, the operator reported a 2.4 s image build and a healthy optional container after 15.8 s. This verifies the Compose health check. The output does not establish a deployed Git SHA or image digest. Chromium coverage for the expanded catalog is from CI. The earlier browser result applies to the previous installation.
+
+### Earlier Ubuntu operator report, 26 December 2026
 
 Following the standalone upgrade instructions, Docker Compose reported both steps successful. Image build took 2.7 seconds and the optional container reached `Healthy` in 15.8 seconds. This confirms startup and the configured internal health check. The subsequent host HTTP check returned `OPTIONAL_DEMO_ONLY` with `enterprise_connected=false`.
 
