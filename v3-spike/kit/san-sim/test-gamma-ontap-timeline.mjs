@@ -5,6 +5,12 @@ import fs from 'node:fs';
 const source = fs.readFileSync(new URL('./gamma_observed_e17.js', import.meta.url), 'utf8');
 for (const phrase of [
   'Chronologie des observations Evidence',
+  'Vérifier le Run Core',
+  'readCoreMapping(run)',
+  'mapping.source_e17_run_id !== run',
+  'mapping.source_to_core_provenance_verified !== false',
+  'mapping.source_evidence_attached_to_core !== false',
+  'Correspondance Core indisponible ou non vérifiée',
   'État initial',
   'Perte de redondance',
   'Retour à la redondance',
