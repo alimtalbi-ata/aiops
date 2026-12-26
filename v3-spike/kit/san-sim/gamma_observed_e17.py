@@ -124,6 +124,21 @@ def make_gamma_enterprise_reader(*, scoped, owners, grant_store, plays,
             grant_store=grant_store, plays=plays, adapter=adapter)
         if authorized.state is not DossierReadState.ALLOWED:
             return None
+        dossier = authorized.data
+        if (type(dossier) is not dict
+                or dossier.get("synthetic_ui_fixture") is not True
+                or dossier.get("production_authorized") is not False
+                or type(dossier.get("presentation")) is not dict
+                or dossier["presentation"].get("core_run_id") != run_id
+                or dossier["presentation"].get("source_packet_bytes_verified") is not True
+                or type(dossier["presentation"].get("tenant_id")) is not str
+                or not dossier["presentation"]["tenant_id"]
+                or type(dossier["presentation"].get("observations")) is not list
+                or len(dossier["presentation"]["observations"]) != 3
+                or any(type(obs) is not dict or obs.get("phase") != phase
+                       for obs, phase in zip(dossier["presentation"]["observations"],
+                                             ("BASELINE", "DEGRADED", "RESTORED"))):
+            return None
         receipts = receipts_for_run(run_id)
         enterprise_adapter = enterprise_adapter_for_run(run_id)
         return gamma_enterprise_evidence_panel(
