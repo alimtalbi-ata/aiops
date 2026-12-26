@@ -164,3 +164,9 @@ def read_existing_core_binding(candidate, core_port, token):
     from core_read import read_run
     return verify_existing_core_binding(
         candidate, read_run=lambda run_id: read_run(core_port, token, run_id))
+
+
+def read_authorized_core_binding(dossier, *, scope, core_port, token):
+    """E17 server scope is authoritative; never accept browser-crafted candidates."""
+    verified_candidate = incident_candidate(dossier, scope=scope)
+    return read_existing_core_binding(verified_candidate, core_port, token)
