@@ -83,6 +83,32 @@ class AdapterTests(unittest.TestCase):
                 **DRAFT, "payload": {**DRAFT["payload"], "input_sha256": "0" * 64}})
         self.assertEqual(attempts, [])
 
+    def test_acknowledgement_readback_matches_evidence_without_repost(self):
+        calls = []
+        def transport(req, timeout):
+            calls.append(req.get_method())
+            return Response({"tenant_id": TENANT, "run_id": RUN,
+                             "external_id": DRAFT["external_id"],
+                             "source_sha256": DIGEST,
+                             "source_base64": DRAFT["payload"]["source_packet_base64"],
+                             "evidence_id": "EVD-1"})
+        receipt = {"tenant_id": TENANT, "core_run_id": RUN,
+                   "external_id": DRAFT["external_id"],
+                   "source_sha256": DIGEST, "evidence_id": "EVD-1"}
+        result = self.make(transport).verify_acknowledged_source(receipt)
+        self.assertTrue(result["source_readback_verified"])
+        self.assertFalse(result["source_to_core_provenance_verified"])
+        self.assertFalse(result["tenant_acl_qualified"])
+        self.assertEqual(calls, ["GET"])
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            self.make(transport).verify_acknowledged_source(
+                {**receipt, "evidence_id": "EVD-OTHER"})
+        self.assertEqual(calls, ["GET", "GET"])
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            self.make(transport).verify_acknowledged_source(
+                {**receipt, "tenant_id": "foreign"})
+        self.assertEqual(calls, ["GET", "GET"])
+
     def test_get_packet_does_not_forge_provenance(self):
         def transport(req, timeout):
             self.assertEqual(req.get_method(), "GET")
