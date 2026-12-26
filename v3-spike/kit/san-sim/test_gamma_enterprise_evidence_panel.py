@@ -13,7 +13,12 @@ class HostEvidenceTests(unittest.TestCase):
     def call(self, result, receipts=None):
         enterprise = Mock()
         enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN}
-        enterprise.verify_three_phase_sources.return_value = {\n            "schema": "aiops.demo.enterprise-three-phase-readback.v1",\n            "source_readback_verified": True,\n            "source_to_core_provenance_verified": False,\n            "source_evidence_attached_to_core": False,\n            "tenant_acl_qualified": False, "core_admitted": False}
+        enterprise.verify_three_phase_sources.return_value = {
+            "schema": "aiops.demo.enterprise-three-phase-readback.v1",
+            "source_readback_verified": True,
+            "source_to_core_provenance_verified": False,
+            "source_evidence_attached_to_core": False,
+            "tenant_acl_qualified": False, "core_admitted": False}
         if receipts is None:
             receipts = [{"phase": p, "core_run_id": RUN, "tenant_id": "tenant-a"}
                         for p in PHASES]
@@ -34,7 +39,24 @@ class HostEvidenceTests(unittest.TestCase):
         self.assertTrue(value["source_readback_verified"])
         enterprise.verify_three_phase_sources.assert_called_once()
 
-    def test_unqualified_enterprise_result_not_exposed(self):\n        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,\n                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",\n                                    "source_packet_bytes_verified": True,\n                                    "observations": [{"phase": p} for p in PHASES]}}\n        with patch("gamma_observed_e17.read_ontap_dossier",\n                   return_value=SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)):\n            enterprise = Mock()\n            enterprise.verify_three_phase_sources.return_value = {"source_readback_verified": True}\n            result = gamma_enterprise_evidence_panel(\n                object(), RUN, scoped=object(), owners=object(),\n                grant_store=object(), plays=object(), adapter=object(),\n                receipts=[{"phase": p, "core_run_id": RUN, "tenant_id": "tenant-a"} for p in PHASES],\n                enterprise_adapter=enterprise)\n            self.assertIsNone(result)\n\n    def test_foreign_adapter_authorization_rejected_before_network(self):
+    def test_unqualified_enterprise_result_not_exposed(self):
+        dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
+                   "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
+                                    "source_packet_bytes_verified": True,
+                                    "observations": [{"phase": p} for p in PHASES]}}
+        with patch("gamma_observed_e17.read_ontap_dossier",
+                   return_value=SimpleNamespace(state=DossierReadState.ALLOWED, data=dossier)):
+            enterprise = Mock()
+            enterprise.authorization = {"tenant_id": "tenant-a", "core_run_id": RUN}
+            enterprise.verify_three_phase_sources.return_value = {"source_readback_verified": True}
+            result = gamma_enterprise_evidence_panel(
+                object(), RUN, scoped=object(), owners=object(),
+                grant_store=object(), plays=object(), adapter=object(),
+                receipts=[{"phase": p, "core_run_id": RUN, "tenant_id": "tenant-a"} for p in PHASES],
+                enterprise_adapter=enterprise)
+            self.assertIsNone(result)
+
+    def test_foreign_adapter_authorization_rejected_before_network(self):
         dossier = {"synthetic_ui_fixture": True, "production_authorized": False,
                    "presentation": {"core_run_id": RUN, "tenant_id": "tenant-a",
                                     "source_packet_bytes_verified": True,
