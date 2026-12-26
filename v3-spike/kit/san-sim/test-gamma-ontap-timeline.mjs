@@ -27,6 +27,11 @@ for (const phrase of [
   'new Set(rows.map(r => r.evidence)).size !== 3',
   'data.replaceChildren(grid, timeline,',
   'event.evidence_id !== r.evidence',
+  'readGammaOntapEnterpriseEvidence(runId)',
+  'credentials: "same-origin"',
+  'redirect: "error"',
+  'cache: "no-store"',
+  'encodeURIComponent(runId)',
   'result.core_admitted !== false',
   'result.diagnosis_status !== "NOT_EXECUTED"'
 ]) assert.ok(source.includes(phrase), 'Missing read-only timeline invariant: ' + phrase);
