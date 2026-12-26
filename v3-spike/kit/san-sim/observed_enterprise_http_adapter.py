@@ -166,7 +166,7 @@ class EnterpriseObservedHTTPAdapter:
         if type(acknowledgements) is not list or len(acknowledgements) != 3:
             raise ValueError("three Enterprise source receipts required")
         phases = ("BASELINE", "DEGRADED", "RESTORED")
-        seen_external, seen_evidence = set(), set()
+        seen_external, seen_evidence, seen_digest = set(), set(), set()
         for phase, receipt in zip(phases, acknowledgements, strict=True):
             if (type(receipt) is not dict or receipt.get("phase") != phase
                     or receipt.get("tenant_id") != self.authorization["tenant_id"]
@@ -180,10 +180,12 @@ class EnterpriseObservedHTTPAdapter:
                     or not receipt["evidence_id"]
                     or len(receipt["evidence_id"]) > 256
                     or receipt["external_id"] in seen_external
-                    or receipt["evidence_id"] in seen_evidence):
+                    or receipt["evidence_id"] in seen_evidence
+                    or receipt["source_sha256"] in seen_digest):
                 raise ValueError("duplicate or unordered Enterprise source receipt")
             seen_external.add(receipt["external_id"])
             seen_evidence.add(receipt["evidence_id"])
+            seen_digest.add(receipt["source_sha256"])
         verified = [self.verify_acknowledged_source(receipt)
                     for receipt in acknowledgements]
         return {"schema": "aiops.demo.enterprise-three-phase-readback.v1",
