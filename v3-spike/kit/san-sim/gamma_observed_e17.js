@@ -72,16 +72,7 @@ function mountGammaOntap(read) {
         if (r.phase !== ["BASELINE","DEGRADED","RESTORED"][i] || r.revision !== i+1 ||
             r.expected !== 2 || r.active !== [2,1,2][i] || typeof r.evidence !== "string" ||
             !/^EVD-[A-F0-9]{16}$/.test(r.evidence)) throw new Error();
-        const card = document.createElement("div");
-        card.className = "ot-phase";
-        if (r.active < r.expected) card.dataset.loss = "";
-        const bar = document.createElement("div");
-        bar.className = "ot-bar";
-        bar.setAttribute("aria-hidden","true");
-        bar.append(node("i",""),node("i",""));
-        card.append(node("b",["01   Référence","02   Perte de redondance","03   Redondance restaurée"][i]),
-          node("strong",r.active + " / 2 " + (r.active === 1 ? "chemin actif" : "chemins actifs")),
-          bar,node("code",r.evidence));
+        const card = ontapPhaseCard(i, r, r.evidence);
         grid.append(card);
       }
       message.textContent = run + "  ·  " + result.incident;
@@ -93,4 +84,24 @@ function mountGammaOntap(read) {
       }
     }
   });
+}
+
+// Presentation only. The caller validates provenance and supplies the detail label.
+function ontapPhaseCard(i, r, detail) {
+  function node(tag, value) {
+    const n = document.createElement(tag);
+    n.textContent = value;
+    return n;
+  }
+  const card = document.createElement("div");
+  card.className = "ot-phase";
+  if (r.active < r.expected) card.dataset.loss = "";
+  const bar = document.createElement("div");
+  bar.className = "ot-bar";
+  bar.setAttribute("aria-hidden","true");
+  bar.append(node("i",""),node("i",""));
+  card.append(node("b",["01   Référence","02   Perte de redondance","03   Redondance restaurée"][i]),
+    node("strong",r.active + " / 2 " + (r.active === 1 ? "chemin actif" : "chemins actifs")),
+    bar,node("code",detail));
+  return card;
 }
