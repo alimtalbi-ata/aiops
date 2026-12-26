@@ -44,7 +44,8 @@ class OperatorParser(HTMLParser):
 
 def main():
     parser = OperatorParser()
-    parser.feed((ROOT / "operator.html").read_text(encoding="utf-8"))
+    source = (ROOT / "operator.html").read_text(encoding="utf-8")
+    parser.feed(source)
     errors = []
     missing = REQUIRED_IDS - parser.ids
     if missing:
@@ -61,6 +62,20 @@ def main():
     for safety in REQUIRED_SAFETY:
         if safety not in text:
             errors.append("missing safety text: " + safety)
+    # A visible control without its click handler is a silent operator failure.
+    # This guards the actual inline JavaScript wiring, not just the HTML skeleton.
+    for ident in ("overview-persisted-refresh", "overview-persisted-open",
+                  "overview-journey-read", "overview-autonomy-read",
+                  "overview-timeline-open", "overview-verify-open"):
+        handler = f'$("' + ident + '").addEventListener("click",'
+        if handler not in source:
+            errors.append(f"{ident}: click handler missing")
+    # The persisted catalogue must bind the opened Run and incident together.
+    if 'selectDynamicRun(run,item.incident_id)' not in source:
+        errors.append("persisted Run/incident binding missing")
+    # Read-only verification must not implicitly claim recovery.
+    if 'resetE17("UNKNOWN / DENY' not in source:
+        errors.append("verification selection must start DENY")
     if errors:
         print("GAMMA_OPERATOR_CONTRACT_FAIL")
         print("\n".join(errors))
