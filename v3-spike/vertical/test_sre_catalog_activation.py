@@ -90,7 +90,8 @@ class ActivationTests(unittest.TestCase):
         projection = {"references":[row],"sha256":"a"*64}
         key = (self.resource,row["id"],row["version"],row["sha256"])
         with patch("sre_catalog_activation.read_candidates", return_value=projection):
-            self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
+            with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset()):
+                self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
             with patch("sre_catalog_activation.APPROVED_EXCERPTS", frozenset({key+(6,)})):
                 self.assertEqual(approved_excerpts(None,self.resource,5)["references"], [])
                 with patch("sre_catalog_activation.verified_approval", return_value=False):
