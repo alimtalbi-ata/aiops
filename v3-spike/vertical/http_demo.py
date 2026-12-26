@@ -438,6 +438,57 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(404, b'{"error":"ONTAP_OBSERVATIONS_UNAVAILABLE"}')
             return
+        if self.path.startswith("/api/v1/demo/ontap-core-mapping"):
+            reader = getattr(self.server, "ontap_core_mapping_reader", None)
+            match = re.fullmatch(
+                r"/api/v1/demo/ontap-core-mapping\\?run_id=(RUN-[A-F0-9]{16})",
+                self.path)
+            try:
+                address, port = self.server.server_address[:2]
+                host = "127.0.0.1:%d" % port
+                if (reader is None or match is None or address != "127.0.0.1"
+                        or self.headers.get_all("Host") != [host]
+                        or self.headers.get_all("Origin") not in
+                            (None, ["http://" + host])):
+                    raise ValueError("unavailable Core mapping")
+                result = reader(self, match.group(1))
+                if (type(result) is not dict
+                        or result.get("schema") != "aiops.demo.ontap-core-publication-map.v1"
+                        or result.get("source_e17_run_id") != match.group(1)
+                        or result.get("core_readback_verified") is not True
+                        or any(result.get(key) is not False for key in
+                               ("source_to_core_provenance_verified",
+                                "source_evidence_attached_to_core", "tenant_acl_qualified",
+                                "production_authorized", "diagnosis_executed",
+                                "remediation_executed"))
+                        or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",
+                                        str(result.get("source_e17_incident_id"))) is None
+                        or re.fullmatch(r"RUN-[A-F0-9]{16}",
+                                        str(result.get("published_core_run_id"))) is None
+                        or result["published_core_run_id"] == match.group(1)
+                        or re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",
+                                        str(result.get("published_core_incident_id"))) is None
+                        or result.get("published_core_status") not in
+                            ("CREATED", "RUNNING", "WAITING", "BLOCKED",
+                             "RESOLVED", "FAILED", "CANCELLED")
+                        or type(result.get("source_evidence_ids")) is not list
+                        or len(result["source_evidence_ids"]) != 3
+                        or any(re.fullmatch(r"EVD-[A-F0-9]{16}", str(item)) is None
+                               for item in result["source_evidence_ids"])
+                        or len(set(result["source_evidence_ids"])) != 3):
+                    raise ValueError("unverified Core mapping")
+                keys = ("schema", "source_e17_run_id", "source_e17_incident_id",
+                        "source_evidence_ids", "published_core_run_id",
+                        "published_core_incident_id", "published_core_status",
+                        "core_readback_verified", "source_to_core_provenance_verified",
+                        "source_evidence_attached_to_core", "tenant_acl_qualified",
+                        "production_authorized", "diagnosis_executed",
+                        "remediation_executed")
+                public = {key: result[key] for key in keys}
+                self.reply(200, json.dumps(public, separators=(",", ":")).encode())
+            except Exception:
+                self.reply(404, b'{"error":"ONTAP_CORE_MAPPING_UNAVAILABLE"}')
+            return
         if self.path.startswith("/api/v1/demo/ontap-enterprise-evidence"):
             reader = getattr(self.server, "ontap_enterprise_reader", None)
             match = re.fullmatch(
@@ -520,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
                           b'if(typeof window.readGammaOntapObservations==="function" && '
                           b'typeof window.mountGammaOntap==="function"){'
                           b'window.mountGammaOntap(window.readGammaOntapObservations,'
-                          b'window.gammaOntapCoreRead,'
+                          b'window.readGammaOntapCoreMapping,'
                           b'window.readGammaOntapEnterpriseEvidence);}});</script>')
                 operator = operator.replace(marker, script + marker)
             self.reply(200, operator, "text/html; charset=utf-8")
@@ -966,7 +1017,7 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None, ontap_enterprise_reader=None, ontap_observations_reader=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None, ontap_enterprise_reader=None, ontap_observations_reader=None, ontap_core_mapping_reader=None):
     if n8n_evidence_readback is not None:
         from n8n_guarded_evidence import N8nEvidenceReadback
         if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
@@ -1051,6 +1102,10 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if ontap_enterprise_reader is not None and (not callable(ontap_enterprise_reader) or container_lab or historical_container_lab or enterprise_proxy_history is not None):
         http.server_close()
         raise ValueError("trusted ONTAP reader requires dedicated loopback Demo")
+    if ontap_core_mapping_reader is not None and (not callable(ontap_core_mapping_reader) or ontap_enterprise_reader is None or container_lab or historical_container_lab or enterprise_proxy_history is not None):
+        http.server_close()
+        raise ValueError("trusted Core mapping requires dedicated optional Demo host")
+    http.ontap_core_mapping_reader = ontap_core_mapping_reader
     http.ontap_enterprise_reader = ontap_enterprise_reader
     http.ontap_observations_reader = ontap_observations_reader
     http.n8n_evidence_readback = n8n_evidence_readback
