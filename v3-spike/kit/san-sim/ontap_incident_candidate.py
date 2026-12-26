@@ -99,6 +99,7 @@ def incident_timeline(candidate, dossier):
     timeline = []
     for i, (item, expected) in enumerate(zip(observations, phases, strict=True)):
         if (type(item) is not dict or item.get("phase") != expected
+                or item.get("verification") != "SOURCE_BYTES_VERIFIED_ONLY"
                 or item.get("evidence_id") != candidate["evidence_ids"][i]
                 or type(item.get("revision")) is not int
                 or item["revision"] != i + 1):
