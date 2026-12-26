@@ -11,7 +11,7 @@ import uuid
 from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
-from dual_model_advisory import review,MODELED_PROMPT_VERSION
+from dual_model_advisory import review,MODELED_PROMPT_VERSION,DGX_MODEL
 from learned_decision_projection import project_learned_references,validate_learned_projection,project_sre_references,validate_sre_projection
 
 MAX_RECORDS=10000
@@ -138,7 +138,7 @@ def validate_modeled_record(record,projection):
     calls=[validate_receipt(r) for r in out["invocations"]]
     if [r["role"] for r in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]) or any(r["prompt_version"]!=prompt for r in calls):
         raise ValueError("invalid modeled role sequence")
-    if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or calls[0]["model"]==calls[1]["model"]):
+    if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or (calls[0]["model"]==calls[1]["model"] and calls[0]["model"]!=DGX_MODEL)):
         raise ValueError("invalid modeled critic invocation")
     if not candidates or len(candidates)>24 or len(aliases)>64:
         if calls:raise ValueError("unexpected modeled invocation")
@@ -603,7 +603,7 @@ class InvocationLedger:
                     or answer["verdict"] not in (("SELECT_CANDIDATE",) if index==0 else ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE"))):
                     raise ValueError("invalid proxy citations")
         analyst,critic=out["analyst"],out["critic"]
-        if len(calls)==2 and (analyst is None or analyst["verdict"]!="SELECT_CANDIDATE" or calls[0]["model"]==calls[1]["model"]):
+        if len(calls)==2 and (analyst is None or analyst["verdict"]!="SELECT_CANDIDATE" or (calls[0]["model"]==calls[1]["model"] and calls[0]["model"]!=DGX_MODEL)):
             raise ValueError("invalid critic sequence")
         if len(calls)==1 and analyst is not None and analyst["verdict"]=="SELECT_CANDIDATE":
             raise ValueError("missing critic invocation")
