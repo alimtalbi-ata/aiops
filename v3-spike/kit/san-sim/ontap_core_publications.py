@@ -97,6 +97,12 @@ class OntapCorePublications:
         return self.for_run(scope.run_id)
 
     def publish_evidence(self, scope, *, plays, adapter, destination, core_port, core_token):
+        """Serialize Evidence publication and receipt persistence across host processes."""
+        with _publication_lock(self.path):
+            return self._publish_evidence_locked(scope, plays=plays, adapter=adapter,
+                destination=destination, core_port=core_port, core_token=core_token)
+
+    def _publish_evidence_locked(self, scope, *, plays, adapter, destination, core_port, core_token):
         """After independent owner provisioning, copy verified packets to the Core Run.
 
         No ownership mutation, no browser trigger, no automatic retry after a
