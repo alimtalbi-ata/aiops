@@ -368,7 +368,7 @@ function setGuidedModels(index){
   if(!edges.length){const empty=document.createElement("p");empty.textContent="Aucune relation recensée pour cet actif dans l’inventaire chargé.";view.append(empty);}
  }
  show.addEventListener("click",render);
- root.addEventListener("change",()=>{show.disabled=!root.value;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
+ root.addEventListener("change",()=>{show.disabled=!root.value;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();const source=by("inventory-root");if(source&&root.value){source.value=root.value;source.dispatchEvent(new Event("change"));}impactButton.disabled=!root.value||by("inventory-impact").disabled;status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
  depth.addEventListener("change",()=>{if(root.value)render();});
  impactButton.addEventListener("click",()=>{
   if(impactButton.disabled||!root.value)return;
