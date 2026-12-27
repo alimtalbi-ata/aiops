@@ -237,7 +237,7 @@ function setGuidedModels(index){
  panel.id="gx-relations";
  panel.setAttribute("aria-label","Explorateur des relations Twin du dossier");
  panel.style.cssText="margin:14px 0;padding:14px;border:1px solid #c8d4e0;border-radius:12px;background:#fff";
- const heading=document.createElement("h4");heading.textContent="Relations réelles du graphe Twin";
+ const heading=document.createElement("h4");heading.textContent="Relations typées du graphe Twin";
  const note=document.createElement("p");
  note.textContent="Inventaire synthétique validé · Relations typées uniquement. Une dépendance n’établit ni panne ni causalité.";
  const load=document.createElement("button");load.type="button";load.id="gx-relations-load";load.textContent="Charger la topologie relationnelle";
