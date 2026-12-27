@@ -141,6 +141,24 @@ async function check(page,width) {
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
   assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),0);
   invalidImpact='none';
+  await page.locator('#gx-relations-root').selectOption('NODE-CI-APP');
+  await page.locator('#gx-relations-root').selectOption('NODE-CI-DB');
+  const heldImpact=Promise.withResolvers();
+  await page.route('**/api/v1/enterprise-impact*',route=>heldImpact.resolve(route),{times:1});
+  const oldImpactResponse=page.waitForResponse(response=>
+    response.url().includes('/api/v1/enterprise-impact?root=NODE-CI-DB'));
+  await click('gx-relations-impact');
+  const delayedImpactRoute=await heldImpact.promise;
+  await page.locator('#gx-relations-root').selectOption('NODE-CI-APP');
+  await delayedImpactRoute.fulfill({json:{root:'NODE-CI-DB',classification:'SYNTHETIC_TOPOLOGICAL_IMPACT',
+    production_authorized:false,operational_decision:'DENY',observed_outage_established:false,
+    exposure_semantics:'Potential exposure only',
+    potential_exposure:{downstream:[{node_id:'NODE-CI-CACHE',name:'Orders Cache'}]}}});
+  await oldImpactResponse;
+  assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
+  assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),0);
+  assert.match(await page.locator('#gx-relations-status').innerText(),/Actif sélectionné/);
+  await click('gx-relations-show');
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('typed relationships · depth 3'));
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
