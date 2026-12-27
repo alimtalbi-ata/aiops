@@ -90,7 +90,7 @@ async function check(page,width) {
       if(evidenceFault==='altered')refs[0].payload_hash='f'.repeat(64);
       if(evidenceFault==='missing')refs.pop();
       if(evidenceFault==='reverse')refs.reverse();
-      const body=context(refs);
+      const body=structuredClone(context(refs));
       if(wrong)body.core.run.incident_id=body.copilot.incident_id='INC-CI-INGEST-'+'b'.repeat(32);
       return route.fulfill({json:body});
     }
@@ -250,6 +250,7 @@ async function check(page,width) {
   await page.waitForFunction(()=>document.querySelector('#gx-relations-root')?.disabled===true);
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
   assert.ok(await page.locator('#inventory-impact').isDisabled());
+  assert.equal(core.run.incident_id,incident_id); // Fault injection must not mutate canonical fixture.
   wrong=false;
   // Even mutually consistent Core/Copilot refs are rejected if they differ from creation.
   for(const fault of ['altered','missing']){
