@@ -214,7 +214,7 @@ class GammaSreBrowserTests(unittest.TestCase):
                 browser.close()
 
     def test_operator_decision_hd(self):
-        """Real GAMMA page and legacy HTTP read, then synthetic SRE responses."""
+        """Real HTTP legacy and restored SRE reads before client-only fixtures."""
         from contextlib import ExitStack
         import os
         import tempfile
@@ -255,7 +255,7 @@ class GammaSreBrowserTests(unittest.TestCase):
                     self.assertEqual(legacy.value.status, 200)
                     expect(result).to_contain_text("avis historique")
 
-                    # Isolate client checks from backend refusal. No change to SQLite.
+                    # Prepare the synthetic projection for both HTTP and client checks.
                     reply = legacy.value.json()
                     decision = reply["decision"]
                     resource = "NODE-CI-ENT-K8S-PAR"
@@ -267,6 +267,43 @@ class GammaSreBrowserTests(unittest.TestCase):
                         binding, citation_id=cid, resource=resource, version=1, observed_evidence=False,
                         model_reviews={"ANALYST": "APPLICABLE_CHECK", "CRITIC": "UNCERTAIN"})]
                     reply["decision_sha256"] = digest(decision)
+                    # No route interception here. Restore a synthetic SQLite handoff,
+                    # then remove its projection while keeping the pinned citation.
+                    from contextlib import closing
+                    import json
+                    from test_e35_sre_readback import seed_scope
+                    with tempfile.TemporaryDirectory() as staging, closing(ledger.clock.connect()) as db:
+                        with closing(InvocationLedger(staging).clock.connect()) as src:
+                            db.backup(src)
+                            seed_scope(src, ids)
+                            update = "UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?"
+                            src.execute(update, (json.dumps(decision), digest(decision), review_id))
+                            src.commit()
+                            src.backup(db)
+                        with page.expect_response(url) as stored:
+                            read.click()
+                        self.assertEqual(stored.value.status, 200)
+                        self.assertEqual(stored.value.json()["decision"], decision)
+                        expect(result.locator(".decision-sre")).to_contain_text("UNCERTAIN")
+                        damaged = dict(decision)
+                        del damaged["sre_references"]
+                        db.execute(update, (json.dumps(damaged), digest(damaged), review_id))
+                        db.commit()
+                        before = list(db.iterdump())
+                        with page.expect_response(url) as refused:
+                            read.click()
+                        self.assertEqual(refused.value.status, 503)
+                        self.assertEqual(refused.value.json()["policy"], "DENY")
+                        expect(state).to_contain_text("UNKNOWN / DENY")
+                        expect(result).to_be_empty()
+                        self.assertEqual(list(db.iterdump()), before)
+                        if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("V3_ROOT"):
+                            out = Path(os.environ["V3_ROOT"]) / "bom" / "navigation"
+                            if out.is_dir():
+                                state.evaluate("el => el.scrollIntoView({block:'center'})")
+                                page.screenshot(path=out / "e35-sre-http-deny-1920x1080.png")
+
+                    # Isolate the existing client guards from backend refusal.
                     page.route(url, lambda route: route.fulfill(json=reply))
                     read.click()
                     expect(result.locator(".decision-sre")).to_contain_text("UNCERTAIN")
