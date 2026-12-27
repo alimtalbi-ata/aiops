@@ -1072,6 +1072,7 @@ $("hitl-approve").addEventListener("click",()=>hitl("decide",true));
 $("hitl-deny").addEventListener("click",()=>hitl("decide",false));
 let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null,selectedCatalogueIncident=null;
 function selectDynamicRun(run,catalogueIncident=null){
+ clearDecisionScope();
  // Invalidate pending Core and incident-context reads before changing the active Run.
  ++contextGeneration;
  $("context-result").textContent="UNKNOWN / DENY — selection changed";
@@ -1713,7 +1714,11 @@ function resetTelemetry(message="UNKNOWN / DENY"){
  ++telemetryGeneration;$("ai-telemetry-result").textContent="";$("ai-telemetry-state").textContent=message;$("ai-decision-list").replaceChildren();resetDecision();
 }
 $("ai-telemetry-runs").addEventListener("input",()=>resetTelemetry("UNKNOWN / DENY — selection changed"));
-$("clear").addEventListener("click",()=>{$("ai-telemetry-runs").value="";resetTelemetry();});
+function clearDecisionScope(){
+ $("ai-telemetry-runs").value="";
+ resetTelemetry();
+}
+window.addEventListener("pagehide",clearDecisionScope);
 $("ai-telemetry-use-assessment").addEventListener("click",()=>{$("ai-telemetry-runs").value=$("assessment-runs").value;resetTelemetry("UNKNOWN / DENY — selection changed");});
 async function verifySreBinding(ref){
  // Pinned v1 catalogue from sre_skill_candidate.candidate, one digest per scope.
@@ -1790,7 +1795,7 @@ async function readPersistedDecision(review){
    lines.push("Références SRE non enregistrées (avis historique).");
   }else{
    if(!Array.isArray(r.sre_references)||r.sre_references.length>10)throw Error("SRE reference inventory");
-   const seenSre=new Set(),roles=["ANALYST","CRITIC"];
+   const seenSre=new Set(),sreRuns=new Set(),roles=["ANALYST","CRITIC"];
    if(!r.sre_references.length)lines.push("Aucune référence SRE enregistrée.");
    for(const ref of r.sre_references){
     if(!ref||Object.keys(ref).sort().join(",")!=="citation_id,model_reviews,observed_evidence,reference_id,resource,run_id,sha256,version"||
@@ -1799,6 +1804,9 @@ async function readPersistedDecision(review){
      !assessmentHash(ref.sha256)||ref.version!==1||ref.observed_evidence!==false||seenSre.has(ref.citation_id)||
      !ref.model_reviews||typeof ref.model_reviews!=="object"||Array.isArray(ref.model_reviews)||
      !Object.keys(ref.model_reviews).length||!Object.keys(ref.model_reviews).every(k=>roles.includes(k)))throw Error("SRE reference binding");
+    // E35 v1 has one skill per Run and a single owning resource.
+    if(sreRuns.has(ref.run_id))throw Error("ambiguous SRE Run scope");
+    sreRuns.add(ref.run_id);
     seenSre.add(ref.citation_id);
     lines.push("SRE (not Evidence): "+ref.reference_id+" | version "+ref.version+" | Run "+ref.run_id+" | "+ref.resource,
      "Citation "+ref.citation_id+" | SHA256 "+ref.sha256);
@@ -1876,7 +1884,14 @@ async function readPersistedDecision(review){
   const label=document.createElement("summary");label.textContent="Références, Evidence et traçabilité";
   const trace=document.createElement("pre");trace.textContent=lines.join("\n");
   details.append(label,trace);fragment.appendChild(details);panel.replaceChildren(fragment);
-  $("ai-decision-state").textContent="Persisted decision verified / no new inference / DENY";
+  // Generic RAG IDs may exist outside the Learn/SRE projections.
+  const projected=new Set([...(r.learned_references||[]),...(r.sre_references||[])].map(ref=>ref.citation_id));
+  const opaque=r.sre_references!==undefined&&[r.analyst,r.critic].some(out=>out?.reference_ids.some(id=>!projected.has(id)));
+  $("ai-decision-state").textContent=opaque
+   ?"Avis enregistré · citations RAG non détaillées / no new inference / DENY"
+   :r.sre_references?.length
+   ?"Avis SRE enregistré · association Run/ressource non attestée / no new inference / DENY"
+   :"Persisted decision verified / no new inference / DENY";
  }catch(_err){if(generation===decisionGeneration)resetDecision("UNKNOWN / DENY — decision unavailable or unverified");}
 }
 function renderTelemetry(d,ids){

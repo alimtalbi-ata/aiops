@@ -350,6 +350,26 @@ class GammaSreBrowserTests(unittest.TestCase):
                               } finally { verifySreBinding=verify; }
                               check(calls.length===13 && calls.every(c =>
                                 c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"read only binding");
+                              decision.sre_references=[];
+                              await readPersistedDecision(review);
+                              check(state().includes("citations RAG non détaillées") && !state().includes("verified"),"opaque citation");
+                              const pod={...ref,resource:"NODE-CI-ENT-POD-PAY",
+                                sha256:"a4ae3b508e665f5b9814836dfdd801ed993014ac7ee361eeddd17fc597d5e075"};
+                              const raw=JSON.stringify({reference_id:pod.reference_id,run_id:pod.run_id,sha256:pod.sha256});
+                              const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw));
+                              pod.citation_id="REF-"+Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+                              decision.sre_references=[ref,pod];
+                              decision.analyst.reference_ids=[cid,pod.citation_id];
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"two scopes on one Run");
+                              decision.sre_references=[ref];
+                              decision.analyst.reference_ids=[cid];
+                              await readPersistedDecision(review);
+                              check(output().includes("SRE-K8S-TRIAGE-001") && state().includes("association Run/ressource non attestée"),"scope limit");
+                              $("ai-telemetry-runs").value=review.run_ids.join(",");
+                              window.dispatchEvent(new Event("pagehide"));
+                              check(output()==="" && $("ai-telemetry-runs").value==="" &&
+                                state()==="No review selected / DENY","page exit");
                               const respond=window.fetch;
                               let release;
                               window.fetch=(...args)=>new Promise(resolve=>{release=()=>resolve(respond(...args));});
@@ -358,6 +378,11 @@ class GammaSreBrowserTests(unittest.TestCase):
                               release();
                               await pending;
                               check(output()==="" && state()==="No review selected / DENY","stale response");
+                              const leaving=readPersistedDecision(review);
+                              window.dispatchEvent(new Event("pagehide"));
+                              release();
+                              await leaving;
+                              check(output()==="" && state()==="No review selected / DENY","late page exit");
                               window.fetch=async()=>({ok:false,status:403});
                               await readPersistedDecision(review);
                               check(output()==="" && state().includes("UNKNOWN / DENY"),"revoked");
