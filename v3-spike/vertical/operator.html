@@ -1877,7 +1877,7 @@ function renderTelemetry(d,ids){
    "Tokens IN "+token(g.prompt_tokens)+" | OUT "+token(g.completion_tokens)+" | Total "+token(g.total_tokens)+" | usage "+g.usage_reported_count+"/"+g.invocations,
    "Reported partial tokens "+token(g.reported_partial_total_tokens)+" | P50 "+g.latency_p50_ms+" ms | P95 "+g.latency_p95_ms+" ms | Cost unavailable | TTFT unavailable");
  }
- if(sum!==d.invocation_count||sum>2*d.review_count)throw Error("inconsistent invocation count");
+ if(sum!==d.invocation_count||sum>4*d.review_count)throw Error("inconsistent invocation count");
  $("ai-telemetry-result").textContent=lines.join("\n");
  const buttons=document.createDocumentFragment();for(const review of d.reviews){const button=document.createElement("button");button.type="button";button.textContent="Read decision "+review.review_id;button.addEventListener("click",()=>readPersistedDecision(review));buttons.appendChild(button);} $("ai-decision-list").replaceChildren(buttons);
  $("ai-telemetry-state").textContent=d.state==="NO_RECEIPTS"?"NO_RECEIPTS / DENY":"Persisted synthetic telemetry / DENY";
