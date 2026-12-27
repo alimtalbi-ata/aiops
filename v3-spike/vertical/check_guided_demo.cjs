@@ -126,7 +126,9 @@ async function check(page,width) {
   await scopedImpact;
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('2 expositions potentielles'));
   assert.equal(await page.locator('#gx-relations-impact-summary li').count(),2);
-  assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),2);
+  assert.deepEqual(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').evaluateAll(
+    nodes=>[...new Set(nodes.map(node=>node.dataset.twinNodeId))].sort()),
+    ['NODE-CI-CACHE','NODE-CI-NET']);
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('typed relationships · depth 3'));
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
