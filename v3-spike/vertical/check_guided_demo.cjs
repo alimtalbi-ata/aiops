@@ -35,7 +35,7 @@ function discovery() {
 }
 async function check(page,width) {
   const writes=[],errors=[];
-  let evidence,wrong=false,fail=false,invalidImpact=false;
+  let evidence,wrong=false,fail=false,invalidImpact='none';
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
@@ -48,7 +48,8 @@ async function check(page,width) {
       const potential_exposure=root==='NODE-CI-DB'
         ?{downstream:[{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]}
         :{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]};
-      return route.fulfill({json:{root,classification:invalidImpact?'UNVERIFIED':'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure}});
+      const responseImpact=invalidImpact==='shape'?{...potential_exposure,downstream:null}:potential_exposure;
+      return route.fulfill({json:{root,classification:invalidImpact==='classification'?'UNVERIFIED':'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure:responseImpact}});
     }
     if(url.pathname==='/api/v1/ingest/create'){
       if(fail)return route.fulfill({status:503});
@@ -129,12 +130,18 @@ async function check(page,width) {
   assert.deepEqual(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').evaluateAll(
     nodes=>[...new Set(nodes.map(node=>node.dataset.twinNodeId))].sort()),
     ['NODE-CI-CACHE','NODE-CI-NET']);
+  invalidImpact='shape';
+  await click('gx-relations-impact');
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('Impact non validé'));
+  assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
+  assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),0);
+  invalidImpact='none';
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('typed relationships · depth 3'));
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
   assert.ok(await page.locator('#gx-relations-impact').isEnabled());
   assert.match(await page.locator('#gx-relations-status').innerText(),/DENY/);
-  invalidImpact=true;
+  invalidImpact='classification';
   await click('gx-relations-impact');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('Impact indisponible ou non validé'));
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
