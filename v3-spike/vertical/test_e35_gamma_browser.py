@@ -10,6 +10,51 @@ except ImportError:
 
 @unittest.skipIf(sync_playwright is None, "Install Playwright in the test venv")
 class GammaSreBrowserTests(unittest.TestCase):
+    def test_dgx_fallback_receipts(self):
+        html = Path(__file__).with_name("operator.html").read_text()
+        start = html.index("function invocationDetails")
+        end = html.index("function verifyAIReview", start)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_script_tag(content=html[start:end])
+                page.evaluate("""() => {
+                    const primary="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4";
+                    const base={role:"ANALYST",model:primary,prompt_version:"E25_V5",
+                        status:"UNAVAILABLE_OR_INVALID",request_count:null,
+                        request_bytes:null,latency_ms:null,retry_count:0,cost:null,
+                        ttft_ms:null,provider_identity_attested:false,usage_source:"unavailable",
+                        prompt_tokens:null,completion_tokens:null,total_tokens:null,
+                        reason:"CALLER_DEADLINE_OR_BUSY"};
+                    const {reason,...normal}=base;
+                    const final={...normal,model:"qwen2.5:0.5b-instruct",
+                        status:"VALIDATED",request_count:1,request_bytes:128,latency_ms:25};
+                    const routed={...final,dgx_attempt:base};
+                    const output=invocationDetails(routed).join(" ");
+                    if(!output.includes(primary)||!output.includes(final.model)||
+                       !output.includes("CALLER_DEADLINE_OR_BUSY")||
+                       !output.includes("indisponibles")||!output.includes("25 ms"))
+                        throw Error("fallback trace missing");
+                    invocationDetails({...base,model:final.model,dgx_attempt:base});
+                    if(!invocationDetails({...final,dgx_attempt:null}).join(" ").includes("Aucune tentative"))
+                        throw Error("missing primary");
+                    invocationDetails(final);
+                    const reject=value=>{
+                        let rejected=false;
+                        try{invocationDetails(value);}catch(e){rejected=true;}
+                        if(!rejected)throw Error("invalid receipt accepted");
+                    };
+                    reject(base);
+                    reject({...routed,model:"qwen2.5:7b-instruct"});
+                    reject({...routed,dgx_attempt:{...base,role:"CRITIC"}});
+                    reject({...routed,dgx_attempt:{...base,status:"VALIDATED"}});
+                    reject({...routed,dgx_attempt:{...base,latency_ms:0}});
+                    reject({...routed,dgx_attempt:{...base,reason:"OTHER"}});
+                }""")
+            finally:
+                browser.close()
+
     def test_dgx_routing_panel(self):
         html = Path(__file__).with_name("operator.html").read_text()
         start = html.index("function renderDgxRouting")
