@@ -71,7 +71,7 @@ async function check(page,width) {
   await click('overview-create');
   await stage(1);
   await click('gx-relations-load');
-  await page.getByText(/1 direct typed relationships/).waitFor();
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('1 direct typed relationships'));
   assert.match(await page.locator('#gx-relations-view').innerText(),/depends_on/);
   assert.match(await page.locator('#gx-relations-status').innerText(),/DENY/);
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
