@@ -131,8 +131,13 @@ async function check(page,width) {
     nodes=>[...new Set(nodes.map(node=>node.dataset.twinNodeId))].sort()),
     ['NODE-CI-CACHE','NODE-CI-NET']);
   invalidImpact='shape';
+  const malformedResponse=page.waitForResponse(response=>
+    response.url().includes('/api/v1/enterprise-impact?root=NODE-CI-DB'));
   await click('gx-relations-impact');
-  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('Impact non validé'));
+  const malformed=await malformedResponse;
+  assert.equal(malformed.status(),200);
+  assert.equal((await malformed.json()).potential_exposure.downstream,null);
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('UNKNOWN / DENY'));
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
   assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),0);
   invalidImpact='none';
