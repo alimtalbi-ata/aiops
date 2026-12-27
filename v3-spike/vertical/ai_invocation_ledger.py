@@ -170,6 +170,20 @@ def validate_stored_advisory(db, record, decision):
         validate_learned_projection(decision)
         validate_sre_projection(decision)
         refs = decision.get("sre_references", [])
+        # Derive identifiable citations from the ledger's Runs, never from
+        # the potentially truncated projection. Generic RAG IDs stay opaque.
+        uncovered = {cid for role in ("analyst", "critic") if projected[role]
+                     for cid in projected[role]["reference_ids"]}
+        uncovered.difference_update(ref["citation_id"] for ref in refs)
+        if uncovered:
+            from sre_skill_candidate import SCOPES, candidate
+            for resource in SCOPES:
+                skill = candidate(resource)
+                for run in record["run_ids"]:
+                    cid = "REF-" + digest(dict(run_id=run, reference_id=skill["id"],
+                                               sha256=skill["sha256"]))
+                    if cid in uncovered:
+                        raise ValueError("missing cited SRE projection")
         if not refs:
             return
         owners = {}

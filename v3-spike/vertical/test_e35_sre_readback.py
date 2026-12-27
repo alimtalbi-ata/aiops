@@ -160,7 +160,8 @@ class StoredSreTests(unittest.TestCase):
                 req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
                               data=json.dumps(dict(review_id=review, run_ids=ids)).encode())
                 try:
-                    cases = ["valid", "candidate", "evidence", "duplicate", "swap"]
+                    cases = ["valid", "opaque_legacy", "missing_sre", "missing_sre_hash",
+                             "empty_sre_hash", "partial_sre", "critic_only", "candidate", "evidence", "duplicate", "swap"]
                     if disputed:
                         cases.extend(["absent", "abstain", "hash", "incident", "run_swap",
                                       "hash_swap", "omit_both"])
@@ -168,6 +169,23 @@ class StoredSreTests(unittest.TestCase):
                         with self.subTest(case=case):
                             d = deepcopy(valid)
                             evidence = d["observed_evidence"]
+                            if case == "opaque_legacy":
+                                del d["sre_references"]
+                                d["analyst"]["reference_ids"] = ["REF-" + "a"*64]
+                            if case in ("missing_sre", "missing_sre_hash", "critic_only"):
+                                del d["sre_references"]
+                            if case == "critic_only":
+                                d["critic"]["reference_ids"] = d["analyst"]["reference_ids"]
+                                d["analyst"]["reference_ids"] = []
+                            if case == "partial_sre":
+                                skill = candidate("NODE-CI-ENT-POD-PAY")
+                                citation = "REF-" + digest(dict(run_id=ids[1], reference_id=skill["id"],
+                                                                sha256=skill["sha256"]))
+                                d["analyst"]["reference_ids"].append(citation)
+                            if case == "empty_sre_hash":
+                                d["sre_references"] = []
+                            if case in ("empty_sre_hash", "missing_sre_hash"):
+                                evidence[0]["payload_hash"] = "0"*64
                             if case in ("absent", "abstain"):
                                 del d["sre_references"][0]["model_reviews"]["CRITIC"]
                                 d["critic"] = None if case == "absent" else dict(
@@ -198,7 +216,7 @@ class StoredSreTests(unittest.TestCase):
                                        (json.dumps(d),digest(d),review))
                             db.commit()
                             before = db.execute("PRAGMA data_version").fetchone()
-                            if case == "valid":
+                            if case in ("valid", "opaque_legacy"):
                                 self.assertEqual(ledger.read_decision(review)["decision"], d)
                                 with urlopen(req, timeout=5) as response:
                                     out = json.load(response)
