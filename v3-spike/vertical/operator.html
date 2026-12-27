@@ -265,6 +265,11 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
  #overview-autonomy-state{overflow-wrap:anywhere}
  #ai-decision-result,#ai-telemetry-result{max-width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem;line-height:1.65;padding:1rem;background:#f8fafc;border:1px solid var(--line);border-radius:12px}
  #ai-decision-result:empty,#ai-telemetry-result:empty{display:none}
+ .decision-sre{margin-bottom:1rem}
+ .decision-sre h3,.decision-sre h4{margin:0 0 .4rem}
+ .decision-sre p{margin:.35rem 0 .75rem}
+ .decision-sre-card{border:1px solid var(--line);border-left:3px solid #64748b;border-radius:10px;padding:.85rem;margin:.75rem 0;overflow-wrap:anywhere}
+ .decision-sre-card .decision-comparison{margin-bottom:0}
  .decision-summary{font-weight:700;margin-bottom:.75rem}
  .decision-comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.75rem;margin-bottom:1rem}
  .decision-role{min-width:0;padding:.85rem;border:1px solid var(--line);border-radius:10px;background:#fff}
@@ -1794,6 +1799,25 @@ async function readPersistedDecision(review){
    card.appendChild(body);comparison.appendChild(card);
   }
   fragment.appendChild(comparison);
+  const sre=document.createElement("section");sre.className="decision-sre";
+  const sreTitle=document.createElement("h3");sreTitle.textContent="Connaissances SRE · distinctes des Evidence";sre.appendChild(sreTitle);
+  const note=document.createElement("p");note.textContent="Références documentaires uniquement · aucune autorité d’action.";sre.appendChild(note);
+  if(!r.sre_references?.length){
+   const empty=document.createElement("p");empty.textContent=r.sre_references===undefined?"Références SRE non enregistrées (avis historique).":"Aucune référence SRE enregistrée.";sre.appendChild(empty);
+  }else{
+   for(const ref of r.sre_references){
+    const card=document.createElement("article");card.className="decision-sre-card";
+    const title=document.createElement("h4");title.textContent=ref.reference_id+" · v"+ref.version;card.appendChild(title);
+    const resource=document.createElement("p");resource.textContent=ref.resource+" · "+ref.run_id;card.appendChild(resource);
+    const reviews=document.createElement("div");reviews.className="decision-comparison";
+    for(const role of ["ANALYST","CRITIC"]){
+     const item=document.createElement("div");item.className="decision-role";
+     item.textContent=role+" SRE: "+(ref.model_reviews[role]??"non enregistré");reviews.appendChild(item);
+    }
+    card.appendChild(reviews);sre.appendChild(card);
+   }
+  }
+  fragment.appendChild(sre);
   const details=document.createElement("details");details.open=true;
   const label=document.createElement("summary");label.textContent="Références, Evidence et traçabilité";
   const trace=document.createElement("pre");trace.textContent=lines.join("\n");
