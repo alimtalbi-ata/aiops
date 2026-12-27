@@ -79,6 +79,45 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(row["invocations"][1]["dgx_attempt"])
         self.assertEqual(self.runtime.router.breaker.snapshot()["state"], "OPEN")
 
+    def test_routing_status_http(self):
+        from threading import Thread
+        from urllib.request import urlopen
+        from urllib.error import HTTPError
+        from http_demo import server
+
+        with server() as http:
+            thread = Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            url = "http://127.0.0.1:%d/api/v1/ai-runtime/status" % http.server_port
+            def read():
+                with urlopen(url, timeout=3) as response:
+                    return json.load(response)
+            try:
+                disabled = read()
+                self.assertFalse(disabled["enabled"])
+                self.assertEqual(disabled["dgx_routing"],
+                    {"enabled": False, "breaker": None, "policy": None})
+                http.ai_runtime = self.runtime
+                active = read()
+                self.assertTrue(active["enabled"])
+                self.assertEqual(active["dgx_routing"], self.runtime.routing_status())
+                self.assertEqual(active["operational_decision"], "DENY")
+                self.assertIs(active["production_authorized"], False)
+                breaker = self.runtime.router.breaker
+                for _ in range(3):
+                    breaker.complete(breaker.acquire(), success=False)
+                self.assertEqual(read()["dgx_routing"]["breaker"]["state"], "OPEN")
+                with patch.object(self.runtime, "routing_status", side_effect=ValueError):
+                    with self.assertRaises(HTTPError) as error:
+                        read()
+                    with error.exception as response:
+                        self.assertEqual(response.code, 503)
+                        self.assertEqual(json.load(response)["operational_decision"], "DENY")
+                self.assertEqual(self.calls, [])
+            finally:
+                http.shutdown()
+                thread.join(3)
+
     def test_routing_status_passive(self):
         breaker = self.runtime.router.breaker
         status = self.runtime.routing_status
