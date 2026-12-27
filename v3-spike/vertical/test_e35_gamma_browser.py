@@ -27,7 +27,11 @@ class GammaSreBrowserTests(unittest.TestCase):
                             page.on("pageerror", lambda error: errors.append(str(error)))
                             try:
                                 page.goto("http://127.0.0.1:%d/" % http.server_port)
+                                # The operator workspace intentionally hides technical panels.
+                                # Open the existing disclosure through the normal user interaction.
+                                page.locator("header details > summary").first.click()
                                 panel = page.locator("#dgx-routing-state")
+                                expect(panel).to_be_visible()
                                 expect(panel).to_have_text("Routage DGX désactivé.")
                                 with page.expect_response(lambda response:
                                         response.url.endswith("/api/v1/ai-runtime/status")
