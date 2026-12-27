@@ -1,0 +1,187 @@
+name: Enterprise observed Evidence PostgreSQL constraints
+on:
+  push:
+    branches: [feat/enterprise-observed-evidence-contract-20261224]
+    paths:
+      - db/migrations/014_observed_evidence_storage.sql
+      - db/migrations/014_observed_evidence_roles_optional.sql
+      - app/evidence/observed_admission.py
+      - app/evidence/observed_scope.py
+      - app/evidence/observed_write.py
+      - app/evidence/observed_readback.py
+      - app/evidence/test_observed_postgres_integration.py
+      - app/evidence/observed_http.py
+      - app/evidence/observed_db.py
+      - app/evidence/test_observed_http_postgres_integration.py
+      - .github/workflows/v3-enterprise-observed-postgres.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observed-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: aiops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aiops_test"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_ci_only
+      PGDATABASE: aiops_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exact-head migration and immutable source constraints
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          psql -v ON_ERROR_STOP=1 -f db/migrations/001_schema.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/002_integrity.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_storage.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/014_observed_evidence_roles_optional.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          insert into aiops.runs(run_id,mode,scenario_id,status,idempotency_key)
+          values('RUN-1234567890ABCDEF','DEMO','storage','CREATED','run-unique');
+          insert into aiops.observed_run_owners(run_id,tenant_id)
+          values('RUN-1234567890ABCDEF','tenant-a');
+          insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+          values('EVD-1','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('a',64),
+                 encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+          create role observed_untrusted LOGIN;
+          create role observed_reader_probe LOGIN;
+          create role observed_writer_probe LOGIN;
+          create role observed_http_writer LOGIN PASSWORD 'ci_writer_only';
+          create role observed_http_reader LOGIN PASSWORD 'ci_reader_only';
+          grant aiops_observed_writer to observed_http_writer;
+          grant aiops_observed_reader to observed_http_reader;
+          grant aiops_observed_reader to observed_reader_probe;
+          grant aiops_observed_writer to observed_writer_probe;
+          do $check$
+          begin
+            begin
+              update aiops.observed_run_owners set tenant_id='tenant-b'
+              where run_id='RUN-1234567890ABCDEF';
+              raise exception 'mutable Core Run ownership accepted';
+            exception when raise_exception then
+              if SQLERRM = 'mutable Core Run ownership accepted' then raise; end if;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-unbound','tenant-a','RUN-FFFFFFFFFFFFFFFF','unbound',repeat('d',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'unbound Core Run accepted';
+            exception when foreign_key_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-foreign','tenant-b','RUN-1234567890ABCDEF','foreign',repeat('c',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'foreign tenant accepted';
+            exception when foreign_key_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-bad','tenant-a','RUN-1234567890ABCDEF','bad',repeat('b',64),repeat('0',64),convert_to('abc','UTF8'));
+              raise exception 'mismatched digest accepted';
+            exception when check_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-external-dup','tenant-a','RUN-1234567890ABCDEF','phase-baseline',repeat('e',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'duplicate external identity accepted';
+            exception when unique_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-oversized','tenant-a','RUN-1234567890ABCDEF','oversized',repeat('f',64),
+                     encode(digest(decode(repeat('00',65537),'hex'),'sha256'),'hex'),
+                     decode(repeat('00',65537),'hex'));
+              raise exception 'oversized source accepted';
+            exception when check_violation then null;
+            end;
+            begin
+              insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes)
+              values('EVD-dup','tenant-a','RUN-1234567890ABCDEF','other',repeat('a',64),
+                     encode(digest(convert_to('abc','UTF8'),'sha256'),'hex'),convert_to('abc','UTF8'));
+              raise exception 'duplicate idempotency accepted';
+            exception when unique_violation then null;
+            end;
+            begin
+              update aiops.observed_evidence set external_id='mutated' where evidence_id='EVD-1';
+              raise exception 'mutable Evidence accepted';
+            exception when raise_exception then
+              if SQLERRM = 'mutable Evidence accepted' then raise; end if;
+            end;
+          end $check$;
+          do $priv$
+          begin
+            if has_table_privilege('observed_untrusted','aiops.observed_evidence','SELECT')
+               or has_table_privilege('observed_untrusted','aiops.observed_evidence','INSERT')
+               or has_table_privilege('observed_untrusted','aiops.observed_run_owners','INSERT') then
+              raise exception 'untrusted role has observed Evidence privileges';
+            end if;
+          end $priv$;
+          do $rolecheck$
+          begin
+            if not has_column_privilege('observed_reader_probe','aiops.observed_evidence','source_bytes','SELECT')
+               or has_table_privilege('observed_reader_probe','aiops.observed_evidence','INSERT')
+               or not has_column_privilege('observed_writer_probe','aiops.observed_evidence','source_bytes','INSERT')
+               or has_table_privilege('observed_writer_probe','aiops.observed_evidence','UPDATE')
+               or has_table_privilege('observed_writer_probe','aiops.observed_run_owners','INSERT') then
+              raise exception 'observed role privilege separation failed';
+            end if;
+          end $rolecheck$;
+          SQL
+      - name: Enforce actual least-privilege SQL operations
+        shell: bash
+        run: |
+          set -euo pipefail
+          PGPASSWORD=ci_reader_only psql -h localhost -U observed_http_reader -d aiops_test -v ON_ERROR_STOP=1 -c "select source_sha256 from aiops.observed_evidence limit 1" >/dev/null
+          PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "select source_sha256 from aiops.observed_evidence limit 1" >/dev/null
+          if PGPASSWORD=ci_reader_only psql -h localhost -U observed_http_reader -d aiops_test -v ON_ERROR_STOP=1 -c "insert into aiops.observed_evidence(evidence_id,tenant_id,run_id,external_id,idempotency_key,source_sha256,source_bytes) values('EVD-reader-denied','tenant-a','RUN-1234567890ABCDEF','reader-denied',repeat('1',64),repeat('1',64),decode('61','hex'))" >/dev/null 2>&1; then
+            echo "reader unexpectedly inserted Evidence"; exit 1
+          fi
+          if PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "update aiops.observed_evidence set external_id='writer-mutated' where evidence_id='EVD-1'" >/dev/null 2>&1; then
+            echo "writer unexpectedly updated Evidence"; exit 1
+          fi
+          if PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "delete from aiops.observed_evidence where evidence_id='EVD-1'" >/dev/null 2>&1; then
+            echo "writer unexpectedly deleted Evidence"; exit 1
+          fi
+          if PGPASSWORD=ci_writer_only psql -h localhost -U observed_http_writer -d aiops_test -v ON_ERROR_STOP=1 -c "insert into aiops.observed_run_owners(run_id,tenant_id) values('RUN-FFFFFFFFFFFFFFFF','tenant-a')" >/dev/null 2>&1; then
+            echo "writer unexpectedly provisioned Run ownership"; exit 1
+          fi
+          echo "Restricted reader/writer SQL privilege checks PASS"
+      - name: Committed repository write and independent readback
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://postgres:local_ci_only@localhost:5432/aiops_test
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'psycopg[binary]>=3.2,<4'
+          cd app/evidence
+          python3 -m unittest -q test_observed_postgres_integration.py
+      - name: Signed HTTP integration with restricted PostgreSQL writer
+        shell: bash
+        env:
+          AIOPS_OBSERVED_WRITER_DATABASE_URL: postgresql://observed_http_writer:ci_writer_only@localhost:5432/aiops_test
+          AIOPS_OBSERVED_READER_DATABASE_URL: postgresql://observed_http_reader:ci_reader_only@localhost:5432/aiops_test
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'fastapi>=0.110,<1' 'pydantic>=2,<3' 'httpx>=0.27,<1'
+          export PYTHONPATH="$PWD/app:$PWD/app/evidence"
+          cd app/evidence
+          python3 -m unittest -q test_observed_http_postgres_integration.py
