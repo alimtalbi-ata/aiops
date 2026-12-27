@@ -242,16 +242,19 @@ function setGuidedModels(index){
  note.textContent="Inventaire synthétique validé · Relations typées uniquement. Une dépendance n’établit ni panne ni causalité.";
  const load=document.createElement("button");load.type="button";load.id="gx-relations-load";load.textContent="Charger la topologie relationnelle";
  const root=document.createElement("select");root.id="gx-relations-root";root.setAttribute("aria-label","Actif Twin à explorer");root.disabled=true;root.style.cssText="max-width:100%;margin:6px";
+ const depth=document.createElement("select");depth.id="gx-relations-depth";depth.setAttribute("aria-label","Profondeur des relations Twin");depth.style.cssText="max-width:100%;margin:6px";
+ for(const [value,label] of [["1","Relations directes · 1 niveau"],["2","Dépendances étendues · 2 niveaux"],["3","Vue étendue · 3 niveaux"]])depth.append(new Option(label,value));
  const show=document.createElement("button");show.type="button";show.id="gx-relations-show";show.textContent="Afficher les relations";show.disabled=true;
  const status=document.createElement("p");status.id="gx-relations-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.textContent="Aucune topologie chargée · DENY";
  const view=document.createElement("div");view.id="gx-relations-view";
- panel.append(heading,note,load,root,show,status,view);
+ panel.append(heading,note,load,root,depth,show,status,view);
  tree.insertAdjacentElement("afterend",panel);
 
  function render(){
   const source=by("inventory-graph"),state=by("inventory-graph-state");
   if(!source||!state||!root.value){status.textContent="Sélection Twin absente · UNKNOWN / DENY";view.replaceChildren();return;}
   by("inventory-root").value=root.value;
+  by("inventory-depth").value=depth.value;
   by("inventory-root").dispatchEvent(new Event("change"));
   const heading=document.createElement("p");
   heading.textContent="Actif sélectionné · "+root.value;
@@ -293,6 +296,7 @@ function setGuidedModels(index){
  }
  show.addEventListener("click",render);
  root.addEventListener("change",()=>{show.disabled=!root.value;view.replaceChildren();status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
+ depth.addEventListener("change",()=>{if(root.value)render();});
 
  function waitForInventory(){
   return new Promise((resolve,reject)=>{
