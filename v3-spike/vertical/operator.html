@@ -980,13 +980,13 @@ $("load-core").addEventListener("click",async()=>{
   const response=await fetch(endpoint,{cache:"no-store",signal:AbortSignal.timeout(8000)});
   if(!response.ok)throw Error("Core unavailable");
   const data=await response.json(),core=run?data.core:data,r=core?.run,c=run?data.context:null;
-  if(core?.classification!=="SYNTHETIC_CANONICAL_RUN"||core.production_authorized!==false||!r||!["DEMO","REPLAY","STORY"].includes(r.mode)||![r.run_id,r.incident_id,r.status].every(validString))throw Error("unverified Core projection");
+  if(core?.classification!=="SYNTHETIC_CANONICAL_RUN"||core.production_authorized!==false||core.tenant_acl_qualified!==false||core.policy!=="DENY"||core.rca!=="UNKNOWN"||!r||!["DEMO","REPLAY","STORY"].includes(r.mode)||![r.run_id,r.incident_id,r.status].every(validString))throw Error("unverified Core projection");
   if(run){
    if(data.binding!=="VERIFIED_DYNAMIC_LAB_NODE"||data.production_authorized!==false||r.run_id!==run||
       (incident!==null&&r.incident_id!==incident)||c?.classification!=="SYNTHETIC_LAB_CONTEXT"||
       c.run_id!==run||c.production_authorized!==false||c.tenant_acl_qualified!==false||
-      c.policy!=="DENY"||c.rca!=="UNKNOWN"||!Array.isArray(c.evidence))throw Error("unverified scoped Core");
-  }else if(core.tenant_acl_qualified!==false||core.policy!=="DENY"||core.rca!=="UNKNOWN")throw Error("unverified Core reference");
+      c.policy!=="DENY"||c.rca!=="UNKNOWN"||!Array.isArray(c.affected)||!Array.isArray(c.evidence))throw Error("unverified scoped Core");
+  }
   if(generation===coreGeneration)target.textContent=[r.run_id,r.incident_id,r.mode+" | "+r.status,run?"Verified dynamic lab binding":"Global synthetic reference","RCA: UNKNOWN","Policy: DENY","Tenant ACL: unqualified"].join("\n");
  }catch(_err){if(generation===coreGeneration)target.textContent="UNKNOWN / DENY — Core unavailable or unverified";}
 });
