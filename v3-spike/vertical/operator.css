@@ -9,7 +9,7 @@
 .gamma-catalogue label{font-weight:650;display:block;margin-bottom:.4rem}
 .gamma-catalogue select{width:min(100%,36rem)}
 .gamma-catalogue p{color:var(--gamma-muted);margin:.45rem 0 0}
-.gamma-secondary{border-top:1px solid var(--gamma-line);margin-top:.75rem;padding-top:.75rem}
+.gx-session{border-top:1px solid var(--gamma-line);margin-top:.75rem;padding-top:.75rem}
 .gamma-journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem;padding:0;list-style:none;margin:.85rem 0}
 .gamma-journey li{border:1px solid var(--gamma-line);background:#fff;border-radius:.45rem;padding:.65rem;color:#243b53;font-weight:650}
 .gamma-journey small{display:block;color:var(--gamma-muted);font-weight:400;margin-top:.25rem}
@@ -82,7 +82,7 @@ input:not([type=file]),select{max-width:100%;border:1px solid #b7c8d8;border-rad
 .gamma-catalogue{border:1px solid var(--line);box-shadow:0 4px 12px #203b5510;border-radius:.75rem;padding:1.15rem;display:flex;flex-direction:column;gap:.45rem}
 .gamma-catalogue .gamma-primary{order:0}
 .gamma-catalogue #overview-persisted-status{order:0;margin-bottom:.5rem}
-.gamma-catalogue .gamma-secondary{margin-top:.25rem}
+.gamma-catalogue .gx-session{margin-top:.25rem}
 .gamma-panel-title{font-size:1.05rem;font-weight:700;color:var(--ink);margin:0 0 .6rem}
 #operator-overview .overview-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr));gap:.8rem}
 #operator-overview .overview-kpis>div{border:1px solid var(--line);border-top:3px solid #21899b;border-radius:.65rem;padding:1rem;box-shadow:0 3px 9px #203b5509}
@@ -241,7 +241,7 @@ input:not([type=file]),select,textarea{border:1px solid #c9d1de;border-radius:9p
  #operator-overview>.gamma-catalogue,#operator-overview>#overview-status,#overview-content:not([hidden]){grid-column:1/-1;grid-row:auto}
  #operator-overview .gamma-catalogue{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:8px 16px}
  #operator-overview .gamma-catalogue .gamma-queue{grid-column:1/-1;order:0}
- #operator-overview .gamma-catalogue .gamma-secondary{margin:0;padding:0;border:0}
+ #operator-overview .gamma-catalogue .gx-session{margin:0;padding:0;border:0}
  #operator-overview .gamma-queue-scroll{max-height:180px}
  #operator-overview .gamma-queue-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
  #overview-content:not([hidden]){grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
@@ -360,10 +360,10 @@ body:has(#learn-desk:target) header nav a[href="#learn-desk"]{background:#e2eeff
 #operator-overview .gamma-journey button:disabled{opacity:1;color:#657588;background:#f6f7fa;cursor:not-allowed}
 #operator-overview .gamma-journey button:enabled:hover{box-shadow:inset 0 0 0 2px #3985dc}
 #operator-overview .gamma-workspace-heading h2{font-size:clamp(24px,2vw,34px);line-height:1.18}
-#operator-overview .gamma-catalogue .gamma-primary,#operator-overview .gamma-catalogue .gamma-secondary{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#operator-overview .gamma-catalogue .gamma-primary,#operator-overview .gamma-catalogue .gx-session{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 #operator-overview .gamma-catalogue :is(select,label,h3){min-width:0;max-width:100%}
 #operator-overview #overview-persisted,#operator-overview #overview-run{flex:1 1 200px;width:100%;min-width:0}
-#operator-overview :is(.gamma-primary,.gamma-secondary) button{margin:0;padding:9px 13px;font-size:14px}
+#operator-overview :is(.gamma-primary,.gx-session) button{margin:0;padding:9px 13px;font-size:14px}
 #operator-overview #overview-create{background:#fff;border:1px solid #1f67b0;color:#145797;box-shadow:none}
 #operator-overview #overview-persisted-refresh:not(:disabled){background:#145ba8;color:white}
 #operator-overview .gamma-queue-filter-panel summary{cursor:pointer;color:#135ca1}
@@ -391,7 +391,7 @@ header nav a[href="#learn-desk"]{color:#1258a2;font-weight:650}
  #operator-overview>p{margin:0}
  #operator-overview>.gamma-catalogue{display:flex;flex-direction:column;gap:10px;width:100%;box-sizing:border-box;padding:16px}
  #operator-overview .gamma-catalogue .gamma-primary h3{margin:0;flex-basis:100%}
- #operator-overview .gamma-catalogue .gamma-secondary{margin-top:0;border-top:1px solid #e1e8f1;padding-top:10px}
+ #operator-overview .gamma-catalogue .gx-session{margin-top:0;border-top:1px solid #e1e8f1;padding-top:10px}
  #operator-overview .gamma-catalogue>p{margin:0}
  #operator-overview .gamma-queue-filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;align-items:end;gap:12px}
  #operator-overview .gamma-queue-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}

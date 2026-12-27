@@ -353,6 +353,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             self.reply(200, Path(__file__).with_name("operator.html").read_bytes(),
                        "text/html; charset=utf-8")
+        elif self.path == "/operator-guide.js":
+            self.reply(200, Path(__file__).with_name("operator-guide.js").read_bytes(),
+                       "text/javascript; charset=utf-8")
         elif self.path == "/operator.css":
             self.reply(200, Path(__file__).with_name("operator.css").read_bytes(),
                        "text/css; charset=utf-8")
