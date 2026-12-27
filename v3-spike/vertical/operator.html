@@ -1062,6 +1062,7 @@ function verifyAIReview(d,runIds){
  }
  if(a.invocations.some(call=>call.status==="UNAVAILABLE_OR_INVALID")&&a.state!=="UNKNOWN")throw Error("unavailable provider state");
  if(a.state!=="UNKNOWN"&&(a.invocations.length!==2||a.invocations.some(c=>c.status!=="VALIDATED")||!a.analyst||!a.critic))throw Error("state");
+ checkAdvisoryConsistency(a);
  return lines;
 }
 $("ai-runtime-review").addEventListener("click",async()=>{
@@ -1235,82 +1236,6 @@ $("dns-verify-read").addEventListener("click",async()=>{
 
 const overviewRuns=new Map();
 let overviewIncident=null;
-// Presentation only. Call after existing context/AI receipt validation.
-function renderOverviewAIcards(d, root) {
-  const a = d.assessment;
-  const fragment = document.createDocumentFragment();
-  function card(label, rows) {
-    const panel = document.createElement('div');
-    panel.className = 'gamma-summary-card';
-    const heading = document.createElement('strong');
-    heading.textContent = label;
-    panel.appendChild(heading);
-    for (const row of rows) {
-      const p = document.createElement('p');
-      p.textContent = row;
-      panel.appendChild(p);
-    }
-    fragment.appendChild(panel);
-  }
-  // This is a readback of validated advisory receipts, not an invented remediation timeline.
-  const analyst = a.invocations.find(call => call.role === 'ANALYST');
-  const critic = a.invocations.find(call => call.role === 'CRITIC');
-  const stage = call => call ? call.status + ' · ' + (a[call.role.toLowerCase()]?.verdict || 'aucun avis validé') : 'aucune invocation enregistrée';
-  card('Parcours de l’investigation IA', [
-    '1. Contexte : ' + d.run_ids.length + ' Runs liés ; reçu de revue vérifié.',
-    '2. Analyse : ' + stage(analyst) + '.',
-    '3. Contre-analyse : ' + stage(critic) + '.',
-    '4. Décision : ' + a.state + ' ; cause racine non établie, aucune action autorisée (DENY).',
-    '5. Vérification du rétablissement : non démontrée par cette revue consultative.'
-  ]);
-  // Keep the investigation read-only; navigate only when the selected Run belongs to this review.
-  if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun)) {
-    const navigation = document.createElement('div');
-    navigation.className = 'gamma-summary-card';
-    const heading = document.createElement('strong');
-    heading.textContent = 'Explorer les reçus du Run sélectionné';
-    navigation.appendChild(heading);
-    for (const [label, target] of [
-      ['Lire les événements de l’incident', 'overview-timeline-open'],
-      ['Comparer les mesures avant / après', 'overview-verify-open'],
-      ['Consulter les reçus d’action et de vérification', 'overview-autonomy-read']
-    ]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.addEventListener('click', () => {
-        if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun) && !$('overview-content').hidden) {
-          $(target).click();
-          // The receipt reader lives below the AI cards: reveal its status after requesting it.
-          if (target === 'overview-autonomy-read') $('overview-autonomy-state').scrollIntoView({block: 'center'});
-        }
-      });
-      navigation.appendChild(button);
-    }
-    fragment.appendChild(navigation);
-  }
-  card('Limites du diagnostic consultatif', ['Cause racine inconnue (UNKNOWN) · confiance non disponible', 'Policy DENY · causalité non établie']);
-  if (a.invocations.length === 0) {
-    card('Aucune invocation de modèle', ['Aucun diagnostic de modèle enregistré.', 'Aucune mesure d’inférence, de latence ou de tokens à afficher.']);
-  }
-  for (const call of a.invocations) {
-    const result = a[call.role.toLowerCase()];
-    const rows = [call.status, 'Model: ' + call.model, 'Latency: ' + call.latency_ms + ' ms',
-      'Tokens: ' + (call.total_tokens === null ? 'unavailable' : call.total_tokens + ' total (' + call.prompt_tokens + ' input / ' + call.completion_tokens + ' output)'),
-      'Retries: ' + call.retry_count];
-    if (result !== null && result !== undefined) {
-      rows.push('Verdict: ' + result.verdict, 'Observed Evidence citations: ' + result.evidence_ids.length, 'RAG reference citations: ' + result.reference_ids.length);
-      // Surface exact cited identifiers from the validated advisory, not just totals.
-      // References remain historical context, never current Evidence or causal proof.
-      rows.push('Evidence citées : ' + (result.evidence_ids.length ? result.evidence_ids.slice(0, 3).join(', ') + (result.evidence_ids.length > 3 ? ' …' : '') : 'aucune'));
-      rows.push('Références RAG citées (historiques) : ' + (result.reference_ids.length ? result.reference_ids.slice(0, 3).join(', ') + (result.reference_ids.length > 3 ? ' …' : '') : 'aucune'));
-      if (result.verdict === 'ABSTAIN') rows.push('Model abstained; no supported cause inferred.');
-    } else rows.push('No validated advisory content.');
-    card(call.role, rows);
-  }
-  root.replaceChildren(fragment);
-  root.hidden = false;
-}
 function renderOverviewContextSummary(c, a, k, root) {
   root.textContent = 'Contexte vérifié : ' + c.evidence.length + (c.evidence.length===1?' référence Evidence · ':' références Evidence · ') + c.affected.length + (c.affected.length===1?' nœud potentiellement affecté. ':' nœuds potentiellement affectés. ') +
     'Hypothèse issue des règles : ' + String(a.hypothesis) + '. Appui des preuves : ' + (k.evidence_supported ? 'Étayé (SUPPORTED)' : 'Non étayé (UNSUPPORTED)') +

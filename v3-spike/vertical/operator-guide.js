@@ -658,3 +658,111 @@ function independentRecoveryRefs(v){
  new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
  new MutationObserver(sync).observe(workspace,{attributes:true,attributeFilter:["data-stage"]});
 })();
+
+// Enforce the persisted advisory protocol in addition to its existing receipt checks.
+// No candidate, model or confidence is invented by the browser.
+function checkAdvisoryConsistency(a){
+ const roles=["ANALYST","CRITIC"];
+ for(const [i,role] of roles.entries()){
+  const call=a.invocations[i],out=a[role.toLowerCase()],decisions=a.reference_reviews[role];
+  if(!call||call.status!=="VALIDATED"){
+   if(out!==null||decisions!==undefined)throw Error("unbound advisory");
+   continue;
+  }
+  if(!out||!decisions)throw Error("missing validated advisory");
+  const verdicts=role==="ANALYST"?["SELECT_CANDIDATE","ABSTAIN"]:["AGREE_CANDIDATE","CHALLENGE_CANDIDATE","ABSTAIN"];
+  if(!verdicts.includes(out.verdict))throw Error("role verdict");
+  if(out.verdict==="ABSTAIN"){
+   if(out.candidate_id!==null||out.evidence_ids.length||out.reference_ids.length||Object.keys(decisions).length)throw Error("invalid abstention");
+  }else if(!out.candidate_id||!out.evidence_ids.length)throw Error("missing candidate or evidence");
+ }
+ const aOut=a.analyst,cOut=a.critic;
+ if(a.invocations.length===2&&aOut?.verdict!=="SELECT_CANDIDATE")throw Error("unsolicited critic");
+ const paired=aOut?.verdict==="SELECT_CANDIDATE"&&cOut&&cOut.verdict!=="ABSTAIN";
+ if(paired){
+  if(aOut.candidate_id!==cOut.candidate_id||JSON.stringify([...aOut.evidence_ids].sort())!==JSON.stringify([...cOut.evidence_ids].sort()))throw Error("candidate evidence mismatch");
+  if(a.state==="UNKNOWN"||(a.state==="CANDIDATE_ONLY"&&cOut.verdict!=="AGREE_CANDIDATE"))throw Error("inconsistent decision");
+ }else if(a.state!=="UNKNOWN")throw Error("incomplete decision");
+}
+function renderOverviewAIcards(d,root){
+ const a=d.assessment;
+ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+ const states={UNKNOWN:"Conclusion indisponible",CANDIDATE_ONLY:"Hypothèse à approfondir",DISPUTED:"Hypothèse contestée"};
+ const verdicts={SELECT_CANDIDATE:"Hypothèse proposée",AGREE_CANDIDATE:"Compatible avec les preuves",CHALLENGE_CANDIDATE:"Hypothèse contestée",ABSTAIN:"Abstention"};
+ const intro=el("section","gx-ai-verdict");intro.dataset.state=a.state;
+ intro.append(el("small","","REVUE CONSULTATIVE · LAB"),el("h4","",states[a.state]),el("p","","Cause racine non établie · Policy DENY · Rétablissement non vérifié"));
+ const pair=el("div","gx-ai-pair");
+ for(const [role,title] of [["ANALYST","Analyste"],["CRITIC","Critic"]]){
+  const panel=el("article","gx-ai-role"),call=a.invocations.find(c=>c.role===role),out=a[role.toLowerCase()];
+  panel.dataset.role=role;
+  panel.append(el("h4","",title),el("p","gx-ai-role-verdict",out?verdicts[out.verdict]:call?"Aucun avis validé":"Aucune invocation"));
+  if(call){
+   panel.append(el("p","gx-ai-model",call.model+" · "+call.status),el("p","gx-ai-metrics",call.latency_ms+" ms · "+(call.total_tokens===null?"Tokens indisponibles":call.total_tokens+" tokens")));
+  }
+  if(out){
+   panel.append(el("p","gx-ai-candidate",out.candidate_id?"Hypothèse : "+out.candidate_id:"Aucune hypothèse retenue"));
+   const details=el("details","gx-ai-citations");
+   details.append(el("summary","",out.evidence_ids.length+" preuves citées · "+out.reference_ids.length+" références RAG pertinentes"));
+   const evidence=el("ul","gx-ai-evidence");
+   for(const id of out.evidence_ids)evidence.append(el("li","",id));
+   details.append(el("h5","","Preuves du périmètre revu"),evidence);
+   const refs=el("ul","gx-ai-references"),decisions=a.reference_reviews[role];
+   for(const [id,value] of Object.entries(decisions)){
+    const label={APPLICABLE_CHECK:"Contrôle pertinent",NOT_APPLICABLE:"Non applicable",UNCERTAIN:"Incertain"}[value];
+    refs.append(el("li","",label+" · "+id));
+   }
+   details.append(el("h5","","Références historiques (pas des preuves de l’incident)"),refs);
+   panel.append(details);
+  }
+  pair.append(panel);
+ }
+ const comparison=el("section","gx-ai-comparison");
+ const shared=a.analyst&&a.critic?a.analyst.evidence_ids.filter(id=>a.critic.evidence_ids.includes(id)):null;
+ comparison.append(el("strong","","Confrontation des avis"),el("p","",shared===null?"Deux avis validés requis pour confronter les citations.":shared.length+(shared.length===1?" preuve citée en commun · ":" preuves citées en commun · ")+(a.analyst.candidate_id&&a.analyst.candidate_id===a.critic.candidate_id?"Même hypothèse examinée.":"Hypothèse commune non établie.")),
+  el("p","","Un accord ne démontre ni causalité ni indépendance des modèles. Les références RAG proposent des contrôles, pas une remédiation autorisée."));
+ const links=el("div","gx-ai-links");
+ for(const [label,target] of [["Lire la chronologie","overview-timeline-open"],["Comparer les mesures","overview-verify-open"],["Consulter le suivi","overview-autonomy-read"]]){
+  const b=el("button","",label);b.type="button";b.onclick=()=>{
+   if(selectedDynamicRun&&d.run_ids.includes(selectedDynamicRun)&&!$("overview-content").hidden){
+    if((target==="overview-verify-open"||target==="overview-autonomy-read")&&$("operator-overview").dataset.stage==="1")document.querySelector('.gamma-journey [data-ux="3"]').click();
+    $(target).click();
+    if(target==="overview-autonomy-read")$("overview-autonomy-state").scrollIntoView({block:"center"});
+   }
+  };links.append(b);
+ }
+ comparison.append(links);root.replaceChildren(intro,pair,comparison);root.hidden=false;
+}
+
+// Explicit review from the dossier, using the existing validated execution handler.
+(()=>{
+ const by=id=>document.getElementById(id);
+ const root=by("overview-ai-cards"),content=by("overview-content"),identity=by("overview-identity"),runtime=by("ai-runtime-review");
+ const scope=document.createElement("section");scope.id="gx-ai-launch";
+ const label=document.createElement("label");label.textContent="Runs à comparer (1 à 4 autres identifiants)";label.htmlFor="gx-ai-runs";
+ const input=document.createElement("textarea");input.id="gx-ai-runs";input.rows=2;input.maxLength=100;input.placeholder="RUN-…";
+ const button=document.createElement("button");button.type="button";button.id="gx-ai-review";button.textContent="Lancer la revue Analyste / Critic";
+ const info=document.createElement("p");info.id="gx-ai-status";info.setAttribute("role","status");
+ scope.append(label,input,button,info);root.before(scope);
+ let active=identity.textContent,requested=false;
+ function ids(){
+  return [selectedDynamicRun,...input.value.trim().split(/[\s,]+/).filter(Boolean)];
+ }
+ function valid(list){return list.length>=2&&list.length<=5&&list.every(assessmentRunId)&&new Set(list).size===list.length;}
+ function sync(){
+  if(active!==identity.textContent||content.hidden){active=identity.textContent;input.value="";requested=false;}
+  button.disabled=content.hidden||runtime.disabled||!valid(ids());
+  info.textContent=requested?by("ai-runtime-state").textContent:runtime.disabled?"Revue IA indisponible ou en cours · DENY":"Revue explicite, limitée au LAB · aucune action sur les hôtes.";
+ }
+ input.addEventListener("input",()=>{requested=false;sync();});
+ button.addEventListener("click",()=>{
+  const list=ids();
+  if(button.disabled||!valid(list)||runtime.disabled||content.hidden)return;
+  by("assessment-runs").value=list.join("\n");
+  by("assessment-runs").dispatchEvent(new Event("input"));
+  requested=true;runtime.click();sync();
+ });
+ for(const target of [identity,by("ai-runtime-state")])new MutationObserver(sync).observe(target,{childList:true,subtree:true,characterData:true});
+ new MutationObserver(sync).observe(runtime,{attributes:true,attributeFilter:["disabled"]});
+ new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
+ sync();
+})();

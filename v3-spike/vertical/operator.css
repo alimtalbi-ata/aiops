@@ -613,3 +613,25 @@ header summary{cursor:pointer}
 #operator-overview #e17-recovery.gx-verify-embedded #e17-measures dd{grid-row:2;margin:0;font-size:clamp(16px,1.8vw,25px);font-weight:750;color:#23436d;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #operator-overview #e17-recovery.gx-verify-embedded select{max-width:100%}
 #operator-overview #e17-recovery.gx-verify-embedded button{white-space:normal;max-width:100%}
+
+#gx-ai-launch{padding:10px;border:1px solid #c8d4e0;border-radius:10px;background:#f8faff;margin:10px 0}
+#gx-ai-launch label{display:block;font-weight:650;font-size:13px;margin-bottom:4px}
+#gx-ai-launch textarea{display:block;box-sizing:border-box;width:100%;margin-bottom:7px;resize:vertical}
+#gx-ai-launch button{width:100%;white-space:normal}
+#operator-overview #gx-ai-status{margin:6px 0 0;font-size:12px}
+#operator-overview #overview-ai-cards:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.gx-ai-verdict{background:#edf5fa;border:1px solid #c7dce9;border-radius:10px;padding:12px}
+.gx-ai-verdict[data-state="DISPUTED"]{background:#fff7ed;border-color:#efc599}
+.gx-ai-verdict small{font-weight:750;color:#526174;letter-spacing:.04em}
+.gx-ai-verdict h4{font-size:20px;margin:6px 0}
+.gx-ai-verdict p,.gx-ai-role p,.gx-ai-comparison p{margin:6px 0;overflow-wrap:anywhere}
+.gx-ai-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
+.gx-ai-role,.gx-ai-comparison{min-width:0;border:1px solid #c8d4e0;background:#fff;border-radius:10px;padding:12px}
+.gx-ai-role h4{margin:0 0 6px;color:#23436d}
+.gx-ai-role-verdict{font-weight:750;color:#23436d}
+.gx-ai-role[data-role="CRITIC"]{border-left:3px solid #a96324}
+.gx-ai-model,.gx-ai-metrics{font-size:12px;color:#526174}
+.gx-ai-candidate{font-size:12px}
+.gx-ai-citations ul{padding-left:17px;max-height:180px;overflow:auto;overflow-wrap:anywhere;font-size:12px}
+.gx-ai-links{display:flex;flex-wrap:wrap;gap:6px}
+#operator-overview .gx-ai-links button{white-space:normal;max-width:100%}

@@ -41,6 +41,15 @@ assert.equal(independent({original_evidence:[r1],comparison_evidence:[r2,r3]}),t
 assert.equal(independent({original_evidence:[r1,r2],comparison_evidence:[r3,r1]}),false);
 assert.equal(independent({original_evidence:[r1],comparison_evidence:[{...r1,payload_hash:'changed'}]}),false);
 console.log('E17_INDEPENDENT_REFS_PASS · 3 cases');
+const checkAI=vm.runInNewContext(guideSource.slice(guideSource.indexOf('function checkAdvisoryConsistency('),guideSource.indexOf('function renderOverviewAIcards('))+'\n checkAdvisoryConsistency');
+const select={verdict:'SELECT_CANDIDATE',candidate_id:'C1',evidence_ids:['A'],reference_ids:[]};
+const agree={...select,verdict:'AGREE_CANDIDATE'},challenge={...select,verdict:'CHALLENGE_CANDIDATE'};
+const abstain={verdict:'ABSTAIN',candidate_id:null,evidence_ids:[],reference_ids:[]};
+const ac={role:'ANALYST',status:'VALIDATED'},cc={role:'CRITIC',status:'VALIDATED'};
+const review=(analyst,critic,state,invocations)=>({analyst,critic,state,invocations,reference_reviews:{...(analyst?{ANALYST:{}}:{}),...(critic?{CRITIC:{}}:{})}});
+for(const v of [review(null,null,'UNKNOWN',[]),review(null,null,'UNKNOWN',[{...ac,status:'REJECTED'}]),review(abstain,null,'UNKNOWN',[ac]),review(select,null,'UNKNOWN',[ac,{...cc,status:'UNAVAILABLE_OR_INVALID'}]),review(select,abstain,'UNKNOWN',[ac,cc]),review(select,agree,'CANDIDATE_ONLY',[ac,cc]),review(select,agree,'DISPUTED',[ac,cc]),review(select,challenge,'DISPUTED',[ac,cc])])assert.doesNotThrow(()=>checkAI(v));
+for(const v of [review(agree,challenge,'DISPUTED',[ac,cc]),review(select,select,'DISPUTED',[ac,cc]),review(select,{...agree,candidate_id:'C2'},'CANDIDATE_ONLY',[ac,cc]),review(select,{...agree,evidence_ids:['B']},'CANDIDATE_ONLY',[ac,cc]),review(select,challenge,'CANDIDATE_ONLY',[ac,cc]),review(select,null,'UNKNOWN',[]),review({...abstain,candidate_id:'C1'},null,'UNKNOWN',[ac]),review(null,null,'UNKNOWN',[ac]),review(select,agree,'UNKNOWN',[ac,cc]),review(abstain,abstain,'UNKNOWN',[ac,cc])])assert.throws(()=>checkAI(v));
+console.log('AI_ADVISORY_CONSISTENCY_PASS · 18 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -79,11 +88,22 @@ async function check(page,width) {
   const writes=[],errors=[];
   let evidence,wrong=false,fail=false,invalidImpact='none',evidenceFault='none',recoveryFault='none';
   const recoveryReads=[];
+  let aiFault=false,lastReview;
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(), url=new URL(req.url());
     if(req.method()!=='GET')writes.push(url.pathname);
+    if(url.pathname==='/api/v1/ai-runtime/status')return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27',enabled:true,production_authorized:false,operational_decision:'DENY'}});
+    if(url.pathname==='/api/v1/enterprise-correlation/ai-review'){
+      const ids=req.postDataJSON().run_ids.sort(),ref='REF-'+'d'.repeat(64),deny={production_authorized:false,operational_decision:'DENY',tenant_acl_qualified:false};
+      const one={candidate_id:'CANDIDATE-1',evidence_ids:[evidence[0].evidence_id]};
+      const call=role=>({role,status:'VALIDATED',model:'fixture-'+role.toLowerCase(),prompt_version:'E24_V1',latency_ms:25,provider_identity_attested:false,cost:null,ttft_ms:null,request_count:1,retry_count:0,request_bytes:128,usage_source:'provider_reported',prompt_tokens:10,completion_tokens:5,total_tokens:15});
+      lastReview={...deny,classification:'SYNTHETIC_GAMMA_AI_RUNTIME_E27',review_id:'AI-'+'a'.repeat(32),receipt_sha256:'a'.repeat(64),run_ids:ids,
+        assessment:{...deny,classification:'SYNTHETIC_RAG_ADVISORY_E24',root_cause:'UNKNOWN',confidence:null,causality_established:false,model_independence_attested:false,context_sha256:'b'.repeat(64),rag_sha256:'c'.repeat(64),state:'DISPUTED',invocations:[call('ANALYST'),call('CRITIC')],analyst:{...one,verdict:'SELECT_CANDIDATE',reference_ids:[ref]},critic:{...one,verdict:aiFault?'SELECT_CANDIDATE':'CHALLENGE_CANDIDATE',reference_ids:[]},reference_reviews:{ANALYST:{[ref]:'APPLICABLE_CHECK'},CRITIC:{[ref]:'NOT_APPLICABLE'}}}};
+      return route.fulfill({json:lastReview});
+    }
+    if(url.pathname==='/api/v1/ai-telemetry')return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_AI_TELEMETRY_E26',production_authorized:false,operational_decision:'DENY',tenant_acl_qualified:false,run_ids:lastReview.run_ids,reviews:[{review_id:lastReview.review_id,receipt_sha256:lastReview.receipt_sha256,context_sha256:lastReview.assessment.context_sha256,state:lastReview.assessment.state,run_ids:lastReview.run_ids}]}});
     if(url.pathname==='/api/v1/enterprise-discovery')return route.fulfill({json:discovery()});
     if(url.pathname==='/api/v1/enterprise-inventory')return route.fulfill({json:{classification:'SYNTHETIC_ENTERPRISE_INVENTORY',production_authorized:false,operational_decision:'DENY',nodes:[{node_id:'NODE-CI-APP',type:'application',name:'Payments API'},{node_id:'NODE-CI-DB',type:'database',name:'Orders DB'},{node_id:'NODE-CI-CACHE',type:'cache',name:'Orders Cache'},{node_id:'NODE-CI-NET',type:'network',name:'Payments VLAN'}],edges:[{source_id:'NODE-CI-APP',target_id:'NODE-CI-DB',relation_type:'depends_on'},{source_id:'NODE-CI-DB',target_id:'NODE-CI-CACHE',relation_type:'uses'},{source_id:'NODE-CI-CACHE',target_id:'NODE-CI-NET',relation_type:'uses'}],incident_roots:['NODE-CI-APP','NODE-CI-DB']}});
     if(url.pathname==='/api/v1/enterprise-impact'){
@@ -157,6 +177,27 @@ async function check(page,width) {
   if(process.env.GAMMA_SCREENSHOTS)await page.locator('#gx-brief').screenshot({path:'guided-'+width+'-incident-brief.png'});
   await click('gx-next');await stage(2);assert.ok(await page.locator('#gx-brief').isHidden());
   await click('gx-prev');await stage(1);assert.ok(await page.locator('#gx-brief').isVisible());
+  await page.locator('#gx-ai-runs').fill(run_id);
+  assert.ok(await page.locator('#gx-ai-review').isDisabled());
+  await page.locator('#gx-ai-runs').fill(comparison_id);
+  await page.waitForFunction(()=>!document.querySelector('#gx-ai-review').disabled);
+  await click('gx-ai-review');
+  await page.locator('#overview-ai-cards .gx-ai-verdict[data-state="DISPUTED"]').waitFor();
+  assert.match(await page.locator('#overview-ai-cards').innerText(),/Hypothèse contestée/);
+  assert.match(await page.locator('#overview-ai-cards').innerText(),/fixture-analyst/);
+  assert.match(await page.locator('#overview-ai-cards').innerText(),/fixture-critic/);
+  assert.match(await page.locator('#overview-ai-cards').innerText(),/1 preuve citée en commun/);
+  await page.locator('.gx-ai-role[data-role="ANALYST"] summary').click();
+  assert.match(await page.locator('.gx-ai-role[data-role="ANALYST"]').innerText(),/Contrôle pertinent/);
+  await page.locator('.gx-ai-role[data-role="CRITIC"] summary').click();
+  assert.match(await page.locator('.gx-ai-role[data-role="CRITIC"]').innerText(),/Non applicable/);
+  await fit();
+  if(process.env.GAMMA_SCREENSHOTS)await page.locator('#overview-ai-cards').screenshot({path:'guided-'+width+'-ai-review.png'});
+  aiFault=true;
+  await click('gx-ai-review');
+  await page.waitForFunction(()=>document.querySelector('#gx-ai-status').textContent.includes('review or receipt unavailable'));
+  assert.ok(await page.locator('#overview-ai-cards').isHidden());
+  aiFault=false;
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('1 typed relationships · depth 1'));
   assert.match(await page.locator('#gx-relations-view').innerText(),/depends_on/);
@@ -390,7 +431,7 @@ async function check(page,width) {
   assert.equal(await page.locator('#gx-source').textContent(),'');
   assert.ok(await page.locator('#gx-brief').isHidden());
   assert.equal(await page.locator('#gx-brief').textContent(),'');
-  assert.deepEqual(writes,Array(10).fill('/api/v1/ingest/create'));
+  assert.deepEqual(writes,['/api/v1/ingest/create','/api/v1/enterprise-correlation/ai-review','/api/v1/ai-telemetry','/api/v1/enterprise-correlation/ai-review',...Array(9).fill('/api/v1/ingest/create')]);
   assert.deepEqual(errors,[]);
 }
 (async()=>{
