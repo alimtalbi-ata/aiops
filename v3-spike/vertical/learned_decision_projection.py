@@ -80,3 +80,28 @@ def project_learned_references(record, assessment, context, decision):
     result = [learned[k] for k in sorted(learned)]
     validate_learned_projection({**decision, 'learned_references': result})
     return result
+
+def validate_sre_projection(decision):
+    refs=decision.get("sre_references",[])
+    require(type(refs) is list and len(refs)<=10)
+    seen=set()
+    for ref in refs:
+        require(type(ref) is dict and set(ref)==FIELDS)
+        cid,ident,sha=(ref[k] for k in ("citation_id","reference_id","sha256"))
+        require(ident=="SRE-K8S-TRIAGE-001" and type(sha) is str and re.fullmatch(r"[a-f0-9]{64}",sha)
+                and ref["run_id"] in decision["run_ids"] and ref["resource"] in ("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY")
+                and type(ref["version"]) is int and ref["version"]==1 and ref["observed_evidence"] is False
+                and cid=="REF-"+digest({"run_id":ref["run_id"],"reference_id":ident,"sha256":sha}) and cid not in seen)
+        from sre_skill_candidate import candidate
+        pinned = candidate(ref["resource"])
+        require(pinned["id"] == ident and pinned["version"] == ref["version"] and pinned["sha256"] == sha)
+        seen.add(cid)
+        reviews=ref["model_reviews"]
+        require(type(reviews) is dict and bool(reviews) and set(reviews)<={"ANALYST","CRITIC"})
+        for role in ("ANALYST","CRITIC"):
+            output=decision[role.lower()]
+            applicable=output is not None and cid in output["reference_ids"]
+            if role in reviews:
+                require(output is not None and output["candidate_id"] is not None and reviews[role] in VERDICTS
+                        and applicable==(reviews[role]=="APPLICABLE_CHECK"))
+            else:require(not applicable)

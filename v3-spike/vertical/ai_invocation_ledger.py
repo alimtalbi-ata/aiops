@@ -12,7 +12,7 @@ from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
 from dual_model_advisory import review,MODELED_PROMPT_VERSION
-from learned_decision_projection import project_learned_references,validate_learned_projection
+from learned_decision_projection import project_learned_references,validate_learned_projection, validate_sre_projection
 
 MAX_RECORDS=10000
 FIELDS={"role","model","prompt_version","request_bytes","request_count","retry_count","cost","ttft_ms",
@@ -986,6 +986,7 @@ class InvocationLedger:
                 or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
             raise ValueError("corrupt decision handoff")
         validate_learned_projection(decision)
+        validate_sre_projection(decision)
         return {"decision":decision,"decision_sha256":row[1]}
 
 
