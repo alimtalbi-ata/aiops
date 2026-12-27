@@ -1,9 +1,17 @@
 name: GAMMA browser Run selection
 
 on:
+  push:
+    branches:
+      - 'lab/a-e35-guided-69acfc45'
   pull_request:
     paths:
       - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/operator-guide.js'
+      - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/vertical/check_guided_demo.cjs'
+      - 'v3-spike/vertical/check_guided_generation.cjs'
+      - 'v3-spike/vertical/test_guided_catalog.py'
       - 'v3-spike/vertical/check_operator_browser.cjs'
       - '.github/workflows/v3-gamma-browser-run-switch.yml'
   workflow_dispatch:
@@ -28,5 +36,38 @@ jobs:
       - name: Exercise Run selection against delayed Core HTTP response
         run: |
           cd v3-spike/vertical
+          set -euo pipefail
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/gamma-browser-http.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           node check_operator_browser.cjs
+      - name: Exercise guided GAMMA on actual loopback HTTP server
+        run: |
+          set -euo pipefail
+          cd v3-spike/vertical
+          python3 -B -m unittest test_guided_catalog
+          node check_guided_generation.cjs
+          python3 -B -c 'from http_demo import server; s=server(port=8765); s.serve_forever()' >/tmp/gamma-guided-http.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          python3 - <<'PYCODE'
+          import time
+          from urllib.request import urlopen
+          for _ in range(50):
+              try:
+                  with urlopen('http://127.0.0.1:8765/operator-guide.js', timeout=1) as r:
+                      assert r.status == 200 and 'gx-catalog' in r.read().decode()
+                  break
+              except OSError:
+                  time.sleep(0.1)
+          else:
+              raise SystemExit('GAMMA HTTP server unavailable')
+          PYCODE
+          GAMMA_SCREENSHOTS=1 node check_guided_demo.cjs
+      - name: Save guided HD evidence with synthetic API responses
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamma-guided-demo-${{ github.event.pull_request.head.sha || github.sha }}
+          path: v3-spike/vertical/guided-*.png
+          if-no-files-found: error
+          retention-days: 14
