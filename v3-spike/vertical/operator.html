@@ -1945,6 +1945,32 @@ async function runtimeStatus(){
  }catch(_err){$("dgx-routing-state").textContent="Statut DGX indisponible / DENY";aiEnabled=false;$("ai-runtime-review").disabled=true;resetAI("Runtime unavailable / DENY");}
 }
 function invocationDetails(call){
+ const routed=call&&Object.prototype.hasOwnProperty.call(call,"dgx_attempt");
+ if(!routed)return singleInvocationDetails(call,false);
+ const models={ANALYST:"qwen2.5:0.5b-instruct",CRITIC:"qwen2.5:7b-instruct"};
+ const {dgx_attempt:primary,...final}=call;
+ if(!models[final.role]||final.model!==models[final.role]||final.prompt_version!=="E25_V5")throw Error("unbound fallback");
+ const lines=[];
+ if(primary!==null){
+  if(!primary||primary.role!==final.role||primary.model!=="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"||
+   primary.prompt_version!==final.prompt_version||primary.status!=="UNAVAILABLE_OR_INVALID"||
+   Object.prototype.hasOwnProperty.call(primary,"dgx_attempt"))throw Error("unbound primary");
+  lines.push("Tentative DGX enregistrée",...singleInvocationDetails(primary,true));
+ }else lines.push("Aucune tentative DGX enregistrée pour ce rôle.");
+ return [...lines,"Modèle alternatif",...singleInvocationDetails(final,true)];
+}
+function singleInvocationDetails(call,routed){
+ const deadline=routed&&call?.reason==="CALLER_DEADLINE_OR_BUSY";
+ if(call&&Object.prototype.hasOwnProperty.call(call,"reason")&&!deadline)throw Error("invalid reason");
+ if(deadline){
+  const fields=["role","model","prompt_version","request_bytes","request_count","retry_count","cost","ttft_ms","provider_identity_attested","usage_source","prompt_tokens","completion_tokens","total_tokens","latency_ms","status","reason"];
+  if(Object.keys(call).length!==fields.length||!fields.every(k=>Object.prototype.hasOwnProperty.call(call,k))||
+   call.status!=="UNAVAILABLE_OR_INVALID"||call.usage_source!=="unavailable"||call.retry_count!==0||
+   call.provider_identity_attested!==false||!["request_bytes","request_count","latency_ms","cost","ttft_ms","prompt_tokens","completion_tokens","total_tokens"].every(k=>call[k]===null))throw Error("invalid deadline receipt");
+  return [call.role+" | "+call.status+" | Model: "+call.model+" | Prompt: "+call.prompt_version,
+   "CALLER_DEADLINE_OR_BUSY | Latence, requêtes et tokens indisponibles.",
+   "Provider identity not attested; cost and TTFT unavailable."];
+ }
  const integer=n=>Number.isSafeInteger(n)&&n>=0&&n<=1e9;
  if(!call||!["ANALYST","CRITIC"].includes(call.role)||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status)||
  typeof call.model!=="string"||!(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/).test(call.model)||
