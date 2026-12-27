@@ -35,7 +35,7 @@ function discovery() {
 }
 async function check(page,width) {
   const writes=[],errors=[];
-  let evidence,wrong=false,fail=false;
+  let evidence,wrong=false,fail=false,invalidImpact=false;
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
@@ -43,7 +43,7 @@ async function check(page,width) {
     if(req.method()!=='GET')writes.push(url.pathname);
     if(url.pathname==='/api/v1/enterprise-discovery')return route.fulfill({json:discovery()});
     if(url.pathname==='/api/v1/enterprise-inventory')return route.fulfill({json:{classification:'SYNTHETIC_ENTERPRISE_INVENTORY',production_authorized:false,operational_decision:'DENY',nodes:[{node_id:'NODE-CI-APP',type:'application',name:'Payments API'},{node_id:'NODE-CI-DB',type:'database',name:'Orders DB'},{node_id:'NODE-CI-CACHE',type:'cache',name:'Orders Cache'},{node_id:'NODE-CI-NET',type:'network',name:'Payments VLAN'}],edges:[{source_id:'NODE-CI-APP',target_id:'NODE-CI-DB',relation_type:'depends_on'},{source_id:'NODE-CI-DB',target_id:'NODE-CI-CACHE',relation_type:'uses'},{source_id:'NODE-CI-CACHE',target_id:'NODE-CI-NET',relation_type:'uses'}],incident_roots:['NODE-CI-APP']}});
-    if(url.pathname==='/api/v1/enterprise-impact')return route.fulfill({json:{root:'NODE-CI-APP',classification:'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure:{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]}}});
+    if(url.pathname==='/api/v1/enterprise-impact')return route.fulfill({json:{root:'NODE-CI-APP',classification:invalidImpact?'UNVERIFIED':'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure:{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]}}});
     if(url.pathname==='/api/v1/ingest/create'){
       if(fail)return route.fulfill({status:503});
       const rows=req.postDataJSON();
@@ -106,6 +106,11 @@ async function check(page,width) {
   assert.ok(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count() >= 3);
   assert.match(await page.locator('#gx-relations-impact-summary').innerText(),/ne confirme ni panne observée ni causalité/);
   assert.match(await page.locator('#gx-relations-status').innerText(),/DENY/);
+  invalidImpact=true;
+  await click('gx-relations-impact');
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('Impact indisponible ou non validé'));
+  assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
+  assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),0);
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
     ['Référence 40 ms','Incident 160 ms','Signalement client','Alerte']);
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'4');
