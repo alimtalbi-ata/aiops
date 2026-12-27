@@ -733,36 +733,94 @@ function renderOverviewAIcards(d,root){
  comparison.append(links);root.replaceChildren(intro,pair,comparison);root.hidden=false;
 }
 
-// Explicit review from the dossier, using the existing validated execution handler.
+// Keep comparison choices bound to the validated catalogue and distinct from the active Run.
+function validGuidedAISelection(active,chosen,items){
+ return assessmentRunId(active)&&chosen.length>=1&&chosen.length<=4&&new Set(chosen).size===chosen.length&&
+  chosen.every(id=>id!==active&&assessmentRunId(id)&&items.has(id)&&items.get(id).run_id===id);
+}
+// Read the existing bounded catalogue without resetting the active dossier.
 (()=>{
  const by=id=>document.getElementById(id);
  const root=by("overview-ai-cards"),content=by("overview-content"),identity=by("overview-identity"),runtime=by("ai-runtime-review");
- const scope=document.createElement("section");scope.id="gx-ai-launch";
- const label=document.createElement("label");label.textContent="Runs à comparer (1 à 4 autres identifiants)";label.htmlFor="gx-ai-runs";
- const input=document.createElement("textarea");input.id="gx-ai-runs";input.rows=2;input.maxLength=100;input.placeholder="RUN-…";
- const button=document.createElement("button");button.type="button";button.id="gx-ai-review";button.textContent="Lancer la revue Analyste / Critic";
- const info=document.createElement("p");info.id="gx-ai-status";info.setAttribute("role","status");
- scope.append(label,input,button,info);root.before(scope);
- let active=identity.textContent,requested=false;
- function ids(){
-  return [selectedDynamicRun,...input.value.trim().split(/[\s,]+/).filter(Boolean)];
+ const el=(tag,id,text)=>{const n=document.createElement(tag);if(id)n.id=id;if(text!==undefined)n.textContent=text;return n;};
+ const scope=el("section","gx-ai-launch"),title=el("h4","","Comparer des incidents");
+ const description=el("p","","Le dossier actif est inclus. Ajoutez jusqu’à quatre incidents enregistrés pour confronter les hypothèses.");
+ const refresh=el("button","gx-ai-catalog","Rechercher les incidents récents");refresh.type="button";
+ const catalogueStatus=el("p","gx-ai-catalog-status","Catalogue non chargé.");catalogueStatus.setAttribute("role","status");
+ const label=el("label","","Ajouter un incident à comparer");label.htmlFor="gx-ai-choice";
+ const choice=el("select","gx-ai-choice"),chosenList=el("ul","gx-ai-selected");chosenList.setAttribute("aria-label","Incidents de comparaison");
+ const count=el("p","gx-ai-count");count.setAttribute("aria-live","polite");
+ const button=el("button","gx-ai-review","Lancer la revue Analyste / Critic");button.type="button";
+ const info=el("p","gx-ai-status");info.setAttribute("role","status");
+ scope.append(title,description,refresh,catalogueStatus,label,choice,chosenList,count,button,info);root.before(scope);
+ let active=identity.textContent,activeRun=selectedDynamicRun,activeGeneration=dynamicGeneration,epoch=0,loading=false,requested=false;
+ let items=new Map(),chosen=[];
+ const states={CREATED:"Créé",RUNNING:"En cours",WAITING:"En attente",BLOCKED:"Bloqué",RESOLVED:"Résolu",FAILED:"Échec",CANCELLED:"Annulé"};
+ const name=item=>item.severity+" · "+states[item.status]+" · "+item.created_at;
+ function paint(){
+  choice.replaceChildren(new Option("Sélectionnez un incident",""));
+  for(const item of items.values()){
+   if(chosen.includes(item.run_id))continue;
+   choice.append(new Option(name(item)+" · "+item.run_id,item.run_id));
+  }
+  chosenList.replaceChildren();
+  for(const id of chosen){
+   const item=items.get(id),li=el("li"),body=el("div"),main=el("strong","",name(item)),detail=el("small","",item.incident_id+" · "+id);
+   body.append(main,detail);
+   const remove=el("button","","Retirer");remove.type="button";remove.setAttribute("aria-label","Retirer "+id);
+   remove.disabled=aiBusy;remove.addEventListener("click",()=>{
+    if(!current()||aiBusy)return;
+    chosen=chosen.filter(x=>x!==id);selectionChanged();
+   });li.append(body,remove);chosenList.append(li);
+  }
+  count.textContent=chosen.length+" / 4 incidents de comparaison";
  }
- function valid(list){return list.length>=2&&list.length<=5&&list.every(assessmentRunId)&&new Set(list).size===list.length;}
+ function current(){return !content.hidden&&active===identity.textContent&&activeRun===selectedDynamicRun&&activeGeneration===dynamicGeneration&&assessmentRunId(activeRun);}
+ function selectionChanged(){
+  requested=false;resetAI("UNKNOWN / DENY — périmètre de revue modifié");
+  paint();sync();
+ }
+ function reset(){
+  ++epoch;loading=false;requested=false;items=new Map();chosen=[];
+  active=identity.textContent;activeRun=selectedDynamicRun;activeGeneration=dynamicGeneration;
+  catalogueStatus.textContent="Catalogue non chargé.";paint();
+ }
  function sync(){
-  if(active!==identity.textContent||content.hidden){active=identity.textContent;input.value="";requested=false;}
-  button.disabled=content.hidden||runtime.disabled||!valid(ids());
-  info.textContent=requested?by("ai-runtime-state").textContent:runtime.disabled?"Revue IA indisponible ou en cours · DENY":"Revue explicite, limitée au LAB · aucune action sur les hôtes.";
+  if(active!==identity.textContent||activeRun!==selectedDynamicRun||activeGeneration!==dynamicGeneration||content.hidden&&(loading||chosen.length||items.size||requested))reset();
+  refresh.disabled=!current()||loading||aiBusy;
+  choice.disabled=!current()||loading||aiBusy||chosen.length>=4||choice.options.length<=1;
+  for(const b of chosenList.querySelectorAll("button"))b.disabled=aiBusy||!current();
+  button.disabled=!current()||loading||runtime.disabled||!validGuidedAISelection(activeRun,chosen,items);
+  info.textContent=requested?by("ai-runtime-state").textContent:runtime.disabled?"Revue IA indisponible ou en cours · DENY":"Sélectionnez les incidents, puis lancez explicitement la revue LAB.";
  }
- input.addEventListener("input",()=>{requested=false;sync();});
+ refresh.addEventListener("click",async()=>{
+  sync();if(refresh.disabled)return;
+  const token=++epoch,run=activeRun;loading=true;items=new Map();chosen=[];selectionChanged();
+  catalogueStatus.textContent="Lecture des incidents enregistrés…";sync();
+  try{
+   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("loopback required");
+   const response=await fetch("/api/v1/incident-catalog",{cache:"no-store",signal:AbortSignal.timeout(12000)});
+   if(!response.ok)throw Error("catalogue unavailable");
+   const d=await response.json(),verified=validatedOverviewCatalogue(d);
+   if(token!==epoch||!current()||activeRun!==run)return;
+   items=new Map(comparisonCandidates(verified,run).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||a.run_id.localeCompare(b.run_id)).map(item=>[item.run_id,item]));
+   catalogueStatus.textContent=items.size+" incidents distincts · "+(d.truncated?"Fenêtre récente tronquée. ":"Fenêtre récente de 50 maximum. ")+"La compatibilité est vérifiée lors de la revue.";
+  }catch(_err){if(token===epoch&&current())catalogueStatus.textContent="Catalogue indisponible ou non vérifié · DENY";}
+  finally{if(token===epoch){loading=false;paint();sync();}}
+ });
+ choice.addEventListener("change",()=>{
+  sync();const id=choice.value;
+  if(choice.disabled||!validGuidedAISelection(activeRun,[...chosen,id],items)){choice.value="";return;}
+  chosen.push(id);selectionChanged();
+ });
  button.addEventListener("click",()=>{
-  const list=ids();
-  if(button.disabled||!valid(list)||runtime.disabled||content.hidden)return;
-  by("assessment-runs").value=list.join("\n");
+  sync();if(button.disabled||!validGuidedAISelection(activeRun,chosen,items))return;
+  by("assessment-runs").value=[activeRun,...chosen].join("\n");
   by("assessment-runs").dispatchEvent(new Event("input"));
   requested=true;runtime.click();sync();
  });
  for(const target of [identity,by("ai-runtime-state")])new MutationObserver(sync).observe(target,{childList:true,subtree:true,characterData:true});
  new MutationObserver(sync).observe(runtime,{attributes:true,attributeFilter:["disabled"]});
  new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
- sync();
+ paint();sync();
 })();

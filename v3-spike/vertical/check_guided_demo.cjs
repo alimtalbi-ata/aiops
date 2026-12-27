@@ -50,11 +50,17 @@ const review=(analyst,critic,state,invocations)=>({analyst,critic,state,invocati
 for(const v of [review(null,null,'UNKNOWN',[]),review(null,null,'UNKNOWN',[{...ac,status:'REJECTED'}]),review(abstain,null,'UNKNOWN',[ac]),review(select,null,'UNKNOWN',[ac,{...cc,status:'UNAVAILABLE_OR_INVALID'}]),review(select,abstain,'UNKNOWN',[ac,cc]),review(select,agree,'CANDIDATE_ONLY',[ac,cc]),review(select,agree,'DISPUTED',[ac,cc]),review(select,challenge,'DISPUTED',[ac,cc])])assert.doesNotThrow(()=>checkAI(v));
 for(const v of [review(agree,challenge,'DISPUTED',[ac,cc]),review(select,select,'DISPUTED',[ac,cc]),review(select,{...agree,candidate_id:'C2'},'CANDIDATE_ONLY',[ac,cc]),review(select,{...agree,evidence_ids:['B']},'CANDIDATE_ONLY',[ac,cc]),review(select,challenge,'CANDIDATE_ONLY',[ac,cc]),review(select,null,'UNKNOWN',[]),review({...abstain,candidate_id:'C1'},null,'UNKNOWN',[ac]),review(null,null,'UNKNOWN',[ac]),review(select,agree,'UNKNOWN',[ac,cc]),review(abstain,abstain,'UNKNOWN',[ac,cc])])assert.throws(()=>checkAI(v));
 console.log('AI_ADVISORY_CONSISTENCY_PASS · 18 cases');
+const validAISelection=vm.runInNewContext('const assessmentRunId=v=>typeof v==="string"&&/^RUN-[A-F0-9]{16}$/.test(v);\n'+guideSource.slice(guideSource.indexOf('function validGuidedAISelection('),guideSource.indexOf('// Read the existing bounded catalogue'))+'\n validGuidedAISelection');
+const activeAI='RUN-'+'A'.repeat(16),catalogAI=['B','C','D','E','F'].map(c=>'RUN-'+c.repeat(16));
+const mapAI=new Map(catalogAI.map(run_id=>[run_id,{run_id}]));
+for(const [active,chosen,map,want] of [[activeAI,[catalogAI[0]],mapAI,true],[activeAI,catalogAI.slice(0,4),mapAI,true],[activeAI,[],mapAI,false],[activeAI,catalogAI,mapAI,false],[activeAI,[catalogAI[0],catalogAI[0]],mapAI,false],[activeAI,[activeAI],new Map([[activeAI,{run_id:activeAI}]]),false],[activeAI,['RUN-'+'0'.repeat(16)],mapAI,false],['bad',[catalogAI[0]],mapAI,false],[activeAI,[catalogAI[0]],new Map([[catalogAI[0],{run_id:catalogAI[1]}]]),false]])assert.equal(validAISelection(active,chosen,map),want);
+console.log('GUIDED_AI_SELECTION_PASS · 9 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
 const incident_id = 'INC-CI-INGEST-' + 'a'.repeat(32);
 const comparison_id = 'RUN-0123456789ABCDEF';
+const otherComparisons=['B','C','D','E'].map(c=>'RUN-'+c.repeat(16));
 const safe = {production_authorized:false, tenant_acl_qualified:false, policy:'DENY', rca:'UNKNOWN'};
 const core = {...safe, classification:'SYNTHETIC_CANONICAL_RUN', run:{run_id,incident_id,mode:'DEMO',status:'RUNNING'}};
 function context(evidence) {
@@ -88,12 +94,18 @@ async function check(page,width) {
   const writes=[],errors=[];
   let evidence,wrong=false,fail=false,invalidImpact='none',evidenceFault='none',recoveryFault='none';
   const recoveryReads=[];
-  let aiFault=false,lastReview;
+  let aiFault=false,lastReview,catalogueFault=false;
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(), url=new URL(req.url());
     if(req.method()!=='GET')writes.push(url.pathname);
+    if(url.pathname==='/api/v1/incident-catalog'){
+      const items=[run_id,comparison_id,...otherComparisons].map((id,i)=>({run_id:id,incident_id:'INC-CI-INGEST-'+String(i+1).repeat(32),mode:'DEMO',status:i?'RESOLVED':'RUNNING',severity:i?'P2':'P1',created_at:'2026-01-01T10:0'+i+':00Z'}));
+      items[0].incident_id=incident_id;
+      if(catalogueFault)items.push({...items[1]});
+      return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_INCIDENT_CATALOG',items,bounded:true,limit:50,truncated:false,production_authorized:false,tenant_acl_qualified:false,operational_decision:'DENY'}});
+    }
     if(url.pathname==='/api/v1/ai-runtime/status')return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27',enabled:true,production_authorized:false,operational_decision:'DENY'}});
     if(url.pathname==='/api/v1/enterprise-correlation/ai-review'){
       const ids=req.postDataJSON().run_ids.sort(),ref='REF-'+'d'.repeat(64),deny={production_authorized:false,operational_decision:'DENY',tenant_acl_qualified:false};
@@ -177,10 +189,28 @@ async function check(page,width) {
   if(process.env.GAMMA_SCREENSHOTS)await page.locator('#gx-brief').screenshot({path:'guided-'+width+'-incident-brief.png'});
   await click('gx-next');await stage(2);assert.ok(await page.locator('#gx-brief').isHidden());
   await click('gx-prev');await stage(1);assert.ok(await page.locator('#gx-brief').isVisible());
-  await page.locator('#gx-ai-runs').fill(run_id);
   assert.ok(await page.locator('#gx-ai-review').isDisabled());
-  await page.locator('#gx-ai-runs').fill(comparison_id);
+  const identityBeforeAI=await page.locator('#overview-identity').textContent();
+  catalogueFault=true;
+  await click('gx-ai-catalog');
+  await page.waitForFunction(()=>document.querySelector('#gx-ai-catalog-status').textContent.includes('non vérifié'));
+  assert.ok(await page.locator('#gx-ai-choice').isDisabled());
+  assert.equal(await page.locator('#overview-identity').textContent(),identityBeforeAI);
+  catalogueFault=false;
+  await click('gx-ai-catalog');
+  await page.waitForFunction(()=>document.querySelector('#gx-ai-catalog-status').textContent.includes('5 incidents distincts'));
+  assert.equal(await page.locator('#gx-ai-choice option').count(),6);
+  assert.equal(await page.locator('#gx-ai-choice option[value="'+run_id+'"]').count(),0);
+  assert.equal(await page.locator('#overview-identity').textContent(),identityBeforeAI);
+  for(const id of [comparison_id,...otherComparisons.slice(0,3)])await page.locator('#gx-ai-choice').selectOption(id);
+  assert.equal(await page.locator('#gx-ai-selected li').count(),4);
+  assert.ok(await page.locator('#gx-ai-choice').isDisabled());
+  for(const id of otherComparisons.slice(0,3))await page.getByRole('button',{name:'Retirer '+id}).click();
+  assert.equal(await page.locator('#gx-ai-selected li').count(),1);
+  assert.equal(await page.locator('#gx-ai-choice option[value="'+comparison_id+'"]').count(),0);
+  assert.deepEqual(writes,['/api/v1/ingest/create']);
   await page.waitForFunction(()=>!document.querySelector('#gx-ai-review').disabled);
+  if(process.env.GAMMA_SCREENSHOTS)await page.locator('#gx-ai-launch').screenshot({path:'guided-'+width+'-ai-selection.png'});
   await click('gx-ai-review');
   await page.locator('#overview-ai-cards .gx-ai-verdict[data-state="DISPUTED"]').waitFor();
   assert.match(await page.locator('#overview-ai-cards').innerText(),/Hypothèse contestée/);
@@ -193,6 +223,10 @@ async function check(page,width) {
   assert.match(await page.locator('.gx-ai-role[data-role="CRITIC"]').innerText(),/Non applicable/);
   await fit();
   if(process.env.GAMMA_SCREENSHOTS)await page.locator('#overview-ai-cards').screenshot({path:'guided-'+width+'-ai-review.png'});
+  await page.getByRole('button',{name:'Retirer '+comparison_id}).click();
+  assert.ok(await page.locator('#overview-ai-cards').isHidden());
+  assert.ok(await page.locator('#gx-ai-review').isDisabled());
+  await page.locator('#gx-ai-choice').selectOption(comparison_id);
   aiFault=true;
   await click('gx-ai-review');
   await page.waitForFunction(()=>document.querySelector('#gx-ai-status').textContent.includes('review or receipt unavailable'));
@@ -405,13 +439,21 @@ async function check(page,width) {
   await page.route('**/api/v1/enterprise-inventory',route=>heldInventory.resolve(route),{times:1});
   await click('gx-relations-load');
   const delayedInventory=await heldInventory.promise;
+  const heldCatalogue=Promise.withResolvers();
+  await page.route('**/api/v1/incident-catalog',route=>heldCatalogue.resolve(route),{times:1});
+  await page.evaluate(()=>document.querySelector('#gx-ai-catalog').click());
+  const delayedCatalogue=await heldCatalogue.promise;
   await page.evaluate(()=>document.querySelector('#clear').click());
   await page.waitForFunction(()=>document.querySelector('#gx-relations-root').disabled);
   await delayedInventory.fallback();
+  await delayedCatalogue.fallback();
   await page.waitForFunction(()=>!document.querySelector('#gx-relations-load').disabled);
   assert.ok(await page.locator('#gx-relations-root').isDisabled());
   assert.ok(await page.locator('#inventory-impact').isDisabled());
   assert.equal(await page.locator('#gx-relations-diagram').count(),0);
+  assert.equal(await page.locator('#gx-ai-choice option').count(),1);
+  assert.equal(await page.locator('#gx-ai-selected li').count(),0);
+  assert.ok(await page.locator('#gx-ai-review').isDisabled());
   evidenceFault='none';
   fail=true;
   await click('gx-latency');
