@@ -102,7 +102,7 @@ function setGuidedModels(index){
    // Pin the pair before rendering. Do not follow a newer selection.
    selectDynamicRun(created.run_id,created.incident_id);
    resetDynamicApproval();
-   const verified=await loadContext(false,created.run_id);
+   const verified=await loadContext(false,created.run_id,receipt.evidence);
    if(generation!==dynamicGeneration&&verified!==false){message("");return;}
    if($("overview-content").hidden||selectedDynamicRun!==created.run_id||overviewIncident!==created.incident_id){
     message("Contexte non confirmé pour "+created.run_id+". Retrouvez ce Run dans la file. · UNKNOWN / DENY");return;
@@ -153,7 +153,7 @@ function renderGuidedBrief(rows,model,created){
  intro.append(elem("p","gx-brief-label","ENVIRONNEMENT LAB · SCÉNARIO CONTRÔLÉ"),
               elem("h3","",model?model.scenario_id.replaceAll("_"," "):
                  (Array.isArray(rows)&&rows.some(r=>r.kind==="log")?"Paiement ralenti":"Pic de latence")),
-              elem("p","gx-brief-note","Contexte vérifié pour ce Run. Cause non établie · Policy DENY."));
+              elem("p","gx-brief-note","Création et relecture : références de preuve concordantes. Cause non établie · Policy DENY."));
  const facts=elem("dl","gx-brief-facts");
  for(const [label,id] of [["Preuves vérifiées","overview-evidence-count"],["Nœuds potentiels","overview-impact-count"]]){
   const value=$(id).textContent;

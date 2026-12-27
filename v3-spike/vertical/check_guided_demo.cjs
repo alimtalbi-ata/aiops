@@ -18,6 +18,14 @@ for(const [rows,want] of [[[metric('baseline',40),metric('incident',160)],[40,16
  [[metric('baseline',40),{...metric('incident',160),synthetic:false}],null],
  [{scenario_id:'NAS'},null]])assert.equal(JSON.stringify(helper(rows)),JSON.stringify(want));
 console.log('GUIDED_LATENCY_PAIR_PASS · 10 cases');
+const html=fs.readFileSync(require('node:path').join(__dirname,'operator.html'),'utf8');
+const evidenceMatch=vm.runInNewContext(html.slice(html.indexOf('function validString('),html.indexOf('function validString(')+html.slice(html.indexOf('function validString(')).indexOf('\n'))+'\n'+html.slice(html.indexOf('function sameEvidenceSet('),html.indexOf('async function loadContext('))+'\n sameEvidenceSet');
+const ea={evidence_id:'A',payload_hash:'a'.repeat(64)},eb={evidence_id:'B',payload_hash:'b'.repeat(64)};
+for(const [a,b,want] of [[[ea,eb],[eb,ea],true],[[ea],[ea],true],[[ea],[{...ea,payload_hash:'b'.repeat(64)}],false],
+ [[ea],[{...ea,evidence_id:'B'}],false],[[ea,eb],[ea],false],[[ea],[ea,eb],false],
+ [[ea,ea],[ea,ea],false],[[ea,eb],[ea,ea],false],[[],[],false],[null,[ea],false],
+ [[ea],[{...ea,payload_hash:'invalid'}],false],[[ea],[{...ea,evidence_id:7}],false]])assert.equal(evidenceMatch(a,b),want);
+console.log('GUIDED_EVIDENCE_BINDING_PASS · 12 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -53,7 +61,7 @@ function discovery() {
 }
 async function check(page,width) {
   const writes=[],errors=[];
-  let evidence,wrong=false,fail=false,invalidImpact='none';
+  let evidence,wrong=false,fail=false,invalidImpact='none',evidenceFault='none';
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
@@ -74,10 +82,15 @@ async function check(page,width) {
       const rows=req.postDataJSON();
       evidence=Array.from({length:rows.length||4},(_,i)=>({
         evidence_id:'EVD-'+String(i+1).repeat(16),payload_hash:String(i+1).repeat(64)}));
+      if(evidenceFault==='duplicate')evidence[1]={...evidence[0]};
       return route.fulfill({json:{production_authorized:false,core,stored_evidence:evidence}});
     }
     if(url.pathname==='/api/v1/incident-context/dynamic'&&url.searchParams.get('run_id')===run_id){
-      const body=structuredClone(context(evidence));
+      const refs=structuredClone(evidence);
+      if(evidenceFault==='altered')refs[0].payload_hash='f'.repeat(64);
+      if(evidenceFault==='missing')refs.pop();
+      if(evidenceFault==='reverse')refs.reverse();
+      const body=context(refs);
       if(wrong)body.core.run.incident_id=body.copilot.incident_id='INC-CI-INGEST-'+'b'.repeat(32);
       return route.fulfill({json:body});
     }
@@ -102,6 +115,7 @@ async function check(page,width) {
   assert.deepEqual(await page.locator('.gx-latency-fill').evaluateAll(nodes=>nodes.map(n=>n.style.width)),['25%','100%']);
   assert.match(await page.locator('#gx-brief').innerText(),/Rétablissement non vérifié/);
   assert.match(await page.locator('#gx-brief').innerText(),/Policy DENY/);
+  assert.match(await page.locator('#gx-brief').innerText(),/références de preuve concordantes/);
   assert.doesNotMatch(await page.locator('#gx-brief').innerText(),/démo|synthétique|simulé/i);
   await page.locator('#gx-brief .gx-brief-evidence').click();
   assert.equal(await page.evaluate(()=>document.activeElement.id),'overview-evidence');
@@ -236,6 +250,26 @@ async function check(page,width) {
   await page.waitForFunction(()=>document.querySelector('#gx-relations-root')?.disabled===true);
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
   assert.ok(await page.locator('#inventory-impact').isDisabled());
+  wrong=false;
+  // Even mutually consistent Core/Copilot refs are rejected if they differ from creation.
+  for(const fault of ['altered','missing']){
+    evidenceFault=fault;
+    await click('overview-create');
+    await page.getByText(/Contexte non confirmé pour/).waitFor();
+    assert.ok(await page.locator('#overview-content').isHidden());
+    assert.ok(await page.locator('#gx-brief').isHidden());
+    assert.equal(await page.locator('#overview-evidence').textContent(),'');
+    assert.ok(await page.locator('#dynamic-hitl-request').isDisabled());
+  }
+  evidenceFault='duplicate';
+  await click('overview-create');
+  await page.getByText(/Création non confirmée/).waitFor();
+  assert.ok(await page.locator('#overview-content').isHidden());
+  evidenceFault='reverse';
+  await click('overview-create');
+  await stage(1,'reordered');
+  assert.match(await page.locator('#gx-brief').innerText(),/références de preuve concordantes/);
+  evidenceFault='none';
   fail=true;
   await click('gx-latency');
   await page.getByText(/Création non confirmée/).waitFor();
@@ -254,7 +288,7 @@ async function check(page,width) {
   assert.equal(await page.locator('#gx-source').textContent(),'');
   assert.ok(await page.locator('#gx-brief').isHidden());
   assert.equal(await page.locator('#gx-brief').textContent(),'');
-  assert.deepEqual(writes,Array(6).fill('/api/v1/ingest/create'));
+  assert.deepEqual(writes,Array(10).fill('/api/v1/ingest/create'));
   assert.deepEqual(errors,[]);
 }
 (async()=>{

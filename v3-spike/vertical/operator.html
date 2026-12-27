@@ -170,7 +170,23 @@ $("load-core").addEventListener("click",async()=>{
 });
 let contextGeneration=0;
 $("clear").addEventListener("click",()=>{++contextGeneration;$("context-result").textContent="UNKNOWN / DENY — not loaded";});
-async function loadContext(simulate=false,dynamicRun=null){
+// Compare exact, unique ID/hash pairs, independent of server ordering.
+// No coercion, no partial overlap, and no empty or oversized receipt.
+function sameEvidenceSet(expected,actual){
+ const index=items=>{
+  if(!Array.isArray(items)||!items.length||items.length>100)return null;
+  const result=new Map();
+  for(const item of items){
+   if(!validString(item?.evidence_id)||typeof item.payload_hash!=="string"||
+      !/^[a-f0-9]{64}$/.test(item.payload_hash)||result.has(item.evidence_id))return null;
+   result.set(item.evidence_id,item.payload_hash);
+  }
+  return result;
+ };
+ const left=index(expected),right=index(actual);
+ return Boolean(left&&right&&left.size===right.size&&[...left].every(([id,hash])=>right.get(id)===hash));
+}
+async function loadContext(simulate=false,dynamicRun=null,expectedEvidence=null){
  const generation=++contextGeneration,target=$("context-result"),expectedIncident=dynamicRun===selectedDynamicRun?selectedCatalogueIncident:null;
  if(dynamicRun===selectedDynamicRun&&!simulate)resetE17Operator();
  if(simulate&&dynamicRun===selectedDynamicRun)$("overview-policy").textContent="UNKNOWN / DENY — reading Policy";
@@ -195,6 +211,8 @@ async function loadContext(simulate=false,dynamicRun=null){
    const sourceIds=citationKeys(cp.sources), evidenceIds=citationKeys(c.evidence);
    if(new Set(sourceIds).size!==sourceIds.length||new Set(evidenceIds).size!==evidenceIds.length||cp.sources.length!==c.evidence.length||!cp.sources.every(s=>c.evidence.some(e=>e.evidence_id===s.evidence_id&&e.payload_hash===s.payload_hash)))throw Error("dynamic evidence mismatch");
   }
+  // Guided creation must match the persisted readback before anything is rendered.
+  if(expectedEvidence!==null&&(!dynamicRun||simulate||!sameEvidenceSet(expectedEvidence,c.evidence)))throw Error("ingestion evidence mismatch");
   lines.push("Copilot: "+cp.answer,...cp.sources.map(e=>"Source: "+e.evidence_id+" | "+e.payload_hash));
   const a=cp.analysis, k=cp.criticism;
   if(!a||!k||a.classification!=="SYNTHETIC_RULE_BASED_ANALYST"||k.classification!=="SYNTHETIC_RULE_BASED_CRITIC"||a.root_cause!=="UNKNOWN"||a.confidence!==null||k.causality_established!==false||k.operational_decision!=="DENY"||k.production_authorized!==false||typeof k.evidence_supported!=="boolean"||!Array.isArray(a.evidence_ids)||!a.evidence_ids.every(id=>cp.sources.some(s=>s.evidence_id===id)))throw Error("unverified Analyst/Critic");
@@ -310,12 +328,13 @@ async function createDynamic(enterprise=false,modeled=null,sourceButton=null){
   if(!response.ok)throw Error("ingestion failed");
   const d=await response.json(),c=d.core,r=c.run,e=d.stored_evidence;
   if(d.production_authorized!==false||c.production_authorized!==false||c.classification!=="SYNTHETIC_CANONICAL_RUN"||c.policy!=="DENY"||c.rca!=="UNKNOWN"||r.mode!=="DEMO"||!validString(r.run_id)||!validString(r.incident_id)||!Array.isArray(e)||e.length!==(modeled===null?rows.length:4)||!e.every(x=>validString(x.evidence_id)&&/^[a-f0-9]{64}$/.test(x.payload_hash)))throw Error("unverified result");
+  if(!sameEvidenceSet(e,e))throw Error("invalid or duplicate ingestion receipt");
   if(modeled!==null&&(!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||!/^INC-CI-INGEST-[a-f0-9]{32}$/.test(r.incident_id)||new Set(e.map(x=>x.evidence_id)).size!==4||!e.every(x=>/^EVD-[A-F0-9]{16}$/.test(x.evidence_id))))throw Error("unverified modeled publication");
   if(generation!==dynamicGeneration)return;
   selectDynamicRun(r.run_id,modeled!==null?r.incident_id:null);resetDynamicApproval();$("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;
   target.textContent=[...(modeled===null?[]:["MODEL_GENERATED · "+modeled.campaign+" / "+modeled.scenario_id+" · Tick "+modeled.tick+" · No execution"]), "Incident: "+r.incident_id,"Run: "+r.run_id,"Mode: DEMO","RCA: UNKNOWN","Policy: DENY",...e.map(x=>"Evidence: "+x.evidence_id+" | "+x.payload_hash)].join("\n");
   rememberOverviewRun(r.run_id,"Created DEMO · "+r.incident_id);
-  return {run:r,rows};
+  return {run:r,rows,evidence:e.map(x=>({evidence_id:x.evidence_id,payload_hash:x.payload_hash}))};
  }catch(_err){if(generation===dynamicGeneration)target.textContent="UNKNOWN / DENY — ingestion unavailable or unverified";}
  finally{button.disabled=false;}
 }
