@@ -225,3 +225,82 @@ function setGuidedModels(index){
   by("queue-sort").value="severity";by("queue-query").dispatchEvent(new Event("input"));by("queue-query").focus();
  });
 })();
+
+
+// Incident-linked typed Twin explorer. Reuse the validated Enterprise inventory
+// and its existing renderer; never infer edges from impact depth or node counts.
+(()=>{
+ const by=id=>document.getElementById(id);
+ const tree=by("gx-tree");
+ if(!tree||by("gx-relations"))return;
+ const panel=document.createElement("section");
+ panel.id="gx-relations";
+ panel.setAttribute("aria-label","Explorateur des relations Twin du dossier");
+ panel.style.cssText="margin:14px 0;padding:14px;border:1px solid #c8d4e0;border-radius:12px;background:#fff";
+ const heading=document.createElement("h4");heading.textContent="Relations réelles du graphe Twin";
+ const note=document.createElement("p");
+ note.textContent="Inventaire synthétique validé · Relations typées uniquement. Une dépendance n’établit ni panne ni causalité.";
+ const load=document.createElement("button");load.type="button";load.id="gx-relations-load";load.textContent="Charger la topologie relationnelle";
+ const root=document.createElement("select");root.id="gx-relations-root";root.setAttribute("aria-label","Actif Twin à explorer");root.disabled=true;root.style.cssText="max-width:100%;margin:6px";
+ const show=document.createElement("button");show.type="button";show.id="gx-relations-show";show.textContent="Afficher les relations";show.disabled=true;
+ const status=document.createElement("p");status.id="gx-relations-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.textContent="Aucune topologie chargée · DENY";
+ const view=document.createElement("div");view.id="gx-relations-view";
+ panel.append(heading,note,load,root,show,status,view);
+ tree.insertAdjacentElement("afterend",panel);
+
+ function render(){
+  const source=by("inventory-graph"),state=by("inventory-graph-state");
+  if(!source||!state||!root.value){status.textContent="Sélection Twin absente · UNKNOWN / DENY";view.replaceChildren();return;}
+  by("inventory-root").value=root.value;
+  by("inventory-root").dispatchEvent(new Event("change"));
+  view.replaceChildren(...Array.from(source.children,node=>node.cloneNode(true)));
+  status.textContent=state.textContent+" · Inventaire synthétique · DENY";
+  if(!source.children.length)view.textContent="Aucune relation directe recensée pour cet actif dans l’inventaire chargé.";
+ }
+ show.addEventListener("click",render);
+ root.addEventListener("change",()=>{show.disabled=!root.value;view.replaceChildren();status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
+
+ function waitForInventory(){
+  return new Promise((resolve,reject)=>{
+   const target=by("inventory-result"),select=by("inventory-root");
+   if(!target||!select){reject(Error("Twin inventory controls unavailable"));return;}
+   let settled=false;
+   const finish=()=>{
+    if(settled)return;
+    if(target.textContent==="Loading")return;
+    if(!select.options.length){settled=true;observer.disconnect();reject(Error("No validated Twin roots available"));return;}
+    settled=true;observer.disconnect();resolve();
+   };
+   const observer=new MutationObserver(finish);
+   observer.observe(target,{childList:true,subtree:true,characterData:true});
+   observer.observe(select,{childList:true,subtree:true});
+   window.setTimeout(()=>{if(!settled){settled=true;observer.disconnect();reject(Error("Twin inventory timeout"));}},12000);
+   finish();
+  });
+ }
+ load.addEventListener("click",async()=>{
+  if(by("overview-content").hidden)return;
+  load.disabled=true;root.disabled=true;show.disabled=true;view.replaceChildren();
+  status.textContent="Chargement et validation de l’inventaire Twin…";
+  try{
+   by("inventory-load").click();
+   await waitForInventory();
+   const source=by("inventory-root");
+   root.replaceChildren(new Option("Choisir un actif Twin",""));
+   for(const option of source.options)root.append(new Option(option.textContent,option.value));
+   const impacted=[...by("overview-impact").querySelectorAll("li")].map(x=>x.textContent);
+   const initial=impacted.find(x=>/ · profondeur 0$/.test(x))?.split(" · ")[0];
+   root.value=[...root.options].some(x=>x.value===initial)?initial:(root.options[1]?.value||"");
+   root.disabled=false;show.disabled=!root.value;
+   status.textContent="Inventaire Twin validé · "+source.options.length+" racines disponibles · aucune panne déduite.";
+   if(root.value)render();
+  }catch(_error){
+   root.replaceChildren();view.replaceChildren();status.textContent="Topologie indisponible ou non validée · UNKNOWN / DENY";
+  }finally{load.disabled=false;}
+ });
+ const identity=by("overview-identity");
+ if(identity)new MutationObserver(()=>{
+  root.replaceChildren();root.disabled=true;show.disabled=true;view.replaceChildren();
+  status.textContent="Dossier modifié · rechargez la topologie Twin pour ce Run.";
+ }).observe(identity,{childList:true,subtree:true,characterData:true});
+})();
