@@ -45,6 +45,16 @@ class GammaSreBrowserTests(unittest.TestCase):
                         groups:[group("ANALYST","dgx",0),group("ANALYST","llama-a",1),
                             group("CRITIC","dgx",0),group("CRITIC","llama-c",1)]};
                     renderTelemetry(d,ids);
+                    const panel=$("ai-telemetry-result");
+                    const cards=[...panel.querySelectorAll("article")];
+                    if(cards.length!==4 || !cards.every((card,i)=>
+                        card.querySelector("h4").textContent===
+                        d.groups[i].role+" · "+d.groups[i].model))
+                        throw Error("model card identity");
+                    if(!panel.querySelector("details pre").textContent.includes("Invocations: 4")
+                        || !panel.textContent.includes("circuit breaker non renseignés"))
+                        throw Error("historical trace or scope missing");
+
                     if(!$("ai-telemetry-result").textContent.includes("Invocations: 4")
                         || !$("ai-telemetry-state").textContent.includes("DENY"))
                         throw Error("four attempts not rendered");
@@ -134,6 +144,12 @@ class GammaSreBrowserTests(unittest.TestCase):
                               decision.sre_references=[ref];
                               await readPersistedDecision(review);
                               check(output().includes("SRE-K8S-TRIAGE-001"),"SRE identity");
+                              const panel=$("ai-decision-result");
+                              for(const selector of [".decision-evidence",".decision-sre",".decision-learn"]){
+                                check(panel.querySelectorAll(selector).length===1,selector);
+                              }
+                              check(panel.querySelectorAll(".decision-sre article").length===1,"SRE card");
+
                               check(output().includes("ANALYST SRE: APPLICABLE_CHECK"),"Analyst");
                               check(output().includes("CRITIC SRE: UNCERTAIN"),"Critic");
                               check(state().includes("no new inference"),"readback");
