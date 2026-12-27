@@ -14,3 +14,17 @@ Both roles route to the exact existing llm-critic:11434/v1/chat/completions endp
 The default legacy profile is preserved for existing deployments/rollback; an unknown profile fails configuration. The new shared provider is confined to the routed LAB path. Non-RAG Enterprise provider validation and existing paths are untouched; do not stop the old local services or delete weights until the remaining paths have been inventoried and qualified. Historical routed records remain readable. Switching profiles requires a controlled LAB GAMMA restart; removing the profile restores the legacy local pair. Setting the fallback flag to zero restores configured non-routed providers (DGX-only if so configured). No production activation, L4 permission or live failover is asserted.
 
 Validate the source with `python3 -m unittest discover -s tests -p 'test_dgx_*.py' -v` from v3-spike/vertical. Run live tests on an isolated candidate with the installed model, verify capacity, timeout, breaker, challenge/abstention, persisted receipts and rollback; then use the existing signed GAMMA delta producer (no full Enterprise rebuild).
+
+## Host preflight (no installation)
+
+In the isolated candidate checkout use:
+
+```bash
+cd v3-spike/vertical
+python3 dgx_qwen35_probe.py --inventory-only
+python3 dgx_qwen35_probe.py
+# Optional: include two direct primary DGX requests
+python3 dgx_qwen35_probe.py --include-dgx
+```
+
+Only aiops-e35-gamma-qualification is targeted; no active Enterprise container restart, publication, volume mount, model pull, or actual incident is used. Inventory checks the exact tag/digest of the local model and deployed source/flags/status. Exit 0 = requested direct checks and runtime match; 1 = model inventory/inference failed; 2 = direct checks valid but runtime/source/profile incomplete. Inventory-only never invokes a model. A probe that times out stops rather than starting another role. Direct synthetic checks are not a persisted failover workflow or an OCI signature proof. 35/35 local source tests passed using the reconstructed source checkout and mocked HTTP; four new tests exercise installed/missing model, no inference in inventory mode, same model across roles and optional primary. Actual Docker and provider test remains pending.
