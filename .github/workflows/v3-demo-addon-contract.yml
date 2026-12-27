@@ -1,0 +1,38 @@
+name: V3 thin OCI add-on contract
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/kit/release-lab/demo_addon.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon.py'
+      - 'v3-spike/kit/poc-seed*.sql'
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/novashop/**'
+      - '.github/workflows/v3-demo-addon-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  addon-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate thin OCI layout and modular update contract (no deploy)
+        working-directory: v3-spike/kit/release-lab
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          python3 -m unittest -v test_demo_addon
+          python3 demo_addon.py build "$RUNNER_TEMP/aiops-demo-addon" > "$RUNNER_TEMP/addon-modules.json"
+          python3 demo_addon.py verify "$RUNNER_TEMP/aiops-demo-addon" > /dev/null
+          echo "qualification=local_oci_layout_and_plan_only production_authorized=false l4=HOLD"
+      - name: Retain OCI contract evidence (no image layers)
+        uses: actions/upload-artifact@v4
+        with:
+          name: aiops-demo-addon-module-contract
+          path: ${{ runner.temp }}/addon-modules.json
+          if-no-files-found: error
+          retention-days: 7
