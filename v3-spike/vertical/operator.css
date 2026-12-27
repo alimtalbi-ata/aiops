@@ -643,3 +643,24 @@ header summary{cursor:pointer}
 .gx-ai-citations ul{padding-left:17px;max-height:180px;overflow:auto;overflow-wrap:anywhere;font-size:12px}
 .gx-ai-links{display:flex;flex-wrap:wrap;gap:6px}
 #operator-overview .gx-ai-links button{white-space:normal;max-width:100%}
+
+
+/* NOC snapshot: consistent colors between counts, distributions and filters. */
+#operator-overview .gx-noc-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;margin:10px 0}
+.gx-noc-panel{min-width:0;border:1px solid #d5e0eb;background:#fff;border-radius:12px;padding:12px}
+.gx-noc-panel h4{margin:0 0 8px;font-size:14px;color:#23436d}
+.gx-noc-bar{display:flex;gap:2px;height:9px;border-radius:8px;overflow:hidden;background:#e8edf4;margin-bottom:9px}
+.gx-noc-bar span,.gx-noc-dot{background:#8494aa}
+.gx-noc-dot{display:inline-block;width:9px;height:9px;flex:none;border-radius:50%}
+.gx-noc-bar [data-code="P1"],.gx-noc-dot[data-code="P1"],.gx-noc-bar [data-code="FAILED"],.gx-noc-dot[data-code="FAILED"]{background:#c0393e}
+.gx-noc-bar [data-code="P2"],.gx-noc-dot[data-code="P2"],.gx-noc-bar [data-code="BLOCKED"],.gx-noc-dot[data-code="BLOCKED"]{background:#d17a24}
+.gx-noc-bar [data-code="P3"],.gx-noc-dot[data-code="P3"],.gx-noc-bar [data-code="WAITING"],.gx-noc-dot[data-code="WAITING"]{background:#bf9b33}
+.gx-noc-bar [data-code="P4"],.gx-noc-dot[data-code="P4"],.gx-noc-bar [data-code="RUNNING"],.gx-noc-dot[data-code="RUNNING"]{background:#3678b9}
+.gx-noc-bar [data-code="RESOLVED"],.gx-noc-dot[data-code="RESOLVED"]{background:#27856b}
+.gx-noc-bar [data-code="CREATED"],.gx-noc-dot[data-code="CREATED"]{background:#6c68b7}
+.gx-noc-filters{display:flex;flex-wrap:wrap;gap:5px}
+#operator-overview .gx-noc-filters button{display:inline-flex;align-items:center;gap:6px;margin:0;padding:5px 8px;font-size:12px;white-space:normal;min-width:0}
+#operator-overview .gx-noc-filters button[aria-pressed="true"]{border:2px solid #2862ae;background:#e9f2fe;padding:4px 7px}
+#operator-overview .gx-noc-filters strong{font-variant-numeric:tabular-nums}
+#operator-overview .gamma-queue-kpi.gx-noc-urgent{border-color:#e5b3b0;background:#fff5f4}
+#operator-overview .gx-noc-urgent strong{color:#a1272b}

@@ -1450,9 +1450,19 @@ function invalidateCatalogueContext(message="UNKNOWN / DENY — catalogue select
  $("e17-original").value="";$("e17-comparison").value="";clearE17Catalogue();resetE17(message);
  resetAI(message);resetAssessment(message);
 }
+// Counts describe only the bounded, validated Run catalogue, never the whole estate.
+function summarizeQueue(values){
+ const severity={P1:0,P2:0,P3:0,P4:0,UNKNOWN:0},status={CREATED:0,RUNNING:0,WAITING:0,BLOCKED:0,RESOLVED:0,FAILED:0,CANCELLED:0};
+ let active=0,urgent=0;
+ for(const item of values){
+  severity[item.severity]++;status[item.status]++;
+  if(["CREATED","RUNNING","WAITING","BLOCKED"].includes(item.status)){active++;if(["P1","P2"].includes(item.severity))urgent++;}
+ }
+ return {total:values.length,severity,status,active,urgent};
+}
 /* Present the same validated bounded catalogue, without an extra network request. */
 function renderDesktopCatalogue(root, items, options = {}) {
- const {query='', severity='', status='', sort='severity', selected='', loaded=false, onSelect=()=>{}}=options;
+ const {query='', severity='', status='', sort='severity', selected='', loaded=false, truncated=false, onSelect=()=>{}, onFilter=()=>{}}=options;
  if(!(items instanceof Map))throw new TypeError('validated catalogue Map required');
  const values=loaded?[...items.values()]:[];
  const ranks={P1:1,P2:2,P3:3,P4:4,UNKNOWN:5};
@@ -1462,9 +1472,28 @@ function renderDesktopCatalogue(root, items, options = {}) {
  const doc=root.ownerDocument;
  const el=(tag,text,cls)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const frag=doc.createDocumentFragment(),metrics=el('div',undefined,'gamma-queue-kpis');
- const stats=[['Runs chargés',values.length],['P1 / P2',values.filter(i=>['P1','P2'].includes(i.severity)).length],['En attente ou bloqués',values.filter(i=>['WAITING','BLOCKED'].includes(i.status)).length],['Résolus',values.filter(i=>i.status==='RESOLVED').length]];
- for(const [label,value] of stats){const card=el('div',undefined,'gamma-queue-kpi');card.append(el('span',label),el('strong',loaded?String(value):'—'));metrics.append(card);}
- const note=el('p',loaded?rows.length+' sur '+values.length+' Runs DEMO affichés · Totaux limités à cette sélection.':'En attente du catalogue · Totaux inconnus.','gamma-queue-note');note.setAttribute('role','status');frag.append(note);
+ const totals=summarizeQueue(values);
+ const stats=[['Runs chargés',totals.total],['P1 / P2 actifs',totals.urgent],['En attente ou bloqués',totals.status.WAITING+totals.status.BLOCKED],['Résolus',totals.status.RESOLVED]];
+ for(const [label,value] of stats){const card=el('div',undefined,'gamma-queue-kpi');card.append(el('span',label),el('strong',loaded?String(value):'—'));if(label==='P1 / P2 actifs'&&loaded&&value>0)card.classList.add('gx-noc-urgent');metrics.append(card);}
+ const note=el('p',loaded?rows.length+' sur '+values.length+' Runs LAB affichés · '+(truncated?'Fenêtre tronquée':'Fenêtre récente de 50 maximum')+' · '+totals.active+' actifs.':'En attente du catalogue · Totaux inconnus.','gamma-queue-note');note.setAttribute('role','status');
+ frag.append(metrics,note);
+ if(loaded){
+  const overview=el('div',undefined,'gx-noc-overview');
+  const groups=[['Priorités','severity',totals.severity,severity,{P1:'P1',P2:'P2',P3:'P3',P4:'P4',UNKNOWN:'Inconnue'}],['États Core','status',totals.status,status,{CREATED:'Créé',RUNNING:'En cours',WAITING:'En attente',BLOCKED:'Bloqué',RESOLVED:'Résolu',FAILED:'Échec',CANCELLED:'Annulé'}]];
+  for(const [heading,key,counts,filter,labels] of groups){
+   const panel=el('section',undefined,'gx-noc-panel');panel.append(el('h4',heading));
+   const bar=el('div',undefined,'gx-noc-bar');bar.setAttribute('aria-hidden','true');
+   for(const [code,n] of Object.entries(counts))if(n){const segment=el('span');segment.dataset.code=code;segment.style.flex=String(n);bar.append(segment);}
+   const buttons=el('div',undefined,'gx-noc-filters');
+   for(const [code,n] of Object.entries(counts)){
+    const b=el('button');b.type='button';b.dataset.filter=key;b.dataset.code=code;b.setAttribute('aria-pressed',String(filter===code));b.disabled=n===0&&filter!==code;
+    const mark=el('i',undefined,'gx-noc-dot');mark.dataset.code=code;mark.setAttribute('aria-hidden','true');
+    b.append(mark,el('span',labels[code]),el('strong',String(n)));b.addEventListener('click',()=>onFilter(key,code));buttons.append(b);
+   }
+   panel.append(bar,buttons);overview.append(panel);
+  }
+  frag.append(overview);
+ }
  if(loaded&&selected&&items.has(selected)&&!rows.some(i=>i.run_id===selected))frag.append(el('p','Le Run sélectionné est hors filtre. Le dossier reste inchangé.','gamma-queue-note'));
  const scroll=el('div',undefined,'gamma-queue-scroll'),table=el('table',undefined,'gamma-queue-table'),thead=el('thead'),header=el('tr');
  for(const name of ['Priorité','Incident et Run','État Core','Création','Dossier']){const th=el('th',name);th.scope='col';header.append(th);}
@@ -1477,19 +1506,22 @@ function renderDesktopCatalogue(root, items, options = {}) {
   row.append(priority,identity,state,created,action);tbody.append(row);
  }
  if(!rows.length){const row=el('tr'),cell=el('td',!loaded?'Actualisez la file pour consulter les incidents enregistrés.':values.length?'Aucun résultat. Effacez les filtres pour retrouver la file.':'Catalogue vide. Créez un exemple LAB pour parcourir un incident.');cell.colSpan=5;row.append(cell);tbody.append(row);}
- table.append(tbody);scroll.append(table);frag.append(scroll,metrics);root.replaceChildren(frag);
+ table.append(tbody);scroll.append(table);frag.append(scroll);root.replaceChildren(frag);
 }
-let queueLoaded=false;
+let queueLoaded=false,queueTruncated=false;
 function refreshDesktopCatalogue(){
  const select=$("overview-persisted");
- renderDesktopCatalogue($("queue-view"),persistedOverviewRuns,{loaded:queueLoaded,query:$("queue-query").value,severity:$("queue-severity").value,status:$("queue-status").value,sort:$("queue-sort").value,selected:select.value,onSelect:run=>{
+ renderDesktopCatalogue($("queue-view"),persistedOverviewRuns,{loaded:queueLoaded,query:$("queue-query").value,severity:$("queue-severity").value,status:$("queue-status").value,sort:$("queue-sort").value,selected:select.value,truncated:queueTruncated,onFilter:(key,code)=>{
+  const filter=$("queue-"+key);filter.value=filter.value===code?"":code;filter.dispatchEvent(new Event("change",{bubbles:true}));
+  document.querySelector('#queue-view button[data-filter="'+key+'"][data-code="'+code+'"]')?.focus();
+ },onSelect:run=>{
   if(!queueLoaded||!persistedOverviewRuns.has(run)||$("overview-persisted-refresh").disabled)return;
   select.value=run;select.dispatchEvent(new Event("change",{bubbles:true}));$("overview-persisted-open").click();
  }});
 }
 for(const id of ["queue-query","queue-severity","queue-status","queue-sort"])$(id).addEventListener(id==="queue-query"?"input":"change",refreshDesktopCatalogue);
 function clearPersistedOverview(){
- queueLoaded=false;persistedOverviewRuns.clear();
+ queueLoaded=false;queueTruncated=false;persistedOverviewRuns.clear();
  const option=document.createElement("option");option.value="";option.textContent="Sélectionner un Run";
  $("overview-persisted").replaceChildren(option);$("overview-persisted-open").disabled=true;refreshDesktopCatalogue();
 }
@@ -1508,7 +1540,7 @@ $("overview-persisted-refresh").addEventListener("click",async()=>{
    option.textContent=item.severity+" · "+item.status+" · "+item.created_at+" · "+item.incident_id+" · "+run;
    fragment.appendChild(option);persistedOverviewRuns.set(run,item);
   }
-  $("overview-persisted").appendChild(fragment);queueLoaded=true;refreshDesktopCatalogue();
+  $("overview-persisted").appendChild(fragment);queueTruncated=d.truncated;queueLoaded=true;refreshDesktopCatalogue();
   status.textContent=items.size+" persisted DEMO runs / DENY · "+(d.truncated?"Older candidates omitted. ":"Bounded recent window. ")+"Identity only; open a run to verify context and Evidence.";
  }catch(_err){clearPersistedOverview();status.textContent="UNKNOWN / DENY — persisted catalogue unavailable or unverified. Session runs are separate.";}
  finally{button.disabled=false;}

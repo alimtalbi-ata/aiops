@@ -55,6 +55,14 @@ const activeAI='RUN-'+'A'.repeat(16),catalogAI=['B','C','D','E','F'].map(c=>'RUN
 const mapAI=new Map(catalogAI.map(run_id=>[run_id,{run_id}]));
 for(const [active,chosen,map,want] of [[activeAI,[catalogAI[0]],mapAI,true],[activeAI,catalogAI.slice(0,4),mapAI,true],[activeAI,[],mapAI,false],[activeAI,catalogAI,mapAI,false],[activeAI,[catalogAI[0],catalogAI[0]],mapAI,false],[activeAI,[activeAI],new Map([[activeAI,{run_id:activeAI}]]),false],[activeAI,['RUN-'+'0'.repeat(16)],mapAI,false],['bad',[catalogAI[0]],mapAI,false],[activeAI,[catalogAI[0]],new Map([[catalogAI[0],{run_id:catalogAI[1]}]]),false]])assert.equal(validAISelection(active,chosen,map),want);
 console.log('GUIDED_AI_SELECTION_PASS · 9 cases');
+const summarizeNOC=vm.runInNewContext(html.slice(html.indexOf('function summarizeQueue('),html.indexOf('/* Present the same validated bounded catalogue'))+'\n summarizeQueue');
+const nocRow=(severity,status)=>({severity,status});
+for(const [rows,total,active,urgent] of [[[],0,0,0],[[nocRow('P1','RUNNING')],1,1,1],[[nocRow('P1','RESOLVED')],1,0,0],[[nocRow('P2','WAITING'),nocRow('P2','BLOCKED')],2,2,2],[[nocRow('P3','CREATED'),nocRow('UNKNOWN','RUNNING')],2,2,0],[[nocRow('P1','FAILED'),nocRow('P2','CANCELLED')],2,0,0],[[nocRow('P1','RUNNING'),nocRow('P2','RESOLVED'),nocRow('P4','BLOCKED')],3,2,1]]){
+ const q=summarizeNOC(rows);assert.deepEqual([q.total,q.active,q.urgent],[total,active,urgent]);
+ assert.equal(Object.values(q.severity).reduce((a,b)=>a+b,0),total);
+ assert.equal(Object.values(q.status).reduce((a,b)=>a+b,0),total);
+}
+console.log('NOC_SNAPSHOT_PASS · 7 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -94,17 +102,17 @@ async function check(page,width) {
   const writes=[],errors=[];
   let evidence,wrong=false,fail=false,invalidImpact='none',evidenceFault='none',recoveryFault='none';
   const recoveryReads=[];
-  let aiFault=false,lastReview,catalogueFault=false;
+  let aiFault=false,lastReview,catalogueFault=false,catalogueEmpty=false,catalogueTruncated=false;
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
     const req=route.request(), url=new URL(req.url());
     if(req.method()!=='GET')writes.push(url.pathname);
     if(url.pathname==='/api/v1/incident-catalog'){
-      const items=[run_id,comparison_id,...otherComparisons].map((id,i)=>({run_id:id,incident_id:'INC-CI-INGEST-'+String(i+1).repeat(32),mode:'DEMO',status:i?'RESOLVED':'RUNNING',severity:i?'P2':'P1',created_at:'2026-01-01T10:0'+i+':00Z'}));
+      const items=[run_id,comparison_id,...otherComparisons].map((id,i)=>({run_id:id,incident_id:'INC-CI-INGEST-'+String(i+1).repeat(32),mode:'DEMO',status:['RUNNING','WAITING','BLOCKED','RESOLVED','FAILED','CANCELLED'][i],severity:['P1','P2','P2','P3','UNKNOWN','P4'][i],created_at:'2026-01-01T10:0'+i+':00Z'}));
       items[0].incident_id=incident_id;
       if(catalogueFault)items.push({...items[1]});
-      return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_INCIDENT_CATALOG',items,bounded:true,limit:50,truncated:false,production_authorized:false,tenant_acl_qualified:false,operational_decision:'DENY'}});
+      return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_INCIDENT_CATALOG',items:catalogueEmpty?[]:items,bounded:true,limit:50,truncated:catalogueTruncated,production_authorized:false,tenant_acl_qualified:false,operational_decision:'DENY'}});
     }
     if(url.pathname==='/api/v1/ai-runtime/status')return route.fulfill({json:{classification:'SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27',enabled:true,production_authorized:false,operational_decision:'DENY'}});
     if(url.pathname==='/api/v1/enterprise-correlation/ai-review'){
@@ -173,6 +181,38 @@ async function check(page,width) {
   await page.goto('http://127.0.0.1:8765/operator.html');
   await fit();
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
+  const queue=page.locator('#queue-view'),values=()=>queue.locator('.gamma-queue-kpi strong').allTextContents();
+  assert.deepEqual(await values(),['—','—','—','—']);
+  catalogueEmpty=true;
+  await click('overview-persisted-refresh');
+  await page.waitForFunction(()=>document.querySelector('#queue-view .gamma-queue-note').textContent.includes('0 sur 0'));
+  assert.deepEqual(await values(),['0','0','0','0']);
+  catalogueEmpty=false;catalogueFault=true;
+  await click('overview-persisted-refresh');
+  await page.waitForFunction(()=>document.querySelector('#overview-persisted-status').textContent.includes('unavailable or unverified'));
+  assert.deepEqual(await values(),['—','—','—','—']);
+  catalogueFault=false;catalogueTruncated=true;
+  await click('overview-persisted-refresh');
+  await page.waitForFunction(()=>document.querySelector('#queue-view .gamma-queue-note').textContent.includes('Fenêtre tronquée'));
+  assert.deepEqual(await values(),['6','3','2','1']);
+  assert.equal(await queue.locator('tbody tr').count(),6);
+  assert.equal(await queue.locator('.gx-noc-bar').count(),2);
+  assert.equal(await queue.locator('.gx-noc-urgent').count(),1);
+  const filter=(key,code)=>queue.locator('button[data-filter="'+key+'"][data-code="'+code+'"]');
+  await filter('severity','P2').click();
+  assert.equal(await queue.locator('tbody tr').count(),2);
+  assert.equal(await filter('severity','P2').getAttribute('aria-pressed'),'true');
+  await filter('status','WAITING').click();
+  assert.equal(await queue.locator('tbody tr').count(),1);
+  assert.match(await queue.locator('tbody tr').innerText(),/WAITING/);
+  assert.deepEqual(await values(),['6','3','2','1']);
+  await filter('status','WAITING').click();await filter('severity','P2').click();
+  assert.equal(await queue.locator('tbody tr').count(),6);
+  assert.equal(await filter('severity','P2').getAttribute('aria-pressed'),'false');
+  assert.deepEqual(writes,[]);
+  await fit();
+  if(process.env.GAMMA_SCREENSHOTS)await queue.screenshot({path:'guided-'+width+'-noc.png'});
+  catalogueTruncated=false;
   await click('overview-create');
   await stage(1);
   assert.ok(await page.locator('#gx-brief').isVisible());
