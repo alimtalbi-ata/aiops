@@ -172,6 +172,79 @@ class StoredSreTests(unittest.TestCase):
                     http.shutdown()
                     thread.join(5)
 
+    def test_restored_analyst_abstention_keeps_owner_checks(self):
+        import json
+        import tempfile
+        import threading
+        from contextlib import closing
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from ai_invocation_ledger import InvocationLedger
+        from http_demo import server
+        from test_dual_model_advisory import change, provider
+        from test_historical_analyst_critic import HistoricalAnalystCriticTest
+
+        def abstain(payload, result):
+            change(payload, result, verdict="ABSTAIN", candidate_id=None, evidence_ids=[])
+
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as restored:
+            writer, reader = InvocationLedger(source), InvocationLedger(restored)
+            history = HistoricalAnalystCriticTest().history()
+            ids = history["run_ids"]
+            with closing(writer.clock.connect()) as src:
+                seed_scope(src, ids)
+            with provider("fixture-a", "ANALYST", abstain) as (a, _), provider("fixture-c", "CRITIC") as (c, calls):
+                review_id = writer.execute(history, a, c)["review_id"]
+                self.assertEqual(len(calls), 0)
+            with closing(writer.clock.connect()) as src, closing(reader.clock.connect()) as db, \
+                    server(enterprise_clock=reader.clock) as http:
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                base = "http://127.0.0.1:%d" % http.server_port
+                req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
+                              data=json.dumps(dict(review_id=review_id, run_ids=ids)).encode())
+                try:
+                    for case in ("valid", "missing_owner", "observed_evidence"):
+                        with self.subTest(case=case):
+                            src.backup(db)
+                            if case == "missing_owner":
+                                db.execute("UPDATE scenarios SET receipt=NULL")
+                            elif case == "observed_evidence":
+                                decision = json.loads(db.execute(
+                                    "SELECT payload FROM ai_decision_handoffs WHERE review_id=?", (review_id,)
+                                ).fetchone()[0])
+                                decision["observed_evidence"] = [dict(
+                                    evidence_id="E1", payload_hash="a"*64, run_id=ids[0],
+                                    incident_id="INC-CI-INGEST-" + ids[0][-1].lower()*32)]
+                                db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                                           (json.dumps(decision), digest(decision), review_id))
+                            db.commit()
+                            before = list(db.iterdump())
+                            if case == "valid":
+                                valid = reader.read_decision(review_id)["decision"]
+                                self.assertEqual(valid["state"], "UNKNOWN")
+                                self.assertEqual(valid["analyst"]["verdict"], "ABSTAIN")
+                                self.assertIsNone(valid["critic"])
+                                self.assertEqual(valid["observed_evidence"], [])
+                                with urlopen(req, timeout=5) as response:
+                                    self.assertEqual(response.status, 200)
+                                    out = json.load(response)
+                                self.assertEqual(out["decision"], valid)
+                                self.assertFalse(out["action_authorized"])
+                                self.assertFalse(out["inference_performed"])
+                                self.assertEqual(out["operational_decision"], "DENY")
+                            else:
+                                with self.assertRaises(ValueError):
+                                    reader.read_decision(review_id)
+                                with self.assertRaises(HTTPError) as error:
+                                    urlopen(req, timeout=5)
+                                self.assertEqual(error.exception.code, 503)
+                                self.assertEqual(json.load(error.exception)["policy"], "DENY")
+                            self.assertEqual(list(db.iterdump()), before)
+                finally:
+                    http.shutdown()
+                    thread.join(5)
+
     def test_http_and_ledger_owner_binding(self):
         self._check_owner_binding(disputed=False)
 

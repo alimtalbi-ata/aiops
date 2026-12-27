@@ -373,7 +373,18 @@ class Handler(BaseHTTPRequestHandler):
             operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
             if getattr(self.server, "enterprise_status_enabled", False):
                 operator = enterprise_link(operator)
+            if isinstance(self, HistoricalLabHandler):
+                # This profile has no guided publication capability; never load
+                # its launch controls or enlarge the historical GET allowlist.
+                operator = operator.replace(b'<script src="/operator-guide.js"></script>', b'', 1)
             self.reply(200, operator, "text/html; charset=utf-8")
+        elif self.path == "/operator-guide.js":
+            try:
+                guide = Path(__file__).with_name("operator-guide.js").read_bytes()
+            except OSError:
+                self.reply(503, b'{"error":"GUIDE_UNAVAILABLE","policy":"DENY"}')
+            else:
+                self.reply(200, guide, "text/javascript; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())

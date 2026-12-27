@@ -1,0 +1,141 @@
+// Local, static illustrations. All values from the API are inserted as text nodes.
+"use strict";
+const paymentButton=$("overview-create");
+paymentButton.remove();
+document.querySelector(".gamma-catalogue").insertAdjacentHTML("beforebegin",`<div id="gx-launch">
+ <div class="gx-cards">
+ <article class="gx-card">
+  <svg class="gx-art" aria-hidden="true" viewBox="0 0 100 76" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="14" y="12" width="72" height="48" rx="8" fill="white"/><path d="M15 25h70M22 19h1m6 0h1M39 68h23m-12-8v8"/><rect x="45" y="35" width="48" height="30" rx="5" fill="#d4e6ff"/><path d="M46 43h46M53 56h9m-37-22h12m-12 8h7"/><circle cx="84" cy="21" r="11" fill="#2464da"/><path d="M84 15v7m0 4v1" stroke="white"/></svg>
+  <span>Application</span><h3>Paiement ralenti</h3><p>Suivez la latence de 40 à 160 ms, le signalement client et l’alerte.</p>
+  <button type="button" id="overview-create" aria-label="Lancer la démo · Paiement ralenti"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Lancer la démo</button>
+ </article>
+ <article class="gx-card">
+  <svg class="gx-art" aria-hidden="true" viewBox="0 0 100 76" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="10" y="10" width="80" height="56" rx="8" fill="white"/><path d="M20 21v35h59" opacity=".3"/><path d="M21 47h13l6-8 7 10 8-24 8 12 8-15h9" stroke-width="3"/><circle cx="78" cy="22" r="5" fill="#b4f1de"/><path d="M23 47h55" stroke-dasharray="3 5" opacity=".5"/></svg>
+  <span>Performance</span><h3>Pic de latence</h3><p>Comparez deux mesures synthétiques et examinez les preuves du diagnostic.</p>
+  <button type="button" id="gx-latency" aria-label="Lancer la démo · Pic de latence"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Lancer la démo</button>
+ </article>
+ <article class="gx-card">
+  <svg class="gx-art" aria-hidden="true" viewBox="0 0 100 76" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M50 38v10M19 54v-6h62v6"/><rect x="25" y="6" width="50" height="15" rx="4" fill="white"/><rect x="25" y="23" width="50" height="15" rx="4" fill="white"/><path d="M32 13h2m5 0h2m17 0h10M32 30h2m5 0h2m17 0h10"/><g fill="#e1daff"><rect x="9" y="54" width="20" height="14" rx="3"/><rect x="40" y="54" width="20" height="14" rx="3"/><rect x="71" y="54" width="20" height="14" rx="3"/></g></svg>
+  <span>Infrastructure</span><h3>Scénarios du Twin</h3><p>Choisissez un incident modélisé parmi les scénarios associés au catalogue.</p>
+  <button type="button" id="gx-catalog" aria-label="Choisir un scénario · Scénarios du Twin"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l9-4 9 4-9 4zM3 12l9 4 9-4M3 18l9 4 9-4"/></svg>Choisir un scénario</button>
+ </article>
+ </div>
+ <div id="gx-options" hidden>
+  <label for="gx-model">Scénario modélisé · instant 1</label>
+  <select id="gx-model"></select>
+  <button type="button" id="gx-start"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Lancer ce scénario</button>
+  <a href="#enterprise-discovery">Catalogue détaillé</a>
+ </div>
+ <p id="gx-feedback" role="status" hidden></p>
+</div>`);
+$("overview-content").insertAdjacentHTML("beforebegin",`<div id="gx-source" hidden></div><div id="gx-guide" hidden>
+ <div><strong id="gx-stage"></strong><p id="gx-hint"></p></div>
+ <button type="button" id="gx-all">Vue complète</button>
+ <button type="button" id="gx-next"></button>
+</div>`);
+(()=>{
+ const icons={
+  pulse:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>',
+  grid:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>',
+  list:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg>',
+  catalog:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l9-4 9 4-9 4zM3 12l9 4 9-4M3 18l9 4 9-4"/></svg>',
+  network:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4"/></svg>',
+  book:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg>',
+  shield:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6zM8 12l3 3 5-6"/></svg>',
+  search:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6"/></svg>'
+ };
+ for(const item of document.querySelectorAll("i[data-gx]"))item.outerHTML=icons[item.dataset.gx];
+})();
+$("overview-twin-levels").insertAdjacentHTML("afterend",'<div id="gx-tree"></div>');
+window.resetGuidedDemo=()=>{const source=$("gx-source");source.hidden=true;source.replaceChildren();$("gx-tree").replaceChildren();$("gx-guide").hidden=true;};
+window.renderGuidedImpact=nodes=>{const tree=$("gx-tree"),initial=nodes.filter(n=>n.depth===0).length;tree.replaceChildren();for(const [label,count] of [["Impact potentiel",nodes.length],["Périmètre initial",initial],["Dépendances",nodes.length-initial]]){const el=document.createElement("div"),value=document.createElement("strong");value.textContent=count+" nœud"+(count===1?"":"s");el.append(label,value);tree.append(el);}};
+const stages=["Démos","Diagnostic","Décision","Vérification","Learn"];
+let guidedStage=0;
+window.syncGuidedStage=i=>{guidedStage=i;const bar=$("gx-guide");bar.hidden=i<=0||$("gx-source").hidden;if(!bar.hidden){$("gx-stage").textContent=stages[i];$("gx-hint").textContent="Navigation uniquement · commandes explicites · DENY";$("gx-next").textContent=i===4?"Retour aux démos":"Suivant · "+stages[i+1];}};
+$("gx-next").addEventListener("click",()=>window.openGuidedStage(guidedStage===4?0:guidedStage+1));
+$("gx-all").addEventListener("click",()=>window.openGuidedFull());
+// Offer only associations accepted by discoveryScenarioIndex, never free-form payloads.
+const guidedModels=new Map();
+function setGuidedModels(index){
+ guidedModels.clear();
+ const select=$("gx-model");
+ select.replaceChildren(new Option("Sélectionnez un scénario",""));
+ $("gx-options").hidden=true;$("gx-start").disabled=true;
+ if(!index)return;
+ function add(campaign,scenario_id,group){
+  const key=campaign+"/"+scenario_id;
+  guidedModels.set(key,{campaign,scenario_id,tick:1});
+  select.append(new Option(group+" · "+scenario_id.replaceAll("_"," "),key));
+ }
+ for(const row of index.assets.values())add("ENTERPRISE_DATACENTER_V3",row.scenario_id,"Datacenter");
+ for(const scenarios of index.expandedByIncident.values())
+  for(const id of scenarios)add("ENTERPRISE_EXPANDED_V2",id,"Entreprise");
+}
+(()=>{
+ const feedback=$("gx-feedback"),choices=$("gx-model");
+ const controls=["overview-create","gx-latency","gx-start","gx-catalog"].map(id=>$(id));
+ let pending=false;
+ function message(value){
+  feedback.textContent=value;feedback.hidden=!value;
+ }
+ function lock(value){
+  pending=value;
+  for(const button of controls)button.disabled=value;
+  choices.disabled=value;
+  $("gx-start").disabled=value||!guidedModels.has(choices.value);
+  $("gx-launch").setAttribute("aria-busy",String(value));
+ }
+ choices.addEventListener("change",()=>lock(pending));
+ $("gx-catalog").addEventListener("click",()=>{
+  if(pending)return;
+  message("Lecture des scénarios du Twin…");lock(true);
+  $("gx-catalog").addEventListener("catalog-ready",()=>{
+   lock(false);
+   if(!guidedModels.size){message("Aucun scénario vérifié disponible. Les deux démos de latence restent accessibles. · DENY");return;}
+   message("");$("gx-options").hidden=false;choices.focus();
+  },{once:true});
+  if(!$("discovery-load").disabled)$("discovery-load").click();
+ });
+ async function launch(enterprise,model=null){
+  if(pending)return;
+  lock(true);message("Création de l’incident synthétique…");
+  const request=createDynamic(enterprise,model,enterprise?$("overview-create"):$("gx-latency"),true),generation=dynamicGeneration;
+  try{
+   const receipt=await request,created=receipt?.run;
+   if(receipt?receipt.generation!==dynamicGeneration:generation!==dynamicGeneration){message("");return;}
+   if(!created||!/^RUN-[A-F0-9]{16}$/.test(created.run_id)||!/^INC-CI-INGEST-[a-f0-9]{32}$/.test(created.incident_id)){
+    invalidateCatalogueContext();
+    message("Création non confirmée. Actualisez la file avant de réessayer. · UNKNOWN / DENY");return;
+   }
+   message("Lecture du contexte et vérification des preuves…");
+   // Pin the pair before rendering. Do not follow a newer selection.
+   const boundGeneration=dynamicGeneration;
+   const verified=await loadContext(false,created.run_id,receipt.evidence);
+   if(boundGeneration!==dynamicGeneration){message(verified===false&&selectedDynamicRun===null?"Contexte non confirmé pour "+created.run_id+" · UNKNOWN / DENY":"");return;}
+   if($("overview-content").hidden||selectedDynamicRun!==created.run_id||overviewIncident!==created.incident_id){
+    message("Contexte non confirmé pour "+created.run_id+". Retrouvez ce Run dans la file. · UNKNOWN / DENY");return;
+   }
+   // Display the synthetic input sequence, never infer an observed result.
+   const source=$("gx-source"),label=document.createElement("strong");
+   label.textContent="Entrées de la démo";
+   const signals=model?[model.scenario_id,"Instant "+model.tick]:receipt.rows.map(row=>{
+    if(row.kind==="log")return "Signalement client";
+    if(row.kind==="event")return "Alerte";
+    return (row.observation.phase==="baseline"?"Référence ":"Incident ")+row.observation.value+" ms";
+   });
+   source.replaceChildren(label);
+   for(const text of signals){
+    const signal=document.createElement("span");signal.textContent=text;source.append(signal);
+   }
+   source.hidden=false;
+   message("");
+   window.openGuidedStage(1);
+  }finally{lock(false);}
+ }
+ $("overview-create").addEventListener("click",()=>launch(true));
+ $("gx-latency").addEventListener("click",()=>launch(false));
+ $("gx-start").addEventListener("click",()=>{
+  const model=guidedModels.get(choices.value);
+  if(model)launch(true,model);
+ });
+})();
