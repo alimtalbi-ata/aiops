@@ -35,7 +35,7 @@ function discovery() {
 }
 async function check(page,width) {
   const writes=[],errors=[];
-  let evidence,wrong=false,fail=false;
+  let evidence,wrong=false,fail=false,wrongEvidence=false;
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
@@ -51,6 +51,7 @@ async function check(page,width) {
     }
     if(url.pathname==='/api/v1/incident-context/dynamic'&&url.searchParams.get('run_id')===run_id){
       const body=structuredClone(context(evidence));
+      if(wrongEvidence){body.context.evidence[0].payload_hash="f".repeat(64);body.copilot.sources[0].payload_hash="f".repeat(64);}
       if(wrong)body.core.run.incident_id=body.copilot.incident_id='INC-CI-INGEST-'+'b'.repeat(32);
       return route.fulfill({json:body});
     }
@@ -91,6 +92,12 @@ async function check(page,width) {
   assert.deepEqual((await sent).postDataJSON(),{campaign:'ENTERPRISE_DATACENTER_V3',scenario_id:'NAS_1',tick:1});
   await stage(1,'twin');
   await page.locator('.gamma-journey [data-ux="0"]').click();
+  wrongEvidence=true;
+  await click('overview-create');
+  await page.getByText(/Contexte non confirmé pour/).waitFor();
+  assert.ok(await page.locator('#overview-content').isHidden());
+  assert.equal(await page.locator('#gx-source').textContent(),'');
+  wrongEvidence=false;
   wrong=true;
   await click('overview-create');
   await page.getByText(/Contexte non confirmé pour/).waitFor();
@@ -112,7 +119,7 @@ async function check(page,width) {
   await page.waitForFunction(()=>!document.querySelector('#overview-create').disabled);
   assert.ok(await page.locator('#gx-guide').isHidden());
   assert.equal(await page.locator('#gx-source').textContent(),'');
-  assert.deepEqual(writes,Array(6).fill('/api/v1/ingest/create'));
+  assert.deepEqual(writes,Array(7).fill('/api/v1/ingest/create'));
   assert.deepEqual(errors,[]);
 }
 (async()=>{

@@ -110,7 +110,7 @@ function setGuidedModels(index){
    message("Lecture du contexte et vérification des preuves…");
    // Pin the pair before rendering. Do not follow a newer selection.
    const boundGeneration=dynamicGeneration;
-   const verified=await loadContext(false,created.run_id);
+   const verified=await loadContext(false,created.run_id,receipt.evidence);
    if(boundGeneration!==dynamicGeneration){message(verified===false&&selectedDynamicRun===null?"Contexte non confirmé pour "+created.run_id+" · UNKNOWN / DENY":"");return;}
    if($("overview-content").hidden||selectedDynamicRun!==created.run_id||overviewIncident!==created.incident_id){
     message("Contexte non confirmé pour "+created.run_id+". Retrouvez ce Run dans la file. · UNKNOWN / DENY");return;

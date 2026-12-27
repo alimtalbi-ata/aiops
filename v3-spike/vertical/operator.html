@@ -1026,7 +1026,7 @@ $("load-core").addEventListener("click",async()=>{
 });
 let contextGeneration=0;
 $("clear").addEventListener("click",()=>{++contextGeneration;$("context-result").textContent="UNKNOWN / DENY — not loaded";});
-async function loadContext(simulate=false,dynamicRun=null){
+async function loadContext(simulate=false,dynamicRun=null,guidedReceipt=null){
  const generation=++contextGeneration,target=$("context-result"),expectedIncident=dynamicRun===selectedDynamicRun?selectedCatalogueIncident:null;
  if(dynamicRun===selectedDynamicRun&&!simulate)resetE17Operator();
  if(simulate&&historicalOverview)return;
@@ -1051,6 +1051,7 @@ async function loadContext(simulate=false,dynamicRun=null){
    });
    const sourceIds=citationKeys(cp.sources), evidenceIds=citationKeys(c.evidence);
    if(new Set(sourceIds).size!==sourceIds.length||new Set(evidenceIds).size!==evidenceIds.length||cp.sources.length!==c.evidence.length||!cp.sources.every(s=>c.evidence.some(e=>e.evidence_id===s.evidence_id&&e.payload_hash===s.payload_hash)))throw Error("dynamic evidence mismatch");
+   if(guidedReceipt!==null&&(!Array.isArray(guidedReceipt)||!guidedReceipt.length||new Set(citationKeys(guidedReceipt)).size!==guidedReceipt.length||!guidedReceipt.every(s=>c.evidence.some(e=>e.evidence_id===s.evidence_id&&e.payload_hash===s.payload_hash))))throw Error("guided receipt evidence mismatch");
   }
   lines.push("Copilot: "+cp.answer,...cp.sources.map(e=>"Source: "+e.evidence_id+" | "+e.payload_hash));
   const a=cp.analysis, k=cp.criticism;
@@ -1172,11 +1173,12 @@ async function createDynamic(enterprise=false,modeled=null,sourceButton=null,gui
   const d=await response.json(),c=d.core,r=c.run,e=d.stored_evidence;
   if(d.production_authorized!==false||c.production_authorized!==false||c.classification!=="SYNTHETIC_CANONICAL_RUN"||c.policy!=="DENY"||c.rca!=="UNKNOWN"||r.mode!=="DEMO"||!validString(r.run_id)||!validString(r.incident_id)||!Array.isArray(e)||e.length!==(modeled===null?rows.length:4)||!e.every(x=>validString(x.evidence_id)&&/^[a-f0-9]{64}$/.test(x.payload_hash)))throw Error("unverified result");
   if(modeled!==null&&(!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||!/^INC-CI-INGEST-[a-f0-9]{32}$/.test(r.incident_id)||new Set(e.map(x=>x.evidence_id)).size!==4||!e.every(x=>/^EVD-[A-F0-9]{16}$/.test(x.evidence_id))))throw Error("unverified modeled publication");
+  if(guided&&new Set(e.map(x=>x.evidence_id)).size!==e.length)throw Error("duplicate guided receipt evidence");
   if(generation!==dynamicGeneration)return;
   selectDynamicRun(r.run_id,(modeled!==null||guided)?r.incident_id:null);resetDynamicApproval();$("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;
   target.textContent=[...(modeled===null?[]:["MODEL_GENERATED · "+modeled.campaign+" / "+modeled.scenario_id+" · Tick "+modeled.tick+" · No execution"]), "Incident: "+r.incident_id,"Run: "+r.run_id,"Mode: DEMO","RCA: UNKNOWN","Policy: DENY",...e.map(x=>"Evidence: "+x.evidence_id+" | "+x.payload_hash)].join("\n");
   rememberOverviewRun(r.run_id,"Created DEMO · "+r.incident_id);
-  return {run:r,rows,generation:dynamicGeneration};
+  return {run:r,rows,generation:dynamicGeneration,evidence:e.map(x=>({evidence_id:x.evidence_id,payload_hash:x.payload_hash}))};
  }catch(_err){if(generation===dynamicGeneration)target.textContent="UNKNOWN / DENY — ingestion unavailable or unverified";}
  finally{if(!guided)button.disabled=false;}
 }
