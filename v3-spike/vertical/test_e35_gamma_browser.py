@@ -241,7 +241,11 @@ class GammaSreBrowserTests(unittest.TestCase):
                     page.goto(base + "/")
                     page.locator("header details > summary").first.click()
                     page.locator("#ai-telemetry-runs").fill(",".join(ids))
-                    page.locator("#ai-telemetry-read").click()
+                    telemetry_url = base + "/api/v1/ai-telemetry"
+                    with page.expect_response(telemetry_url) as telemetry:
+                        page.locator("#ai-telemetry-read").click()
+                    self.assertEqual(telemetry.value.status, 200)
+                    snapshot = telemetry.value.json()
                     read = page.get_by_role("button", name="Read decision " + review_id, exact=True)
                     result = page.locator("#ai-decision-result")
                     state = page.locator("#ai-decision-state")
@@ -276,6 +280,45 @@ class GammaSreBrowserTests(unittest.TestCase):
                     decision["critic"]["candidate_id"] = "HC-" + "f"*24
                     reply["decision_sha256"] = digest(decision)
                     read.click()
+                    expect(state).to_contain_text("UNKNOWN / DENY")
+                    expect(result).to_be_empty()
+
+                    # Match the selected review state too, so the envelope guard
+                    # cannot mask a missing Critic. All following replies are fixtures.
+                    self.assertEqual(snapshot["reviews"][0]["review_id"], review_id)
+                    snapshot["reviews"][0]["state"] = decision["state"] = "DISPUTED"
+                    page.route(telemetry_url, lambda route: route.fulfill(json=snapshot))
+                    page.locator("#ai-telemetry-read").click()
+                    expect(page.locator("#ai-telemetry-result")).to_contain_text("DISPUTED")
+                    critic = decision["critic"]
+                    critic["candidate_id"] = decision["analyst"]["candidate_id"]
+                    reviews = decision["sre_references"][0]["model_reviews"]
+                    abstain = dict(verdict="ABSTAIN", candidate_id=None, evidence_ids=[], reference_ids=[])
+                    for verdict, invalid in (("AGREE_CANDIDATE", None), ("CHALLENGE_CANDIDATE", abstain)):
+                        decision["critic"] = dict(critic, verdict=verdict)
+                        reviews["CRITIC"] = "NOT_APPLICABLE"
+                        reply["decision_sha256"] = digest(decision)
+                        read.click()
+                        expect(result.locator(".decision-summary")).to_contain_text("DISPUTED")
+                        expect(result.locator(".decision-role").nth(1)).to_contain_text(verdict)
+                        expect(result.locator(".decision-sre")).to_contain_text("NOT_APPLICABLE")
+                        decision["critic"] = invalid
+                        del reviews["CRITIC"]
+                        reply["decision_sha256"] = digest(decision)
+                        read.click()
+                        expect(state).to_contain_text("UNKNOWN / DENY")
+                        expect(result).to_be_empty()
+                    # A server refusal must clear a previously visible decision.
+                    decision["critic"] = critic
+                    reviews["CRITIC"] = "NOT_APPLICABLE"
+                    reply["decision_sha256"] = digest(decision)
+                    read.click()
+                    expect(result.locator(".decision-sre")).to_contain_text("NOT_APPLICABLE")
+                    page.unroute(url)
+                    page.route(url, lambda route: route.fulfill(status=503, body=""))
+                    with page.expect_response(url) as denied:
+                        read.click()
+                    self.assertEqual(denied.value.status, 503)
                     expect(state).to_contain_text("UNKNOWN / DENY")
                     expect(result).to_be_empty()
                 finally:

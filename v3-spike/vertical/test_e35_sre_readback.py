@@ -105,17 +105,40 @@ class StoredSreTests(unittest.TestCase):
                     decision_snapshot(clock, key, ids)
 
     def test_http_and_ledger_owner_binding(self):
+        self._check_owner_binding(disputed=False)
+
+    def test_restored_disputed_owner_binding(self):
+        self._check_owner_binding(disputed=True)
+
+    def _check_owner_binding(self, disputed):
         import json, tempfile, threading
         from contextlib import closing
         from urllib.error import HTTPError
         from urllib.request import Request, urlopen
         from ai_invocation_ledger import InvocationLedger
         from http_demo import server
-        from test_gamma_ai_telemetry import fixture
-        with tempfile.TemporaryDirectory() as root:
-            ledger = InvocationLedger(root)
-            ids, review = fixture(ledger)
-            valid = ledger.read_decision(review)["decision"]
+        from test_historical_analyst_critic import HistoricalAnalystCriticTest
+        from test_dual_model_advisory import provider
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as restored:
+            source = InvocationLedger(root)
+            if not disputed:
+                from test_gamma_ai_telemetry import fixture
+                ids, review = fixture(source)
+            else:
+                history = HistoricalAnalystCriticTest().history(dep_at="2026-01-01T09:00:02Z")
+                ids = history["run_ids"]
+                # AGREE remains legitimately DISPUTED when the dependency is late.
+                first = next(signal for group in history["groups"] for signal in group["signals"]
+                             if signal["evidence_refs"][0]["run_id"] == ids[0])
+                first["evidence_refs"].append(dict(first["evidence_refs"][0], evidence_id="E3", payload_hash="b"*64))
+                with provider("fixture-a","ANALYST") as (a,_), provider("fixture-c","CRITIC") as (c,_):
+                    review = source.execute(history, a, c)["review_id"]
+            ledger = InvocationLedger(restored)
+            valid = source.read_decision(review)["decision"]
+            if disputed:
+                self.assertEqual(valid["state"], "DISPUTED")
+                self.assertEqual(valid["critic"]["verdict"], "AGREE_CANDIDATE")
+                self.ref["model_reviews"]["CRITIC"] = "NOT_APPLICABLE"
             valid["sre_references"] = [self.ref]
             def bind(d, run):
                 ref = d["sre_references"][0]
@@ -123,17 +146,49 @@ class StoredSreTests(unittest.TestCase):
                 ref["citation_id"] = "REF-" + digest({k:ref[k] for k in ("run_id","reference_id","sha256")})
                 d["analyst"]["reference_ids"] = [ref["citation_id"]]
             bind(valid, ids[0])
+            with closing(source.clock.connect()) as src, closing(ledger.clock.connect()) as dst:
+                seed_scope(src, ids, extra=disputed)
+                src.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                            (json.dumps(valid), digest(valid), review))
+                src.commit()
+                src.backup(dst)
+            self.assertEqual(ledger.read_decision(review)["decision"], valid)
             with closing(ledger.clock.connect()) as db, server(enterprise_clock=ledger.clock) as http:
-                seed_scope(db, ids)
                 thread = threading.Thread(target=http.serve_forever, daemon=True)
                 thread.start()
                 base = "http://127.0.0.1:%d" % http.server_port
                 req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
                               data=json.dumps(dict(review_id=review, run_ids=ids)).encode())
                 try:
-                    for case in ("valid", "candidate", "evidence", "duplicate", "swap", "owner_missing"):
+                    cases = ["valid", "candidate", "evidence", "duplicate", "swap"]
+                    if disputed:
+                        cases.extend(["absent", "abstain", "hash", "incident", "run_swap",
+                                      "hash_swap", "omit_both"])
+                    for case in cases + ["owner_missing"]:
                         with self.subTest(case=case):
                             d = deepcopy(valid)
+                            evidence = d["observed_evidence"]
+                            if case in ("absent", "abstain"):
+                                del d["sre_references"][0]["model_reviews"]["CRITIC"]
+                                d["critic"] = None if case == "absent" else dict(
+                                    candidate_id=None, verdict="ABSTAIN", evidence_ids=[], reference_ids=[])
+                            if case == "hash":
+                                evidence[0]["payload_hash"] = "0"*64
+                            if case == "incident":
+                                evidence[0]["incident_id"] = evidence[-1]["incident_id"]
+                            if case == "run_swap":
+                                left, right = evidence[0], evidence[-1]
+                                left["run_id"], right["run_id"] = right["run_id"], left["run_id"]
+                                evidence.sort(key=lambda e: (e["run_id"], e["evidence_id"]))
+                            if case == "hash_swap":
+                                left, right = evidence[:2]
+                                self.assertEqual(left["run_id"], right["run_id"])
+                                self.assertNotEqual(left["payload_hash"], right["payload_hash"])
+                                left["payload_hash"], right["payload_hash"] = right["payload_hash"], left["payload_hash"]
+                            if case == "omit_both":
+                                missing = evidence.pop(0)["evidence_id"]
+                                for role in ("analyst", "critic"):
+                                    d[role]["evidence_ids"].remove(missing)
                             if case == "candidate": d["critic"]["candidate_id"] = "HC-" + "f"*24
                             if case == "evidence": d["critic"]["evidence_ids"].pop()
                             if case == "duplicate": d["analyst"]["reference_ids"] *= 2
@@ -161,13 +216,18 @@ class StoredSreTests(unittest.TestCase):
                     thread.join(5)
 
 
-def seed_scope(db, ids):
+def seed_scope(db, ids, *, extra=False):
     import json
     from enterprise_clock import model
     step = model(1)
     db.execute("INSERT INTO journal(tick,step,step_hash) VALUES(1,?,?)", (json.dumps(step),digest(step)))
     owners = [dict(run_id=rid,resource="NODE-CI-ENT-"+name,scenario_id=scenario)
               for rid,name,scenario in zip(ids,("K8S-PAR","POD-PAY"),("K8S_CAPACITY","POD_CRASH_LOOP"))]
+    for index, owner in enumerate(owners, 1):
+        owner["incident_id"] = "INC-CI-INGEST-" + owner["run_id"][-1].lower()*32
+        owner["evidence"] = [dict(evidence_id=f"E{index}", payload_hash="a"*64)]
+    if extra:
+        owners[0]["evidence"].append(dict(evidence_id="E3", payload_hash="b"*64))
     batches = [[dict(resource=x["resource"])] for x in owners]
     db.execute("INSERT INTO scenarios VALUES(1,?,?,?)", (json.dumps(batches),digest(batches),json.dumps(owners)))
     db.commit()

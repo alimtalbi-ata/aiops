@@ -159,6 +159,12 @@ def validate_stored_advisory(db, record, decision):
         # must account for the exact same stored evidence and candidate.
         projected = {"analyst": None, "critic": None}
         _project_roles(record, decision, projected, None)
+        # Temporal ordering can dispute even an AGREE, but neither a missing
+        # model nor an abstention can produce a disputed candidate.
+        if record["state"] == "DISPUTED" and any(
+                not projected[role] or projected[role]["verdict"] == "ABSTAIN"
+                for role in ("analyst", "critic")):
+            raise ValueError("incomplete disputed decision")
         if projected["observed_evidence"] != observed:
             raise ValueError("unbound stored evidence")
         validate_learned_projection(decision)
@@ -167,7 +173,10 @@ def validate_stored_advisory(db, record, decision):
         if not refs:
             return
         owners = {}
-        wanted = {ref["run_id"] for ref in refs}
+        wanted = {item["run_id"] for item in observed}
+        if len(wanted) < 2:
+            raise ValueError("missing candidate run")
+        expected = []
         for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
             incidents = EnterpriseClock.decode_capture(row)["incidents"]
             batches = json.loads(row[0])
@@ -179,6 +188,15 @@ def validate_stored_advisory(db, record, decision):
                 if run in owners or not batch or any(signal["resource"] != resource for signal in batch):
                     raise ValueError("ambiguous SRE run owner")
                 owners[run] = resource
+                if not incident["evidence"]:
+                    raise ValueError("missing scenario evidence")
+                for evidence in incident["evidence"]:
+                    expected.append(dict(run_id=run, incident_id=incident["incident_id"],
+                                         evidence_id=evidence["evidence_id"],
+                                         payload_hash=evidence["payload_hash"]))
+        # Both model lists can agree on the same incomplete or relabelled set.
+        if sorted(expected, key=lambda e: (e["run_id"], e["evidence_id"])) != observed:
+            raise ValueError("scenario evidence mismatch")
         if any(owners.get(ref["run_id"]) != ref["resource"] for ref in refs):
             raise ValueError("unbound SRE run owner")
     except (TypeError, KeyError, AttributeError, sqlite3.OperationalError) as exc:
@@ -1016,9 +1034,13 @@ class InvocationLedger:
         self._store(record,decision)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
-        if not isinstance(review_id,str) or not re.fullmatch(r"AI-[a-f0-9]{32}",review_id):raise ValueError("invalid review id")
         with closing(self.clock.connect()) as db:
-            row=db.execute("SELECT payload,payload_hash FROM ai_invocation_reviews WHERE review_id=?",(review_id,)).fetchone()
+            return self._read_receipt(db, review_id)
+
+    @staticmethod
+    def _read_receipt(db, review_id):
+        if not isinstance(review_id,str) or not re.fullmatch(r"AI-[a-f0-9]{32}",review_id):raise ValueError("invalid review id")
+        row=db.execute("SELECT payload,payload_hash FROM ai_invocation_reviews WHERE review_id=?",(review_id,)).fetchone()
         if row is None:raise KeyError("review unavailable")
         record=json.loads(row[0])
         if record["review_id"]!=review_id or digest(record)!=row[1]:raise ValueError("corrupt invocation receipt")
@@ -1026,9 +1048,9 @@ class InvocationLedger:
         return {"record":record,"receipt_sha256":row[1]}
     def read_decision(self,review_id):
         """Read only; older reviews without a handoff fail closed. No inferred approval."""
-        receipt=self.read(review_id)
         with closing(self.clock.connect()) as db:
             db.execute("BEGIN")
+            receipt=self._read_receipt(db, review_id)
             row=db.execute("SELECT payload,payload_hash FROM ai_decision_handoffs WHERE review_id=?",(review_id,)).fetchone()
             if row is None:raise KeyError("decision handoff unavailable")
             decision=json.loads(row[0])
