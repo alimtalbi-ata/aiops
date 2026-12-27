@@ -28,3 +28,7 @@ python3 dgx_qwen35_probe.py --include-dgx
 ```
 
 Only aiops-e35-gamma-qualification is targeted; no active Enterprise container restart, publication, volume mount, model pull, or actual incident is used. Inventory checks the exact tag/digest of the local model and deployed source/flags/status. Exit 0 = requested direct checks and runtime match; 1 = model inventory/inference failed; 2 = direct checks valid but runtime/source/profile incomplete. Inventory-only never invokes a model. A probe that times out stops rather than starting another role. Direct synthetic checks are not a persisted failover workflow or an OCI signature proof. 35/35 local source tests passed using the reconstructed source checkout and mocked HTTP; four new tests exercise installed/missing model, no inference in inventory mode, same model across roles and optional primary. Actual Docker and provider test remains pending.
+
+## GAMMA receipt rendering
+
+The operator keeps the legacy role-specific model checks and accepts the exact shared `qwen3.5:9b` model for both distinct roles on E25_V5 routed receipts, with or without a recorded DGX attempt. Other models, roles, prompt versions and mismatched DGX attempts remain rejected. This is a readback change only; it does not attest statistical model independence or authorize action. The existing Chromium receipt regression covers shared and legacy models plus malformed receipts; qualify it again against the isolated installed candidate.

@@ -80,6 +80,16 @@ class GammaSreBrowserTests(unittest.TestCase):
                     if(!invocationDetails({...final,dgx_attempt:null}).join(" ").includes("Aucune tentative"))
                         throw Error("missing primary");
                     invocationDetails(final);
+                    // Shared Qwen is allowed for each distinct role, including offline replay.
+                    for(const role of ["ANALYST","CRITIC"]){
+                        const shared={...final,role,model:"qwen3.5:9b"};
+                        const attempt={...base,role};
+                        for(const primary of [attempt,null]){
+                            const text=invocationDetails({...shared,dgx_attempt:primary}).join(" ");
+                            if(!text.includes(role)||!text.includes(shared.model))
+                                throw Error("shared Qwen fallback trace missing");
+                        }
+                    }
                     const reject=value=>{
                         let rejected=false;
                         try{invocationDetails(value);}catch(e){rejected=true;}
@@ -87,6 +97,11 @@ class GammaSreBrowserTests(unittest.TestCase):
                     };
                     reject(base);
                     reject({...routed,model:"qwen2.5:7b-instruct"});
+                    reject({...routed,model:"qwen3.5:9b-other"});
+                    reject({...routed,model:"qwen3.5:9b",role:"OTHER"});
+                    reject({...base,model:"qwen3.5:9b",role:"constructor",dgx_attempt:null});
+                    reject({...routed,model:"qwen3.5:9b",prompt_version:"E25_V4"});
+                    reject({...routed,model:"qwen3.5:9b",dgx_attempt:{...base,role:"CRITIC"}});
                     reject({...routed,dgx_attempt:{...base,role:"CRITIC"}});
                     reject({...routed,dgx_attempt:{...base,status:"VALIDATED"}});
                     reject({...routed,dgx_attempt:{...base,latency_ms:0}});

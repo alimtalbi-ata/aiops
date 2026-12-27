@@ -2008,7 +2008,7 @@ function invocationDetails(call){
  if(!routed)return singleInvocationDetails(call,false);
  const models={ANALYST:"qwen2.5:0.5b-instruct",CRITIC:"qwen2.5:7b-instruct"};
  const {dgx_attempt:primary,...final}=call;
- if(!models[final.role]||final.model!==models[final.role]||final.prompt_version!=="E25_V5")throw Error("unbound fallback");
+ if(!Object.hasOwn(models,final.role)||(final.model!==models[final.role]&&final.model!=="qwen3.5:9b")||final.prompt_version!=="E25_V5")throw Error("unbound fallback");
  const lines=[];
  if(primary!==null){
   if(!primary||primary.role!==final.role||primary.model!=="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"||
