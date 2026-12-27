@@ -10,6 +10,51 @@ except ImportError:
 
 @unittest.skipIf(sync_playwright is None, "Install Playwright in the test venv")
 class GammaSreBrowserTests(unittest.TestCase):
+    def test_dgx_routing_panel(self):
+        html = Path(__file__).with_name("operator.html").read_text()
+        start = html.index("function renderDgxRouting")
+        end = html.index('$("dgx-routing-refresh").addEventListener', start)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_content('<p id="dgx-routing-state"></p>')
+                page.evaluate("window.$ = id => document.getElementById(id)")
+                page.add_script_tag(content=html[start:end])
+                page.evaluate("""() => {
+                    const d={enabled:true,dgx_routing:{enabled:true,
+                        breaker:{state:"CLOSED",consecutive_failures:0,in_flight:false},
+                        policy:{timeout_seconds:60,failure_threshold:3,recovery_seconds:60}}};
+                    const output=()=>$("dgx-routing-state").textContent;
+                    for(const state of ["CLOSED","OPEN","HALF_OPEN"]){
+                        d.dgx_routing.breaker.state=state;
+                        d.dgx_routing.breaker.consecutive_failures=state==="CLOSED"?0:3;
+                        d.dgx_routing.breaker.in_flight=state==="HALF_OPEN";
+                        renderDgxRouting(d);
+                        if(!output().startsWith(state+" ·") ||
+                           !output().includes("en cours : "+(state==="HALF_OPEN"?"oui":"non")))
+                            throw Error("routing state");
+                    }
+                    const reject = value => {
+                        let rejected=false;
+                        try {renderDgxRouting(value);} catch(e){rejected=true;}
+                        if(!rejected || output()!=="État non renseigné.")
+                            throw Error("invalid routing accepted");
+                    };
+                    reject({...d,enabled:false});
+                    reject({...d,dgx_routing:{...d.dgx_routing,
+                        breaker:{state:"OPEN",consecutive_failures:0,in_flight:false}}});
+                    reject({...d,dgx_routing:{...d.dgx_routing,
+                        policy:{...d.dgx_routing.policy,timeout_seconds:1}}});
+                    renderDgxRouting({enabled:true});
+                    if(output()!=="État non renseigné.")throw Error("legacy");
+                    renderDgxRouting({enabled:true,dgx_routing:{
+                        enabled:false,breaker:null,policy:null}});
+                    if(output()!=="Routage DGX désactivé.")throw Error("disabled");
+                }""")
+            finally:
+                browser.close()
+
     def test_dgx_telemetry_attempts(self):
         html = Path(__file__).with_name("operator.html").read_text()
         start = html.index("function renderTelemetry")
