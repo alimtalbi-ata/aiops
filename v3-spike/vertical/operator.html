@@ -1715,6 +1715,19 @@ function resetTelemetry(message="UNKNOWN / DENY"){
 $("ai-telemetry-runs").addEventListener("input",()=>resetTelemetry("UNKNOWN / DENY — selection changed"));
 $("clear").addEventListener("click",()=>{$("ai-telemetry-runs").value="";resetTelemetry();});
 $("ai-telemetry-use-assessment").addEventListener("click",()=>{$("ai-telemetry-runs").value=$("assessment-runs").value;resetTelemetry("UNKNOWN / DENY — selection changed");});
+async function verifySreBinding(ref){
+ // Pinned v1 catalogue from sre_skill_candidate.candidate, one digest per scope.
+ const pins=new Map([
+  ["NODE-CI-ENT-K8S-PAR","dc2c23998bda7ce4d7d3ab9d257b818638328a47d65eb0a17c4fc5497c3187cc"],
+  ["NODE-CI-ENT-POD-PAY","a4ae3b508e665f5b9814836dfdd801ed993014ac7ee361eeddd17fc597d5e075"]
+ ]);
+ if(!pins.has(ref.resource)||pins.get(ref.resource)!==ref.sha256||ref.reference_id!=="SRE-K8S-TRIAGE-001"||
+    typeof ref.run_id!=="string"||!/^RUN-[A-F0-9]{16}$/.test(ref.run_id))throw Error("SRE scope digest");
+ const raw=JSON.stringify({reference_id:ref.reference_id,run_id:ref.run_id,sha256:ref.sha256});
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw));
+ const hash=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+ if(ref.citation_id!=="REF-"+hash)throw Error("SRE citation digest");
+}
 async function readPersistedDecision(review){
  resetDecision("Loading persisted decision / DENY");
  const generation=decisionGeneration;
@@ -1799,6 +1812,8 @@ async function readPersistedDecision(review){
     }
     lines.push("Référence documentaire uniquement · aucune autorité d’action.");
    }
+   await Promise.all(r.sre_references.map(verifySreBinding));
+   if(generation!==decisionGeneration)return;
   }
   // Render only after every persisted-decision validation has succeeded.
   const panel=$("ai-decision-result"),fragment=document.createDocumentFragment();
@@ -1877,18 +1892,21 @@ function renderTelemetry(d,ids){
   seen.add(r.review_id);lines.push(r.review_id+" | "+r.state+" | "+r.run_ids.join(", ")+" | receipt SHA256 "+r.receipt_sha256);
  }
  const token=n=>n===null?"unavailable":String(n);
+ const latency=n=>n===null?"indisponible":n+" ms";
  for(const g of d.groups){
+  const missing=g.latency_p50_ms===null&&g.latency_p95_ms===null&&g.validated===0&&g.usage_reported_count===0&&
+   g.status_counts?.UNAVAILABLE_OR_INVALID===g.invocations&&g.status_counts.VALIDATED===0&&g.status_counts.REJECTED===0;
   const key=JSON.stringify([g.role,g.model,g.prompt_version]);
   if(groups.has(key)||!["ANALYST","CRITIC"].includes(g.role)||typeof g.model!=="string"||!(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/).test(g.model)||typeof g.prompt_version!=="string"||!/^E[0-9]+_V[0-9]+$/.test(g.prompt_version)||
    !count(g.invocations)||g.invocations<1||!count(g.validated)||g.validated>g.invocations||!count(g.usage_reported_count)||g.usage_reported_count>g.invocations||
-   !number(g.latency_p50_ms)||!number(g.latency_p95_ms)||g.latency_p95_ms<g.latency_p50_ms||g.cost!==null||g.ttft_ms!==null)throw Error("invalid aggregate");
+   (!missing&&(!number(g.latency_p50_ms)||!number(g.latency_p95_ms)||g.latency_p95_ms<g.latency_p50_ms))||g.cost!==null||g.ttft_ms!==null)throw Error("invalid aggregate");
   const totals=[g.prompt_tokens,g.completion_tokens,g.total_tokens];
   if(g.usage_reported_count===g.invocations){if(!totals.every(count)||g.total_tokens!==g.prompt_tokens+g.completion_tokens||g.reported_partial_total_tokens!==g.total_tokens)throw Error("invalid totals");}
   else if(!totals.every(x=>x===null)||(g.usage_reported_count===0?g.reported_partial_total_tokens!==null:!count(g.reported_partial_total_tokens)))throw Error("invalid partial usage");
   groups.add(key);sum+=g.invocations;
   lines.push(g.role+" | "+g.model+" | "+g.prompt_version+" | Validated "+g.validated+"/"+g.invocations,
    "Tokens IN "+token(g.prompt_tokens)+" | OUT "+token(g.completion_tokens)+" | Total "+token(g.total_tokens)+" | usage "+g.usage_reported_count+"/"+g.invocations,
-   "Reported partial tokens "+token(g.reported_partial_total_tokens)+" | P50 "+g.latency_p50_ms+" ms | P95 "+g.latency_p95_ms+" ms | Cost unavailable | TTFT unavailable");
+   "Reported partial tokens "+token(g.reported_partial_total_tokens)+" | P50 "+latency(g.latency_p50_ms)+" | P95 "+latency(g.latency_p95_ms)+" | Cost unavailable | TTFT unavailable");
  }
  if(sum!==d.invocation_count||sum>4*d.review_count)throw Error("inconsistent invocation count");
  const panel=document.createDocumentFragment();
@@ -1898,7 +1916,7 @@ function renderTelemetry(d,ids){
  for(const g of d.groups){
   const card=document.createElement("article");card.className="decision-sre-card";
   const title=document.createElement("h4");title.textContent=g.role+" · "+g.model;card.appendChild(title);
-  const metrics=document.createElement("p");metrics.textContent="Validées : "+g.validated+"/"+g.invocations+" · P50 : "+g.latency_p50_ms+" ms · P95 : "+g.latency_p95_ms+" ms";card.appendChild(metrics);
+  const metrics=document.createElement("p");metrics.textContent="Validées : "+g.validated+"/"+g.invocations+" · P50 : "+latency(g.latency_p50_ms)+" · P95 : "+latency(g.latency_p95_ms);card.appendChild(metrics);
   const usage=document.createElement("p");usage.textContent="Tokens : "+token(g.total_tokens)+" · mesures disponibles : "+g.usage_reported_count+"/"+g.invocations;card.appendChild(usage);panel.appendChild(card);
  }
  const details=document.createElement("details");const summary=document.createElement("summary");summary.textContent="Traçabilité complète des invocations";details.appendChild(summary);
