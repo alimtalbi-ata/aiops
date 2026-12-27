@@ -343,6 +343,24 @@ function normalizeTwinImpact(exposure,inventory){
  return [...entries.values()];
 }
 
+// A shortest topological route traverses typed edges in either direction.
+ // Preserve the actual edge direction; never infer causal propagation.
+function twinShortestPath(graph,root,target,depth){
+ if(!graph?.nodes.has(root)||!graph.nodes.has(target)||!Number.isInteger(depth)||depth<1||depth>3)throw Error("invalid path scope");
+ const visited=new Map([[root,{steps:[]}]]),queue=[root];
+ const edges=[...graph.edges].sort((a,b)=>JSON.stringify([a.source_id,a.target_id,a.relation_type]).localeCompare(JSON.stringify([b.source_id,b.target_id,b.relation_type])));
+ for(let i=0;i<queue.length;i++){
+  const id=queue[i],steps=visited.get(id).steps;
+  if(id===target)return steps;
+  if(steps.length>=depth)continue;
+  for(const edge of edges){
+   const next=edge.source_id===id?edge.target_id:edge.target_id===id?edge.source_id:null;
+   if(next&&!visited.has(next)){visited.set(next,{steps:[...steps,{from:id,to:next,source:edge.source_id,target:edge.target_id,relation:edge.relation_type}]});queue.push(next);}
+  }
+ }
+ return null;
+}
+
 // Incident-linked typed Twin explorer. Reuse the validated Enterprise inventory
 // and its existing renderer; never infer edges from impact depth or node counts.
 (()=>{
@@ -363,29 +381,20 @@ function normalizeTwinImpact(exposure,inventory){
  const show=document.createElement("button");show.type="button";show.id="gx-relations-show";show.textContent="Afficher les relations";show.disabled=true;
  const status=document.createElement("p");status.id="gx-relations-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.textContent="Aucune topologie chargée · DENY";
  const impactButton=document.createElement("button");impactButton.type="button";impactButton.id="gx-relations-impact";impactButton.textContent="Prévisualiser l’exposition potentielle";impactButton.disabled=true;
- let impactRoot=null,impactNodes=new Map(),impactEntries=[],inventoryEpoch=0,guidedRequest=null;
+ let impactRoot=null,impactNodes=new Map(),impactEntries=[],inventoryEpoch=0,guidedRequest=null,guidedGraph=null;
 
  const view=document.createElement("div");view.id="gx-relations-view";
  panel.append(heading,note,load,root,depth,show,impactButton,status,view);
  tree.insertAdjacentElement("afterend",panel);
 
  function render(){
-  const source=by("inventory-graph"),state=by("inventory-graph-state");
-  if(!source||!state||!root.value){status.textContent="Sélection Twin absente · UNKNOWN / DENY";view.replaceChildren();return;}
+  const state=by("inventory-graph-state");
+  if(!guidedGraph||guidedGraph!==inventoryGraph||!guidedGraph.nodes.has(root.value)||by("overview-content").hidden){status.textContent="Topologie à recharger · UNKNOWN / DENY";view.replaceChildren();return;}
   by("inventory-root").value=root.value;
   by("inventory-depth").value=depth.value;
   by("inventory-root").dispatchEvent(new Event("change"));
-  const edges=Array.from(source.children).map(row=>{
-   const cells=row.querySelectorAll("span");if(cells.length<3)return null;
-   const parse=value=>{
-    const marker=value.lastIndexOf(" · "),left=marker>=0?value.slice(0,marker):value;
-    const id=marker>=0?value.slice(marker+3):value,open=left.lastIndexOf(" (");
-    return open>0&&left.endsWith(")")?
-     {name:left.slice(0,open),type:left.slice(open+2,-1),id}:
-     {name:value,type:"unknown",id:value};
-   };
-   return {source:parse(cells[0].textContent),relation:cells[1].textContent.replace(/[—→]/g,"").trim(),target:parse(cells[2].textContent)};
-  }).filter(Boolean);
+  const node=id=>{const n=guidedGraph.nodes.get(id);return {id,name:n.name,type:n.type};};
+  const edges=directRelations(guidedGraph,root.value,Number(depth.value)).map(e=>({source:node(e.source_id),target:node(e.target_id),relation:e.relation_type}));
   const distance=new Map([[root.value,0]]);
   for(const queue=[root.value];queue.length;){
    const current=queue.shift(),level=distance.get(current);
@@ -430,6 +439,42 @@ function normalizeTwinImpact(exposure,inventory){
   graph.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px";
   const svgNS="http://www.w3.org/2000/svg";
   const visibleIds=new Set(edges.flatMap(edge=>[edge.source.id,edge.target.id]));
+  const pathPanel=document.createElement("section");pathPanel.id="gx-twin-path";
+  const pathTitle=document.createElement("h5");pathTitle.textContent="Explorer un chemin de dépendances";
+  const pathLabel=document.createElement("label");pathLabel.htmlFor="gx-twin-target";pathLabel.textContent="Actif de destination";
+  const target=document.createElement("select");target.id="gx-twin-target";target.append(new Option("Sélectionnez un actif",""));
+  for(const id of [...visibleIds].sort())if(id!==root.value){const n=guidedGraph.nodes.get(id);target.append(new Option(n.name+" · "+id,id));}
+  target.disabled=target.options.length===1;
+  const pathResult=document.createElement("div");pathResult.id="gx-twin-path-result";pathResult.setAttribute("role","status");
+  const evidencePanel=document.createElement("details");evidencePanel.id="gx-twin-path-evidence";
+  const evidenceTitle=document.createElement("summary");evidenceTitle.textContent="Preuves du dossier actif (non attribuées aux relations)";
+  evidencePanel.append(evidenceTitle);
+  const scope=componentScope;
+  if(scope?.run===selectedDynamicRun&&scope.incident===overviewIncident){
+   const text=document.createElement("p");text.textContent=scope.evidence.length+" références vérifiées · "+scope.run+". Aucun lien individuel n’est attesté par ces références.";evidencePanel.append(text);
+   const list=document.createElement("ul");
+   for(const e of scope.evidence){const li=document.createElement("li");li.textContent=e.evidence_id+" · SHA-256 "+e.payload_hash;list.append(li);}
+   evidencePanel.append(list);
+  }
+  pathPanel.append(pathTitle,pathLabel,target,pathResult,evidencePanel);
+  function showPath(){
+   for(const item of graph.querySelectorAll("[data-path-edge]"))item.removeAttribute("data-path-edge");
+   pathResult.replaceChildren();
+   if(guidedGraph!==inventoryGraph||by("overview-content").hidden||!target.value)return;
+   const steps=twinShortestPath(guidedGraph,root.value,target.value,Number(depth.value));
+   if(!steps){pathResult.textContent="Aucun chemin dans le périmètre affiché.";return;}
+   const summary=document.createElement("p");summary.textContent=steps.length+" relation(s) · parcours topologique, non causal.";
+   const list=document.createElement("ol");list.className="gx-twin-path-steps";
+   for(const step of steps){
+    const row=document.createElement("li"),name=document.createElement("strong"),meta=document.createElement("small");
+    name.textContent=guidedGraph.nodes.get(step.from).name+" → "+guidedGraph.nodes.get(step.to).name;
+    meta.textContent=guidedGraph.nodes.get(step.source).name+" — "+step.relation+" → "+guidedGraph.nodes.get(step.target).name+(step.from!==step.source?" · relation parcourue en sens inverse":"");
+    row.append(name,meta);list.append(row);
+    for(const item of graph.querySelectorAll("[data-edge-key]"))if(item.dataset.edgeKey===JSON.stringify([step.source,step.target,step.relation]))item.dataset.pathEdge="true";
+   }
+   pathResult.append(summary,list);
+  }
+  target.addEventListener("change",showPath);
   const makeNode=(node)=>{
    const card=document.createElement("div");
    const active=node.id===root.value,exposed=impactRoot===root.value&&impactNodes.has(node.id);
@@ -446,6 +491,8 @@ function normalizeTwinImpact(exposure,inventory){
    const meta=document.createElement("small");meta.textContent=node.type+" · "+node.id;
    meta.style.cssText="display:block;margin-top:5px;color:#526174;overflow-wrap:anywhere";
    card.append(titleRow,meta);
+   if(!active){const b=document.createElement("button");b.type="button";b.className="gx-twin-path-button";b.textContent="Voir le chemin";b.setAttribute("aria-label","Voir le chemin vers "+node.name);b.addEventListener("click",()=>{target.value=node.id;showPath();pathPanel.scrollIntoView({block:"nearest"});});card.append(b);}
+
    if(active){const tag=document.createElement("small");tag.textContent="ACTIF EXPLORÉ";tag.style.cssText="display:inline-block;margin-top:6px;color:#1d4ed8;font-weight:700";card.append(tag);}
    if(exposed){const tag=document.createElement("small");tag.textContent="EXPOSITION POTENTIELLE";tag.style.cssText="display:inline-block;margin:6px 0 0;color:#9a3412;font-weight:700";card.append(tag);}
    return card;
@@ -455,7 +502,7 @@ function normalizeTwinImpact(exposure,inventory){
    const title=document.createElement("h5");title.textContent=path;title.style.cssText="margin:0 0 9px;font-size:.95rem";
    const list=document.createElement("div");list.setAttribute("role","list");list.style.cssText="display:grid;gap:9px";
    for(const edge of items){
-    const item=document.createElement("div");item.setAttribute("role","listitem");
+    const item=document.createElement("div");item.setAttribute("role","listitem");item.dataset.edgeKey=JSON.stringify([edge.source.id,edge.target.id,edge.relation]);
     const level=Math.min(distance.get(edge.source.id)??0,distance.get(edge.target.id)??0)+1;
     item.setAttribute("aria-label","Niveau "+level+" · "+edge.source.name+" "+edge.relation+" "+edge.target.name);
     item.style.cssText="display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:8px;border:1px solid #e2e8f0;border-radius:8px";
@@ -469,7 +516,7 @@ function normalizeTwinImpact(exposure,inventory){
    }
    section.append(title,list);graph.append(section);
   }
-  const children=[heading,legend,layers,graph];
+  const children=[heading,legend,layers,graph,pathPanel];
   if(impactRoot===root.value){
    const section=document.createElement("section");section.id="gx-relations-impact-summary";section.style.cssText="margin-top:12px;padding:12px;border:1px solid #f0c48a;border-radius:9px;background:#fffbeb";
    const title=document.createElement("h5");title.textContent="Exposition potentielle référencée";title.style.cssText="margin:0 0 6px";
@@ -568,7 +615,7 @@ function normalizeTwinImpact(exposure,inventory){
  }
  load.addEventListener("click",async()=>{
   if(by("overview-content").hidden)return;
-  load.disabled=true;root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
+  guidedGraph=null;load.disabled=true;root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
   status.textContent="Chargement et validation de l’inventaire Twin…";
   const epoch=inventoryEpoch,identity=by("overview-identity").textContent;
   const current=()=>epoch===inventoryEpoch&&!by("overview-content").hidden&&by("overview-identity").textContent===identity;
@@ -578,6 +625,7 @@ function normalizeTwinImpact(exposure,inventory){
    if(!current())return;
    await waitForInventory();
    if(!current())return;
+   guidedGraph=inventoryGraph;
    const source=by("inventory-root");
    root.replaceChildren(new Option("Choisir un actif Twin",""));
    for(const option of source.options)root.append(new Option(option.textContent,option.value));
@@ -592,9 +640,12 @@ function normalizeTwinImpact(exposure,inventory){
    root.replaceChildren();view.replaceChildren();impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];status.textContent="Topologie indisponible ou non validée · UNKNOWN / DENY";
   }finally{guidedRequest=null;load.disabled=false;}
  });
+ new MutationObserver(()=>{
+  if(guidedGraph&&guidedGraph!==inventoryGraph){guidedGraph=null;root.replaceChildren();root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();status.textContent="Inventaire modifié · rechargez la topologie · DENY";}
+ }).observe(by("inventory-result"),{childList:true,subtree:true,characterData:true});
  const identity=by("overview-identity");
  if(identity)new MutationObserver(()=>{
-  ++inventoryEpoch;
+  ++inventoryEpoch;guidedGraph=null;
   if(guidedRequest!==null&&guidedRequest===inventoryGeneration)++inventoryGeneration;
   root.replaceChildren();root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
   by("inventory-root").value="";by("inventory-root").dispatchEvent(new Event("change"));by("inventory-impact").disabled=true;

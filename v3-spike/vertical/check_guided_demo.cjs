@@ -70,6 +70,17 @@ for(const [input,change,gap,relative,verdict] of [[ms(40,160,42,true),-118,2,-73
 }
 for(const input of [ms(0,160,42,true),ms(40,-1,42,false),ms(40,160,NaN,false)])assert.throws(()=>recoveryStats(input));
 console.log('RECOVERY_VISUAL_STATS_PASS · 10 cases');
+const shortestTwin=vm.runInNewContext(guideSource.slice(guideSource.indexOf('function twinShortestPath('),guideSource.indexOf('// Incident-linked typed Twin explorer.'))+'\n twinShortestPath');
+const pathEdge=(source_id,target_id,relation_type='depends_on')=>({source_id,target_id,relation_type});
+const pathGraph={nodes:new Map(['A','B','C','D','X'].map(n=>[n,{}])),edges:[pathEdge('A','B'),pathEdge('C','B','uses'),pathEdge('C','D'),pathEdge('D','A')]};
+assert.equal(shortestTwin(pathGraph,'A','D',1)[0].source,'D');
+assert.deepEqual(JSON.parse(JSON.stringify(shortestTwin(pathGraph,'A','B',1))),[{from:'A',to:'B',source:'A',target:'B',relation:'depends_on'}]);
+assert.equal(shortestTwin(pathGraph,'A','C',1),null);
+assert.equal(shortestTwin(pathGraph,'A','C',2).length,2);
+assert.equal(shortestTwin(pathGraph,'A','X',3),null);
+assert.equal(shortestTwin(pathGraph,'A','A',1).length,0);
+for(const args of [['A','Z',2],['Z','B',2],['A','B',0],['A','B',4]])assert.throws(()=>shortestTwin(pathGraph,...args));
+console.log('TWIN_SHORTEST_PATH_PASS · 10 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -308,8 +319,29 @@ async function check(page,width) {
   assert.ok(await page.locator('#gx-relations-diagram [data-twin-icon="network"]').count() > 0);
   assert.ok((await page.locator('#gx-relations-diagram h5').allTextContents())
     .includes('Données & stockage → Network & sécurité'));
+  await page.locator('#gx-twin-target').selectOption('NODE-CI-NET');
+  assert.equal(await page.locator('.gx-twin-path-steps li').count(),3);
+  assert.equal(await page.locator('#gx-relations-diagram [data-path-edge="true"]').count(),3);
+  assert.match(await page.locator('#gx-twin-path-result').innerText(),/parcours topologique, non causal/);
+  await page.locator('#gx-twin-path-evidence summary').click();
+  assert.equal(await page.locator('#gx-twin-path-evidence li').count(),4);
+  assert.match(await page.locator('#gx-twin-path-evidence').innerText(),/Aucun lien individuel/);
+  await page.getByRole('button',{name:'Voir le chemin vers Orders DB'}).first().click();
+  assert.equal(await page.locator('.gx-twin-path-steps li').count(),1);
+  assert.equal(await page.locator('#gx-relations-diagram [data-path-edge="true"]').count(),1);
+  await page.locator('#gx-twin-target').selectOption('NODE-CI-NET');
+  await fit();
+  if(process.env.GAMMA_SCREENSHOTS)await page.locator('#gx-relations-view').screenshot({path:'guided-'+width+'-twin-path.png'});
+  await page.locator('#gx-relations-depth').selectOption('1');
+  assert.equal(await page.locator('#gx-twin-target option[value="NODE-CI-NET"]').count(),0);
+  assert.equal(await page.locator('#gx-relations-diagram [data-path-edge="true"]').count(),0);
+  await page.locator('#gx-relations-depth').selectOption('3');
   await page.locator('#gx-relations-root').selectOption('NODE-CI-DB');
   assert.equal(await page.locator('#inventory-root').inputValue(),'NODE-CI-DB');
+  await click('gx-relations-show');
+  await page.locator('#gx-twin-target').selectOption('NODE-CI-APP');
+  assert.match(await page.locator('#gx-twin-path-result').innerText(),/relation parcourue en sens inverse/);
+  assert.equal(await page.locator('#gx-relations-diagram [data-path-edge="true"]').count(),1);
   await page.locator('#gx-relations-root').selectOption('NODE-CI-APP');
   assert.equal(await page.locator('#inventory-root').inputValue(),'NODE-CI-APP');
   await click('gx-relations-show');

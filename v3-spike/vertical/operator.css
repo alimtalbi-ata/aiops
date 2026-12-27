@@ -679,3 +679,16 @@ header summary{cursor:pointer}
 .gx-recovery-track{position:relative;height:22px;border:1px solid #aebccd;background:#e7edf3;border-radius:5px;overflow:hidden}
 .gx-recovery-track::after{content:"";position:absolute;top:0;bottom:0;left:var(--baseline);border-left:2px dashed #243e5c;transform:translateX(-1px)}
 .gx-recovery-fill{height:100%;border-radius:3px}
+
+#gx-twin-path{margin:12px 0;padding:12px;border:1px solid #b5cbe4;background:#f4f8ff;border-radius:10px}
+#gx-twin-path h5{margin:0 0 8px;font-size:15px}
+#gx-twin-path label{display:block;font-weight:650;font-size:13px;margin:6px 0}
+#gx-twin-target{width:100%;max-width:100%;min-width:0}
+#gx-twin-path-result p{font-size:13px;font-weight:650;color:#23436d}
+.gx-twin-path-steps{display:grid;gap:7px;padding-left:22px}
+.gx-twin-path-steps li{background:white;border-left:3px solid #2563eb;border-radius:5px;padding:8px;overflow-wrap:anywhere}
+.gx-twin-path-steps small{display:block;margin-top:4px;color:#526174}
+#gx-relations-diagram [data-path-edge="true"]{outline:2px solid #2563eb;background:#edf5ff}
+#gx-relations-diagram .gx-twin-path-button{font-size:12px;padding:4px 8px;margin:7px 0 0}
+#gx-twin-path-evidence{font-size:12px;overflow-wrap:anywhere}
+#gx-twin-path-evidence ul{max-height:180px;overflow:auto;padding-left:18px}
