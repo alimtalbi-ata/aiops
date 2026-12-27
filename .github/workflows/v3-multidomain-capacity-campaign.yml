@@ -2,6 +2,7 @@ name: V3 multidomain capacity component campaign
 on:
   push:
     branches:
+      - test/learn-qualification
       - v3-spike/po-capacity-campaign-20261130
       - v3-spike/po-ai-decision-readback-20261130
       - v3-spike/po-component-verify-20261130
@@ -21,6 +22,8 @@ on:
       - v3-spike/po-dependency-ai-review-20261202
       - v3-spike/po-e31-gamma-readback-20261202
       - v3-spike/po-e32-gamma-desktop-20261202
+    paths-ignore:
+      - 'v3-spike/qa/LEARN-CONTRACT-QUALIFICATION.md'
   pull_request:
     branches: [v3-spike/central-integration]
     paths:
@@ -61,6 +64,9 @@ on:
       - 'v3-spike/qa/audit_capacity_semantics.py'
       - 'v3-spike/qa/audit_learn_recurrence.py'
       - 'v3-spike/qa/test_audit_learn_recurrence.py'
+      - 'v3-spike/qa/run-learn-contracts.sh'
+      - 'v3-spike/qa/test_novashop_s3_learn.py'
+      - 'v3-spike/qa/novashop_s3_learn.py'
       - 'v3-spike/vertical/learned_rag_references.py'
       - 'v3-spike/vertical/test_learned_rag_references.py'
       - 'v3-spike/vertical/rag_model_advisory.py'
@@ -117,6 +123,7 @@ jobs:
           PYTHONPATH=app:v3-spike/vertical:v3-spike/qa python -m unittest test_capacity_campaign_binding test_capacity_detector test_capacity_navigation_contract -v
           PYTHONPATH=app:v3-spike/vertical python -m unittest worker.test_v3_autonomous_contract policy.test_capacity_admission worker.test_v3_capacity_activity policy.test_capacity_authority test_capacity_target_owner test_capacity_product_transport test_capacity_resolution_plan test_autonomous_resolution_memory test_autonomous_dispatch -v
           python -m unittest test_learned_rag_references test_rag_model_advisory test_audit_learn_recurrence -v
+          bash v3-spike/qa/run-learn-contracts.sh
           python -m unittest discover -s v3-spike/kit -p test_capacity_profile_contract.py -v
           python -m unittest discover -s v3-spike/kit -p test_pocctl.py -v
           python -m unittest discover -s v3-spike/kit -p test_capacity_client_advisory.py -v
@@ -359,6 +366,7 @@ jobs:
             ready) strategy_args=(ready) ;;
             *) exit 2 ;;
           esac
+          echo "Capacity live campaign started: $(date -u +%FT%TZ)" >&2
           timeout --kill-after=10s 1000s docker run --rm --name capacity-target --network "$network" --network-alias capacity-target \
             --cap-drop ALL --security-opt no-new-privileges \
             -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e GITHUB_SHA -e V3_ROOT -e V3_LAB_TOKEN \
@@ -367,6 +375,7 @@ jobs:
             -v "$V3_ROOT/capacity-real-ai:$V3_ROOT/capacity-real-ai" \
             -v "$V3_ROOT/enterprise-e2:$V3_ROOT/enterprise-e2" \
             "$image" "${strategy_args[@]}" > "$RUNNER_TEMP/capacity-real-ai.json"
+          echo "Capacity live campaign completed: $(date -u +%FT%TZ)" >&2
           python - "$RUNNER_TEMP/capacity-real-ai.json" "$RUNNER_TEMP/capacity-ai.json" <<'PY'
           import json,os,sys
           r=json.load(open(sys.argv[1]))
