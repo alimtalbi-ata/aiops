@@ -1,0 +1,20 @@
+{
+  "base_bom_sha256": "sha256:ce75bc2ed01e678006374d9a68336c50448c926014e78dd694d3efab24be4c93",
+  "candidate_reference": "127.0.0.1:15083/aiops-v3/enterprise-browser@sha256:7db125798e021e448aa9cf21bc173eaa0d09b5e82bc8ba113d9504716e1f321d",
+  "changed": true,
+  "classification": "V3_LAB_QA_SELECTION",
+  "component": "enterprise-browser",
+  "generation": 2,
+  "installation_authorized": false,
+  "operation": "rollback",
+  "original_reference": "127.0.0.1:15083/aiops-v3/enterprise-browser@sha256:883d80c544188cd836208ae8a9b59f77bcfa905d2dd26a0ae3eafbe826259afa",
+  "partial_bom_sha256": "sha256:afa2841edab68b04c403d7bd2790ca3c877a45bd1462d909fe2be24a6b3f26dd",
+  "preserved_images": 23,
+  "production_authorized": false,
+  "qualification_receipt_sha256": "sha256:25899dd55897f3b65a82d1f957083f59b7b801eb4600b424484ad78a82f12731",
+  "result": "LAB_QA_SELECTION_PASS",
+  "runtime_activated": false,
+  "schema_version": 1,
+  "selected_reference": "127.0.0.1:15083/aiops-v3/enterprise-browser@sha256:883d80c544188cd836208ae8a9b59f77bcfa905d2dd26a0ae3eafbe826259afa",
+  "services_restarted": 0
+}
