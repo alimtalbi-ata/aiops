@@ -10,6 +10,42 @@ except ImportError:
 
 @unittest.skipIf(sync_playwright is None, "Install Playwright in the test venv")
 class GammaSreBrowserTests(unittest.TestCase):
+    def test_full_gamma_routing_page(self):
+        from http_demo import server
+        from threading import Thread
+        from playwright.sync_api import expect
+        with server() as http:
+            thread = Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch()
+                    try:
+                        for width, height in ((1920, 1080), (1440, 900)):
+                            page = browser.new_page(viewport={"width": width, "height": height})
+                            errors = []
+                            page.on("pageerror", lambda error: errors.append(str(error)))
+                            try:
+                                page.goto("http://127.0.0.1:%d/" % http.server_port)
+                                panel = page.locator("#dgx-routing-state")
+                                expect(panel).to_have_text("Routage DGX désactivé.")
+                                with page.expect_response(lambda response:
+                                        response.url.endswith("/api/v1/ai-runtime/status")
+                                        and response.status == 200):
+                                    page.locator("#dgx-routing-refresh").click()
+                                expect(panel).to_have_text("Routage DGX désactivé.")
+                                expect(page.locator("#ai-runtime-review")).to_be_disabled()
+                                self.assertFalse(errors, errors)
+                                self.assertTrue(page.evaluate(
+                                    "document.documentElement.scrollWidth <= innerWidth"))
+                            finally:
+                                page.close()
+                    finally:
+                        browser.close()
+            finally:
+                http.shutdown()
+                thread.join(3)
+
     def test_dgx_fallback_receipts(self):
         html = Path(__file__).with_name("operator.html").read_text()
         start = html.index("function invocationDetails")
