@@ -30,6 +30,17 @@ const assert = require('node:assert/strict');
   await page.waitForFunction(() => document.querySelector('#core-result').textContent.includes('RUN-BBBBBBBBBBBBBBBB'));
   const core = await page.locator('#core-result').innerText();
   assert.ok(core.includes(b) && !core.includes(a),core);
-  console.log('GAMMA_BROWSER_RUN_SWITCH_PASS — Chromium, delayed HTTP response, scoped Core');
+  // Context read started on A must not overwrite B after a Run switch.
+  await page.evaluate(([run]) => selectDynamicRun(run,'INC-A'),[a]);
+  await page.evaluate(([run]) => loadContext(false,run),[a]);
+  await page.evaluate(([run]) => selectDynamicRun(run,'INC-B'),[b]);
+  await page.waitForTimeout(500);
+  assert.match(await page.locator('#context-result').innerText(),/UNKNOWN \/ DENY — selection changed/);
+  // A scoped response with an incident inconsistent with the selected catalogue is denied.
+  await page.evaluate(([run]) => selectDynamicRun(run,'INC-WRONG'),[b]);
+  await page.locator('#load-core').click();
+  await page.waitForFunction(() => document.querySelector('#core-result').textContent.includes('Core unavailable or unverified'));
+  assert.match(await page.locator('#core-result').innerText(),/UNKNOWN \/ DENY/);
+  console.log('GAMMA_BROWSER_RUN_SWITCH_PASS — Chromium, delayed HTTP response, scoped Core, stale context, incident mismatch');
  } finally { await browser.close(); }
 })().catch(err => {console.error(err);process.exit(1);});
