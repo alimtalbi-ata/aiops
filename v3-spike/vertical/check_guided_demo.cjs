@@ -71,7 +71,7 @@ async function check(page,width) {
   await click('overview-create');
   await stage(1);
   await click('gx-relations-load');
-  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('1 direct typed relationships'));
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('1 typed relationships · depth 1'));
   assert.match(await page.locator('#gx-relations-view').innerText(),/depends_on/);
   assert.equal(await page.locator('#gx-relations-diagram [role="listitem"]').count(),1);
   assert.equal(await page.locator('#gx-relations-diagram svg').count(),1);
