@@ -246,8 +246,11 @@ function setGuidedModels(index){
  for(const [value,label] of [["1","Relations directes · 1 niveau"],["2","Dépendances étendues · 2 niveaux"],["3","Vue étendue · 3 niveaux"]])depth.append(new Option(label,value));
  const show=document.createElement("button");show.type="button";show.id="gx-relations-show";show.textContent="Afficher les relations";show.disabled=true;
  const status=document.createElement("p");status.id="gx-relations-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.textContent="Aucune topologie chargée · DENY";
+ const impactButton=document.createElement("button");impactButton.type="button";impactButton.id="gx-relations-impact";impactButton.textContent="Prévisualiser l’exposition potentielle";impactButton.disabled=true;
+ let impactRoot=null,impactNodes=new Map(),impactEntries=[];
+
  const view=document.createElement("div");view.id="gx-relations-view";
- panel.append(heading,note,load,root,depth,show,status,view);
+ panel.append(heading,note,load,root,depth,show,impactButton,status,view);
  tree.insertAdjacentElement("afterend",panel);
 
  function render(){
@@ -310,10 +313,12 @@ function setGuidedModels(index){
   graph.setAttribute("aria-label","Relations typées groupées par couches et niveau");
   graph.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px";
   const svgNS="http://www.w3.org/2000/svg";
+  const visibleIds=new Set(edges.flatMap(edge=>[edge.source.id,edge.target.id]));
   const makeNode=(node)=>{
    const card=document.createElement("div");
-   const active=node.id===root.value;
-   card.style.cssText="min-width:0;padding:10px;border-radius:8px;border:2px solid "+(active?"#2563eb":"#d7dee8")+";background:"+(active?"#eff6ff":"#f8fafc");
+   const active=node.id===root.value,exposed=impactRoot===root.value&&impactNodes.has(node.id);
+   card.dataset.potentialImpact=exposed?"true":"false";
+   card.style.cssText="min-width:0;padding:10px;border-radius:8px;border:2px solid "+(active?"#2563eb":exposed?"#d97706":"#d7dee8")+";background:"+(active?"#eff6ff":exposed?"#fff7ed":"#f8fafc");
    const symbols={application:"▣",service:"◇",compute:"⚙",esxi_host:"⚙",nova_compute:"⚙",container_platform:"▦",container:"▤",network:"⇄",virtual_network:"⇄",load_balancer:"⇄",firewall:"⬡",vpn:"⇄",dns:"⌁",database:"▤",storage:"▧",san_path:"⇢",nas_share:"▧",object_storage:"▧",object_pool:"▧",cache:"◈",message_broker:"⇄",backup:"◫",identity:"◎",user_group:"◎",user:"●",endpoint:"▣",certificate:"◇",registry:"▤",infrastructure:"⬡",asset:"◇",enterprise:"◉",site:"⌂"};
    const icon=document.createElement("span");icon.dataset.twinIcon=node.type;icon.setAttribute("aria-hidden","true");
    icon.textContent=symbols[node.type]||"◇";
@@ -326,6 +331,7 @@ function setGuidedModels(index){
    meta.style.cssText="display:block;margin-top:5px;color:#526174;overflow-wrap:anywhere";
    card.append(titleRow,meta);
    if(active){const tag=document.createElement("small");tag.textContent="RACINE INCIDENT";tag.style.cssText="display:inline-block;margin-top:6px;color:#1d4ed8;font-weight:700";card.append(tag);}
+   if(exposed){const tag=document.createElement("small");tag.textContent="EXPOSITION POTENTIELLE";tag.style.cssText="display:inline-block;margin:6px 0 0;color:#9a3412;font-weight:700";card.append(tag);}
    return card;
   };
   for(const [path,items] of groups){
@@ -347,13 +353,48 @@ function setGuidedModels(index){
    }
    section.append(title,list);graph.append(section);
   }
-  view.replaceChildren(heading,legend,layers,graph);
-  status.textContent=state.textContent+" · "+layerNames.length+" couches · topologie synthétique / DENY";
+  const children=[heading,legend,layers,graph];
+  if(impactRoot===root.value){
+   const section=document.createElement("section");section.id="gx-relations-impact-summary";section.style.cssText="margin-top:12px;padding:12px;border:1px solid #f0c48a;border-radius:9px;background:#fffbeb";
+   const title=document.createElement("h5");title.textContent="Exposition potentielle référencée";title.style.cssText="margin:0 0 6px";
+   const summary=document.createElement("p");summary.textContent=impactEntries.length+" actifs référencés par le service d’impact. Ce résultat ne confirme ni panne observée ni causalité.";summary.style.cssText="margin:0 0 8px";
+   const list=document.createElement("ul");list.style.cssText="margin:0;padding-left:20px";
+   for(const entry of impactEntries){const item=document.createElement("li");item.textContent=entry.kind+" · "+entry.name+" ("+entry.id+")";list.append(item);}
+   const outside=document.createElement("small");const hidden=impactEntries.filter(entry=>!visibleIds.has(entry.id)).length;outside.textContent=hidden+" actif(s) hors de la profondeur affichée ; références listées séparément.";
+   section.append(title,summary,list,outside);children.push(section);
+  }
+  view.replaceChildren(...children);
+  status.textContent=impactRoot===root.value?impactEntries.length+" expositions potentielles référencées · pas de panne établie · DENY":state.textContent+" · "+layerNames.length+" couches · topologie synthétique / DENY";
   if(!edges.length){const empty=document.createElement("p");empty.textContent="Aucune relation recensée pour cet actif dans l’inventaire chargé.";view.append(empty);}
  }
  show.addEventListener("click",render);
- root.addEventListener("change",()=>{show.disabled=!root.value;view.replaceChildren();status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
+ root.addEventListener("change",()=>{show.disabled=!root.value;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
  depth.addEventListener("change",()=>{if(root.value)render();});
+ impactButton.addEventListener("click",()=>{
+  if(impactButton.disabled||!root.value)return;
+  status.textContent="Lecture de l’exposition potentielle validée…";
+  by("inventory-impact").click();
+ });
+ window.addEventListener("gamma:twin-impact",event=>{
+  const detail=event.detail||{},d=detail.d;
+  if(detail.root!==root.value||d?.root!==root.value)return;
+  if(d.classification!=="SYNTHETIC_TOPOLOGICAL_IMPACT"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||!d.potential_exposure||typeof d.potential_exposure!=="object"){
+   impactRoot=null;impactNodes.clear();impactEntries=[];status.textContent="Impact non validé · UNKNOWN / DENY";return;
+  }
+  const entries=[],seen=new Set();
+  for(const [kind,nodes] of Object.entries(d.potential_exposure)){
+   if(!Array.isArray(nodes)){status.textContent="Impact non validé · UNKNOWN / DENY";return;}
+   for(const node of nodes){
+    if(!node||typeof node.node_id!=="string"||!/^NODE-CI-[A-Z0-9-]{1,92}$/.test(node.node_id)||typeof node.name!=="string"||seen.has(node.node_id)){
+     status.textContent="Impact non validé · UNKNOWN / DENY";return;
+    }
+    seen.add(node.node_id);entries.push({kind,name:node.name,id:node.node_id});
+   }
+  }
+  impactRoot=root.value;impactEntries=entries;impactNodes=new Map(entries.map(entry=>[entry.id,entry]));
+  render();
+ });
+
 
  function waitForInventory(){
   return new Promise((resolve,reject)=>{
@@ -386,16 +427,16 @@ function setGuidedModels(index){
    const impacted=[...by("overview-impact").querySelectorAll("li")].map(x=>x.textContent);
    const initial=impacted.find(x=>/ · profondeur 0$/.test(x))?.split(" · ")[0];
    root.value=[...root.options].some(x=>x.value===initial)?initial:(root.options[1]?.value||"");
-   root.disabled=false;show.disabled=!root.value;
+   root.disabled=false;show.disabled=!root.value;impactButton.disabled=!root.value;
    status.textContent="Inventaire Twin validé · "+source.options.length+" racines disponibles · aucune panne déduite.";
    if(root.value)render();
   }catch(_error){
-   root.replaceChildren();view.replaceChildren();status.textContent="Topologie indisponible ou non validée · UNKNOWN / DENY";
+   root.replaceChildren();view.replaceChildren();impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];status.textContent="Topologie indisponible ou non validée · UNKNOWN / DENY";
   }finally{load.disabled=false;}
  });
  const identity=by("overview-identity");
  if(identity)new MutationObserver(()=>{
-  root.replaceChildren();root.disabled=true;show.disabled=true;view.replaceChildren();
+  root.replaceChildren();root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
   status.textContent="Dossier modifié · rechargez la topologie Twin pour ce Run.";
  }).observe(identity,{childList:true,subtree:true,characterData:true});
 })();
