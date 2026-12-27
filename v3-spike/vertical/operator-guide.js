@@ -322,6 +322,27 @@ new MutationObserver(()=>{
 })();
 
 
+// The Enterprise graph exposes overlapping categories (e.g. assets and application hosts).
+// Validate each reference against the loaded inventory; count a node only once overall.
+function normalizeTwinImpact(exposure,inventory){
+ if(!exposure||typeof exposure!=="object"||Array.isArray(exposure)||!inventory?.nodes)throw Error("invalid exposure");
+ const categories=Object.entries(exposure),entries=new Map();
+ if(categories.length>32)throw Error("too many categories");
+ for(const [kind,nodes] of categories){
+  if(!kind.trim()||kind.length>80||!Array.isArray(nodes)||nodes.length>100)throw Error("invalid category");
+  const seen=new Set();
+  for(const node of nodes){
+   const known=inventory.nodes.get(node?.node_id);
+   if(!known||typeof node.name!=="string"||node.name!==known.name||seen.has(node.node_id)||
+      (node.type!==undefined&&node.type!==known.type))throw Error("invalid inventory reference");
+   seen.add(node.node_id);
+   if(!entries.has(node.node_id))entries.set(node.node_id,{id:node.node_id,name:known.name,kinds:[]});
+   entries.get(node.node_id).kinds.push(kind);
+  }
+ }
+ return [...entries.values()];
+}
+
 // Incident-linked typed Twin explorer. Reuse the validated Enterprise inventory
 // and its existing renderer; never infer edges from impact depth or node counts.
 (()=>{
@@ -342,7 +363,7 @@ new MutationObserver(()=>{
  const show=document.createElement("button");show.type="button";show.id="gx-relations-show";show.textContent="Afficher les relations";show.disabled=true;
  const status=document.createElement("p");status.id="gx-relations-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.textContent="Aucune topologie chargée · DENY";
  const impactButton=document.createElement("button");impactButton.type="button";impactButton.id="gx-relations-impact";impactButton.textContent="Prévisualiser l’exposition potentielle";impactButton.disabled=true;
- let impactRoot=null,impactNodes=new Map(),impactEntries=[];
+ let impactRoot=null,impactNodes=new Map(),impactEntries=[],inventoryEpoch=0,guidedRequest=null;
 
  const view=document.createElement("div");view.id="gx-relations-view";
  panel.append(heading,note,load,root,depth,show,impactButton,status,view);
@@ -425,7 +446,7 @@ new MutationObserver(()=>{
    const meta=document.createElement("small");meta.textContent=node.type+" · "+node.id;
    meta.style.cssText="display:block;margin-top:5px;color:#526174;overflow-wrap:anywhere";
    card.append(titleRow,meta);
-   if(active){const tag=document.createElement("small");tag.textContent="RACINE INCIDENT";tag.style.cssText="display:inline-block;margin-top:6px;color:#1d4ed8;font-weight:700";card.append(tag);}
+   if(active){const tag=document.createElement("small");tag.textContent="ACTIF EXPLORÉ";tag.style.cssText="display:inline-block;margin-top:6px;color:#1d4ed8;font-weight:700";card.append(tag);}
    if(exposed){const tag=document.createElement("small");tag.textContent="EXPOSITION POTENTIELLE";tag.style.cssText="display:inline-block;margin:6px 0 0;color:#9a3412;font-weight:700";card.append(tag);}
    return card;
   };
@@ -453,10 +474,46 @@ new MutationObserver(()=>{
    const section=document.createElement("section");section.id="gx-relations-impact-summary";section.style.cssText="margin-top:12px;padding:12px;border:1px solid #f0c48a;border-radius:9px;background:#fffbeb";
    const title=document.createElement("h5");title.textContent="Exposition potentielle référencée";title.style.cssText="margin:0 0 6px";
    const summary=document.createElement("p");summary.textContent=impactEntries.length+" actifs référencés par le service d’impact. Ce résultat ne confirme ni panne observée ni causalité.";summary.style.cssText="margin:0 0 8px";
-   const list=document.createElement("ul");list.style.cssText="margin:0;padding-left:20px";
-   for(const entry of impactEntries){const item=document.createElement("li");item.textContent=entry.kind+" · "+entry.name+" ("+entry.id+")";list.append(item);}
-   const outside=document.createElement("small");const hidden=impactEntries.filter(entry=>!visibleIds.has(entry.id)).length;outside.textContent=hidden+" actif(s) hors de la profondeur affichée ; références listées séparément.";
-   section.append(title,summary,list,outside);children.push(section);
+   const names=new Map([["assets","Actifs"],["applications","Applications"],["groups","Groupes"],["users","Utilisateurs"],["infrastructure","Infrastructure"],["sites","Sites"],["technical","Composants techniques"],["application_hosts","Hôtes applicatifs"],["downstream","Dépendances"],["network","Réseau"]]);
+   const kindName=kind=>names.get(kind)||kind;
+   const hidden=impactEntries.filter(entry=>!visibleIds.has(entry.id)).length;
+   const metrics=document.createElement("div");metrics.className="gx-impact-metrics";
+   for(const [label,value] of [["Références distinctes",impactEntries.length],["Dans le graphe",impactEntries.length-hidden],["Hors de la vue",hidden]]){
+    const metric=document.createElement("div"),number=document.createElement("strong"),caption=document.createElement("span");
+    number.textContent=String(value);caption.textContent=label;metric.append(number,caption);metrics.append(metric);
+   }
+   const groups=new Map();
+   for(const entry of impactEntries)for(const kind of entry.kinds)groups.set(kind,(groups.get(kind)||0)+1);
+   const bars=document.createElement("div");bars.className="gx-impact-bars";bars.setAttribute("aria-label","Répartition par catégorie, catégories non exclusives");
+   const controls=document.createElement("div");controls.className="gx-impact-controls";
+   const label=document.createElement("label");label.textContent="Filtrer les références";label.htmlFor="gx-impact-filter";
+   const filter=document.createElement("select");filter.id="gx-impact-filter";filter.append(new Option("Toutes les catégories",""));
+   const visibility=document.createElement("select");visibility.id="gx-impact-visibility";visibility.setAttribute("aria-label","Visibilité dans le graphe");
+   for(const [text,value] of [["Toutes les références","all"],["Dans le graphe","visible"],["Hors de la vue","outside"]])visibility.append(new Option(text,value));
+   const list=document.createElement("ul");list.className="gx-impact-list";
+   const count=document.createElement("p");count.className="gx-impact-count";count.setAttribute("role","status");
+   function filterList(){
+    const items=impactEntries.filter(entry=>(!filter.value||entry.kinds.includes(filter.value))&&
+     (visibility.value==="all"||(visibility.value==="visible")===visibleIds.has(entry.id)));
+    list.replaceChildren();
+    for(const entry of items){
+     const item=document.createElement("li"),name=document.createElement("strong"),meta=document.createElement("small");
+     name.textContent=entry.name;meta.textContent=entry.kinds.map(kindName).join(" · ")+" · "+entry.id+" · "+(visibleIds.has(entry.id)?"Dans le graphe":"Hors de la vue");
+     item.append(name,meta);list.append(item);
+    }
+    count.textContent=items.length+" / "+impactEntries.length+" références affichées";
+   }
+   for(const [kind,n] of groups){
+    filter.append(new Option(kindName(kind),kind));
+    const button=document.createElement("button");button.type="button";button.className="gx-impact-bar";
+    const caption=document.createElement("span"),number=document.createElement("strong"),track=document.createElement("span"),fill=document.createElement("span");
+    caption.textContent=kindName(kind);number.textContent=String(n);track.className="gx-impact-track";fill.style.width=(100*n/impactEntries.length)+"%";track.append(fill);
+    button.append(caption,number,track);button.addEventListener("click",()=>{filter.value=kind;filterList();filter.focus();});bars.append(button);
+   }
+   filter.addEventListener("change",filterList);visibility.addEventListener("change",filterList);
+   controls.append(label,filter,visibility);filterList();
+   const note=document.createElement("small");note.textContent="Les catégories peuvent se recouper. Le total décompte chaque référence une seule fois ; un filtre n’altère pas la topologie.";
+   section.append(title,summary,metrics,bars,note,controls,count,list);children.splice(3,0,section);
   }
   view.replaceChildren(...children);
   status.textContent=impactRoot===root.value?impactEntries.length+" expositions potentielles référencées · pas de panne établie · DENY":state.textContent+" · "+layerNames.length+" couches · topologie LAB / DENY";
@@ -483,16 +540,9 @@ new MutationObserver(()=>{
   if(d.classification!=="SYNTHETIC_TOPOLOGICAL_IMPACT"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||!d.potential_exposure||typeof d.potential_exposure!=="object"||Array.isArray(d.potential_exposure)){
    reject("Impact non validé");return;
   }
-  const entries=[],seen=new Set();
-  for(const [kind,nodes] of Object.entries(d.potential_exposure)){
-   if(!kind||kind.length>80||!Array.isArray(nodes)){reject("Impact non validé");return;}
-   for(const node of nodes){
-    if(!node||typeof node.node_id!=="string"||!/^NODE-CI-[A-Z0-9-]{1,92}$/.test(node.node_id)||typeof node.name!=="string"||!node.name.trim()||node.name.length>256||seen.has(node.node_id)){
-     reject("Impact non validé");return;
-    }
-    seen.add(node.node_id);entries.push({kind,name:node.name,id:node.node_id});
-   }
-  }
+  let entries;
+  try{entries=normalizeTwinImpact(d.potential_exposure,inventoryGraph);}
+  catch(_err){reject("Impact non validé");return;}
   impactRoot=root.value;impactEntries=entries;impactNodes=new Map(entries.map(entry=>[entry.id,entry]));
   render();
  });
@@ -520,9 +570,14 @@ new MutationObserver(()=>{
   if(by("overview-content").hidden)return;
   load.disabled=true;root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
   status.textContent="Chargement et validation de l’inventaire Twin…";
+  const epoch=inventoryEpoch,identity=by("overview-identity").textContent;
+  const current=()=>epoch===inventoryEpoch&&!by("overview-content").hidden&&by("overview-identity").textContent===identity;
   try{
-   await loadInventory();
+   const pending=loadInventory();guidedRequest=inventoryGeneration;
+   await pending;
+   if(!current())return;
    await waitForInventory();
+   if(!current())return;
    const source=by("inventory-root");
    root.replaceChildren(new Option("Choisir un actif Twin",""));
    for(const option of source.options)root.append(new Option(option.textContent,option.value));
@@ -533,11 +588,14 @@ new MutationObserver(()=>{
    status.textContent="Inventaire Twin validé · "+source.options.length+" racines disponibles · aucune panne déduite.";
    if(root.value)render();
   }catch(_error){
+   if(!current())return;
    root.replaceChildren();view.replaceChildren();impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];status.textContent="Topologie indisponible ou non validée · UNKNOWN / DENY";
-  }finally{load.disabled=false;}
+  }finally{guidedRequest=null;load.disabled=false;}
  });
  const identity=by("overview-identity");
  if(identity)new MutationObserver(()=>{
+  ++inventoryEpoch;
+  if(guidedRequest!==null&&guidedRequest===inventoryGeneration)++inventoryGeneration;
   root.replaceChildren();root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
   by("inventory-root").value="";by("inventory-root").dispatchEvent(new Event("change"));by("inventory-impact").disabled=true;
   status.textContent="Dossier modifié · rechargez la topologie Twin pour ce Run.";

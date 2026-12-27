@@ -587,3 +587,19 @@ header summary{cursor:pointer}
 #operator-overview #gx-brief .gx-brief-evidence{display:inline-flex;margin:12px 0 0;padding:8px 13px;border:1px solid #9ed5f6;border-radius:8px;background:transparent;color:#e4f3ff;font-weight:650;font-size:13px}
 #operator-overview #gx-brief .gx-brief-evidence:hover{background:#ffffff16}
 #operator-overview #gx-brief .gx-brief-evidence:focus-visible{outline:3px solid #a8e7d9;outline-offset:3px}
+
+/* Twin exposure: counts are read-only, overlapping categories; unique reference totals. */
+#gx-relations-impact-summary .gx-impact-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}
+.gx-impact-metrics>div{min-width:0;padding:10px;border:1px solid #e8d5b9;background:#fff;border-radius:8px}
+.gx-impact-metrics strong{display:block;color:#9a3412;font-size:26px;font-variant-numeric:tabular-nums;line-height:1.1}
+.gx-impact-metrics span{display:block;font-size:12px;overflow-wrap:anywhere;color:#334155}
+.gx-impact-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:6px;margin:8px 0}
+#gx-relations-impact-summary .gx-impact-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;text-align:left;background:#fff;color:#334155;border:1px solid #e8d5b9;border-radius:7px;padding:8px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.gx-impact-track{grid-column:1/-1;height:6px;border-radius:4px;background:#f1e4d3;overflow:hidden}
+.gx-impact-track>span{display:block;height:100%;background:#c66b18;border-radius:4px}
+.gx-impact-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.gx-impact-controls select{max-width:100%;min-width:0}
+.gx-impact-count{font-size:12px;margin:8px 0;color:#526174}
+.gx-impact-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;max-height:230px;overflow:auto}
+.gx-impact-list li{padding:7px 9px;border:1px solid #e8d5b9;background:#fff;border-radius:6px;overflow-wrap:anywhere}
+.gx-impact-list small{display:block;color:#526174;margin-top:2px}

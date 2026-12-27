@@ -26,6 +26,15 @@ for(const [a,b,want] of [[[ea,eb],[eb,ea],true],[[ea],[ea],true],[[ea],[{...ea,p
  [[ea,ea],[ea,ea],false],[[ea,eb],[ea,ea],false],[[],[],false],[null,[ea],false],
  [[ea],[{...ea,payload_hash:'invalid'}],false],[[ea],[{...ea,evidence_id:7}],false]])assert.equal(evidenceMatch(a,b),want);
 console.log('GUIDED_EVIDENCE_BINDING_PASS · 12 cases');
+const normalize=vm.runInNewContext(guideSource.slice(guideSource.indexOf('function normalizeTwinImpact('),guideSource.indexOf('// Incident-linked typed Twin explorer.'))+'\n normalizeTwinImpact');
+const n1={node_id:'NODE-CI-A',name:'A',type:'asset'},n2={node_id:'NODE-CI-B',name:'B',type:'application'};
+const inventory={nodes:new Map([[n1.node_id,n1],[n2.node_id,n2]])};
+assert.equal(JSON.stringify(normalize({assets:[n1],application_hosts:[n1],applications:[n2]},inventory)),
+ JSON.stringify([{id:n1.node_id,name:'A',kinds:['assets','application_hosts']},{id:n2.node_id,name:'B',kinds:['applications']}]));
+assert.equal(normalize({assets:[]},inventory).length,0);
+for(const invalid of [{assets:[n1,n1]},{assets:[{...n1,name:'wrong'}]},{assets:[{...n1,type:'user'}]},
+ {assets:[{...n1,node_id:'NODE-CI-FOREIGN'}]},{assets:null},null,[],{'':[n1]}])assert.throws(()=>normalize(invalid,inventory));
+console.log('TWIN_IMPACT_NORMALIZATION_PASS · 10 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -73,7 +82,7 @@ async function check(page,width) {
       const root=url.searchParams.get('root');
       const potential_exposure=root==='NODE-CI-DB'
         ?{downstream:[{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]}
-        :{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]};
+        :{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}],application_hosts:[{node_id:'NODE-CI-DB',name:'Orders DB'}]};
       const responseImpact=invalidImpact==='shape'?{...potential_exposure,downstream:null}:potential_exposure;
       return route.fulfill({json:{root,classification:invalidImpact==='classification'?'UNVERIFIED':'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure:responseImpact}});
     }
@@ -163,6 +172,21 @@ async function check(page,width) {
   assert.equal(await page.locator('#gx-relations-impact-summary li').count(),3);
   assert.ok(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count() >= 3);
   assert.match(await page.locator('#gx-relations-impact-summary').innerText(),/ne confirme ni panne observée ni causalité/);
+  assert.deepEqual(await page.locator('.gx-impact-metrics strong').allTextContents(),['3','3','0']);
+  assert.deepEqual(await page.locator('.gx-impact-bar strong').allTextContents(),['2','1','1']);
+  await page.locator('.gx-impact-bar').filter({hasText:'Hôtes applicatifs'}).click();
+  assert.equal(await page.locator('.gx-impact-list li').count(),1);
+  assert.match(await page.locator('.gx-impact-list li').innerText(),/Orders DB/);
+  assert.match(await page.locator('.gx-impact-list li').innerText(),/Dépendances · Hôtes applicatifs/);
+  await page.locator('#gx-impact-filter').selectOption('');
+  await page.locator('#gx-relations-depth').selectOption('1');
+  assert.deepEqual(await page.locator('.gx-impact-metrics strong').allTextContents(),['3','1','2']);
+  await page.locator('#gx-impact-visibility').selectOption('outside');
+  assert.equal(await page.locator('.gx-impact-list li').count(),2);
+  assert.match(await page.locator('.gx-impact-count').innerText(),/2 \/ 3/);
+  if(process.env.GAMMA_SCREENSHOTS)await page.locator('#gx-relations-impact-summary').screenshot({path:'guided-'+width+'-impact-overlap.png'});
+  await page.locator('#gx-relations-depth').selectOption('3');
+  await fit();
   await page.locator('#gx-relations-root').selectOption('NODE-CI-DB');
   assert.equal(await page.locator('#inventory-root').inputValue(),'NODE-CI-DB');
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
@@ -272,6 +296,18 @@ async function check(page,width) {
   assert.match(await page.locator('#gx-brief').innerText(),/références de preuve concordantes/);
   await click('gx-prev'); // Return to the incident queue before launching another scenario.
   await page.locator('#gx-latency').waitFor({state:'visible'});
+  // An inventory reply delayed across a dossier reset must not repopulate the guided Twin.
+  const heldInventory=Promise.withResolvers();
+  await page.route('**/api/v1/enterprise-inventory',route=>heldInventory.resolve(route),{times:1});
+  await click('gx-relations-load');
+  const delayedInventory=await heldInventory.promise;
+  await page.evaluate(()=>document.querySelector('#clear').click());
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-root').disabled);
+  await delayedInventory.fallback();
+  await page.waitForFunction(()=>!document.querySelector('#gx-relations-load').disabled);
+  assert.ok(await page.locator('#gx-relations-root').isDisabled());
+  assert.ok(await page.locator('#inventory-impact').isDisabled());
+  assert.equal(await page.locator('#gx-relations-diagram').count(),0);
   evidenceFault='none';
   fail=true;
   await click('gx-latency');
