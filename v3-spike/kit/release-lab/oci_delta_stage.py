@@ -18,6 +18,12 @@ from oci_delta_signature import MAX_BOM, MAX_DELTA
 from oci_delta_envelope import inspect_archive
 
 
+STAGING_ROLES = frozenset({
+    "enterprise-browser",
+    "gamma",
+})
+
+
 def stage(*, port=15083, **admission):
     require(port == 15083, "dedicated LAB registry required")
 
@@ -48,7 +54,8 @@ def stage(*, port=15083, **admission):
         partial = json.loads(args["partial_bom"].read_bytes())
 
         require(
-            receipt["replaced_roles"] == ["enterprise-browser"],
+            len(receipt["replaced_roles"]) == 1
+            and receipt["replaced_roles"][0] in STAGING_ROLES,
             "unsupported staging scope",
         )
 
@@ -57,13 +64,43 @@ def stage(*, port=15083, **admission):
             receipt["archive_sha256"],
         )
 
-        return stage_browser(
-            port, base, partial, files, receipt
+        role = receipt["replaced_roles"][0]
+
+        if role == "enterprise-browser":
+            return stage_browser(
+                port, base, partial, files, receipt
+            )
+
+        return stage_component(
+            port, base, partial, files, receipt,
+            role=role
         )
 
 
 def stage_browser(port, base, partial, files, receipt):
-    role = "enterprise-browser"
+    return stage_component(
+        port, base, partial, files, receipt,
+        role="enterprise-browser"
+    )
+
+
+def stage_component(port, base, partial, files, receipt, *, role):
+    require(port == 15083, "dedicated LAB registry required")
+    require(role in STAGING_ROLES, "unsupported component")
+    require(
+        receipt["result"] == "AUTHENTICATED_DELTA_CONTENT_ONLY"
+        and receipt["replaced_roles"] == [role]
+        and receipt["signature_verified"] is True
+        and receipt["base_signature_verified"] is True
+        and receipt["content_verified"] is True
+        and receipt["production_authorized"] is False
+        and receipt["activated"] is False,
+        "authenticated component admission required",
+    )
+    require(
+        set(partial["images"]) == {role},
+        "component scope mismatch",
+    )
     prefix = "/v2/aiops-v3/" + role
 
     old = base["images"][role]["manifest_digest"]
