@@ -83,6 +83,14 @@ def main():
         errors.append("scoped Core Run/incident binding missing")
     if 'data.binding!=="VERIFIED_DYNAMIC_LAB_NODE"' not in source or 'c.tenant_acl_qualified!==false' not in source:
         errors.append("scoped Core safety fence missing")
+    # Scoped Core must meet the same fail-closed safety invariants as global Core.
+    core_loader = source.split('$("load-core").addEventListener("click",async()=>{', 1)
+    core_loader = core_loader[1].split("\n});", 1)[0] if len(core_loader) == 2 else ""
+    for required in ('core.tenant_acl_qualified!==false', 'core.policy!=="DENY"',
+                     'core.rca!=="UNKNOWN"', '!Array.isArray(c.affected)',
+                     '!Array.isArray(c.evidence)'):
+        if required not in core_loader:
+            errors.append("scoped Core invariant missing: " + required)
     # Changing the active incident must invalidate pending Core responses and stale text.
     selection = source.split("function selectDynamicRun(run,catalogueIncident=null){", 1)
     if len(selection) != 2 or not selection[1].split("\n}", 1)[0].find("++coreGeneration;") >= 0:
