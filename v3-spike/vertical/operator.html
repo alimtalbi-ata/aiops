@@ -1745,6 +1745,34 @@ async function readPersistedDecision(review){
     lines.push("Reference SHA256 "+ref.sha256+" | no action authority");
    }
   }
+  // E35: display only persisted, server-validated SRE references.
+  if(!Object.prototype.hasOwnProperty.call(r,"sre_references")){
+   lines.push("Références SRE non enregistrées (avis historique).");
+  }else{
+   if(!Array.isArray(r.sre_references)||r.sre_references.length>10)throw Error("SRE reference inventory");
+   const seenSre=new Set(),roles=["ANALYST","CRITIC"];
+   if(!r.sre_references.length)lines.push("Aucune référence SRE enregistrée.");
+   for(const ref of r.sre_references){
+    if(!ref||Object.keys(ref).sort().join(",")!=="citation_id,model_reviews,observed_evidence,reference_id,resource,run_id,sha256,version"||
+     ref.reference_id!=="SRE-K8S-TRIAGE-001"||!/^REF-[a-f0-9]{64}$/.test(ref.citation_id)||
+     !r.run_ids.includes(ref.run_id)||!["NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY"].includes(ref.resource)||
+     !assessmentHash(ref.sha256)||ref.version!==1||ref.observed_evidence!==false||seenSre.has(ref.citation_id)||
+     !ref.model_reviews||typeof ref.model_reviews!=="object"||Array.isArray(ref.model_reviews)||
+     !Object.keys(ref.model_reviews).length||!Object.keys(ref.model_reviews).every(k=>roles.includes(k)))throw Error("SRE reference binding");
+    seenSre.add(ref.citation_id);
+    lines.push("SRE (not Evidence): "+ref.reference_id+" | version "+ref.version+" | Run "+ref.run_id+" | "+ref.resource,
+     "Citation "+ref.citation_id+" | SHA256 "+ref.sha256);
+    for(const role of roles){
+     const output=r[role.toLowerCase()],verdict=ref.model_reviews[role];
+     const cited=output!==null&&output.reference_ids.includes(ref.citation_id);
+     if(verdict===undefined){if(cited)throw Error("missing SRE verdict");lines.push(role+" SRE: non enregistré");continue;}
+     if(!["APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN"].includes(verdict)||output===null||output.candidate_id===null||
+        cited!==(verdict==="APPLICABLE_CHECK"))throw Error("SRE model verdict");
+     lines.push(role+" SRE: "+verdict);
+    }
+    lines.push("Référence documentaire uniquement · aucune autorité d’action.");
+   }
+  }
   $("ai-decision-result").textContent=lines.join("\n");
   $("ai-decision-state").textContent="Persisted decision verified / no new inference / DENY";
  }catch(_err){if(generation===decisionGeneration)resetDecision("UNKNOWN / DENY — decision unavailable or unverified");}
