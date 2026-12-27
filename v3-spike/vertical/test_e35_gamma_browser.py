@@ -296,6 +296,30 @@ class GammaSreBrowserTests(unittest.TestCase):
                               check(output()==="" && state().includes("UNKNOWN / DENY"),"duplicate");
                               check(calls.length===6 && calls.every(c =>
                                 c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"network");
+                              decision.sre_references=[ref];
+                              delete ref.model_reviews.CRITIC;
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"missing Critic review");
+                              ref.model_reviews.CRITIC="NOT_APPLICABLE";
+                              await readPersistedDecision(review);
+                              check(output().includes("CRITIC SRE: NOT_APPLICABLE"),"explicit negative");
+                              delete ref.model_reviews.CRITIC;
+                              decision.critic={verdict:"ABSTAIN",candidate_id:null,evidence_ids:[],reference_ids:[]};
+                              await readPersistedDecision(review);
+                              check(output().includes("CRITIC: ABSTAIN") && output().includes("Policy DENY"),"abstention");
+                              check(calls.length===9 && calls.every(c =>
+                                c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"read only");
+                              const respond=window.fetch;
+                              let release;
+                              window.fetch=(...args)=>new Promise(resolve=>{release=()=>resolve(respond(...args));});
+                              const pending=readPersistedDecision(review);
+                              resetTelemetry("UNKNOWN / DENY — selection changed");
+                              release();
+                              await pending;
+                              check(output()==="" && state()==="No review selected / DENY","stale response");
+                              window.fetch=async()=>({ok:false,status:403});
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"revoked");
                             }""")
                         finally:
                             page.close()

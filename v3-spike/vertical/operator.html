@@ -1792,7 +1792,7 @@ async function readPersistedDecision(review){
     for(const role of roles){
      const output=r[role.toLowerCase()],verdict=ref.model_reviews[role];
      const cited=output!==null&&output.reference_ids.includes(ref.citation_id);
-     if(verdict===undefined){if(cited)throw Error("missing SRE verdict");lines.push(role+" SRE: non enregistré");continue;}
+     if(verdict===undefined){if(cited||(output!==null&&output.candidate_id!==null))throw Error("missing SRE verdict");lines.push(role+" SRE: non enregistré");continue;}
      if(!["APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN"].includes(verdict)||output===null||output.candidate_id===null||
         cited!==(verdict==="APPLICABLE_CHECK"))throw Error("SRE model verdict");
      lines.push(role+" SRE: "+verdict);
