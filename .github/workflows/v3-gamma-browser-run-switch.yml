@@ -34,14 +34,29 @@ jobs:
         run: |
           npm install --no-save playwright@1.58.2
       - name: Exercise Run selection against delayed Core HTTP response
+        shell: bash
         run: |
           cd v3-spike/vertical
           set -euo pipefail
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/gamma-browser-http.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          python3 - <<'PYCODE'
+          import time
+          from urllib.request import urlopen
+          for _ in range(50):
+              try:
+                  with urlopen('http://127.0.0.1:8765/operator.html', timeout=1) as r:
+                      assert r.status == 200
+                  break
+              except OSError:
+                  time.sleep(0.1)
+          else:
+              raise SystemExit('static GAMMA HTTP server unavailable')
+          PYCODE
           node check_operator_browser.cjs
       - name: Exercise guided GAMMA on actual loopback HTTP server
+        shell: bash
         run: |
           set -euo pipefail
           cd v3-spike/vertical
