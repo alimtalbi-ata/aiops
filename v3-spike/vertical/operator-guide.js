@@ -378,19 +378,22 @@ function setGuidedModels(index){
  window.addEventListener("gamma:twin-impact",event=>{
   const detail=event.detail||{},d=detail.d;
   if(detail.root!==root.value)return;
-  if(detail.valid===false||!d||d.root!==root.value){
+  const reject=message=>{
    impactRoot=null;impactNodes.clear();impactEntries=[];render();
-   status.textContent="Impact indisponible ou non validé · UNKNOWN / DENY";return;
+   status.textContent=message+" · UNKNOWN / DENY";
+  };
+  if(detail.valid===false||!d||d.root!==root.value){
+   reject("Impact indisponible ou non validé");return;
   }
-  if(d.classification!=="SYNTHETIC_TOPOLOGICAL_IMPACT"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||!d.potential_exposure||typeof d.potential_exposure!=="object"){
-   impactRoot=null;impactNodes.clear();impactEntries=[];status.textContent="Impact non validé · UNKNOWN / DENY";return;
+  if(d.classification!=="SYNTHETIC_TOPOLOGICAL_IMPACT"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||!d.potential_exposure||typeof d.potential_exposure!=="object"||Array.isArray(d.potential_exposure)){
+   reject("Impact non validé");return;
   }
   const entries=[],seen=new Set();
   for(const [kind,nodes] of Object.entries(d.potential_exposure)){
-   if(!Array.isArray(nodes)){status.textContent="Impact non validé · UNKNOWN / DENY";return;}
+   if(!kind||kind.length>80||!Array.isArray(nodes)){reject("Impact non validé");return;}
    for(const node of nodes){
-    if(!node||typeof node.node_id!=="string"||!/^NODE-CI-[A-Z0-9-]{1,92}$/.test(node.node_id)||typeof node.name!=="string"||seen.has(node.node_id)){
-     status.textContent="Impact non validé · UNKNOWN / DENY";return;
+    if(!node||typeof node.node_id!=="string"||!/^NODE-CI-[A-Z0-9-]{1,92}$/.test(node.node_id)||typeof node.name!=="string"||!node.name.trim()||node.name.length>256||seen.has(node.node_id)){
+     reject("Impact non validé");return;
     }
     seen.add(node.node_id);entries.push({kind,name:node.name,id:node.node_id});
    }
