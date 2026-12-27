@@ -259,8 +259,11 @@ function setGuidedModels(index){
   const edges=Array.from(source.children).map(row=>{
    const cells=row.querySelectorAll("span");if(cells.length<3)return null;
    const parse=value=>{
-    const match=value.match(/^(.+?) \\(([^()]+)\\) · (NODE-CI-[A-Z0-9-]+)$/);
-    return match?{name:match[1],type:match[2],id:match[3]}:{name:value,type:"unknown",id:value};
+    const marker=value.lastIndexOf(" · "),left=marker>=0?value.slice(0,marker):value;
+    const id=marker>=0?value.slice(marker+3):value,open=left.lastIndexOf(" (");
+    return open>0&&left.endsWith(")")?
+     {name:left.slice(0,open),type:left.slice(open+2,-1),id}:
+     {name:value,type:"unknown",id:value};
    };
    return {source:parse(cells[0].textContent),relation:cells[1].textContent.replace(/[—→]/g,"").trim(),target:parse(cells[2].textContent)};
   }).filter(Boolean);
