@@ -11,6 +11,7 @@ class HistoricalCandidateTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp.name)
+        self.original_cwd = Path.cwd()
         self.env = os.environ.copy()
         self.env.update({
             "GIT_AUTHOR_NAME": "CI test",
@@ -30,8 +31,10 @@ class HistoricalCandidateTests(unittest.TestCase):
         self.git("add", "head.txt")
         self.git("commit", "-qm", "head")
         self.head = self.git("rev-parse", "HEAD")
+        os.chdir(self.repo)
 
     def tearDown(self):
+        os.chdir(self.original_cwd)
         self.temp.cleanup()
 
     def git(self, *args):
