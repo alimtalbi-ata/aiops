@@ -420,7 +420,7 @@ function setGuidedModels(index){
  }
  load.addEventListener("click",async()=>{
   if(by("overview-content").hidden)return;
-  load.disabled=true;root.disabled=true;show.disabled=true;view.replaceChildren();
+  load.disabled=true;root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
   status.textContent="Chargement et validation de l’inventaire Twin…";
   try{
    await loadInventory();
