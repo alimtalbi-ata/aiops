@@ -8,6 +8,7 @@ on:
       - 'v3-spike/vertical/operator-guide.js'
       - 'v3-spike/vertical/http_demo.py'
       - 'v3-spike/vertical/check_guided_demo.cjs'
+      - 'v3-spike/vertical/test_guided_catalog.py'
       - 'v3-spike/vertical/check_operator_browser.cjs'
       - '.github/workflows/v3-gamma-browser-run-switch.yml'
   workflow_dispatch:
@@ -32,7 +33,7 @@ jobs:
       - name: Exercise Run selection against delayed Core HTTP response
         run: |
           cd v3-spike/vertical
-          python3 -m unittest test_gamma_http.GammaHttpTests.test_operator_source_html_budget test_gamma_http.GammaHttpTests.test_operator_stylesheet_http_contract
+          python3 -m unittest test_guided_catalog test_gamma_http.GammaHttpTests.test_operator_source_html_budget test_gamma_http.GammaHttpTests.test_operator_stylesheet_http_contract
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/gamma-browser-http.log 2>&1 &
           node check_operator_browser.cjs
           GAMMA_SCREENSHOTS=1 node check_guided_demo.cjs
