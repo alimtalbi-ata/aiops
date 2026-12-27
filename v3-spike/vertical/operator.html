@@ -471,7 +471,7 @@ $("inventory-impact").addEventListener("click",async()=>{
   for(const [kind,nodes] of Object.entries(d.potential_exposure))lines.push(kind+": "+nodes.map(n=>n.name+" ("+n.node_id+")").join(", "));
   $("inventory-impact-result").textContent=lines.join("\n");
   window.dispatchEvent(new CustomEvent("gamma:twin-impact",{detail:{root,d}}));
- }catch(_err){if(generation===impactGeneration)$("inventory-impact-result").textContent="UNKNOWN / DENY";}
+ }catch(_err){if(generation===impactGeneration){$("inventory-impact-result").textContent="UNKNOWN / DENY";window.dispatchEvent(new CustomEvent("gamma:twin-impact",{detail:{root,valid:false}}));}}
 });
 let activitySnapshot=null,activityGeneration=0;
 function renderActivity(){
