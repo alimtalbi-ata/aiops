@@ -82,6 +82,9 @@ async function check(page,width) {
   assert.match(await page.locator('#gx-relations-status').innerText(),/depth 2/);
   assert.deepEqual(await page.locator('#gx-relations-layers span').allTextContents(),
     ['Applications','Données & stockage']);
+  assert.ok(await page.locator('#gx-relations-diagram [data-twin-icon="application"]').count() > 0);
+  assert.ok(await page.locator('#gx-relations-diagram [data-twin-icon="database"]').count() > 0);
+  assert.ok(await page.locator('#gx-relations-diagram [data-twin-icon="cache"]').count() > 0);
   assert.deepEqual(await page.locator('#gx-relations-diagram h5').allTextContents(),[
     'Applications → Données & stockage','Données & stockage → Données & stockage']);
   assert.match(await page.locator('#gx-relations-diagram').innerText(),/Niveau 1[\\s\\S]*Niveau 2/);
@@ -91,6 +94,8 @@ async function check(page,width) {
   assert.deepEqual(await page.locator('#gx-relations-layers span').allTextContents(),
     ['Applications','Données & stockage','Network & sécurité']);
   assert.match(await page.locator('#gx-relations-status').innerText(),/depth 3/);
+  assert.equal(await page.locator('#gx-relations-diagram [data-twin-icon]').count(),6);
+  assert.ok(await page.locator('#gx-relations-diagram [data-twin-icon="network"]').count() > 0);
   assert.ok((await page.locator('#gx-relations-diagram h5').allTextContents())
     .includes('Données & stockage → Network & sécurité'));
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
