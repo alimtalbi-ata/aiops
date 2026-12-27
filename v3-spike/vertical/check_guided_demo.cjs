@@ -42,6 +42,7 @@ async function check(page,width) {
     const req=route.request(), url=new URL(req.url());
     if(req.method()!=='GET')writes.push(url.pathname);
     if(url.pathname==='/api/v1/enterprise-discovery')return route.fulfill({json:discovery()});
+    if(url.pathname==='/api/v1/enterprise-inventory')return route.fulfill({json:{classification:'SYNTHETIC_ENTERPRISE_INVENTORY',production_authorized:false,operational_decision:'DENY',nodes:[{node_id:'NODE-CI-APP',type:'application',name:'Payments API'},{node_id:'NODE-CI-DB',type:'database',name:'Orders DB'}],edges:[{source_id:'NODE-CI-APP',target_id:'NODE-CI-DB',relation_type:'depends_on'}],incident_roots:['NODE-CI-APP']}});
     if(url.pathname==='/api/v1/ingest/create'){
       if(fail)return route.fulfill({status:503});
       const rows=req.postDataJSON();
@@ -69,6 +70,10 @@ async function check(page,width) {
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
   await click('overview-create');
   await stage(1);
+  await click('gx-relations-load');
+  await page.getByText(/1 direct typed relationships/).waitFor();
+  assert.match(await page.locator('#gx-relations-view').innerText(),/depends_on/);
+  assert.match(await page.locator('#gx-relations-status').innerText(),/DENY/);
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
     ['Référence 40 ms','Incident 160 ms','Signalement client','Alerte']);
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'4');
