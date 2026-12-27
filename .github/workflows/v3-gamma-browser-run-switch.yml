@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'v3-spike/vertical/operator.html'
+      - 'v3-spike/vertical/operator.css'
+      - 'v3-spike/vertical/check_guided_demo.cjs'
       - 'v3-spike/vertical/check_operator_browser.cjs'
       - '.github/workflows/v3-gamma-browser-run-switch.yml'
   workflow_dispatch:
@@ -30,3 +32,11 @@ jobs:
           cd v3-spike/vertical
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/gamma-browser-http.log 2>&1 &
           node check_operator_browser.cjs
+          GAMMA_SCREENSHOTS=1 node check_guided_demo.cjs
+      - name: Save guided demo screenshots with synthetic responses
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamma-guided-demo-${{ github.event.pull_request.head.sha || github.sha }}
+          path: v3-spike/vertical/guided-*.png
+          if-no-files-found: error
+          retention-days: 14
