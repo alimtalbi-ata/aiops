@@ -105,6 +105,10 @@ async function check(page,width) {
   assert.equal(await page.locator('#gx-relations-impact-summary li').count(),3);
   assert.ok(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count() >= 3);
   assert.match(await page.locator('#gx-relations-impact-summary').innerText(),/ne confirme ni panne observée ni causalité/);
+  await click('gx-relations-load');
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('typed relationships · depth 3'));
+  assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
+  assert.ok(await page.locator('#gx-relations-impact').isEnabled());
   assert.match(await page.locator('#gx-relations-status').innerText(),/DENY/);
   invalidImpact=true;
   await click('gx-relations-impact');
