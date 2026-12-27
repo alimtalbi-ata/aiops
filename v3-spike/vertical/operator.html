@@ -1762,10 +1762,20 @@ async function readPersistedDecision(review){
     output.evidence_ids.length>500||output.reference_ids.length>500||!output.evidence_ids.every(x=>evidence.has(x))||
     !output.reference_ids.every(x=>typeof x==="string"&&/^REF-[a-f0-9]{64}$/.test(x))||
     !(output.candidate_id===null||validString(output.candidate_id)))throw Error("decision output");
-   if(output.verdict==="ABSTAIN"&&(output.candidate_id!==null||output.evidence_ids.length||output.reference_ids.length))throw Error("abstention");
+   if(new Set(output.reference_ids).size!==output.reference_ids.length)throw Error("duplicate citation");
+   if(output.verdict==="ABSTAIN"){
+    if(output.candidate_id!==null||output.evidence_ids.length||output.reference_ids.length)throw Error("abstention");
+   }else{
+    if(!validString(output.candidate_id)||output.evidence_ids.length!==evidence.size||
+       new Set(output.evidence_ids).size!==evidence.size)throw Error("incomplete decision");
+    if(role==="critic"&&output.candidate_id!==r.analyst?.candidate_id)throw Error("critic candidate mismatch");
+   }
    lines.push(role.toUpperCase()+": "+output.verdict+" | Candidate "+(output.candidate_id??"none"),
     "Evidence citations: "+output.evidence_ids.join(", "), "RAG references (not Evidence): "+output.reference_ids.join(", "));
   }
+  if(evidence.size&&!r.analyst?.candidate_id)throw Error("unbound evidence");
+  if(r.state==="CANDIDATE_ONLY"&&(r.analyst?.verdict!=="SELECT_CANDIDATE"||
+     r.critic?.verdict!=="AGREE_CANDIDATE"))throw Error("candidate disagreement");
   if(r.learned_references===undefined){
    lines.push("Historical Learn review details not recorded (legacy receipt).");
   }else{

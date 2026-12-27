@@ -213,6 +213,74 @@ class GammaSreBrowserTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_operator_decision_hd(self):
+        """Real GAMMA page and legacy HTTP read, then synthetic SRE responses."""
+        from contextlib import ExitStack
+        import os
+        import tempfile
+        from threading import Thread
+        from ai_invocation_ledger import InvocationLedger
+        from enterprise_context import digest
+        from http_demo import server
+        from playwright.sync_api import expect
+        from sre_skill_candidate import candidate
+        from test_gamma_ai_telemetry import fixture
+
+        with tempfile.TemporaryDirectory() as root:
+            ledger = InvocationLedger(root)
+            ids, review_id = fixture(ledger)
+            with server(enterprise_clock=ledger.clock) as http, sync_playwright() as pw, ExitStack() as cleanup:
+                thread = Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                cleanup.callback(thread.join, 5)
+                cleanup.callback(http.shutdown)
+                browser = pw.chromium.launch()
+                try:
+                    page = browser.new_page(viewport={"width": 1920, "height": 1080})
+                    base = "http://127.0.0.1:%d" % http.server_port
+                    page.goto(base + "/")
+                    page.locator("header details > summary").first.click()
+                    page.locator("#ai-telemetry-runs").fill(",".join(ids))
+                    page.locator("#ai-telemetry-read").click()
+                    read = page.get_by_role("button", name="Read decision " + review_id, exact=True)
+                    result = page.locator("#ai-decision-result")
+                    state = page.locator("#ai-decision-state")
+                    url = base + "/api/v1/ai-decision"
+                    with page.expect_response(url) as legacy:
+                        read.click()
+                    self.assertEqual(legacy.value.status, 200)
+                    expect(result).to_contain_text("avis historique")
+
+                    # Isolate client checks from backend refusal. No change to SQLite.
+                    reply = legacy.value.json()
+                    decision = reply["decision"]
+                    resource = "NODE-CI-ENT-K8S-PAR"
+                    doc = candidate(resource)
+                    binding = dict(run_id=ids[0], reference_id=doc["id"], sha256=doc["sha256"])
+                    cid = "REF-" + digest(binding)
+                    decision["analyst"]["reference_ids"] = [cid]
+                    decision["sre_references"] = [dict(
+                        binding, citation_id=cid, resource=resource, version=1, observed_evidence=False,
+                        model_reviews={"ANALYST": "APPLICABLE_CHECK", "CRITIC": "UNCERTAIN"})]
+                    reply["decision_sha256"] = digest(decision)
+                    page.route(url, lambda route: route.fulfill(json=reply))
+                    read.click()
+                    expect(result.locator(".decision-sre")).to_contain_text("UNCERTAIN")
+                    expect(result.locator(".decision-evidence")).not_to_contain_text(doc["id"])
+                    expect(result.locator("button")).to_have_count(0)
+                    state.evaluate("el => el.scrollIntoView({block:'start'})")
+                    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("V3_ROOT"):
+                        out = Path(os.environ["V3_ROOT"]) / "bom" / "navigation"
+                        if out.is_dir():
+                            page.screenshot(path=out / "e35-sre-fixture-1920x1080.png")
+                    decision["critic"]["candidate_id"] = "HC-" + "f"*24
+                    reply["decision_sha256"] = digest(decision)
+                    read.click()
+                    expect(state).to_contain_text("UNKNOWN / DENY")
+                    expect(result).to_be_empty()
+                finally:
+                    browser.close()
+
     def test_readback(self):
         html = Path(__file__).with_name("operator.html").read_text()
         start = html.index("let telemetryGeneration=0,decisionGeneration=0;")
@@ -350,6 +418,36 @@ class GammaSreBrowserTests(unittest.TestCase):
                               } finally { verifySreBinding=verify; }
                               check(calls.length===13 && calls.every(c =>
                                 c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"read only binding");
+                              const abstaining=decision.critic;
+                              decision.critic={verdict:"CHALLENGE_CANDIDATE",candidate_id:"C1",
+                                evidence_ids:["E2","E1"],reference_ids:[]};
+                              ref.model_reviews.CRITIC="NOT_APPLICABLE";
+                              decision.observed_evidence=review.run_ids.map((run_id,i)=>({
+                                run_id,incident_id:"INC-"+i,evidence_id:"E"+(i+1),payload_hash:hash}));
+                              decision.analyst.evidence_ids=["E1","E2"];
+                              await readPersistedDecision(review);
+                              check(output().includes("CHALLENGE_CANDIDATE") && output().includes("NOT_APPLICABLE"),"valid disagreement");
+                              const valid=structuredClone(decision);
+                              for(const [name,alter] of [
+                                ["different candidate",d=>d.critic.candidate_id="C2"],
+                                ["missing evidence",d=>d.critic.evidence_ids.pop()],
+                                ["duplicate citation",d=>d.analyst.reference_ids.push(cid)],
+                                ["duplicate evidence",d=>d.analyst.evidence_ids=["E1","E1"]],
+                                ["missing Analyst",d=>d.analyst=null],
+                                ["null candidate",d=>d.critic.candidate_id=null]
+                              ]){
+                                Object.assign(decision,structuredClone(valid));
+                                alter(decision);
+                                await readPersistedDecision(review);
+                                check(output()==="" && state().includes("UNKNOWN / DENY"),name);
+                              }
+                              check(calls.length===20 && calls.every(c =>
+                                c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"read only refusals");
+                              decision.analyst=valid.analyst;
+                              decision.analyst.evidence_ids=[];
+                              decision.observed_evidence=[];
+                              decision.critic=abstaining;
+                              delete ref.model_reviews.CRITIC;
                               decision.sre_references=[];
                               await readPersistedDecision(review);
                               check(state().includes("citations RAG non détaillées") && !state().includes("verified"),"opaque citation");
