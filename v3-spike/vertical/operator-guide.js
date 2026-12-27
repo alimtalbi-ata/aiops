@@ -283,7 +283,7 @@ function setGuidedModels(index){
   load.disabled=true;root.disabled=true;show.disabled=true;view.replaceChildren();
   status.textContent="Chargement et validation de l’inventaire Twin…";
   try{
-   by("inventory-load").click();
+   await loadInventory();
    await waitForInventory();
    const source=by("inventory-root");
    root.replaceChildren(new Option("Choisir un actif Twin",""));
