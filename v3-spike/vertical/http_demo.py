@@ -460,7 +460,15 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.reply(503,b'{"error":"MEMORY_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/ai-runtime/status":
-            self.reply(200,json.dumps({"classification":"SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27","enabled":self.server.ai_runtime is not None,"production_authorized":False,"operational_decision":"DENY"}).encode())
+            try:
+                runtime=self.server.ai_runtime
+                routing=runtime.routing_status() if runtime is not None else {
+                    "enabled":False,"breaker":None,"policy":None}
+                self.reply(200,json.dumps({"classification":"SYNTHETIC_GAMMA_AI_RUNTIME_STATUS_E27",
+                    "enabled":runtime is not None,"production_authorized":False,
+                    "operational_decision":"DENY","dgx_routing":routing}).encode())
+            except Exception:
+                self.reply(503,b'{"error":"RUNTIME_STATUS_UNVERIFIED","operational_decision":"DENY","production_authorized":false}')
         elif self.path=="/api/v1/enterprise-discovery":
             try:
                 if self.headers.get("Origin") not in (None,"http://127.0.0.1:%d"%self.server.server_port):
