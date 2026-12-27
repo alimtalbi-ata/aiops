@@ -377,7 +377,11 @@ function setGuidedModels(index){
  });
  window.addEventListener("gamma:twin-impact",event=>{
   const detail=event.detail||{},d=detail.d;
-  if(detail.root!==root.value||d?.root!==root.value)return;
+  if(detail.root!==root.value)return;
+  if(detail.valid===false||!d||d.root!==root.value){
+   impactRoot=null;impactNodes.clear();impactEntries=[];render();
+   status.textContent="Impact indisponible ou non validé · UNKNOWN / DENY";return;
+  }
   if(d.classification!=="SYNTHETIC_TOPOLOGICAL_IMPACT"||d.production_authorized!==false||d.operational_decision!=="DENY"||d.observed_outage_established!==false||!d.potential_exposure||typeof d.potential_exposure!=="object"){
    impactRoot=null;impactNodes.clear();impactEntries=[];status.textContent="Impact non validé · UNKNOWN / DENY";return;
   }
@@ -437,6 +441,7 @@ function setGuidedModels(index){
  const identity=by("overview-identity");
  if(identity)new MutationObserver(()=>{
   root.replaceChildren();root.disabled=true;show.disabled=true;impactButton.disabled=true;impactRoot=null;impactNodes.clear();impactEntries=[];view.replaceChildren();
+  by("inventory-root").value="";by("inventory-root").dispatchEvent(new Event("change"));by("inventory-impact").disabled=true;
   status.textContent="Dossier modifié · rechargez la topologie Twin pour ce Run.";
  }).observe(identity,{childList:true,subtree:true,characterData:true});
 })();
