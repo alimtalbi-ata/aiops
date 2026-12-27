@@ -1,5 +1,8 @@
 """Export exact single-platform registry bytes; not an installer or a signature."""
 import hashlib
+import os
+import shutil
+import tempfile
 import http.client
 import json
 from pathlib import Path
@@ -153,7 +156,7 @@ def verify(root, expected_bom_sha, *, novashop=False):
     return {'classification': 'V3_NOVASHOP_CONTENT_EXPORT' if novashop else 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(bom['images']), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
 
 
-def export(bom_path, root, port=15080, *, novashop=False):
+def export(bom_path, root, port=15080, *, novashop=False, reuse=None):
     require(bom_path.is_file() and not bom_path.is_symlink() and bom_path.stat().st_size <= 1024**2, 'invalid BOM path')
     raw = bom_path.read_bytes()
     bom = read_bom(raw, novashop=novashop)
@@ -164,6 +167,10 @@ def export(bom_path, root, port=15080, *, novashop=False):
     def get(service, kind, value, size):
         nonlocal total
         path = store / value[7:]
+        if not path.exists() and reuse is not None:
+            previous = reuse / 'blobs' / value[7:]
+            if previous.is_file() and not previous.is_symlink():
+                shutil.copyfile(previous, path)
         if not path.exists():
             limit = 1024**2 if kind == 'manifests' else 4 * 1024**2 if kind == 'config' else size
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
@@ -192,7 +199,48 @@ def export(bom_path, root, port=15080, *, novashop=False):
     return verify(root, digest(raw), novashop=novashop)
 
 
+def export_incremental(bom_path, destination, baseline, baseline_sha, target_sha, port=15080):
+    """Publish a verified new archive by rename; never mutate the baseline.
+    Expected BOM digests must come from independently authenticated envelopes.
+    Single writer, private destination parent, same filesystem.
+    """
+    verify(baseline, baseline_sha)
+    require(not destination.exists() and not destination.is_symlink(), 'destination already exists')
+    require(bom_path.is_file() and not bom_path.is_symlink() and bom_path.stat().st_size <= 1024**2, 'invalid target BOM')
+    raw = bom_path.read_bytes()
+    require(digest(raw) == target_sha, 'target BOM digest mismatch')
+    old = read_bom((baseline / 'image-bom.json').read_bytes())
+    new = read_bom(raw)
+    require(old['classification'] == new['classification'], 'profile change forbidden')
+    with tempfile.TemporaryDirectory(prefix='.oci-stage-', dir=destination.parent) as tmp:
+        stage = Path(tmp) / 'archive'
+        pinned = Path(tmp) / 'target.json'
+        pinned.write_bytes(raw)
+        report = export(pinned, stage, port, reuse=baseline)
+        verify(stage, target_sha)
+        reused = set(p.name for p in (baseline / 'blobs').iterdir()) & set(p.name for p in (stage / 'blobs').iterdir())
+        reused_bytes = sum((stage / 'blobs' / name).stat().st_size for name in reused)
+        for path in [* (stage / 'blobs').iterdir(), stage / 'image-bom.json', stage / 'blobs', stage]:
+            fd = os.open(path, os.O_RDONLY)
+            try: os.fsync(fd)
+            finally: os.close(fd)
+        require(not destination.exists() and not destination.is_symlink(), 'destination already exists')
+        os.rename(stage, destination)
+        fd = os.open(destination.parent, os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+        return {**report, 'baseline_bom_sha256': baseline_sha,
+                'reused_blobs': len(reused), 'downloaded_blobs': report['blobs'] - len(reused),
+                'reused_bytes': reused_bytes, 'downloaded_bytes': report['bytes'] - reused_bytes,
+                'changed_images': sorted(k for k in new['images'] if old['images'][k] != new['images'][k])}
+
+
 if __name__ == '__main__':
+    if len(sys.argv) == 7 and sys.argv[1] == 'export-incremental':
+        _, _, bom, destination, baseline, baseline_sha, target_sha = sys.argv
+        print(json.dumps(export_incremental(Path(bom), Path(destination), Path(baseline),
+                                            baseline_sha, target_sha), sort_keys=True))
+        sys.exit(0)
     mode, first, second = sys.argv[1:]
     if mode == 'export':
         result = export(Path(first), Path(second))
@@ -201,5 +249,5 @@ if __name__ == '__main__':
     elif mode == 'merge-full':
         result = merge_full_enterprise(Path(first).read_bytes(), Path(second).read_bytes())
     else:
-        raise SystemExit('export BOM NEW_ROOT | verify ROOT sha256:EXPECTED_BOM | merge-full TECHNICAL_BOM BUSINESS_BOM')
+        raise SystemExit('export-incremental BOM NEW_ROOT BASELINE BASELINE_SHA TARGET_SHA | export BOM NEW_ROOT | verify ROOT sha256:EXPECTED_BOM | merge-full TECHNICAL_BOM BUSINESS_BOM')
     print(json.dumps(result, sort_keys=True))
