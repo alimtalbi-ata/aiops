@@ -120,6 +120,17 @@ class AdvisoryRuntime:
         self.ledger=InvocationLedger(clock.path.parent.parent)
         if self.ledger.clock.path!=clock.path:raise ValueError("ledger clock mismatch")
         self.lock=threading.Lock()
+    def routing_status(self):
+        """Passive process-local routing snapshot; not a provider health probe."""
+        if self.router is None:
+            return {"enabled": False, "breaker": None, "policy": None}
+        from dgx_circuit_breaker import (
+            DGX_TIMEOUT_SECONDS, FAILURE_THRESHOLD, RECOVERY_SECONDS)
+        return {"enabled": True, "breaker": self.router.breaker.snapshot(),
+                "policy": {"timeout_seconds": DGX_TIMEOUT_SECONDS,
+                           "failure_threshold": FAILURE_THRESHOLD,
+                           "recovery_seconds": RECOVERY_SECONDS}}
+
     def execute(self,history_loader):
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
