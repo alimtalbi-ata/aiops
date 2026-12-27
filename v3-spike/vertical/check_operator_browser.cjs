@@ -20,6 +20,7 @@ const assert = require('node:assert/strict');
    })});
   });
   await page.goto('http://127.0.0.1:8765/operator.html');
+  await page.locator("header details > summary").first.click();
   const a='RUN-AAAAAAAAAAAAAAAA', b='RUN-BBBBBBBBBBBBBBBB';
   await page.evaluate(([run]) => selectDynamicRun(run,'INC-A'),[a]);
   await page.locator('#load-core').click();
@@ -32,7 +33,7 @@ const assert = require('node:assert/strict');
   assert.ok(core.includes(b) && !core.includes(a),core);
   // Context read started on A must not overwrite B after a Run switch.
   await page.evaluate(([run]) => selectDynamicRun(run,'INC-A'),[a]);
-  await page.evaluate(([run]) => loadContext(false,run),[a]);
+  await page.evaluate(([run]) => { void loadContext(false,run); },[a]);
   await page.evaluate(([run]) => selectDynamicRun(run,'INC-B'),[b]);
   await page.waitForTimeout(500);
   assert.match(await page.locator('#context-result').innerText(),/UNKNOWN \/ DENY — selection changed/);
