@@ -79,6 +79,27 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(row["invocations"][1]["dgx_attempt"])
         self.assertEqual(self.runtime.router.breaker.snapshot()["state"], "OPEN")
 
+    def test_routing_status_passive(self):
+        breaker = self.runtime.router.breaker
+        status = self.runtime.routing_status
+        self.assertEqual(status(), {"enabled": True,
+            "breaker": {"state": "CLOSED", "consecutive_failures": 0,
+                        "in_flight": False},
+            "policy": {"timeout_seconds": 60, "failure_threshold": 3,
+                       "recovery_seconds": 60}})
+        for _ in range(3):
+            token = breaker.acquire()
+            self.assertTrue(status()["breaker"]["in_flight"])
+            breaker.complete(token, success=False)
+        self.assertEqual(status()["breaker"]["state"], "OPEN")
+        self.assertEqual(status()["breaker"]["consecutive_failures"], 3)
+        self.assertEqual(status(), status())
+        self.assertEqual(self.calls, [])
+        with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_FALLBACK_LAB": "0"}):
+            disabled = AdvisoryRuntime(self.clock, self.providers)
+            self.assertEqual(disabled.routing_status(),
+                {"enabled": False, "breaker": None, "policy": None})
+
     def test_critic_final(self):
         for verdict in ("CHALLENGE_CANDIDATE", "ABSTAIN", "INVALID"):
             row = self.review("SELECT_CANDIDATE", verdict)
