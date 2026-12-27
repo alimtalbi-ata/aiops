@@ -184,13 +184,18 @@ def validate_stored_advisory(db, record, decision):
                                                sha256=skill["sha256"]))
                     if cid in uncovered:
                         raise ValueError("missing cited SRE projection")
-        if not refs:
-            return
         owners = {}
-        wanted = {item["run_id"] for item in observed}
-        if len(wanted) < 2:
+        wanted = set(record["run_ids"])
+        if refs and len({item["run_id"] for item in observed}) < 2:
             raise ValueError("missing candidate run")
         expected = []
+        scenario_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scenarios'"
+        ).fetchone()
+        if scenario_table is None:
+            if refs:
+                raise ValueError("missing scenario receipt table")
+            return
         for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
             incidents = EnterpriseClock.decode_capture(row)["incidents"]
             batches = json.loads(row[0])
@@ -209,7 +214,12 @@ def validate_stored_advisory(db, record, decision):
                                          evidence_id=evidence["evidence_id"],
                                          payload_hash=evidence["payload_hash"]))
         # Both model lists can agree on the same incomplete or relabelled set.
-        if sorted(expected, key=lambda e: (e["run_id"], e["evidence_id"])) != observed:
+        # Verify scenario-owned Runs even without SRE citations.
+        # Preserve historical Runs without a scenario receipt.
+        scoped = observed if refs else [
+            item for item in observed if item["run_id"] in owners
+        ]
+        if sorted(expected, key=lambda e: (e["run_id"], e["evidence_id"])) != scoped:
             raise ValueError("scenario evidence mismatch")
         if any(owners.get(ref["run_id"]) != ref["resource"] for ref in refs):
             raise ValueError("unbound SRE run owner")

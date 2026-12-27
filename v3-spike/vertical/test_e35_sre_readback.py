@@ -165,6 +165,14 @@ class StoredSreTests(unittest.TestCase):
                     if disputed:
                         cases.extend(["absent", "abstain", "hash", "incident", "run_swap",
                                       "hash_swap", "omit_both"])
+                    cases.extend([
+                        "no_sre_valid", "no_sre_hash",
+                        "no_sre_incident", "no_sre_run_swap",
+                        "no_sre_omit", "opaque_bad_hash",
+                        "empty_sre_no_citation_hash"
+                    ])
+                    if disputed:
+                        cases.append("no_sre_hash_swap")
                     for case in cases + ["owner_missing"]:
                         with self.subTest(case=case):
                             d = deepcopy(valid)
@@ -207,6 +215,33 @@ class StoredSreTests(unittest.TestCase):
                                 missing = evidence.pop(0)["evidence_id"]
                                 for role in ("analyst", "critic"):
                                     d[role]["evidence_ids"].remove(missing)
+                            if case.startswith("no_sre_") or case in (
+                                    "opaque_bad_hash", "empty_sre_no_citation_hash"):
+                                d.pop("sre_references", None)
+                                for role in ("analyst", "critic"):
+                                    d[role]["reference_ids"] = []
+                                if case == "opaque_bad_hash":
+                                    d["analyst"]["reference_ids"] = ["REF-" + "a"*64]
+                                if case == "empty_sre_no_citation_hash":
+                                    d["sre_references"] = []
+                                if case in ("no_sre_hash", "opaque_bad_hash",
+                                            "empty_sre_no_citation_hash"):
+                                    evidence[0]["payload_hash"] = "0"*64
+                                if case == "no_sre_incident":
+                                    evidence[0]["incident_id"] = evidence[-1]["incident_id"]
+                                if case == "no_sre_run_swap":
+                                    left, right = evidence[0], evidence[-1]
+                                    left["run_id"], right["run_id"] = right["run_id"], left["run_id"]
+                                    evidence.sort(key=lambda e: (e["run_id"], e["evidence_id"]))
+                                if case == "no_sre_omit":
+                                    missing = evidence.pop(0)["evidence_id"]
+                                    for role in ("analyst", "critic"):
+                                        d[role]["evidence_ids"].remove(missing)
+                                if case == "no_sre_hash_swap":
+                                    left, right = evidence[:2]
+                                    self.assertEqual(left["run_id"], right["run_id"])
+                                    self.assertNotEqual(left["payload_hash"], right["payload_hash"])
+                                    left["payload_hash"], right["payload_hash"] = right["payload_hash"], left["payload_hash"]
                             if case == "candidate": d["critic"]["candidate_id"] = "HC-" + "f"*24
                             if case == "evidence": d["critic"]["evidence_ids"].pop()
                             if case == "duplicate": d["analyst"]["reference_ids"] *= 2
@@ -216,7 +251,7 @@ class StoredSreTests(unittest.TestCase):
                                        (json.dumps(d),digest(d),review))
                             db.commit()
                             before = db.execute("PRAGMA data_version").fetchone()
-                            if case in ("valid", "opaque_legacy"):
+                            if case in ("valid", "opaque_legacy", "no_sre_valid"):
                                 self.assertEqual(ledger.read_decision(review)["decision"], d)
                                 with urlopen(req, timeout=5) as response:
                                     out = json.load(response)
