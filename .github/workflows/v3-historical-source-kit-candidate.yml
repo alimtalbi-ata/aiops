@@ -1,0 +1,75 @@
+name: V3 historical source-kit candidate preparation
+on:
+  push:
+    branches:
+      - fix/v3-source-kit-historical-merge-recipe-20261227
+    paths:
+      - '.github/scripts/create_v3_historical_ci_candidate.py'
+      - '.github/scripts/test_create_v3_historical_ci_candidate.py'
+      - '.github/workflows/v3-historical-source-kit-candidate.yml'
+  pull_request:
+    paths:
+      - '.github/scripts/create_v3_historical_ci_candidate.py'
+      - '.github/scripts/test_create_v3_historical_ci_candidate.py'
+      - '.github/workflows/v3-historical-source-kit-candidate.yml'
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Exact 40-character base commit SHA
+        required: true
+        default: 37fbfd253d4754721f9a4612dd4a90b2e5022e5a
+      head_sha:
+        description: Exact 40-character head commit SHA
+        required: true
+        default: 23a9a237be0748d97bc038e6a7406e43c41dca16
+permissions:
+  contents: read
+jobs:
+  unit:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_create_v3_historical_ci_candidate.py' -v
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      candidate_sha: ${{ steps.candidate.outputs.candidate_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Fetch only the requested immutable commit objects
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+          git cat-file -e "$BASE_SHA^{commit}"
+          git cat-file -e "$HEAD_SHA^{commit}"
+      - name: Build and verify isolated two-parent candidate
+        id: candidate
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          receipt=$(python3 .github/scripts/create_v3_historical_ci_candidate.py --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA")
+          printf '%s\n' "$receipt" | tee "$RUNNER_TEMP/candidate-receipt.json"
+          candidate=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["candidate_sha"])' <<<"$receipt")
+          test "$(git cat-file -p "$candidate" | grep '^parent ' | sed 's/^parent //')" = "$(printf '%s\n%s' "$BASE_SHA" "$HEAD_SHA")"
+          echo "candidate_sha=$candidate" >> "$GITHUB_OUTPUT"
+      - name: Preserve candidate receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v3-historical-source-kit-candidate
+          path: ${{ runner.temp }}/candidate-receipt.json
+          if-no-files-found: error
+          retention-days: 14
