@@ -43,7 +43,13 @@ async function check(page,width) {
     if(req.method()!=='GET')writes.push(url.pathname);
     if(url.pathname==='/api/v1/enterprise-discovery')return route.fulfill({json:discovery()});
     if(url.pathname==='/api/v1/enterprise-inventory')return route.fulfill({json:{classification:'SYNTHETIC_ENTERPRISE_INVENTORY',production_authorized:false,operational_decision:'DENY',nodes:[{node_id:'NODE-CI-APP',type:'application',name:'Payments API'},{node_id:'NODE-CI-DB',type:'database',name:'Orders DB'},{node_id:'NODE-CI-CACHE',type:'cache',name:'Orders Cache'},{node_id:'NODE-CI-NET',type:'network',name:'Payments VLAN'}],edges:[{source_id:'NODE-CI-APP',target_id:'NODE-CI-DB',relation_type:'depends_on'},{source_id:'NODE-CI-DB',target_id:'NODE-CI-CACHE',relation_type:'uses'},{source_id:'NODE-CI-CACHE',target_id:'NODE-CI-NET',relation_type:'uses'}],incident_roots:['NODE-CI-APP','NODE-CI-DB']}});
-    if(url.pathname==='/api/v1/enterprise-impact')return route.fulfill({json:{root:'NODE-CI-APP',classification:invalidImpact?'UNVERIFIED':'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure:{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]}}});
+    if(url.pathname==='/api/v1/enterprise-impact'){
+      const root=url.searchParams.get('root');
+      const potential_exposure=root==='NODE-CI-DB'
+        ?{downstream:[{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]}
+        :{downstream:[{node_id:'NODE-CI-DB',name:'Orders DB'},{node_id:'NODE-CI-CACHE',name:'Orders Cache'}],network:[{node_id:'NODE-CI-NET',name:'Payments VLAN'}]};
+      return route.fulfill({json:{root,classification:invalidImpact?'UNVERIFIED':'SYNTHETIC_TOPOLOGICAL_IMPACT',production_authorized:false,operational_decision:'DENY',observed_outage_established:false,exposure_semantics:'Potential exposure only',potential_exposure}});
+    }
     if(url.pathname==='/api/v1/ingest/create'){
       if(fail)return route.fulfill({status:503});
       const rows=req.postDataJSON();
@@ -111,6 +117,16 @@ async function check(page,width) {
   assert.equal(await page.locator('#gx-relations-impact-summary li').count(),3);
   assert.ok(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count() >= 3);
   assert.match(await page.locator('#gx-relations-impact-summary').innerText(),/ne confirme ni panne observée ni causalité/);
+  await page.locator('#gx-relations-root').selectOption('NODE-CI-DB');
+  assert.equal(await page.locator('#inventory-root').inputValue(),'NODE-CI-DB');
+  assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
+  const scopedImpact=page.waitForRequest(request=>
+    request.url().includes('/api/v1/enterprise-impact?root=NODE-CI-DB'));
+  await click('gx-relations-impact');
+  await scopedImpact;
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('2 expositions potentielles'));
+  assert.equal(await page.locator('#gx-relations-impact-summary li').count(),2);
+  assert.equal(await page.locator('#gx-relations-diagram [data-potential-impact="true"]').count(),2);
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('typed relationships · depth 3'));
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
