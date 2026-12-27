@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime,timezone
 import json
 import math
+import sqlite3
 import re
 import uuid
 from enterprise_clock import EnterpriseClock
@@ -100,6 +101,13 @@ def decision_projection(record, assessment, hypotheses):
             "receipt_sha256":digest(record),"run_ids":record["run_ids"],"context_sha256":record["context_sha256"],
             "state":record["state"],"analyst":None,"critic":None,"observed_evidence":[],
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+    if hypotheses is None:
+        raise ValueError("missing writer hypotheses")
+    _project_roles(record, assessment, result, hypotheses)
+    return result
+
+
+def _project_roles(record, assessment, result, hypotheses):
     refs={}
     for role in ("analyst","critic"):
         output=assessment.get(role)
@@ -119,10 +127,15 @@ def decision_projection(record, assessment, hypotheses):
             if cid is not None or ids or rag:raise ValueError("invalid abstention")
         else:
             allowed=("SELECT_CANDIDATE",) if role=="analyst" else ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE")
-            h=[h for h in hypotheses if h["hypothesis_id"]==cid]
-            if verdict not in allowed or len(h)!=1:raise ValueError("unbound candidate")
+            if verdict not in allowed or not isinstance(cid, str) or not cid:
+                raise ValueError("unbound candidate")
             if role=="critic" and (result["analyst"] is None or cid!=result["analyst"]["candidate_id"]):raise ValueError("critic candidate mismatch")
-            observed=h[0]["dependent_evidence"]+h[0]["dependency_evidence"]
+            if hypotheses is None:
+                observed = assessment["observed_evidence"]
+            else:
+                h=[h for h in hypotheses if h["hypothesis_id"]==cid]
+                if len(h)!=1:raise ValueError("unbound candidate")
+                observed=h[0]["dependent_evidence"]+h[0]["dependency_evidence"]
             if sorted(ids)!=sorted(x["evidence_id"] for x in observed):raise ValueError("unbound evidence")
             for x in observed:
                 item={k:x[k] for k in ("evidence_id","payload_hash","run_id","incident_id")}
@@ -134,7 +147,42 @@ def decision_projection(record, assessment, hypotheses):
     if record["state"]=="CANDIDATE_ONLY" and (result["analyst"] is None or result["critic"] is None or result["analyst"]["verdict"]!="SELECT_CANDIDATE" or result["critic"]["verdict"]!="AGREE_CANDIDATE"):
         raise ValueError("inconsistent candidate decision")
     result["observed_evidence"]=sorted(refs.values(),key=lambda x:(x["run_id"],x["evidence_id"]))
-    return result
+
+
+def validate_stored_advisory(db, record, decision):
+    """Replay writer invariants against the persisted evidence, without inference."""
+    try:
+        observed = decision.get("observed_evidence", [])
+        if type(observed) is not list:
+            raise ValueError("invalid observed evidence")
+        # No hypothesis reconstruction or causal claim on read. Both role outputs
+        # must account for the exact same stored evidence and candidate.
+        projected = {"analyst": None, "critic": None}
+        _project_roles(record, decision, projected, None)
+        if projected["observed_evidence"] != observed:
+            raise ValueError("unbound stored evidence")
+        validate_learned_projection(decision)
+        validate_sre_projection(decision)
+        refs = decision.get("sre_references", [])
+        if not refs:
+            return
+        owners = {}
+        wanted = {ref["run_id"] for ref in refs}
+        for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
+            incidents = EnterpriseClock.decode_capture(row)["incidents"]
+            batches = json.loads(row[0])
+            for incident, batch in zip(incidents, batches, strict=True):
+                run = incident["run_id"]
+                if run not in wanted:
+                    continue
+                resource = incident["resource"]
+                if run in owners or not batch or any(signal["resource"] != resource for signal in batch):
+                    raise ValueError("ambiguous SRE run owner")
+                owners[run] = resource
+        if any(owners.get(ref["run_id"]) != ref["resource"] for ref in refs):
+            raise ValueError("unbound SRE run owner")
+    except (TypeError, KeyError, AttributeError, sqlite3.OperationalError) as exc:
+        raise ValueError("invalid stored advisory") from exc
 
 
 def validate_modeled_record(record,projection):
@@ -980,18 +1028,18 @@ class InvocationLedger:
         """Read only; older reviews without a handoff fail closed. No inferred approval."""
         receipt=self.read(review_id)
         with closing(self.clock.connect()) as db:
+            db.execute("BEGIN")
             row=db.execute("SELECT payload,payload_hash FROM ai_decision_handoffs WHERE review_id=?",(review_id,)).fetchone()
-        if row is None:raise KeyError("decision handoff unavailable")
-        decision=json.loads(row[0])
-        record=receipt["record"]
-        if (digest(decision)!=row[1] or decision.get("classification")!="SYNTHETIC_AI_DECISION_HANDOFF"
-                or decision.get("review_id")!=review_id or decision.get("receipt_sha256")!=receipt["receipt_sha256"]
-                or decision.get("run_ids")!=record["run_ids"] or decision.get("context_sha256")!=record["context_sha256"]
-                or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
-                or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
-            raise ValueError("corrupt decision handoff")
-        validate_learned_projection(decision)
-        validate_sre_projection(decision)
+            if row is None:raise KeyError("decision handoff unavailable")
+            decision=json.loads(row[0])
+            record=receipt["record"]
+            if (digest(decision)!=row[1] or decision.get("classification")!="SYNTHETIC_AI_DECISION_HANDOFF"
+                    or decision.get("review_id")!=review_id or decision.get("receipt_sha256")!=receipt["receipt_sha256"]
+                    or decision.get("run_ids")!=record["run_ids"] or decision.get("context_sha256")!=record["context_sha256"]
+                    or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
+                    or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
+                raise ValueError("corrupt decision handoff")
+            validate_stored_advisory(db, record, decision)
         return {"decision":decision,"decision_sha256":row[1]}
 
 
