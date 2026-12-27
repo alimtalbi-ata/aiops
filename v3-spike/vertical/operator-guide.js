@@ -317,7 +317,7 @@ function setGuidedModels(index){
   const makeNode=(node)=>{
    const card=document.createElement("div");
    const active=node.id===root.value,exposed=impactRoot===root.value&&impactNodes.has(node.id);
-   card.dataset.potentialImpact=exposed?"true":"false";
+   card.dataset.potentialImpact=exposed?"true":"false";card.dataset.twinNodeId=node.id;
    card.style.cssText="min-width:0;padding:10px;border-radius:8px;border:2px solid "+(active?"#2563eb":exposed?"#d97706":"#d7dee8")+";background:"+(active?"#eff6ff":exposed?"#fff7ed":"#f8fafc");
    const symbols={application:"▣",service:"◇",compute:"⚙",esxi_host:"⚙",nova_compute:"⚙",container_platform:"▦",container:"▤",network:"⇄",virtual_network:"⇄",load_balancer:"⇄",firewall:"⬡",vpn:"⇄",dns:"⌁",database:"▤",storage:"▧",san_path:"⇢",nas_share:"▧",object_storage:"▧",object_pool:"▧",cache:"◈",message_broker:"⇄",backup:"◫",identity:"◎",user_group:"◎",user:"●",endpoint:"▣",certificate:"◇",registry:"▤",infrastructure:"⬡",asset:"◇",enterprise:"◉",site:"⌂"};
    const icon=document.createElement("span");icon.dataset.twinIcon=node.type;icon.setAttribute("aria-hidden","true");
