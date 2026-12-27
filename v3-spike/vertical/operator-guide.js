@@ -253,9 +253,43 @@ function setGuidedModels(index){
   if(!source||!state||!root.value){status.textContent="Sélection Twin absente · UNKNOWN / DENY";view.replaceChildren();return;}
   by("inventory-root").value=root.value;
   by("inventory-root").dispatchEvent(new Event("change"));
-  view.replaceChildren(...Array.from(source.children,node=>node.cloneNode(true)));
+  const heading=document.createElement("p");
+  heading.textContent="Actif sélectionné · "+root.value;
+  heading.style.cssText="font-weight:700;margin:12px 0 8px";
+  const legend=document.createElement("p");
+  legend.textContent="Lecture du graphe : source → relation typée → cible. Les liens décrivent la topologie, pas une panne.";
+  legend.style.cssText="font-size:.9rem;color:#526174;margin:0 0 10px";
+  const graph=document.createElement("div");
+  graph.id="gx-relations-diagram";
+  graph.setAttribute("role","list");
+  graph.setAttribute("aria-label","Relations directes de l’actif sélectionné");
+  graph.style.cssText="display:grid;grid-template-columns:minmax(0,1fr);gap:10px";
+  const svgNS="http://www.w3.org/2000/svg";
+  for(const [index,row] of Array.from(source.children).entries()){
+   const cells=row.querySelectorAll("span");
+   if(cells.length<3)continue;
+   const sourceText=cells[0].textContent,targetText=cells[2].textContent,relationText=cells[1].textContent;
+   const item=document.createElement("div");
+   item.setAttribute("role","listitem");
+   item.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);align-items:center;gap:8px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff";
+   const makeNode=(value,active)=>{
+    const card=document.createElement("div");
+    card.style.cssText="min-width:0;padding:10px;border-radius:8px;border:2px solid "+(active?"#2563eb":"#d7dee8")+";background:"+(active?"#eff6ff":"#f8fafc");
+    const name=document.createElement("strong");name.textContent=value.split(" · ")[0];name.style.cssText="display:block;overflow-wrap:anywhere";
+    const meta=document.createElement("small");meta.textContent=value.includes(" · ")?value.slice(value.lastIndexOf(" · ")+3):value;meta.style.cssText="display:block;margin-top:4px;color:#526174;overflow-wrap:anywhere";
+    card.append(name,meta);return card;
+   };
+   const sourceCard=makeNode(sourceText,sourceText.includes(root.value));
+   const targetCard=makeNode(targetText,targetText.includes(root.value));
+   const connector=document.createElement("div");connector.style.cssText="display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0";
+   const label=document.createElement("small");label.textContent=relationText.replace(/[—→]/g,"").trim();label.style.cssText="font-weight:700;text-align:center;overflow-wrap:anywhere;color:#334155";
+   const arrow=document.createElementNS(svgNS,"svg");arrow.setAttribute("viewBox","0 0 92 20");arrow.setAttribute("width","92");arrow.setAttribute("height","20");arrow.setAttribute("aria-hidden","true");
+   const line=document.createElementNS(svgNS,"path");line.setAttribute("d","M3 10 H84 M76 3 L84 10 L76 17");line.setAttribute("fill","none");line.setAttribute("stroke","#64748b");line.setAttribute("stroke-width","2");line.setAttribute("stroke-linecap","round");line.setAttribute("stroke-linejoin","round");arrow.append(line);
+   connector.append(label,arrow);item.append(sourceCard,connector,targetCard);graph.append(item);
+  }
+  view.replaceChildren(heading,legend,graph);
   status.textContent=state.textContent+" · Inventaire synthétique · DENY";
-  if(!source.children.length)view.textContent="Aucune relation directe recensée pour cet actif dans l’inventaire chargé.";
+  if(!graph.children.length){const empty=document.createElement("p");empty.textContent="Aucune relation directe recensée pour cet actif dans l’inventaire chargé.";view.append(empty);}
  }
  show.addEventListener("click",render);
  root.addEventListener("change",()=>{show.disabled=!root.value;view.replaceChildren();status.textContent="Actif sélectionné · Afficher les relations pour actualiser la vue."});
