@@ -133,6 +133,23 @@ function setGuidedModels(index){
  });
 })();
 
+// Compare exact, unique ID/hash pairs, independent of server ordering.
+// No coercion, no partial overlap, and no empty or oversized receipt.
+function sameEvidenceSet(expected,actual){
+ const index=items=>{
+  if(!Array.isArray(items)||!items.length||items.length>100)return null;
+  const result=new Map();
+  for(const item of items){
+   if(!validString(item?.evidence_id)||typeof item.payload_hash!=="string"||
+      !/^[a-f0-9]{64}$/.test(item.payload_hash)||result.has(item.evidence_id))return null;
+   result.set(item.evidence_id,item.payload_hash);
+  }
+  return result;
+ };
+ const left=index(expected),right=index(actual);
+ return Boolean(left&&right&&left.size===right.size&&[...left].every(([id,hash])=>right.get(id)===hash));
+}
+
 // Only the confirmed, synthetic launch inputs are charted. No inferred recovery.
 function guidedLatencyPair(rows){
  if(!Array.isArray(rows))return null;

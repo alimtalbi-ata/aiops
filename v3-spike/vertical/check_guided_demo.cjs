@@ -19,7 +19,7 @@ for(const [rows,want] of [[[metric('baseline',40),metric('incident',160)],[40,16
  [{scenario_id:'NAS'},null]])assert.equal(JSON.stringify(helper(rows)),JSON.stringify(want));
 console.log('GUIDED_LATENCY_PAIR_PASS · 10 cases');
 const html=fs.readFileSync(require('node:path').join(__dirname,'operator.html'),'utf8');
-const evidenceMatch=vm.runInNewContext(html.slice(html.indexOf('function validString('),html.indexOf('function validString(')+html.slice(html.indexOf('function validString(')).indexOf('\n'))+'\n'+html.slice(html.indexOf('function sameEvidenceSet('),html.indexOf('async function loadContext('))+'\n sameEvidenceSet');
+const evidenceMatch=vm.runInNewContext(html.slice(html.indexOf('function validString('),html.indexOf('function validString(')+html.slice(html.indexOf('function validString(')).indexOf('\n'))+'\n'+guideSource.slice(guideSource.indexOf('function sameEvidenceSet('),guideSource.indexOf('// Only the confirmed, synthetic launch inputs'))+'\n sameEvidenceSet');
 const ea={evidence_id:'A',payload_hash:'a'.repeat(64)},eb={evidence_id:'B',payload_hash:'b'.repeat(64)};
 for(const [a,b,want] of [[[ea,eb],[eb,ea],true],[[ea],[ea],true],[[ea],[{...ea,payload_hash:'b'.repeat(64)}],false],
  [[ea],[{...ea,evidence_id:'B'}],false],[[ea,eb],[ea],false],[[ea],[ea,eb],false],
