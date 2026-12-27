@@ -10,6 +10,58 @@ except ImportError:
 
 @unittest.skipIf(sync_playwright is None, "Install Playwright in the test venv")
 class GammaSreBrowserTests(unittest.TestCase):
+    def test_dgx_telemetry_attempts(self):
+        html = Path(__file__).with_name("operator.html").read_text()
+        start = html.index("function renderTelemetry")
+        end = html.index('$("ai-telemetry-read").addEventListener', start)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_content('<div id="ai-telemetry-result"></div>'
+                                 '<div id="ai-decision-list"></div>'
+                                 '<div id="ai-telemetry-state"></div>')
+                page.evaluate("""() => {
+                    window.$ = id => document.getElementById(id);
+                    window.assessmentHash = x => /^[a-f0-9]{64}$/.test(x);
+                }""")
+                page.add_script_tag(content=html[start:end])
+                page.evaluate("""() => {
+                    const ids=["RUN-AAAAAAAAAAAAAAAA","RUN-BBBBBBBBBBBBBBBB"];
+                    const hash="a".repeat(64);
+                    const group=(role,model,validated)=>({
+                        role,model,prompt_version:"E24_V1",invocations:1,
+                        validated,usage_reported_count:0,latency_p50_ms:60,
+                        latency_p95_ms:60,cost:null,ttft_ms:null,
+                        prompt_tokens:null,completion_tokens:null,total_tokens:null,
+                        reported_partial_total_tokens:null});
+                    const d={classification:"SYNTHETIC_GAMMA_AI_TELEMETRY_E26",
+                        production_authorized:false,operational_decision:"DENY",
+                        tenant_acl_qualified:false,run_ids:ids,review_count:1,
+                        invocation_count:4,state:"AVAILABLE",
+                        reviews:[{review_id:"AI-"+"a".repeat(32),run_ids:ids,
+                            state:"DISPUTED",context_sha256:hash,receipt_sha256:hash,
+                            recorded_at:"2026-12-27T00:00:00Z"}],
+                        groups:[group("ANALYST","dgx",0),group("ANALYST","llama-a",1),
+                            group("CRITIC","dgx",0),group("CRITIC","llama-c",1)]};
+                    renderTelemetry(d,ids);
+                    if(!$("ai-telemetry-result").textContent.includes("Invocations: 4")
+                        || !$("ai-telemetry-state").textContent.includes("DENY"))
+                        throw Error("four attempts not rendered");
+                    const reject = value => {
+                        let rejected=false;
+                        try {renderTelemetry(value,ids);} catch (_) {rejected=true;}
+                        if(!rejected) throw Error("invalid telemetry accepted");
+                    };
+                    reject({...d,invocation_count:3});
+                    reject({...d,invocation_count:5,groups:[...d.groups,
+                        group("CRITIC","unexpected",0)]});
+                    reject({...d,production_authorized:true});
+                    reject({...d,groups:[d.groups[0],d.groups[0],...d.groups.slice(2)]});
+                }""")
+            finally:
+                browser.close()
+
     def test_readback(self):
         html = Path(__file__).with_name("operator.html").read_text()
         start = html.index("let telemetryGeneration=0,decisionGeneration=0;")
@@ -23,7 +75,7 @@ class GammaSreBrowserTests(unittest.TestCase):
                         try:
                             page.set_content("""
                             <div id="ai-decision-state"></div>
-                            <pre id="ai-decision-result"></pre>
+                            <div id="ai-decision-result"></div>
                             <div id="ai-telemetry-result"></div>
                             <div id="ai-telemetry-state"></div>
                             <div id="ai-decision-list"></div>
