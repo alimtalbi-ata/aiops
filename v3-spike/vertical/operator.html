@@ -1125,21 +1125,32 @@ function recoveryBars(values){
  const max=Math.max(...values);
  return values.map(x=>100*(x/max));
 }
-function renderRecoveryBars(m){
+function recoveryVisualStats(m){
  const values=[m.baseline_ms,m.incident_ms,m.recovery_ms],widths=recoveryBars(values);
- const names=["Baseline","Incident","Comparison"],colors=["#54718b","#ac5428","#326d85"];
- const fragment=document.createDocumentFragment();
+ const change=values[2]-values[1],relative=100*(change/values[1]),baselineGap=values[2]-values[0];
+ return {values,widths,change,relative:Number.isFinite(relative)?relative:null,baselineGap,recovered:m.within_baseline_tolerance===true};
+}
+function renderRecoveryBars(m){
+ const {values,widths,change,relative,baselineGap,recovered}=recoveryVisualStats(m);
+ const names=["Baseline","Incident","Comparison"],colors=["#54718b","#ac5428",recovered?"#27856b":"#b44b39"];
+ const fragment=document.createDocumentFragment(),el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n;};
+ const signed=(v,unit)=> (v>0?"+":"")+v.toFixed(3)+unit;
+ const summary=el("div","gx-recovery-summary");
+ summary.dataset.verdict=recovered?"RECOVERED":"NOT_RECOVERED";
+ summary.append(el("strong","gx-recovery-verdict",recovered?"Rétablissement vérifié":"Rétablissement non confirmé"),el("small","","Verdict serveur · LAB / DENY"));
+ const metrics=el("div","gx-recovery-metrics");
+ for(const [label,value] of [["Écart vs incident",signed(change," ms")],["Évolution relative",relative===null?"Indisponible":(relative>0?"+":"")+relative.toFixed(1)+" %"],["Écart vs référence",signed(baselineGap," ms")]]){
+  const card=el("div");card.append(el("small","",label),el("strong","",value));metrics.append(card);
+ }
+ fragment.append(summary,metrics,el("p","gx-recovery-legend","Échelle commune depuis 0 ms · Trait vertical : latence de référence"));
  for(let i=0;i<3;i++){
-  const row=document.createElement("div"),label=document.createElement("p"),track=document.createElement("div"),bar=document.createElement("div");
-  label.textContent=names[i]+" — "+values[i].toFixed(3)+" ms";
-  track.style.cssText="height:1rem;background:#e7edf3;border:1px solid #a5b2c1;border-radius:4px;overflow:hidden";
-  bar.style.height="100%";bar.style.width=widths[i]+"%";bar.style.backgroundColor=colors[i];
+  const row=el("div","gx-recovery-row"),label=el("p","",names[i]+" — "+values[i].toFixed(3)+" ms"),track=el("div","gx-recovery-track"),bar=el("div","gx-recovery-fill");
+  track.style.setProperty("--baseline",widths[0]+"%");
+  bar.style.width=widths[i]+"%";bar.style.backgroundColor=colors[i];
   track.setAttribute("aria-hidden","true");track.appendChild(bar);row.append(label,track);fragment.appendChild(row);
  }
  $("e17-bars").replaceChildren(fragment);
- const change=m.recovery_ms-m.incident_ms;
- const relative=100*(change/m.incident_ms),baselineGap=m.recovery_ms-m.baseline_ms;
- $("e17-delta").textContent="Comparison minus incident: "+change.toFixed(3)+" ms · "+(Number.isFinite(relative)?relative.toFixed(1)+"%":"Relative change unavailable")+" · Comparison minus baseline: "+baselineGap.toFixed(3)+" ms · "+(m.within_baseline_tolerance?"Within":"Outside")+" baseline tolerance (server verdict). Measured LAB comparison; not proof of action causality.";
+ $("e17-delta").textContent="Comparison minus incident: "+change.toFixed(3)+" ms · "+(relative!==null?relative.toFixed(1)+"%":"Relative change unavailable")+" · Comparison minus baseline: "+baselineGap.toFixed(3)+" ms · "+(recovered?"Within":"Outside")+" baseline tolerance (server verdict). Measured LAB comparison; not proof of action causality.";
  $("e17-chart").hidden=false;
 }
 function renderE17(d,original,comparison){

@@ -664,3 +664,18 @@ header summary{cursor:pointer}
 #operator-overview .gx-noc-filters strong{font-variant-numeric:tabular-nums}
 #operator-overview .gamma-queue-kpi.gx-noc-urgent{border-color:#e5b3b0;background:#fff5f4}
 #operator-overview .gx-noc-urgent strong{color:#a1272b}
+
+/* Recovery comparison: one zero-based scale, no interpolated samples. */
+#e17-bars .gx-recovery-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;border:1px solid #b5d8ca;background:#eaf7f0;color:#155a43;padding:12px;border-radius:10px;margin:12px 0}
+#e17-bars .gx-recovery-summary[data-verdict="NOT_RECOVERED"]{border-color:#e8bcac;background:#fff2ed;color:#983b27}
+.gx-recovery-verdict{font-size:clamp(17px,2vw,24px)}
+.gx-recovery-summary small{font-size:12px;font-weight:650}
+.gx-recovery-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:7px;margin:8px 0}
+.gx-recovery-metrics>div{min-width:0;padding:10px;border:1px solid #d5e0eb;background:#fff;border-radius:8px}
+.gx-recovery-metrics small{display:block;color:#526174;font-size:12px}
+.gx-recovery-metrics strong{display:block;font-size:clamp(16px,1.8vw,22px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#23436d}
+#e17-bars .gx-recovery-legend{font-size:12px;color:#526174;margin:12px 0 8px}
+.gx-recovery-row p{font-variant-numeric:tabular-nums;font-weight:650;overflow-wrap:anywhere}
+.gx-recovery-track{position:relative;height:22px;border:1px solid #aebccd;background:#e7edf3;border-radius:5px;overflow:hidden}
+.gx-recovery-track::after{content:"";position:absolute;top:0;bottom:0;left:var(--baseline);border-left:2px dashed #243e5c;transform:translateX(-1px)}
+.gx-recovery-fill{height:100%;border-radius:3px}

@@ -63,6 +63,13 @@ for(const [rows,total,active,urgent] of [[[],0,0,0],[[nocRow('P1','RUNNING')],1,
  assert.equal(Object.values(q.status).reduce((a,b)=>a+b,0),total);
 }
 console.log('NOC_SNAPSHOT_PASS · 7 cases');
+const recoveryStats=vm.runInNewContext(html.slice(html.indexOf('function recoveryBars('),html.indexOf('function renderRecoveryBars('))+'\n recoveryVisualStats');
+const ms=(baseline_ms,incident_ms,recovery_ms,within_baseline_tolerance)=>({baseline_ms,incident_ms,recovery_ms,within_baseline_tolerance});
+for(const [input,change,gap,relative,verdict] of [[ms(40,160,42,true),-118,2,-73.75,true],[ms(40,160,145,false),-15,105,-9.375,false],[ms(40,160,200,false),40,160,25,false],[ms(40,160,160,false),0,120,0,false],[ms(40,40,40,true),0,0,0,true],[ms(100,50,100,true),50,0,100,true],[ms(1,Number.MIN_VALUE,Number.MAX_VALUE,false),Number.MAX_VALUE,Number.MAX_VALUE,null,false]]){
+ const q=recoveryStats(input);assert.deepEqual([q.change,q.baselineGap,q.relative,q.recovered],[change,gap,relative,verdict]);assert.equal(Math.max(...q.widths),100);
+}
+for(const input of [ms(0,160,42,true),ms(40,-1,42,false),ms(40,160,NaN,false)])assert.throws(()=>recoveryStats(input));
+console.log('RECOVERY_VISUAL_STATS_PASS · 10 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -407,16 +414,24 @@ async function check(page,width) {
       assert.deepEqual(recoveryReads[0],[run_id,comparison_id]);
       assert.deepEqual(await page.locator('#e17-measures dd').allTextContents(),['40.000 ms','160.000 ms','42.000 ms']);
       assert.ok(await page.locator('#e17-chart').isVisible());
+      assert.equal(await page.locator('.gx-recovery-summary').getAttribute('data-verdict'),'RECOVERED');
+      assert.deepEqual(await page.locator('.gx-recovery-metrics strong').allTextContents(),['-118.000 ms','-73.8 %','+2.000 ms']);
+      assert.deepEqual(await page.locator('.gx-recovery-fill').evaluateAll(nodes=>nodes.map(n=>n.style.width)),['25%','100%','26.25%']);
+      assert.deepEqual(await page.locator('.gx-recovery-track').evaluateAll(nodes=>nodes.map(n=>n.style.getPropertyValue('--baseline'))),['25%','25%','25%']);
       assert.match(await page.locator('#e17-state').innerText(),/DENY/);
       if(process.env.GAMMA_SCREENSHOTS)await page.locator('#e17-recovery').screenshot({path:'guided-'+width+'-verification.png'});
       recoveryFault='overlap';
       await click('e17-read');
       await page.waitForFunction(()=>document.querySelector('#e17-state').textContent.includes('recovery not verified'));
       assert.ok(await page.locator('#e17-chart').isHidden());
+      assert.equal(await page.locator('#e17-bars').textContent(),'');
       recoveryFault='not-recovered';
       await click('e17-read');
       await page.waitForFunction(()=>document.querySelector('#e17-state').textContent.startsWith('NOT_RECOVERED'));
       assert.equal(await page.locator('#e17-after').innerText(),'145.000 ms');
+      assert.equal(await page.locator('.gx-recovery-summary').getAttribute('data-verdict'),'NOT_RECOVERED');
+      assert.deepEqual(await page.locator('.gx-recovery-metrics strong').allTextContents(),['-15.000 ms','-9.4 %','+105.000 ms']);
+      if(process.env.GAMMA_SCREENSHOTS)await page.locator('#e17-chart').screenshot({path:'guided-'+width+'-verification-not-recovered.png'});
       await click('gx-verify-return');
       assert.equal(await page.locator('#operator-overview #e17-recovery').count(),0);
       assert.equal(await page.evaluate(()=>document.activeElement.id),'overview-verify-open');
