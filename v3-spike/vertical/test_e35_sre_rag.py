@@ -1,0 +1,169 @@
+import unittest
+from unittest.mock import Mock, patch
+from enterprise_context import digest
+from enterprise_hybrid import METHOD
+from historical_rag_context import build
+from sre_skill_candidate import candidate
+
+class SreRagIntegrationTests(unittest.TestCase):
+    def test_opt_in_and_collision(self):
+        resource="NODE-CI-ENT-K8S-PAR"
+        rid="RUN-"+"A"*16
+        row=candidate(resource)
+        history={"groups":[{"resource":resource,"signals":[{"evidence_refs":[{"run_id":rid,"evidence_id":"EV-1"}]}]}],"run_ids":[rid],"undated":[]}
+        baseline={"analyst":{"candidates_truncated":False,"correlation_sha256":"a"*64,"graph_sha256":"b"*64}}
+        query=" ".join(resource.lower().split("-")[3:])+" triage runbook"
+        retrieval={"classification":"SYNTHETIC_HYBRID_RETRIEVAL_E9","method":METHOD,"logical_tick":3,"query_sha256":digest(query),"operational_decision":"DENY","production_authorized":False,"llm_inference_performed":False,"citations":[]}
+        clock=Mock()
+        clock.historical_documents.return_value={"state":"HISTORICAL_LOGICAL_VERSION","logical_tick":3,"catalog_sha256":"c"*64,"hybrid_retrieval":retrieval,"case_retrieval":retrieval}
+        ref={"reference_id":row["id"],"version":1,"sha256":row["sha256"],"approval_effective_tick":3,"approved_excerpt":row["text"],"observed_evidence":False}
+        with patch("historical_rag_context.assess",return_value=baseline), patch("sre_catalog_activation.approved_excerpts",return_value={"references":[ref]}) as approval:
+            original=build(history,clock,approved_excerpts=True)
+            self.assertEqual(original,build(history,clock,approved_excerpts=True,include_sre=False))
+            approval.assert_not_called()
+            enabled=build(history,clock,approved_excerpts=True,include_sre=True)
+            self.assertEqual(enabled["reference_count"],1)
+            self.assertFalse(enabled["runs"][0]["references"][0]["observed_evidence"])
+            self.assertEqual(enabled["operational_decision"],"DENY")
+            approval.assert_called_once_with(clock,resource,3)
+            ref["reference_id"]="EV-1"
+            with self.assertRaises(ValueError):
+                build(history,clock,approved_excerpts=True,include_sre=True)
+        with self.assertRaises(ValueError):
+            build(history,clock,include_sre=True)
+
+    def test_ledger_opt_in(self):
+        from ai_invocation_ledger import InvocationLedger
+        ledger=InvocationLedger.__new__(InvocationLedger)
+        ledger.clock=Mock()
+        history={}
+        context={"context":"fixture"}
+        def review(*args,**kwargs):
+            kwargs["context_sink"](context)
+            return {"state":"UNKNOWN"}
+        def execute(history,perform,*,rag_context):
+            result=perform()
+            self.assertEqual(rag_context,[context])
+            return result
+        with patch.object(ledger,"_execute",side_effect=execute), patch("rag_model_advisory.review_with_rag",side_effect=review) as model:
+            ledger.execute_rag(history,{}, {})
+            self.assertNotIn("include_sre",model.call_args.kwargs)
+            ledger.execute_rag(history,{}, {},include_sre=True)
+            self.assertIs(model.call_args.kwargs["include_sre"],True)
+            with self.assertRaises(ValueError):
+                ledger.execute_rag(history,{}, {},include_sre="true")
+            self.assertEqual(model.call_count,2)
+
+    def test_sre_decision_projection(self):
+        from learned_decision_projection import project_sre_references,validate_sre_projection
+        from copy import deepcopy
+        resource="NODE-CI-ENT-K8S-PAR"
+        rid="RUN-"+"A"*16
+        doc=candidate(resource)
+        cid="REF-"+digest({"run_id":rid,"reference_id":doc["id"],"sha256":doc["sha256"]})
+        ref={"citation_id":cid,"reference_id":doc["id"],"run_id":rid,"resource":resource,
+             "sha256":doc["sha256"],"version":1,"observed_evidence":False}
+        context={"production_authorized":False,"candidates":[{"candidate_id":"C1","reference_context":[ref]}]}
+        record={"context_sha256":digest(context)}
+        assessment={**record,"reference_reviews":{"ANALYST":{cid:"APPLICABLE_CHECK"},"CRITIC":{cid:"NOT_APPLICABLE"}}}
+        decision={"run_ids":[rid],"analyst":{"candidate_id":"C1","reference_ids":[cid]},
+                  "critic":{"candidate_id":"C1","reference_ids":[]}}
+        result=project_sre_references(record,assessment,context,decision)
+        self.assertEqual(result,[{**ref,"model_reviews":{"ANALYST":"APPLICABLE_CHECK","CRITIC":"NOT_APPLICABLE"}}])
+        decision["sre_references"]=result
+        validate_sre_projection(decision)
+        for key,value in (("sha256","b"*64),("observed_evidence",True),("resource","NODE-CI-ENT-FOREIGN")):
+            bad=deepcopy(decision)
+            bad["sre_references"][0][key]=value
+            with self.assertRaises(ValueError):validate_sre_projection(bad)
+        bad=deepcopy(decision)
+        bad["sre_references"][0]["model_reviews"]["CRITIC"]="APPLICABLE_CHECK"
+        with self.assertRaises(ValueError):validate_sre_projection(bad)
+
+    def test_sre_sqlite_readback(self):
+        import tempfile,json
+        from contextlib import closing
+        from datetime import datetime,timezone
+        from ai_invocation_ledger import InvocationLedger
+        with tempfile.TemporaryDirectory() as root,tempfile.TemporaryDirectory() as restored:
+            ledger=InvocationLedger(root)
+            rid="RUN-"+"A"*16
+            review_id="AI-"+"a"*32
+            record={"classification":"SYNTHETIC_AI_INVOCATION_LEDGER_E23","review_id":review_id,
+                    "recorded_at":datetime.now(timezone.utc).isoformat(),"run_ids":[rid,"RUN-"+"B"*16],
+                    "correlation_sha256":"a"*64,"context_sha256":"b"*64,"state":"UNKNOWN",
+                    "invocations":[],"production_authorized":False,"operational_decision":"DENY"}
+            doc=candidate("NODE-CI-ENT-K8S-PAR")
+            cid="REF-"+digest({"run_id":rid,"reference_id":doc["id"],"sha256":doc["sha256"]})
+            ref={"citation_id":cid,"reference_id":doc["id"],"run_id":rid,"resource":"NODE-CI-ENT-K8S-PAR",
+                 "sha256":doc["sha256"],"version":1,"observed_evidence":False,"model_reviews":{"ANALYST":"UNCERTAIN"}}
+            # Storage fixture only: no claim of actual validated model invocation.
+            decision={"classification":"SYNTHETIC_AI_DECISION_HANDOFF","review_id":review_id,
+                      "receipt_sha256":digest(record),"run_ids":record["run_ids"],"context_sha256":record["context_sha256"],
+                      "state":"UNKNOWN","analyst":{"candidate_id":"C1","reference_ids":[]},"critic":None,
+                      "observed_evidence":[],"action_authorized":False,"production_authorized":False,
+                      "operational_decision":"DENY","sre_references":[ref]}
+            ledger._store(record,decision)
+            reopened=InvocationLedger(root)
+            expected=reopened.read_decision(review_id)
+            self.assertEqual(expected["decision"],decision)
+            from gamma_ai_telemetry import decision_snapshot
+            self.assertEqual(decision_snapshot(reopened.clock,review_id,record["run_ids"])["decision"],decision)
+            backup=InvocationLedger(restored)
+            with closing(reopened.clock.connect()) as src,closing(backup.clock.connect()) as dest:src.backup(dest)
+            self.assertEqual(backup.read_decision(review_id),expected)
+            ref["observed_evidence"]=True
+            with closing(backup.clock.connect()) as db,db:
+                db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                           (json.dumps(decision),digest(decision),review_id))
+            with self.assertRaises(ValueError):backup.read_decision(review_id)
+            with self.assertRaises(ValueError):
+                decision_snapshot(backup.clock,review_id,record["run_ids"])
+
+
+    def test_runtime_sre_opt_in(self):
+        from ai_runtime import AdvisoryRuntime
+        from threading import Lock
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                runtime=AdvisoryRuntime.__new__(AdvisoryRuntime)
+                runtime.include_sre=enabled
+                runtime.lock=Lock()
+                runtime.rag_providers=({}, {})
+                runtime.router=None
+                runtime.ledger=Mock()
+                history={"run_ids":["RUN-"+"A"*16]}
+                result={"review_id":"AI-"+"a"*32,"receipt_sha256":"a"*64,
+                        "assessment":{"invocations":[]}}
+                runtime.ledger.execute_rag.return_value=result
+                runtime.ledger.read.return_value={"receipt_sha256":result["receipt_sha256"],
+                    "record":{"invocations":[],"run_ids":history["run_ids"]}}
+                response=runtime.execute(lambda:history)
+                options={"include_sre":True} if enabled else {}
+                runtime.ledger.execute_rag.assert_called_once_with(history,{}, {},timeout_seconds=120,router=None,**options)
+                self.assertEqual(response["operational_decision"],"DENY")
+                self.assertIs(response["production_authorized"],False)
+                self.assertFalse(runtime.lock.locked())
+                runtime.ledger.read.return_value["receipt_sha256"]="b"*64
+                with self.assertRaises(ValueError):
+                    runtime.execute(lambda:history)
+                self.assertFalse(runtime.lock.locked())
+        for invalid in ("true",1,None,[]):
+            with self.assertRaisesRegex(ValueError,"invalid SRE mode"):
+                AdvisoryRuntime(None,{},include_sre=invalid)
+
+    def test_runtime_default_sre_disabled(self):
+        from ai_runtime import AdvisoryRuntime
+        from pathlib import Path
+        clock=Mock()
+        clock.path=Path("/tmp/sre-test/clock/ledger.sqlite")
+        with patch("ai_runtime.provider_pair",return_value=({},{})), patch("ai_runtime.InvocationLedger") as ledger:
+            ledger.return_value.clock.path=clock.path
+            self.assertIs(AdvisoryRuntime(clock,{}).include_sre,False)
+            self.assertIs(AdvisoryRuntime(clock,{},include_sre=True).include_sre,True)
+
+    def test_container_sre_refused(self):
+        from ai_runtime import AdvisoryRuntime
+        with patch.dict("os.environ", {"AIOPS_V3_GAMMA_CONTAINER_LAB":"1"}):
+            with self.assertRaisesRegex(ValueError, "isolated"):
+                AdvisoryRuntime(None, {}, include_sre=True)

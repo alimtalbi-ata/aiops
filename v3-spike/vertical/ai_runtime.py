@@ -65,7 +65,11 @@ def read_config(root):
     return data
 
 class AdvisoryRuntime:
-    def __init__(self,clock,providers,forbidden_ports=()):
+    def __init__(self,clock,providers,forbidden_ports=(),*,include_sre=False):
+        if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+        if include_sre and os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB")=="1":
+            raise ValueError("SRE requires isolated advisory LAB")
+        self.include_sre=include_sre
         if clock is None:raise ValueError("dedicated clock required")
         self.providers=provider_pair(providers,forbidden_ports)
 
@@ -120,7 +124,8 @@ class AdvisoryRuntime:
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
             history=history_loader()
-            result=self.ledger.execute_rag(history,*self.rag_providers,timeout_seconds=120,router=self.router)
+            options={"include_sre":True} if self.include_sre else {}
+            result=self.ledger.execute_rag(history,*self.rag_providers,timeout_seconds=120,router=self.router,**options)
             persisted=self.ledger.read(result["review_id"])
             if persisted["receipt_sha256"]!=result["receipt_sha256"] or persisted["record"]["invocations"]!=result["assessment"]["invocations"]:
                 raise ValueError("unverified persisted review")

@@ -105,3 +105,22 @@ def validate_sre_projection(decision):
                 require(output is not None and output["candidate_id"] is not None and reviews[role] in VERDICTS
                         and applicable==(reviews[role]=="APPLICABLE_CHECK"))
             else:require(not applicable)
+
+def project_sre_references(record,assessment,context,decision):
+    # Reuse the complete reference-review validation before projecting SRE.
+    project_learned_references(record,assessment,context,decision)
+    found={}
+    for role in ("ANALYST","CRITIC"):
+        output=decision[role.lower()]
+        if output is None or output["candidate_id"] is None:continue
+        candidate=next(c for c in context["candidates"] if c["candidate_id"]==output["candidate_id"])
+        for ref in candidate["reference_context"]:
+            if not ref["reference_id"].startswith("SRE-"):continue
+            item={k:ref[k] for k in FIELDS-{"model_reviews"}}
+            cid=item["citation_id"]
+            if cid not in found:found[cid]={**item,"model_reviews":{}}
+            require(all(found[cid][k]==v for k,v in item.items()))
+            found[cid]["model_reviews"][role]=assessment["reference_reviews"][role][cid]
+    result=[found[k] for k in sorted(found)]
+    validate_sre_projection({**decision,"sre_references":result})
+    return result

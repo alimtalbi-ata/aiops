@@ -14,8 +14,9 @@ import time
 
 PROMPT_VERSION="E25_V5"
 REFERENCE_VERDICTS=("APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN")
-def prepare(history,clock):
-    rag=build(history,clock,approved_excerpts=True)
+def prepare(history,clock,*,include_sre=False):
+    if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+    rag=build(history,clock,approved_excerpts=True,include_sre=True) if include_sre else build(history,clock,approved_excerpts=True)
     baseline=assess(history)["analyst"]
     if rag["correlation_sha256"]!=baseline["correlation_sha256"]:raise ValueError("unbound retrieval")
     runs={r["run_id"]:r for r in rag["runs"]}
@@ -204,7 +205,8 @@ def routed_invoke(router,role,payload,candidates,timeout):
         return output,final
     return output,{**complete(final),"dgx_attempt":complete(attempts[0]) if len(attempts)==2 else None}
 
-def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None,router=None):
+def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None,include_sre=False,router=None):
+    if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:raise ValueError("invalid socket timeout")
     primary={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL}
     if router is not None:
@@ -219,7 +221,7 @@ def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_sec
     shared_dgx=all(p=={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL} for p in (a,c))
     if not shared_dgx and (a["model"]==c["model"] or a["endpoint"]==c["endpoint"]):raise ValueError("distinct providers required")
     if router is not None and not shared_dgx:raise ValueError("DGX primary required")
-    context=prepare(history,clock)
+    context=prepare(history,clock,include_sre=True) if include_sre else prepare(history,clock)
     # Private ledger callback; no context or excerpts returned to callers.
     if context_sink is not None:context_sink(context)
     result={"classification":"SYNTHETIC_RAG_ADVISORY_E24","context_sha256":digest(context),
