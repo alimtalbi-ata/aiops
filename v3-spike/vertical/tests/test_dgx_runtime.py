@@ -164,6 +164,44 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn("dgx_attempt", self.review("offline")["invocations"][0])
         self.assertEqual(self.calls, [("enterprise-analyst", 120)])
 
+    def test_one_timeout_and_two_busy_slots_count_once(self):
+        from threading import Event
+        from dgx_deadline import InferenceDeadline
+        release, finished = Event(), Event()
+        primary = []
+
+        def delayed(request, timeout):
+            if request.full_url == DGX_ENDPOINT:
+                primary.append(timeout)
+                release.wait(5)
+                finished.set()
+                raise TimeoutError()
+            return self.respond(request, timeout)
+
+        deadline = InferenceDeadline()
+        with patch("rag_model_advisory.build_opener") as opener, patch.object(
+                self.runtime.router.deadline, "run",
+                side_effect=lambda op, seconds: deadline.run(op, .2)):
+            opener.return_value.open.side_effect = delayed
+            try:
+                row = self.review("SELECT_CANDIDATE", "CHALLENGE_CANDIDATE")
+                first_id = self.review_id
+                self.assertEqual(row["state"], "DISPUTED")
+                analyst, critic = row["invocations"]
+                self.assertEqual(analyst["dgx_attempt"]["status"], "UNAVAILABLE_OR_INVALID")
+                self.assertIsNone(critic["dgx_attempt"])
+                second = self.review("ABSTAIN")
+                self.assertEqual(second["state"], "UNKNOWN")
+                self.assertIsNone(second["invocations"][0]["dgx_attempt"])
+                self.assertEqual(primary, [60])
+                self.assertFalse(finished.is_set())
+                self.assertEqual(self.runtime.router.breaker.snapshot(), {
+                    "state": "CLOSED", "consecutive_failures": 1, "in_flight": False})
+            finally:
+                release.set()
+            self.assertTrue(finished.wait(1))
+            self.assertEqual(self.runtime.ledger.read(first_id)["record"], row)
+
     def test_slow_read_cannot_replace_backup(self):
         from threading import Event
         from dgx_deadline import InferenceDeadline
