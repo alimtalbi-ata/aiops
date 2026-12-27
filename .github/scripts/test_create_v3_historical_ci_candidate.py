@@ -56,8 +56,12 @@ class HistoricalCandidateTests(unittest.TestCase):
         (self.repo / "base.txt").write_text("base changed\n")
         self.git("commit", "-qam", "conflicting base")
         conflicting_base = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-qb", "conflicting-head", self.base)
+        (self.repo / "base.txt").write_text("head changed\n")
+        self.git("commit", "-qam", "conflicting head")
+        conflicting_head = self.git("rev-parse", "HEAD")
         with self.assertRaisesRegex(CandidateError, "conflicted"):
-            create_candidate(conflicting_base, self.head)
+            create_candidate(conflicting_base, conflicting_head)
 
 
 if __name__ == "__main__":
