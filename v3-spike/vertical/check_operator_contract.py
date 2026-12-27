@@ -95,6 +95,10 @@ def main():
     selection = source.split("function selectDynamicRun(run,catalogueIncident=null){", 1)
     if len(selection) != 2 or not selection[1].split("\n}", 1)[0].find("++coreGeneration;") >= 0:
         errors.append("Core request generation not invalidated on selection change")
+    if len(selection) != 2 or "++contextGeneration;" not in selection[1].split("\n}", 1)[0]:
+        errors.append("incident context generation not invalidated on selection change")
+    if len(selection) != 2 or '$("context-result").textContent="UNKNOWN / DENY — selection changed"' not in selection[1].split("\n}", 1)[0]:
+        errors.append("stale incident context not cleared on selection change")
     if len(selection) != 2 or '$("core-result").textContent="UNKNOWN / DENY — selection changed"' not in selection[1].split("\n}", 1)[0]:
         errors.append("stale Core projection not cleared on selection change")
     # Core unavailability must not leave the operator in an indefinite loading state.
