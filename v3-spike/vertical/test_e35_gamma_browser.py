@@ -290,10 +290,26 @@ class GammaSreBrowserTests(unittest.TestCase):
                         db.execute(update, (json.dumps(damaged), digest(damaged), review_id))
                         db.commit()
                         before = list(db.iterdump())
+                        page.evaluate("""() => {
+                            window.__e35Refusal = null;
+                            const original = window.fetch;
+                            window.fetch = async (...args) => {
+                                const response = await original(...args);
+                                if (response.url.endsWith("/api/v1/ai-decision")
+                                    && response.status === 503) {
+                                    window.__e35Refusal = await response.clone().json();
+                                    window.fetch = original;
+                                }
+                                return response;
+                            };
+                        }""")
                         with page.expect_response(url) as refused:
                             read.click()
                         self.assertEqual(refused.value.status, 503)
-                        self.assertEqual(refused.value.json()["policy"], "DENY")
+                        page.wait_for_function(
+                            "window.__e35Refusal !== null", timeout=5000)
+                        self.assertEqual(
+                            page.evaluate("window.__e35Refusal.policy"), "DENY")
                         expect(state).to_contain_text("UNKNOWN / DENY")
                         expect(result).to_be_empty()
                         self.assertEqual(list(db.iterdump()), before)
