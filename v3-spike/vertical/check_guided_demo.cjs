@@ -270,6 +270,8 @@ async function check(page,width) {
   await click('overview-create');
   await stage(1,'reordered');
   assert.match(await page.locator('#gx-brief').innerText(),/références de preuve concordantes/);
+  await click('gx-prev'); // Return to the incident queue before launching another scenario.
+  await page.locator('#gx-latency').waitFor({state:'visible'});
   evidenceFault='none';
   fail=true;
   await click('gx-latency');
