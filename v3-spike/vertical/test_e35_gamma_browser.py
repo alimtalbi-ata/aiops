@@ -1,0 +1,109 @@
+"""Browser regression for persisted E35 SRE readback; no live inference."""
+from pathlib import Path
+import unittest
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+
+@unittest.skipIf(sync_playwright is None, "Install Playwright in the test venv")
+class GammaSreBrowserTests(unittest.TestCase):
+    def test_readback(self):
+        html = Path(__file__).with_name("operator.html").read_text()
+        start = html.index("let telemetryGeneration=0,decisionGeneration=0;")
+        end = html.index("function renderTelemetry", start)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                for width, height in [(1920, 1080), (1440, 900)]:
+                    with self.subTest(width=width, height=height):
+                        page = browser.new_page(viewport=dict(width=width, height=height))
+                        try:
+                            page.set_content("""
+                            <div id="ai-decision-state"></div>
+                            <pre id="ai-decision-result"></pre>
+                            <div id="ai-telemetry-result"></div>
+                            <div id="ai-telemetry-state"></div>
+                            <div id="ai-decision-list"></div>
+                            <input id="ai-telemetry-runs">
+                            <input id="assessment-runs">
+                            <button id="clear"></button>
+                            <button id="ai-telemetry-use-assessment"></button>
+                            """)
+                            page.evaluate("""() => {
+                              window.$ = id => document.getElementById(id);
+                              window.assessmentHash = x =>
+                                typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
+                              window.validString = x =>
+                                typeof x === "string" && x.length > 0;
+                            }""")
+                            page.add_script_tag(content=html[start:end])
+                            page.evaluate("""async () => {
+                              const hash = "a".repeat(64), cid = "REF-" + hash;
+                              const review = {
+                                review_id: "AI-" + "a".repeat(32),
+                                receipt_sha256: hash, context_sha256: hash,
+                                state: "UNKNOWN",
+                                run_ids: ["RUN-AAAAAAAAAAAAAAAA", "RUN-BBBBBBBBBBBBBBBB"]
+                              };
+                              const safety = {production_authorized:false,
+                                action_authorized:false, operational_decision:"DENY"};
+                              const decision = {...review, ...safety,
+                                classification:"SYNTHETIC_AI_DECISION_HANDOFF",
+                                observed_evidence:[],
+                                analyst:{verdict:"SELECT_CANDIDATE",candidate_id:"C1",
+                                  evidence_ids:[],reference_ids:[]},
+                                critic:{verdict:"CHALLENGE_CANDIDATE",candidate_id:"C1",
+                                  evidence_ids:[],reference_ids:[]}};
+                              const ref = {citation_id:cid,reference_id:"SRE-K8S-TRIAGE-001",
+                                run_id:review.run_ids[0],resource:"NODE-CI-ENT-K8S-PAR",
+                                sha256:hash,version:1,observed_evidence:false,
+                                model_reviews:{ANALYST:"APPLICABLE_CHECK",CRITIC:"UNCERTAIN"}};
+                              const calls = [];
+                              window.fetch = async (url, options) => {
+                                calls.push([url,options.method]);
+                                return {ok:true,json:async()=>({...review,...safety,
+                                  classification:"SYNTHETIC_GAMMA_AI_DECISION_READBACK",
+                                  decision_sha256:hash,inference_performed:false,
+                                  tenant_acl_qualified:false,decision})};
+                              };
+                              const check = (ok,label) => {if(!ok)throw Error(label);};
+                              const output = () => $("ai-decision-result").textContent;
+                              const state = () => $("ai-decision-state").textContent;
+                              await readPersistedDecision(review);
+                              check(output().includes("avis historique"),"legacy");
+                              check(state().includes("no new inference"),"legacy state");
+                              decision.sre_references=[];
+                              await readPersistedDecision(review);
+                              check(output().includes("Aucune référence SRE enregistrée"),"empty");
+                              decision.analyst.reference_ids=[cid];
+                              decision.sre_references=[ref];
+                              await readPersistedDecision(review);
+                              check(output().includes("SRE-K8S-TRIAGE-001"),"SRE identity");
+                              check(output().includes("ANALYST SRE: APPLICABLE_CHECK"),"Analyst");
+                              check(output().includes("CRITIC SRE: UNCERTAIN"),"Critic");
+                              check(state().includes("no new inference"),"readback");
+                              ref.observed_evidence=true;
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"evidence");
+                              ref.observed_evidence=false;
+                              ref.model_reviews.ANALYST="UNCERTAIN";
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"verdict");
+                              ref.model_reviews.ANALYST="APPLICABLE_CHECK";
+                              decision.sre_references=[ref,ref];
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"duplicate");
+                              check(calls.length===6 && calls.every(c =>
+                                c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"network");
+                            }""")
+                        finally:
+                            page.close()
+            finally:
+                browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
