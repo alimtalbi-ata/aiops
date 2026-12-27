@@ -1,0 +1,128 @@
+// Run beside operator.html and operator.css on the existing loopback CI server.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+
+const run_id = 'RUN-ABCDEF0123456789';
+const incident_id = 'INC-CI-INGEST-' + 'a'.repeat(32);
+const safe = {production_authorized:false, tenant_acl_qualified:false, policy:'DENY', rca:'UNKNOWN'};
+const core = {...safe, classification:'SYNTHETIC_CANONICAL_RUN', run:{run_id,incident_id,mode:'DEMO',status:'RUNNING'}};
+function context(evidence) {
+  const affected = ['APP','DB','NAS'].map((node,i)=>({node_id:'NODE-CI-'+node,depth:i}));
+  return {
+    binding:'VERIFIED_DYNAMIC_LAB_NODE',production_authorized:false,core,
+    context:{classification:'SYNTHETIC_LAB_CONTEXT',...safe,run_id,evidence,affected},
+    copilot:{
+      classification:'SYNTHETIC_COPILOT_CONTEXT',run_id,incident_id,confidence:null,
+      operational_decision:'DENY',production_authorized:false,sources:evidence,answer:'Latence',
+      analysis:{classification:'SYNTHETIC_RULE_BASED_ANALYST',root_cause:'UNKNOWN',
+        confidence:null,evidence_ids:evidence.map(x=>x.evidence_id),hypothesis:'LATENCY_REGRESSION_OBSERVED'},
+      criticism:{classification:'SYNTHETIC_RULE_BASED_CRITIC',causality_established:false,
+        operational_decision:'DENY',production_authorized:false,evidence_supported:true}
+    }
+  };
+}
+function discovery() {
+  const safety = {action_authorized:false,production_authorized:false,operational_decision:'DENY'};
+  const items = Array.from({length:24},(_,i)=>({...safety,incident_type:'FAULT_'+i,
+    domain:'Storage',asset_type:'NAS',signal:'latency',maturity:'LAB',candidate:null}));
+  const links = items.map(({incident_type},i)=>({...safety,incident_type,scenario_id:'NAS_'+i,
+    classification:'MODEL_GENERATED',relationship:'RELATED_NOT_EQUIVALENT'}));
+  return {schema:'enterprise-discovery/v1',inventory_authority:false,items,
+    scenario_links_by_campaign:{ENTERPRISE_DATACENTER_V3:links.slice(0,8),ENTERPRISE_EXPANDED_V2:links.slice(8)},
+    datacenter_scenarios:{version:'ENTERPRISE_DATACENTER_V3',inventory_authority:false,
+      items:links.slice(0,8).map((l,i)=>({...l,asset_type:'nas',metric:'latency',asset_id:'NODE-CI-NAS-'+i,
+        related_incident_type:l.incident_type,measurement_performed:false,worker_submission:null}))}};
+}
+async function check(page,width) {
+  const writes=[],errors=[];
+  let evidence,wrong=false,fail=false;
+  page.setDefaultTimeout(5000);
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.route('**/api/v1/**',async route=>{
+    const req=route.request(), url=new URL(req.url());
+    if(req.method()!=='GET')writes.push(url.pathname);
+    if(url.pathname==='/api/v1/enterprise-discovery')return route.fulfill({json:discovery()});
+    if(url.pathname==='/api/v1/ingest/create'){
+      if(fail)return route.fulfill({status:503});
+      const rows=req.postDataJSON();
+      evidence=Array.from({length:rows.length||4},(_,i)=>({
+        evidence_id:'EVD-'+String(i+1).repeat(16),payload_hash:String(i+1).repeat(64)}));
+      return route.fulfill({json:{production_authorized:false,core,stored_evidence:evidence}});
+    }
+    if(url.pathname==='/api/v1/incident-context/dynamic'&&url.searchParams.get('run_id')===run_id){
+      const body=structuredClone(context(evidence));
+      if(wrong)body.core.run.incident_id=body.copilot.incident_id='INC-CI-INGEST-'+'b'.repeat(32);
+      return route.fulfill({json:body});
+    }
+    return route.fulfill({status:404});
+  });
+  const click=id=>page.locator('#'+id).click();
+  const fit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+  async function stage(n,variant='payment') {
+    await page.locator('#operator-overview[data-stage="'+n+'"]').waitFor();
+    assert.equal(await page.locator('.gamma-journey [aria-current=step]').getAttribute('data-ux'),String(n));
+    await fit();
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-'+variant+'-'+n+'.png'});
+  }
+  await page.goto('http://127.0.0.1:8765/operator.html');
+  await fit();
+  if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
+  await click('overview-create');
+  await stage(1);
+  assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
+    ['Référence 40 ms','Incident 160 ms','Signalement client','Alerte']);
+  assert.equal(await page.locator('#overview-evidence-count').innerText(),'4');
+  assert.deepEqual(await page.locator('#gx-tree strong').allTextContents(),['3 nœuds','1 nœud','2 nœuds']);
+  for(const [i,id] of [[2,'overview-policy-request'],[3,'overview-verify-open'],[4,'overview-memory-read']]){
+    await click('gx-next');
+    await stage(i);
+    assert.ok(await page.locator('#'+id).isVisible());
+  }
+  await click('gx-next');
+  await click('gx-latency');
+  await stage(1,'latency');
+  assert.equal(await page.locator('#overview-evidence-count').innerText(),'2');
+  await click('gx-all');
+  assert.ok(await page.locator('#overview-policy-request').isVisible());
+  await click('gx-catalog');
+  await page.locator('#gx-model').selectOption('ENTERPRISE_DATACENTER_V3/NAS_1');
+  const sent=page.waitForRequest('**/api/v1/ingest/create');
+  await click('gx-start');
+  assert.deepEqual((await sent).postDataJSON(),{campaign:'ENTERPRISE_DATACENTER_V3',scenario_id:'NAS_1',tick:1});
+  await stage(1,'twin');
+  await page.locator('header a[href="#operator-overview"]').click();
+  wrong=true;
+  await click('overview-create');
+  await page.getByText(/Contexte non confirmé pour/).waitFor();
+  assert.equal(await page.locator('#gx-tree').textContent(),'');
+  assert.ok(await page.locator('#overview-content').isHidden());
+  fail=true;
+  await click('gx-latency');
+  await page.getByText(/Création non confirmée/).waitFor();
+  assert.ok(await page.locator('#overview-create').isEnabled());
+  // A pending ingestion must not re-open the old demo after a selection change.
+  fail=false;
+  const pending=Promise.withResolvers();
+  await page.route('**/api/v1/ingest/create',route=>pending.resolve(route),{times:1});
+  await click('overview-create');
+  const held=await pending.promise;
+  assert.ok(await page.locator('#gx-latency').isDisabled());
+  await page.evaluate(()=>document.querySelector('#clear').click());
+  await held.fallback();
+  await page.waitForFunction(()=>!document.querySelector('#overview-create').disabled);
+  assert.ok(await page.locator('#gx-guide').isHidden());
+  assert.equal(await page.locator('#gx-source').textContent(),'');
+  assert.deepEqual(writes,Array(6).fill('/api/v1/ingest/create'));
+  assert.deepEqual(errors,[]);
+}
+(async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+  try {
+    for(const [width,height] of [[1440,900],[1600,1000],[1920,1080]]){
+      const page=await browser.newPage({viewport:{width,height}});
+      await check(page,width);
+      await page.close();
+      console.log('GAMMA_GUIDED_DEMO_PASS',width,height);
+    }
+  }finally{await browser.close();}
+})().catch(err=>{console.error(err);process.exit(1);});
