@@ -145,6 +145,15 @@ jobs:
           echo "Nine pinned images and persisted boundary restart PASS"
           export PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/browsers"
           "$V3_ROOT/browser-venv/bin/python" v3-spike/vertical/tests/gamma_oci_browser.py "$out/browser"
+      - name: Verify E35 source routing and SRE readback in Chromium
+        working-directory: v3-spike/vertical
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_BROWSERS_PATH="$V3_ROOT/browsers"
+          py="$V3_ROOT/browser-venv/bin/python"
+          "$py" -c 'from playwright.sync_api import sync_playwright'
+          "$py" -m unittest discover -s tests -p 'test_dgx_*.py' -v
+          "$py" -m unittest -v test_e35_sre_rag test_sre_catalog_activation test_e35_sre_readback test_rag_model_advisory test_e35_gamma_browser
       - name: Preserve synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -1,6 +1,6 @@
 """Process-local routing for the opt-in GAMMA RAG runtime.
 """
-from dgx_deadline import InferenceDeadline
+from dgx_deadline import InferenceBusy, InferenceDeadline
 from dgx_circuit_breaker import DGXCircuitBreaker, DGX_TIMEOUT_SECONDS
 from dual_model_advisory import config, DGX_ENDPOINT, DGX_MODEL
 
@@ -53,19 +53,25 @@ class DGXFallbackRouter:
                     output, receipt = self.deadline.run(
                         lambda: transport({"endpoint": DGX_ENDPOINT, "model": DGX_MODEL},
                                           DGX_TIMEOUT_SECONDS), DGX_TIMEOUT_SECONDS)
+                except InferenceBusy:
+                    # No DGX attempt to record or count against the breaker.
+                    self.breaker.release_unused(token)
+                    token = None
                 except TimeoutError:
                     output, receipt = None, {"role": role, "model": DGX_MODEL,
                         "status": "UNAVAILABLE_OR_INVALID",
                         "reason": "CALLER_DEADLINE_OR_BUSY"}
-                attempts.append(receipt)
-                status = receipt["status"]
-                success = status in ("RECEIVED", "VALIDATED")
-                if success:
-                    return output, receipt, attempts
-                if status != "UNAVAILABLE_OR_INVALID":
-                    return output, receipt, attempts
+                if token is not None:
+                    attempts.append(receipt)
+                    status = receipt["status"]
+                    success = status in ("RECEIVED", "VALIDATED")
+                    if success:
+                        return output, receipt, attempts
+                    if status != "UNAVAILABLE_OR_INVALID":
+                        return output, receipt, attempts
             finally:
-                self.breaker.complete(token, success=success)
+                if token is not None:
+                    self.breaker.complete(token, success=success)
         try:
             output, receipt = self.fallback_deadlines[role].run(
                 lambda: transport(dict(fallback), fallback_timeout), fallback_timeout)

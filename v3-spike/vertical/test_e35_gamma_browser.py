@@ -198,6 +198,17 @@ class GammaSreBrowserTests(unittest.TestCase):
                         group("CRITIC","unexpected",0)]});
                     reject({...d,production_authorized:true});
                     reject({...d,groups:[d.groups[0],d.groups[0],...d.groups.slice(2)]});
+                    const unavailable={...d.groups[0],latency_p50_ms:null,latency_p95_ms:null,
+                        status_counts:{VALIDATED:0,REJECTED:0,UNAVAILABLE_OR_INVALID:1}};
+                    const replace=g=>({...d,groups:[g,...d.groups.slice(1)]});
+                    renderTelemetry(replace(unavailable),ids);
+                    if(!panel.textContent.includes("P50 : indisponible") ||
+                        !panel.textContent.includes("P95 : indisponible") || panel.textContent.includes("null ms"))
+                        throw Error("unmeasured latency");
+                    reject(replace({...unavailable,latency_p95_ms:10}));
+                    reject(replace({...unavailable,validated:1}));
+                    reject(replace({...unavailable,status_counts:undefined}));
+                    reject(replace({...unavailable,status_counts:{VALIDATED:0,REJECTED:1,UNAVAILABLE_OR_INVALID:0}}));
                 }""")
             finally:
                 browser.close()
@@ -213,6 +224,10 @@ class GammaSreBrowserTests(unittest.TestCase):
                     with self.subTest(width=width, height=height):
                         page = browser.new_page(viewport=dict(width=width, height=height))
                         try:
+                            # A secure browser context for Web Crypto, with no external traffic.
+                            page.route("https://gamma.invalid/**",
+                                       lambda route: route.fulfill(content_type="text/html", body="<html></html>"))
+                            page.goto("https://gamma.invalid/")
                             page.set_content("""
                             <div id="ai-decision-state"></div>
                             <div id="ai-decision-result"></div>
@@ -233,7 +248,8 @@ class GammaSreBrowserTests(unittest.TestCase):
                             }""")
                             page.add_script_tag(content=html[start:end])
                             page.evaluate("""async () => {
-                              const hash = "a".repeat(64), cid = "REF-" + hash;
+                              const hash = "a".repeat(64), cid = "REF-4091d1c18660d5b897de7cf55a1513a336503a20d7c1faa74f837247af766933";
+                              const pinned = "dc2c23998bda7ce4d7d3ab9d257b818638328a47d65eb0a17c4fc5497c3187cc";
                               const review = {
                                 review_id: "AI-" + "a".repeat(32),
                                 receipt_sha256: hash, context_sha256: hash,
@@ -251,7 +267,7 @@ class GammaSreBrowserTests(unittest.TestCase):
                                   evidence_ids:[],reference_ids:[]}};
                               const ref = {citation_id:cid,reference_id:"SRE-K8S-TRIAGE-001",
                                 run_id:review.run_ids[0],resource:"NODE-CI-ENT-K8S-PAR",
-                                sha256:hash,version:1,observed_evidence:false,
+                                sha256:pinned,version:1,observed_evidence:false,
                                 model_reviews:{ANALYST:"APPLICABLE_CHECK",CRITIC:"UNCERTAIN"}};
                               const calls = [];
                               window.fetch = async (url, options) => {
@@ -296,6 +312,80 @@ class GammaSreBrowserTests(unittest.TestCase):
                               check(output()==="" && state().includes("UNKNOWN / DENY"),"duplicate");
                               check(calls.length===6 && calls.every(c =>
                                 c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"network");
+                              decision.sre_references=[ref];
+                              delete ref.model_reviews.CRITIC;
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"missing Critic review");
+                              ref.model_reviews.CRITIC="NOT_APPLICABLE";
+                              await readPersistedDecision(review);
+                              check(output().includes("CRITIC SRE: NOT_APPLICABLE"),"explicit negative");
+                              delete ref.model_reviews.CRITIC;
+                              decision.critic={verdict:"ABSTAIN",candidate_id:null,evidence_ids:[],reference_ids:[]};
+                              await readPersistedDecision(review);
+                              check(output().includes("CRITIC: ABSTAIN") && output().includes("Policy DENY"),"abstention");
+                              check(calls.length===9 && calls.every(c =>
+                                c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"read only");
+                              ref.sha256="c".repeat(64);
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"scope digest");
+                              ref.sha256=pinned;
+                              ref.citation_id="REF-"+hash;
+                              decision.analyst.reference_ids=[ref.citation_id];
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"forged citation");
+                              ref.citation_id=cid;
+                              decision.analyst.reference_ids=[cid];
+                              ref.run_id=review.run_ids[1];
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"rebound Run");
+                              ref.run_id=review.run_ids[0];
+                              const verify=verifySreBinding;
+                              try {
+                                verifySreBinding=async ref=>{
+                                  resetTelemetry("UNKNOWN / DENY — selection changed");
+                                  await verify(ref);
+                                };
+                                await readPersistedDecision(review);
+                                check(output()==="" && state()==="No review selected / DENY","stale digest");
+                              } finally { verifySreBinding=verify; }
+                              check(calls.length===13 && calls.every(c =>
+                                c[0]==="/api/v1/ai-decision" && c[1]==="POST"),"read only binding");
+                              decision.sre_references=[];
+                              await readPersistedDecision(review);
+                              check(state().includes("citations RAG non détaillées") && !state().includes("verified"),"opaque citation");
+                              const pod={...ref,resource:"NODE-CI-ENT-POD-PAY",
+                                sha256:"a4ae3b508e665f5b9814836dfdd801ed993014ac7ee361eeddd17fc597d5e075"};
+                              const raw=JSON.stringify({reference_id:pod.reference_id,run_id:pod.run_id,sha256:pod.sha256});
+                              const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw));
+                              pod.citation_id="REF-"+Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+                              decision.sre_references=[ref,pod];
+                              decision.analyst.reference_ids=[cid,pod.citation_id];
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"two scopes on one Run");
+                              decision.sre_references=[ref];
+                              decision.analyst.reference_ids=[cid];
+                              await readPersistedDecision(review);
+                              check(output().includes("SRE-K8S-TRIAGE-001") && state().includes("association Run/ressource non attestée"),"scope limit");
+                              $("ai-telemetry-runs").value=review.run_ids.join(",");
+                              window.dispatchEvent(new Event("pagehide"));
+                              check(output()==="" && $("ai-telemetry-runs").value==="" &&
+                                state()==="No review selected / DENY","page exit");
+                              const respond=window.fetch;
+                              let release;
+                              window.fetch=(...args)=>new Promise(resolve=>{release=()=>resolve(respond(...args));});
+                              const pending=readPersistedDecision(review);
+                              resetTelemetry("UNKNOWN / DENY — selection changed");
+                              release();
+                              await pending;
+                              check(output()==="" && state()==="No review selected / DENY","stale response");
+                              const leaving=readPersistedDecision(review);
+                              window.dispatchEvent(new Event("pagehide"));
+                              release();
+                              await leaving;
+                              check(output()==="" && state()==="No review selected / DENY","late page exit");
+                              window.fetch=async()=>({ok:false,status:403});
+                              await readPersistedDecision(review);
+                              check(output()==="" && state().includes("UNKNOWN / DENY"),"revoked");
                             }""")
                         finally:
                             page.close()

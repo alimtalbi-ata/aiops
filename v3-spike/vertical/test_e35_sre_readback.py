@@ -29,6 +29,19 @@ class StoredSreTests(unittest.TestCase):
         validate_sre_projection(self.decision)
         self.assertEqual(self.decision, before)
 
+    def test_non_citing_candidate_requires_explicit_review(self):
+        for verdict in ('UNCERTAIN', 'NOT_APPLICABLE'):
+            with self.subTest(verdict=verdict):
+                self.ref['model_reviews']['CRITIC'] = verdict
+                validate_sre_projection(self.decision)
+                del self.ref['model_reviews']['CRITIC']
+                with self.assertRaises(ValueError):
+                    validate_sre_projection(self.decision)
+        self.decision['critic']['candidate_id'] = None
+        validate_sre_projection(self.decision)
+        self.decision['critic'] = None
+        validate_sre_projection(self.decision)
+
     def test_invalid_claims(self):
         for key, value in [('observed_evidence', True), ('action_authorized', True),
                            ('run_id', 'RUN-0000000000000000'), ('version', True),
