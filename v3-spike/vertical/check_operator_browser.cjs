@@ -20,7 +20,7 @@ const assert = require('node:assert/strict');
    })});
   });
   await page.goto('http://127.0.0.1:8765/operator.html');
-  await page.locator("header details > summary").first.click();
+  await page.locator("header details > summary").first().click();
   const a='RUN-AAAAAAAAAAAAAAAA', b='RUN-BBBBBBBBBBBBBBBB';
   await page.evaluate(([run]) => selectDynamicRun(run,'INC-A'),[a]);
   await page.locator('#load-core').click();
