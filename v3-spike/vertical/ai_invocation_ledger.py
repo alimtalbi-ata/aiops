@@ -63,7 +63,14 @@ def validate_rag_receipt(r):
                 or item["retry_count"]!=0 or any(item[k] is not None for k in
                 (*TOKENS,"request_count","request_bytes","latency_ms","cost","ttft_ms"))):
             raise ValueError("invalid deadline receipt")
-    check(final,(a if final.get("role")=="ANALYST" else c)["model"])
+    # Preserve historical 0.5B Analyst receipts and allow the exact new
+    # shared Qwen 3.5 9B model for either role. Receipts never attest endpoint identity.
+    allowed = {c["model"], lab_pair("qwen35-9b-shared")[0]["model"]}
+    if final.get("role")=="ANALYST":
+        allowed.add(a["model"])
+    if final.get("model") not in allowed:
+        raise ValueError("unbound routing receipt")
+    check(final,final["model"])
     if primary is not None:
         check(primary,DGX_MODEL)
         if primary["status"]!="UNAVAILABLE_OR_INVALID":

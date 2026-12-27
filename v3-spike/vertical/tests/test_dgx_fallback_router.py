@@ -80,6 +80,27 @@ class TestFallbackRouter(unittest.TestCase):
             provider_pair({"analyst": a, "critic": c}, (11434,))
         DGXFallbackRouter(a, c)
 
+    def test_shared_qwen_lab_pair_only_and_single_slot(self):
+        from dgx_fallback_router import lab_pair
+        from ai_runtime import provider_pair
+        a, c = lab_pair("qwen35-9b-shared")
+        self.assertEqual(a, c)
+        self.assertEqual(a["model"], "qwen3.5:9b")
+        self.assertEqual(a["endpoint"], "http://llm-critic:11434/v1/chat/completions")
+        router = DGXFallbackRouter(a, c)
+        self.assertIs(router.fallback_deadlines["ANALYST"], router.fallback_deadlines["CRITIC"])
+        with self.assertRaises(ValueError):
+            provider_pair({"analyst": a, "critic": c})
+        with self.assertRaises(ValueError):
+            DGXFallbackRouter(C, C)
+        with self.assertRaises(ValueError):
+            lab_pair("arbitrary")
+        for role in ("ANALYST", "CRITIC"):
+            _, receipt, _ = router.invoke(role, self.transport)
+            self.assertEqual(receipt["model"], "qwen3.5:9b")
+        with self.assertRaises(ValueError):
+            DGXFallbackRouter(A, c)
+
     def test_duplicate_provider_rejected(self):
         with self.assertRaises(ValueError):
             DGXFallbackRouter(A, A)
