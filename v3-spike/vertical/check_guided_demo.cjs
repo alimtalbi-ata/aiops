@@ -87,7 +87,7 @@ async function check(page,width) {
   assert.ok(await page.locator('#gx-relations-diagram [data-twin-icon="cache"]').count() > 0);
   assert.deepEqual(await page.locator('#gx-relations-diagram h5').allTextContents(),[
     'Applications → Données & stockage','Données & stockage → Données & stockage']);
-  assert.match(await page.locator('#gx-relations-diagram').innerText(),/Niveau 1[\\s\\S]*Niveau 2/);
+  assert.deepEqual((await page.locator('#gx-relations-diagram small').allTextContents()).filter(x=>/^Niveau [12]$/.test(x)),['Niveau 1','Niveau 2']);
   assert.match(await page.locator('#gx-relations-diagram').innerText(),/Payments API[\\s\\S]*Orders Cache/);
   await page.locator('#gx-relations-depth').selectOption('3');
   assert.equal(await page.locator('#gx-relations-diagram [role="listitem"]').count(),3);
