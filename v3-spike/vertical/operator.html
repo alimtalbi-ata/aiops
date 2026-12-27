@@ -1150,7 +1150,7 @@ function renderE17(d,original,comparison){
   r?.classification!=="SYNTHETIC_LAB_ACTION_RECEIPT"||r.status!=="SIMULATED"||r.operational_decision!=="DENY"||r.executed_on_host!==false||r.production_authorized!==false||!/^ACT-[a-f0-9]{32}$/.test(r.receipt_id||"")||
   b?.run_id!==original||b.workflow_id!==original||b.lab_action?.action!=="RESET_LAB_HTTP_DELAY"||b.lab_action?.resource!=="NODE-CI-ROOT"||!hash(w.action_receipt_sha256)||!hash(b.context_sha256)||!hash(b.receipt_sha256)||
   v?.classification!=="SYNTHETIC_LAB_VERIFY"||v.original_run_id!==original||v.comparison_run_id!==comparison||v.action_receipt_id!==r.receipt_id||v.action_receipt_sha256!==w.action_receipt_sha256||v.production_authorized!==false||v.operational_decision!=="DENY"||v.causality_established!==false||
-  !["RECOVERED","NOT_RECOVERED"].includes(v.status)||!refList(v.original_evidence)||!refList(v.comparison_evidence)||
+  !["RECOVERED","NOT_RECOVERED"].includes(v.status)||!refList(v.original_evidence)||!refList(v.comparison_evidence)||!independentRecoveryRefs(v)||
   m?.classification!=="MEASURED_LAB_RECOVERY_COMPARISON"||m.causality_established!==false||m.production_authorized!==false||m.operational_decision!=="DENY"||
   ![m.baseline_ms,m.incident_ms,m.recovery_ms].every(x=>Number.isFinite(x)&&x>0)||m.within_baseline_tolerance!==(v.status==="RECOVERED"))throw Error("unverified E17 projection");
  $("e17-baseline").textContent=m.baseline_ms.toFixed(3)+" ms";

@@ -601,3 +601,60 @@ function normalizeTwinImpact(exposure,inventory){
   status.textContent="Dossier modifié · rechargez la topologie Twin pour ce Run.";
  }).observe(identity,{childList:true,subtree:true,characterData:true});
 })();
+
+// E17 requires genuinely distinct persisted references between the incident and comparison.
+function independentRecoveryRefs(v){
+ const old=new Set(v.original_evidence.map(e=>e.evidence_id));
+ return v.comparison_evidence.every(e=>!old.has(e.evidence_id));
+}
+
+// Embed the existing E17 controls on explicit request; retain their original location
+// for independent advanced use. No additional inference, verification or action request.
+(()=>{
+ const by=id=>document.getElementById(id);
+ const workspace=by("operator-overview"),panel=by("e17-recovery"),open=by("overview-verify-open");
+ const content=by("overview-content"),identity=by("overview-identity"),journey=by("overview-journey-read").closest("section");
+ const home=document.createComment("E17 verification home");panel.before(home);
+ let embedded=false,activeIdentity=identity.textContent;
+ const close=document.createElement("button");close.type="button";close.id="gx-verify-return";
+ close.textContent="← Revenir au suivi";close.hidden=true;
+ panel.prepend(close);
+ const title=panel.querySelector("h2");title.textContent="Vérification indépendante du rétablissement";
+ panel.querySelector("p").textContent="Comparez deux Runs distincts et leurs preuves enregistrées. La comparaison LAB ne constitue pas une autorisation d’action.";
+ for(const [id,text] of [["e17-original","Run incident"],["e17-comparison","Run de comparaison"],["e17-catalog-choice","Run indépendant"]]){
+  const label=panel.querySelector('label[for="'+id+'"]');if(label)label.textContent=text;
+ }
+ by("e17-use-current").textContent="Utiliser le Run actif";
+ by("e17-catalog-read").textContent="Rechercher les Runs de comparaison";
+ by("dns-verify-read").textContent="Vérifier le composant DNS";
+ function restore(){
+  if(!embedded)return;
+  home.after(panel);embedded=false;close.hidden=true;panel.classList.remove("gx-verify-embedded");
+ }
+ close.addEventListener("click",()=>{restore();open.focus();open.scrollIntoView({block:"center"});});
+ open.addEventListener("click",()=>{
+  if(content.hidden||workspace.dataset.stage!=="3"||!selectedDynamicRun||!overviewIncident)return;
+  // The original handler has already pinned the incident Run and reset the comparison.
+  if(by("e17-original").value!==selectedDynamicRun)return;
+  journey.append(panel);embedded=true;close.hidden=false;panel.classList.add("gx-verify-embedded");
+  panel.focus({preventScroll:true});panel.scrollIntoView({block:"start",behavior:"instant"});
+ });
+ const sync=()=>{
+  const changed=activeIdentity!==identity.textContent||content.hidden;
+  if(changed){
+   if(activeIdentity||embedded){
+    const previous=activeIdentity.split(" · ")[0];
+    if(embedded||by("e17-original").value===previous){
+     by("e17-original").value="";by("e17-comparison").value="";
+     clearE17Catalogue();resetE17("UNKNOWN / DENY — dossier modifié");
+    }
+   }
+   activeIdentity=identity.textContent;
+   restore();
+  }
+  if(workspace.dataset.stage!=="3")restore();
+ };
+ new MutationObserver(sync).observe(identity,{childList:true,subtree:true,characterData:true});
+ new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
+ new MutationObserver(sync).observe(workspace,{attributes:true,attributeFilter:["data-stage"]});
+})();

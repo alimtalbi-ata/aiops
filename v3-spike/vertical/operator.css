@@ -603,3 +603,13 @@ header summary{cursor:pointer}
 .gx-impact-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;max-height:230px;overflow:auto}
 .gx-impact-list li{padding:7px 9px;border:1px solid #e8d5b9;background:#fff;border-radius:6px;overflow-wrap:anywhere}
 .gx-impact-list small{display:block;color:#526174;margin-top:2px}
+
+/* E17 is the same independently validated workspace, embedded on explicit navigation. */
+#operator-overview #e17-recovery.gx-verify-embedded{margin:18px 0 0;padding:16px;border:1px solid #c8d4e0;border-top:4px solid #217e93;border-radius:12px;background:#f8faff;scroll-margin-top:16px;min-width:0}
+#operator-overview #e17-recovery.gx-verify-embedded h2{margin-top:14px;font-size:1.35rem}
+#operator-overview #e17-recovery.gx-verify-embedded #e17-proof{white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto}
+#operator-overview #e17-recovery.gx-verify-embedded #e17-measures:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;padding:12px;border:1px solid #c8d4e0}
+#operator-overview #e17-recovery.gx-verify-embedded #e17-measures dt{grid-row:1;color:#526174;overflow-wrap:anywhere;font-size:13px}
+#operator-overview #e17-recovery.gx-verify-embedded #e17-measures dd{grid-row:2;margin:0;font-size:clamp(16px,1.8vw,25px);font-weight:750;color:#23436d;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#operator-overview #e17-recovery.gx-verify-embedded select{max-width:100%}
+#operator-overview #e17-recovery.gx-verify-embedded button{white-space:normal;max-width:100%}

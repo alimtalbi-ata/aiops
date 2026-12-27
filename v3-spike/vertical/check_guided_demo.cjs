@@ -35,10 +35,17 @@ assert.equal(normalize({assets:[]},inventory).length,0);
 for(const invalid of [{assets:[n1,n1]},{assets:[{...n1,name:'wrong'}]},{assets:[{...n1,type:'user'}]},
  {assets:[{...n1,node_id:'NODE-CI-FOREIGN'}]},{assets:null},null,[],{'':[n1]}])assert.throws(()=>normalize(invalid,inventory));
 console.log('TWIN_IMPACT_NORMALIZATION_PASS · 10 cases');
+const independent=vm.runInNewContext(guideSource.slice(guideSource.indexOf('function independentRecoveryRefs('),guideSource.indexOf('// Embed the existing E17 controls'))+'\n independentRecoveryRefs');
+const r1={evidence_id:'EVD-A'},r2={evidence_id:'EVD-B'},r3={evidence_id:'EVD-C'};
+assert.equal(independent({original_evidence:[r1],comparison_evidence:[r2,r3]}),true);
+assert.equal(independent({original_evidence:[r1,r2],comparison_evidence:[r3,r1]}),false);
+assert.equal(independent({original_evidence:[r1],comparison_evidence:[{...r1,payload_hash:'changed'}]}),false);
+console.log('E17_INDEPENDENT_REFS_PASS · 3 cases');
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
 const incident_id = 'INC-CI-INGEST-' + 'a'.repeat(32);
+const comparison_id = 'RUN-0123456789ABCDEF';
 const safe = {production_authorized:false, tenant_acl_qualified:false, policy:'DENY', rca:'UNKNOWN'};
 const core = {...safe, classification:'SYNTHETIC_CANONICAL_RUN', run:{run_id,incident_id,mode:'DEMO',status:'RUNNING'}};
 function context(evidence) {
@@ -70,7 +77,8 @@ function discovery() {
 }
 async function check(page,width) {
   const writes=[],errors=[];
-  let evidence,wrong=false,fail=false,invalidImpact='none',evidenceFault='none';
+  let evidence,wrong=false,fail=false,invalidImpact='none',evidenceFault='none',recoveryFault='none';
+  const recoveryReads=[];
   page.setDefaultTimeout(5000);
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
@@ -94,12 +102,29 @@ async function check(page,width) {
       if(evidenceFault==='duplicate')evidence[1]={...evidence[0]};
       return route.fulfill({json:{production_authorized:false,core,stored_evidence:evidence}});
     }
+    if(url.pathname==='/api/v1/e17/recovery'){
+      const original=url.searchParams.get('original_run_id'),comparison=url.searchParams.get('comparison_run_id');
+      recoveryReads.push([original,comparison]);
+      const deny={production_authorized:false,operational_decision:'DENY'},hash='a'.repeat(64),receipt='ACT-'+'b'.repeat(32);
+      const original_evidence=structuredClone(evidence);
+      const comparison_evidence=[{evidence_id:'EVD-'+'F'.repeat(16),payload_hash:'f'.repeat(64)}];
+      if(recoveryFault==='overlap')comparison_evidence[0]={...original_evidence[0]};
+      const recovered=recoveryFault!=='not-recovered';
+      return route.fulfill({json:{...deny,classification:'SYNTHETIC_GAMMA_E17_VERIFIED_READBACK',tenant_acl_qualified:false,core_business_stages_qualified:false,
+        worker:{...deny,classification:'V3_E17_WORKER_RECEIPT_READBACK',run_id:original,core_business_stages_qualified:false,activities_completed:1,history_events:5,action_receipt_sha256:hash,
+          action_receipt:{...deny,classification:'SYNTHETIC_LAB_ACTION_RECEIPT',status:'SIMULATED',executed_on_host:false,receipt_id:receipt,completed_at:'2026-01-01T10:00:00Z',
+            binding:{run_id:original,workflow_id:original,context_sha256:hash,receipt_sha256:hash,lab_action:{action:'RESET_LAB_HTTP_DELAY',resource:'NODE-CI-ROOT'}}}},
+        verification:{...deny,classification:'SYNTHETIC_LAB_VERIFY',original_run_id:original,comparison_run_id:comparison,action_receipt_id:receipt,action_receipt_sha256:hash,
+          causality_established:false,status:recovered?'RECOVERED':'NOT_RECOVERED',original_evidence,comparison_evidence,
+          measurements:{...deny,classification:'MEASURED_LAB_RECOVERY_COMPARISON',causality_established:false,baseline_ms:40,incident_ms:160,recovery_ms:recovered?42:145,within_baseline_tolerance:recovered}}}});
+    }
     if(url.pathname==='/api/v1/incident-context/dynamic'&&url.searchParams.get('run_id')===run_id){
       const refs=structuredClone(evidence);
       if(evidenceFault==='altered')refs[0].payload_hash='f'.repeat(64);
       if(evidenceFault==='missing')refs.pop();
       if(evidenceFault==='reverse')refs.reverse();
       const body=structuredClone(context(refs));
+      if(url.searchParams.get('decision')==='simulate')body.simulation={production_authorized:false,executed_on_host:false,operational_decision:'DENY',policy_decision:'HUMAN_APPROVAL'};
       if(wrong)body.core.run.incident_id=body.copilot.incident_id='INC-CI-INGEST-'+'b'.repeat(32);
       return route.fulfill({json:body});
     }
@@ -246,10 +271,48 @@ async function check(page,width) {
     await click('gx-next');
     await stage(i);
     assert.ok(await page.locator('#'+id).isVisible());
+    if(i===2){
+      await click('overview-policy-request');
+      await page.waitForFunction(()=>document.querySelector('#overview-policy').textContent.startsWith('HUMAN_APPROVAL'));
+      assert.match(await page.locator('#overview-policy').innerText(),/operational DENY/);
+      assert.equal(await page.locator('#overview-hitl').innerText(),'UNKNOWN / DENY');
+    }
+    if(i===3){
+      await click('overview-verify-open');
+      assert.ok(await page.locator('#e17-recovery.gx-verify-embedded').isVisible());
+      assert.equal(await page.locator('#e17-original').inputValue(),run_id);
+      assert.equal(await page.locator('#e17-comparison').inputValue(),'');
+      await page.locator('#e17-comparison').fill(run_id);
+      await click('e17-read');
+      await page.waitForFunction(()=>document.querySelector('#e17-state').textContent.includes('recovery not verified'));
+      assert.equal(recoveryReads.length,0);
+      await page.locator('#e17-comparison').fill(comparison_id);
+      await click('e17-read');
+      await page.waitForFunction(()=>document.querySelector('#e17-state').textContent.startsWith('RECOVERED'));
+      assert.deepEqual(recoveryReads[0],[run_id,comparison_id]);
+      assert.deepEqual(await page.locator('#e17-measures dd').allTextContents(),['40.000 ms','160.000 ms','42.000 ms']);
+      assert.ok(await page.locator('#e17-chart').isVisible());
+      assert.match(await page.locator('#e17-state').innerText(),/DENY/);
+      if(process.env.GAMMA_SCREENSHOTS)await page.locator('#e17-recovery').screenshot({path:'guided-'+width+'-verification.png'});
+      recoveryFault='overlap';
+      await click('e17-read');
+      await page.waitForFunction(()=>document.querySelector('#e17-state').textContent.includes('recovery not verified'));
+      assert.ok(await page.locator('#e17-chart').isHidden());
+      recoveryFault='not-recovered';
+      await click('e17-read');
+      await page.waitForFunction(()=>document.querySelector('#e17-state').textContent.startsWith('NOT_RECOVERED'));
+      assert.equal(await page.locator('#e17-after').innerText(),'145.000 ms');
+      await click('gx-verify-return');
+      assert.equal(await page.locator('#operator-overview #e17-recovery').count(),0);
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'overview-verify-open');
+      await fit();
+    }
   }
   await click('gx-next');
   await click('gx-latency');
   await stage(1,'latency');
+  assert.equal(await page.locator('#e17-original').inputValue(),'');
+  assert.ok(await page.locator('#e17-chart').isHidden());
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'2');
   assert.match(await page.locator('#gx-brief').innerText(),/Pic de latence/);
   assert.deepEqual(await page.locator('#gx-brief dd').allTextContents(),['2','3']);
