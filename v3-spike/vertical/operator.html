@@ -1774,6 +1774,9 @@ async function readPersistedDecision(review){
     "Evidence citations: "+output.evidence_ids.join(", "), "RAG references (not Evidence): "+output.reference_ids.join(", "));
   }
   if(evidence.size&&!r.analyst?.candidate_id)throw Error("unbound evidence");
+  // Temporal order may dispute an agreement. Both roles must still select a candidate.
+  if(r.state==="DISPUTED"&&(r.analyst?.verdict!=="SELECT_CANDIDATE"||
+     !["AGREE_CANDIDATE","CHALLENGE_CANDIDATE"].includes(r.critic?.verdict)))throw Error("incomplete disputed decision");
   if(r.state==="CANDIDATE_ONLY"&&(r.analyst?.verdict!=="SELECT_CANDIDATE"||
      r.critic?.verdict!=="AGREE_CANDIDATE"))throw Error("candidate disagreement");
   if(r.learned_references===undefined){
