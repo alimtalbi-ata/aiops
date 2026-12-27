@@ -56,6 +56,8 @@ def create_candidate(base_sha: str, head_sha: str) -> dict[str, object]:
         raise CandidateError("merge-tree did not return a valid tree SHA")
 
     created = git(
+        "-c", "user.name=AIOps CI candidate",
+        "-c", "user.email=aiops-ci@users.noreply.github.com",
         "commit-tree", tree, "-p", base, "-p", head,
         "-m", f"CI historical candidate: {base[:12]} + {head[:12]}",
         check=False,
