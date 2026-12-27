@@ -34,7 +34,7 @@ jobs:
           ref: ${{ github.sha }}
       - run: python3 -m unittest discover -s .github/scripts -p 'test_create_v3_historical_ci_candidate.py' -v
   prepare:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     outputs:
       candidate_sha: ${{ steps.candidate.outputs.candidate_sha }}
@@ -45,8 +45,8 @@ jobs:
           fetch-depth: 0
       - name: Fetch only the requested immutable commit objects
         env:
-          BASE_SHA: ${{ inputs.base_sha }}
-          HEAD_SHA: ${{ inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha || '37fbfd253d4754721f9a4612dd4a90b2e5022e5a' }}
+          HEAD_SHA: ${{ inputs.head_sha || '23a9a237be0748d97bc038e6a7406e43c41dca16' }}
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
@@ -57,8 +57,8 @@ jobs:
       - name: Build and verify isolated two-parent candidate
         id: candidate
         env:
-          BASE_SHA: ${{ inputs.base_sha }}
-          HEAD_SHA: ${{ inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha || '37fbfd253d4754721f9a4612dd4a90b2e5022e5a' }}
+          HEAD_SHA: ${{ inputs.head_sha || '23a9a237be0748d97bc038e6a7406e43c41dca16' }}
         run: |
           set -euo pipefail
           receipt=$(python3 .github/scripts/create_v3_historical_ci_candidate.py --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA")
