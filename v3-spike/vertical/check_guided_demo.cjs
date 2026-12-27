@@ -73,6 +73,9 @@ async function check(page,width) {
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('1 direct typed relationships'));
   assert.match(await page.locator('#gx-relations-view').innerText(),/depends_on/);
+  assert.equal(await page.locator('#gx-relations-diagram [role="listitem"]').count(),1);
+  assert.equal(await page.locator('#gx-relations-diagram svg').count(),1);
+  assert.match(await page.locator('#gx-relations-view').innerText(),/Actif sélectionné/);
   assert.match(await page.locator('#gx-relations-status').innerText(),/DENY/);
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
     ['Référence 40 ms','Incident 160 ms','Signalement client','Alerte']);
