@@ -4,13 +4,13 @@ $("gx-queue").insertAdjacentHTML("beforebegin",`<div id="gx-launch">
  <div class="gx-cards">
  <article class="gx-card">
   <svg class="gx-art" aria-hidden="true" viewBox="0 0 100 76" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="14" y="12" width="72" height="48" rx="8" fill="white"/><path d="M15 25h70M22 19h1m6 0h1M39 68h23m-12-8v8"/><rect x="45" y="35" width="48" height="30" rx="5" fill="#d4e6ff"/><path d="M46 43h46M53 56h9m-37-22h12m-12 8h7"/><circle cx="84" cy="21" r="11" fill="#2464da"/><path d="M84 15v7m0 4v1" stroke="white"/></svg>
-  <span>Application</span><h3>Paiement ralenti</h3><p>Suivez la latence de 40 à 160 ms, le signalement client et l’alerte.</p>
-  <button type="button" id="overview-create" aria-label="Lancer la démo · Paiement ralenti"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Lancer la démo</button>
+  <span>Application</span><h3>Paiement ralenti</h3><p>Suivez une dégradation de la latence, le signalement client et l’alerte associée.</p>
+  <button type="button" id="overview-create" aria-label="Ouvrir le scénario · Paiement ralenti"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Ouvrir le scénario</button>
  </article>
  <article class="gx-card">
   <svg class="gx-art" aria-hidden="true" viewBox="0 0 100 76" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="10" y="10" width="80" height="56" rx="8" fill="white"/><path d="M20 21v35h59" opacity=".3"/><path d="M21 47h13l6-8 7 10 8-24 8 12 8-15h9" stroke-width="3"/><circle cx="78" cy="22" r="5" fill="#b4f1de"/><path d="M23 47h55" stroke-dasharray="3 5" opacity=".5"/></svg>
-  <span>Performance</span><h3>Pic de latence</h3><p>Comparez deux mesures synthétiques et examinez les preuves du diagnostic.</p>
-  <button type="button" id="gx-latency" aria-label="Lancer la démo · Pic de latence"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Lancer la démo</button>
+  <span>Performance</span><h3>Pic de latence</h3><p>Comparez la latence de référence et celle de l’incident, puis examinez les preuves.</p>
+  <button type="button" id="gx-latency" aria-label="Ouvrir le scénario · Pic de latence"><svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l14 9-14 9z"/></svg>Ouvrir le scénario</button>
  </article>
  <article class="gx-card">
   <svg class="gx-art" aria-hidden="true" viewBox="0 0 100 76" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M50 38v10M19 54v-6h62v6"/><rect x="25" y="6" width="50" height="15" rx="4" fill="white"/><rect x="25" y="23" width="50" height="15" rx="4" fill="white"/><path d="M32 13h2m5 0h2m17 0h10M32 30h2m5 0h2m17 0h10"/><g fill="#e1daff"><rect x="9" y="54" width="20" height="14" rx="3"/><rect x="40" y="54" width="20" height="14" rx="3"/><rect x="71" y="54" width="20" height="14" rx="3"/></g></svg>
@@ -28,9 +28,10 @@ $("gx-queue").insertAdjacentHTML("beforebegin",`<div id="gx-launch">
 </div>`);
 $("overview-content").insertAdjacentHTML("beforebegin",`<div id="gx-source" hidden></div><div id="gx-guide" hidden>
  <div><strong id="gx-stage"></strong><p id="gx-hint"></p></div>
+ <button type="button" id="gx-prev">← Précédent</button>
  <button type="button" id="gx-all">Vue complète</button>
  <button type="button" id="gx-next"></button>
-</div>`);
+</div><section id="gx-brief" aria-label="Synthèse du dossier LAB" hidden></section>`);
 (()=>{
  const icons={
   pulse:'<svg class="gx-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>',
@@ -81,14 +82,14 @@ function setGuidedModels(index){
   message("Lecture des scénarios du Twin…");lock(true);
   $("gx-catalog").addEventListener("catalog-ready",()=>{
    lock(false);
-   if(!guidedModels.size){message("Aucun scénario vérifié disponible. Les deux démos de latence restent accessibles. · DENY");return;}
+   if(!guidedModels.size){message("Aucun scénario vérifié disponible. Les deux scénarios de latence restent accessibles. · DENY");return;}
    message("");$("gx-options").hidden=false;choices.focus();
   },{once:true});
   if(!$("discovery-load").disabled)$("discovery-load").click();
  });
  async function launch(enterprise,model=null){
   if(pending)return;
-  lock(true);message("Création de l’incident synthétique…");
+  lock(true);message("Ouverture du dossier LAB…");
   const request=createDynamic(enterprise,model),generation=dynamicGeneration;
   try{
    const receipt=await request,created=receipt?.run;
@@ -108,7 +109,7 @@ function setGuidedModels(index){
    }
    // Display the synthetic input sequence, never infer an observed result.
    const source=$("gx-source"),label=document.createElement("strong");
-   label.textContent="Entrées de la démo";
+   label.textContent="Signaux du scénario";
    const signals=model?[model.scenario_id,"Instant "+model.tick]:receipt.rows.map(row=>{
     if(row.kind==="log")return "Signalement client";
     if(row.kind==="event")return "Alerte";
@@ -119,6 +120,7 @@ function setGuidedModels(index){
     const signal=document.createElement("span");signal.textContent=text;source.append(signal);
    }
    source.hidden=false;
+   renderGuidedBrief(receipt.rows,model,created);
    message("");
    document.querySelector('.gamma-journey [data-ux="1"]').click();
   }finally{lock(false);}
@@ -131,6 +133,77 @@ function setGuidedModels(index){
  });
 })();
 
+// Only the confirmed, synthetic launch inputs are charted. No inferred recovery.
+function guidedLatencyPair(rows){
+ if(!Array.isArray(rows))return null;
+ const pair=["baseline","incident"].map(phase=>rows.filter(r=>r?.synthetic===true&&
+  r.kind==="metric"&&r.observation?.metric==="latency_ms"&&r.observation.phase===phase));
+ if(pair.some(group=>group.length!==1))return null;
+ const values=pair.map(group=>group[0].observation.value);
+ if(values.some(v=>typeof v!=="number"||!Number.isFinite(v)||v<0)||Math.max(...values)===0)return null;
+ return values;
+}
+function renderGuidedBrief(rows,model,created){
+ const brief=$("gx-brief"),source=$("gx-source");
+ brief.hidden=true;brief.replaceChildren();
+ if(source.hidden||$("overview-content").hidden||selectedDynamicRun!==created.run_id||
+    overviewIncident!==created.incident_id)return;
+ const elem=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
+ const intro=elem("div","gx-brief-intro");
+ intro.append(elem("p","gx-brief-label","ENVIRONNEMENT LAB · SCÉNARIO CONTRÔLÉ"),
+              elem("h3","",model?model.scenario_id.replaceAll("_"," "):
+                 (Array.isArray(rows)&&rows.some(r=>r.kind==="log")?"Paiement ralenti":"Pic de latence")),
+              elem("p","gx-brief-note","Contexte vérifié pour ce Run. Cause non établie · Policy DENY."));
+ const facts=elem("dl","gx-brief-facts");
+ for(const [label,id] of [["Preuves vérifiées","overview-evidence-count"],["Nœuds potentiels","overview-impact-count"]]){
+  const value=$(id).textContent;
+  if(!/^\d+$/.test(value))continue;
+  const fact=elem("div");fact.append(elem("dt","",label),elem("dd","",value));facts.append(fact);
+ }
+ const evidenceLink=elem("button","gx-brief-evidence","Examiner les preuves");evidenceLink.type="button";
+ evidenceLink.addEventListener("click",()=>{
+  if(brief.hidden||source.hidden||$("overview-content").hidden||
+     selectedDynamicRun!==created.run_id||overviewIncident!==created.incident_id)return;
+  const evidence=$("overview-evidence"),details=evidence.closest("details");
+  if(details)details.open=true;
+  evidence.tabIndex=-1;evidence.focus({preventScroll:true});evidence.scrollIntoView({block:"start",behavior:"instant"});
+ });
+ intro.append(facts,evidenceLink);
+ const detail=elem("div","gx-brief-detail");
+ const pair=model?null:guidedLatencyPair(rows);
+ if(pair){
+  const [base,incident]=pair,max=Math.max(...pair);
+  const number=new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2});
+  const chart=elem("div","gx-latency-chart");chart.setAttribute("role","img");
+  chart.setAttribute("aria-label","Signaux de latence du scénario : référence "+number.format(base)+" ms, incident "+number.format(incident)+" ms. Aucun rétablissement mesuré.");
+  chart.append(elem("h4","","Latence de référence et incident"));
+  for(const [i,value] of pair.entries()){
+   const row=elem("div","gx-latency-row"),track=elem("div","gx-latency-track"),bar=elem("div","gx-latency-fill");
+   bar.style.width=(100*value/max)+"%";track.append(bar);
+   row.append(elem("span","",i?"Incident":"Référence"),track,elem("strong","",number.format(value)+" ms"));chart.append(row);
+  }
+  if(base>0&&Number.isFinite(incident/base)){
+   const multiple=incident/base;
+   chart.append(elem("p","gx-latency-multiple",number.format(multiple)+"× la référence"));
+  }
+  chart.append(elem("p","gx-brief-note","Signaux du scénario contrôlé. Rétablissement non vérifié."));
+  detail.append(chart);
+ }else if(model){
+  detail.append(elem("h4","","Scénario modélisé"),
+                elem("p","gx-brief-note","Le Twin décrit des relations et des expositions potentielles. Ni panne observée ni causalité déduite."));
+ }else{
+  detail.append(elem("h4","","Latence indisponible"),
+                elem("p","gx-brief-note","Les signaux de ce dossier ne permettent pas une comparaison. Rétablissement non vérifié."));
+ }
+ const identity=elem("p","gx-brief-id",created.run_id);
+ brief.append(intro,detail,identity);brief.hidden=false;
+}
+// Reset even when a selection changes asynchronously or the full view is requested.
+new MutationObserver(()=>{
+ if($("gx-source").hidden||!$("gx-source").childNodes.length){
+  $("gx-brief").hidden=true;$("gx-brief").replaceChildren();
+ }
+}).observe($("gx-source"),{attributes:true,attributeFilter:["hidden"],childList:true});
 (()=>{
  const by=id=>document.getElementById(id);
  const content=by("overview-content"), steps=[...document.querySelectorAll(".gamma-journey [data-ux]")];
@@ -140,7 +213,7 @@ function setGuidedModels(index){
  const hints=[
   "",
   "Repérez les nœuds exposés, puis confrontez l’hypothèse aux preuves.",
-  "Examinez la proposition. La simulation et la validation humaine sont distinctes.",
+  "Examinez la proposition. L’évaluation Policy et la validation humaine sont distinctes.",
   "Consultez le suivi puis comparez deux Runs indépendants pour vérifier le rétablissement.",
   "Consultez les résolutions passées. Ces archives ne prouvent pas la résolution du dossier actif."
  ];
@@ -156,12 +229,17 @@ function setGuidedModels(index){
   workspace.dataset.stage=String(i);mark(i);
   by("gx-stage").textContent="Étape "+(i+1)+" sur 5 · "+names[i];
   by("gx-hint").textContent=hints[i];
-  by("gx-next").textContent=i===4?"Retour aux démos":"Suivant · "+names[i+1]+" →";
+  by("gx-next").textContent=i===4?"Retour aux scénarios":"Suivant · "+names[i+1]+" →";
   guideBar.hidden=false;
   guideBar.focus({preventScroll:true});
   workspace.scrollIntoView({block:"start",behavior:"instant"});
  }
  guideBar.tabIndex=-1;
+ by("gx-prev").addEventListener("click",()=>{
+  const i=Number(workspace.dataset.stage);
+  if(i===1){showAll();mark(0);by("overview-create").focus();return;}
+  if(i>1&&i<=4)visit(i-1);
+ });
  by("gx-next").addEventListener("click",()=>{
   const i=Number(workspace.dataset.stage);
   if(i===4){showAll();mark(0);by("overview-create").focus();return;}
@@ -202,7 +280,7 @@ function setGuidedModels(index){
   steps.forEach((b,i)=>b.disabled=i>0&&content.hidden);
   if(!open)showAll();
   mark(open?Number(workspace.dataset.stage||1):0);
-  by("ux-instruction").textContent=content.hidden?"Lancez une démo pour créer un incident synthétique ou reprenez un dossier dans la file.":"Dossier ouvert · Les étapes indiquent votre position dans le parcours. Chaque action reste explicite.";
+  by("ux-instruction").textContent=content.hidden?"Ouvrez un scénario LAB ou reprenez un dossier dans la file.":"Dossier ouvert · Les étapes indiquent votre position dans le parcours. Chaque action reste explicite.";
  }
  for(const key of ["identity","impact-count","evidence-count"])new MutationObserver(sync).observe(by("overview-"+key),{childList:true,subtree:true,characterData:true});
  new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
@@ -239,7 +317,7 @@ function setGuidedModels(index){
  panel.style.cssText="margin:14px 0;padding:14px;border:1px solid #c8d4e0;border-radius:12px;background:#fff";
  const heading=document.createElement("h4");heading.textContent="Relations typées du graphe Twin";
  const note=document.createElement("p");
- note.textContent="Inventaire synthétique validé · Relations typées uniquement. Une dépendance n’établit ni panne ni causalité.";
+ note.textContent="Inventaire LAB validé · Relations typées uniquement. Une dépendance n’établit ni panne ni causalité.";
  const load=document.createElement("button");load.type="button";load.id="gx-relations-load";load.textContent="Charger la topologie relationnelle";
  const root=document.createElement("select");root.id="gx-relations-root";root.setAttribute("aria-label","Actif Twin à explorer");root.disabled=true;root.style.cssText="max-width:100%;margin:6px";
  const depth=document.createElement("select");depth.id="gx-relations-depth";depth.setAttribute("aria-label","Profondeur des relations Twin");depth.style.cssText="max-width:100%;margin:6px";
@@ -364,7 +442,7 @@ function setGuidedModels(index){
    section.append(title,summary,list,outside);children.push(section);
   }
   view.replaceChildren(...children);
-  status.textContent=impactRoot===root.value?impactEntries.length+" expositions potentielles référencées · pas de panne établie · DENY":state.textContent+" · "+layerNames.length+" couches · topologie synthétique / DENY";
+  status.textContent=impactRoot===root.value?impactEntries.length+" expositions potentielles référencées · pas de panne établie · DENY":state.textContent+" · "+layerNames.length+" couches · topologie LAB / DENY";
   if(!edges.length){const empty=document.createElement("p");empty.textContent="Aucune relation recensée pour cet actif dans l’inventaire chargé.";view.append(empty);}
  }
  show.addEventListener("click",render);

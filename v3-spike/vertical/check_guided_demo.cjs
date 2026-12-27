@@ -2,6 +2,24 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
+// Local unit contract also runs when a browser is not available.
+const fs=require('node:fs'),vm=require('node:vm');
+const guideSource=fs.readFileSync(require('node:path').join(__dirname,'operator-guide.js'),'utf8');
+const helper=vm.runInNewContext(guideSource.slice(guideSource.indexOf('function guidedLatencyPair('),guideSource.indexOf('function renderGuidedBrief('))+'\n guidedLatencyPair');
+const metric=(phase,value)=>({synthetic:true,kind:'metric',observation:{metric:'latency_ms',phase,value}});
+for(const [rows,want] of [[[metric('baseline',40),metric('incident',160)],[40,160]],
+ [[metric('baseline',0),metric('incident',160)],[0,160]],
+ [[metric('incident',160),metric('baseline',40)],[40,160]],
+ [[metric('baseline',40)],null],
+ [[metric('baseline',40),metric('baseline',12),metric('incident',160)],null],
+ [[metric('baseline',-1),metric('incident',160)],null],
+ [[metric('baseline',NaN),metric('incident',160)],null],
+ [[metric('baseline',0),metric('incident',0)],null],
+ [[metric('baseline',40),{...metric('incident',160),synthetic:false}],null],
+ [{scenario_id:'NAS'},null]])assert.equal(JSON.stringify(helper(rows)),JSON.stringify(want));
+console.log('GUIDED_LATENCY_PAIR_PASS · 10 cases');
+if(process.argv.includes('--unit-only'))process.exit(0);
+
 const run_id = 'RUN-ABCDEF0123456789';
 const incident_id = 'INC-CI-INGEST-' + 'a'.repeat(32);
 const safe = {production_authorized:false, tenant_acl_qualified:false, policy:'DENY', rca:'UNKNOWN'};
@@ -78,6 +96,19 @@ async function check(page,width) {
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
   await click('overview-create');
   await stage(1);
+  assert.ok(await page.locator('#gx-brief').isVisible());
+  assert.match(await page.locator('#gx-brief').innerText(),/Paiement ralenti/);
+  assert.match(await page.locator('#gx-brief').innerText(),/4× la référence/);
+  assert.deepEqual(await page.locator('.gx-latency-fill').evaluateAll(nodes=>nodes.map(n=>n.style.width)),['25%','100%']);
+  assert.match(await page.locator('#gx-brief').innerText(),/Rétablissement non vérifié/);
+  assert.match(await page.locator('#gx-brief').innerText(),/Policy DENY/);
+  assert.doesNotMatch(await page.locator('#gx-brief').innerText(),/démo|synthétique|simulé/i);
+  await page.locator('#gx-brief .gx-brief-evidence').click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'overview-evidence');
+  assert.equal(await page.locator('#overview-evidence li').count(),4);
+  if(process.env.GAMMA_SCREENSHOTS)await page.locator('#gx-brief').screenshot({path:'guided-'+width+'-incident-brief.png'});
+  await click('gx-next');await stage(2);assert.ok(await page.locator('#gx-brief').isHidden());
+  await click('gx-prev');await stage(1);assert.ok(await page.locator('#gx-brief').isVisible());
   await click('gx-relations-load');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-status')?.textContent.includes('1 typed relationships · depth 1'));
   assert.match(await page.locator('#gx-relations-view').innerText(),/depends_on/);
@@ -182,6 +213,8 @@ async function check(page,width) {
   await click('gx-latency');
   await stage(1,'latency');
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'2');
+  assert.match(await page.locator('#gx-brief').innerText(),/Pic de latence/);
+  assert.deepEqual(await page.locator('#gx-brief dd').allTextContents(),['2','3']);
   await click('gx-all');
   assert.ok(await page.locator('#overview-policy-request').isVisible());
   await click('gx-catalog');
@@ -190,12 +223,16 @@ async function check(page,width) {
   await click('gx-start');
   assert.deepEqual((await sent).postDataJSON(),{campaign:'ENTERPRISE_DATACENTER_V3',scenario_id:'NAS_1',tick:1});
   await stage(1,'twin');
+  assert.match(await page.locator('#gx-brief').innerText(),/NAS 1/);
+  assert.equal(await page.locator('#gx-brief .gx-latency-chart').count(),0);
   await page.locator('header a[href="#operator-overview"]').click();
   wrong=true;
   await click('overview-create');
   await page.getByText(/Contexte non confirmé pour/).waitFor();
   assert.equal(await page.locator('#gx-tree').textContent(),'');
   assert.ok(await page.locator('#overview-content').isHidden());
+  assert.ok(await page.locator('#gx-brief').isHidden());
+  assert.equal(await page.locator('#gx-brief').textContent(),'');
   await page.waitForFunction(()=>document.querySelector('#gx-relations-root')?.disabled===true);
   assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
   assert.ok(await page.locator('#inventory-impact').isDisabled());
@@ -215,6 +252,8 @@ async function check(page,width) {
   await page.waitForFunction(()=>!document.querySelector('#overview-create').disabled);
   assert.ok(await page.locator('#gx-guide').isHidden());
   assert.equal(await page.locator('#gx-source').textContent(),'');
+  assert.ok(await page.locator('#gx-brief').isHidden());
+  assert.equal(await page.locator('#gx-brief').textContent(),'');
   assert.deepEqual(writes,Array(6).fill('/api/v1/ingest/create'));
   assert.deepEqual(errors,[]);
 }
