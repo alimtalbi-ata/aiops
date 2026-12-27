@@ -314,11 +314,17 @@ function setGuidedModels(index){
    const card=document.createElement("div");
    const active=node.id===root.value;
    card.style.cssText="min-width:0;padding:10px;border-radius:8px;border:2px solid "+(active?"#2563eb":"#d7dee8")+";background:"+(active?"#eff6ff":"#f8fafc");
+   const symbols={application:"▣",service:"◇",compute:"⚙",esxi_host:"⚙",nova_compute:"⚙",container_platform:"▦",container:"▤",network:"⇄",virtual_network:"⇄",load_balancer:"⇄",firewall:"⬡",vpn:"⇄",dns:"⌁",database:"▤",storage:"▧",san_path:"⇢",nas_share:"▧",object_storage:"▧",object_pool:"▧",cache:"◈",message_broker:"⇄",backup:"◫",identity:"◎",user_group:"◎",user:"●",endpoint:"▣",certificate:"◇",registry:"▤",infrastructure:"⬡",asset:"◇",enterprise:"◉",site:"⌂"};
+   const icon=document.createElement("span");icon.dataset.twinIcon=node.type;icon.setAttribute("aria-hidden","true");
+   icon.textContent=symbols[node.type]||"◇";
+   icon.style.cssText="display:inline-grid;place-items:center;flex:0 0 26px;width:26px;height:26px;border-radius:7px;background:#e8eef5;color:#29445f;font-size:1rem;font-weight:700";
    const name=document.createElement("strong");name.textContent=node.name;
-   name.style.cssText="display:block;overflow-wrap:anywhere";
+   name.style.cssText="min-width:0;overflow-wrap:anywhere";
+   const titleRow=document.createElement("div");titleRow.style.cssText="display:flex;align-items:center;gap:8px;min-width:0";
+   titleRow.append(icon,name);
    const meta=document.createElement("small");meta.textContent=node.type+" · "+node.id;
-   meta.style.cssText="display:block;margin-top:4px;color:#526174;overflow-wrap:anywhere";
-   card.append(name,meta);
+   meta.style.cssText="display:block;margin-top:5px;color:#526174;overflow-wrap:anywhere";
+   card.append(titleRow,meta);
    if(active){const tag=document.createElement("small");tag.textContent="RACINE INCIDENT";tag.style.cssText="display:inline-block;margin-top:6px;color:#1d4ed8;font-weight:700";card.append(tag);}
    return card;
   };
