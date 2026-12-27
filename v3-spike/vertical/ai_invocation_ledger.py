@@ -240,6 +240,16 @@ def validate_stored_advisory(db, record, decision):
         if pin is not None and (not set(pin["owner_runs"]).issubset(owners)
                                 or digest(observed) != pin["observed_sha256"]):
             raise ValueError("missing scenario owner or altered evidence")
+        # Analyst abstention stops before Critic and cites no evidence, even
+        # when both Runs have verified scenario owners. Require the persisted
+        # empty projection and owner checks above before accepting that state.
+        analyst = projected["analyst"]
+        if (pin is not None and record["state"] == "UNKNOWN"
+                and analyst is not None and analyst["verdict"] == "ABSTAIN"
+                and projected["critic"] is None and len(record["invocations"]) == 1
+                and not observed and not refs and not decision.get("learned_references")):
+            return
+
         # Both model lists can agree on the same incomplete or relabelled set.
         # Verify scenario-owned Runs even without SRE citations.
         # Preserve historical Runs without a scenario receipt.
