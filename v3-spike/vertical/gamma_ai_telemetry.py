@@ -25,17 +25,17 @@ def snapshot(clock,run_ids):
             selected.append({"record":rec,"receipt_sha256":sha})
     if len(selected)>100:raise ValueError("too many scoped reviews")
     selected.sort(key=lambda r:(r["record"]["recorded_at"],r["record"]["review_id"]))
-    calls=[c for r in selected for c in r["record"]["invocations"]]
+    calls=[x for r in selected for c in r["record"]["invocations"] for x in (c.get("dgx_attempt"),c) if x is not None]
     groups=[]
     import math
     for role,model,prompt in sorted({(x["role"],x["model"],x["prompt_version"]) for x in calls}):
         sub=[x for x in calls if (x["role"],x["model"],x["prompt_version"])==(role,model,prompt)]
         reported=[x for x in sub if x["usage_source"]=="provider_reported"]
-        lat=sorted(x["latency_ms"] for x in sub)
+        lat=sorted(x["latency_ms"] for x in sub if x["latency_ms"] is not None)
         groups.append({"role":role,"model":model,"prompt_version":prompt,"invocations":len(sub),
             "validated":sum(x["status"]=="VALIDATED" for x in sub),"usage_reported_count":len(reported),
             "status_counts":{status:sum(x["status"]==status for x in sub) for status in ("VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID")},
-            "latency_p50_ms":lat[math.ceil(.5*len(lat))-1],"latency_p95_ms":lat[math.ceil(.95*len(lat))-1],
+            "latency_p50_ms":lat[math.ceil(.5*len(lat))-1] if lat else None,"latency_p95_ms":lat[math.ceil(.95*len(lat))-1] if lat else None,
             **{k:sum(x[k] for x in reported) if len(reported)==len(sub) else None for k in ("prompt_tokens","completion_tokens","total_tokens")},
             "reported_partial_total_tokens":sum(x["total_tokens"] for x in reported) if reported else None,"cost":None,"ttft_ms":None})
     return {"classification":"SYNTHETIC_GAMMA_AI_TELEMETRY_E26","state":"AVAILABLE" if selected else "NO_RECEIPTS",
@@ -110,3 +110,39 @@ def decision_snapshot(clock,review_id,run_ids):
             "run_ids":ids,"decision":decision,"decision_sha256":row[3],
             "receipt_sha256":row[1],"inference_performed":False,"tenant_acl_qualified":False,
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+
+
+def latest_for_incident(clock, catalogue, run, incident):
+    """Only expose reviews whose entire scope remains in the DEMO catalogue."""
+    ids = {x["run_id"]: x["incident_id"] for x in catalogue["items"] if x["mode"] == "DEMO"}
+    if ids.get(run) != incident:
+        raise ValueError("foreign catalogue selection")
+    with closing(sqlite3.connect(clock.path.as_uri()+"?mode=ro", uri=True, timeout=5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        rows = db.execute("""SELECT r.review_id, r.payload_hash, r.payload
+            FROM ai_invocation_reviews r
+            WHERE EXISTS (SELECT 1 FROM json_each(r.payload,'$.run_ids') WHERE value=?)
+            ORDER BY json_extract(r.payload,'$.recorded_at') DESC, r.review_id DESC
+            LIMIT 1""", (run,)).fetchone()
+    result = {"classification":"GAMMA_LAB_STORED_REVIEW", "run_id":run, "incident_id":incident,
+              "inference_performed":False, "operational_decision":"DENY",
+              "production_authorized":False, "review":None}
+    if rows is None:
+        return result
+    key, receipt, raw = rows
+    record = validate_record(json.loads(raw))
+    scope = record["run_ids"]
+    if digest(record)!=receipt or run not in scope or not set(scope)<=ids.keys():
+        raise ValueError("unverified review scope")
+    saved = decision_snapshot(clock, key, scope)
+    decision = saved["decision"]
+    evidence = decision["observed_evidence"]
+    if (saved["receipt_sha256"]!=receipt or
+            any(e["run_id"] not in scope or ids[e["run_id"]]!=e["incident_id"] for e in evidence)):
+        raise ValueError("unverified review incident")
+    result["review"] = dict(review_id=key, run_ids=scope, receipt_sha256=receipt,
+        recorded_at=record["recorded_at"], state=record["state"], evidence_count=len(evidence),
+        roles=[dict(role=c["role"], model=c["model"], latency_ms=c["latency_ms"],
+                    verdict=(decision[c["role"].lower()] or {}).get("verdict","UNKNOWN"))
+               for c in record["invocations"]])
+    return result
