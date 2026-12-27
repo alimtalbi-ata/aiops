@@ -78,7 +78,7 @@ def validate_rag_receipt(r):
     return r
 
 def validate_record(r):
-    if not isinstance(r,dict) or set(r)!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
+    if not isinstance(r,dict) or set(r)-{"evidence_provenance"}!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
         raise ValueError("invalid record")
     if (r["classification"]!="SYNTHETIC_AI_INVOCATION_LEDGER_E23" or r["production_authorized"] is not False or r["operational_decision"]!="DENY"
         or not re.fullmatch(r"AI-[a-f0-9]{32}",r["review_id"]) or r["state"] not in ("UNKNOWN","DISPUTED","CANDIDATE_ONLY")
@@ -87,6 +87,16 @@ def validate_record(r):
         or any(not isinstance(x,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in r["run_ids"])
         or sorted(set(r["run_ids"]))!=r["run_ids"] or not isinstance(r["invocations"],list) or len(r["invocations"])>2):
         raise ValueError("invalid record binding")
+    # E23 archives carry no assertion about missing scenario receipts.
+    if "evidence_provenance" in r:
+        pin = r["evidence_provenance"]
+        if (type(pin) is not dict or set(pin) != {"version", "owner_runs", "observed_sha256"}
+                or type(pin["version"]) is not int or pin["version"] != 1
+                or type(pin["owner_runs"]) is not list
+                or pin["owner_runs"] != [run for run in r["run_ids"] if run in pin["owner_runs"]]
+                or not isinstance(pin["observed_sha256"], str)
+                or not re.fullmatch("[a-f0-9]{64}", pin["observed_sha256"])):
+            raise ValueError("invalid evidence provenance")
     if datetime.fromisoformat(r["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None):raise ValueError("invalid recorded time")
     calls=[validate_rag_receipt(x) for x in r["invocations"]]
     if [x["role"] for x in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]):raise ValueError("invalid role sequence")
@@ -156,6 +166,31 @@ def _project_roles(record, assessment, result, hypotheses):
     result["observed_evidence"]=sorted(refs.values(),key=lambda x:(x["run_id"],x["evidence_id"]))
 
 
+def _scenario_evidence(db, run_ids):
+    owners, expected = {}, []
+    wanted = set(run_ids)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scenarios'").fetchone():
+        return owners, expected
+    for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
+        incidents = EnterpriseClock.decode_capture(row)["incidents"]
+        batches = json.loads(row[0])
+        for incident, batch in zip(incidents, batches, strict=True):
+            run = incident["run_id"]
+            if run not in wanted:
+                continue
+            resource = incident["resource"]
+            if run in owners or not batch or any(signal["resource"] != resource for signal in batch):
+                raise ValueError("ambiguous SRE run owner")
+            owners[run] = resource
+            if not incident["evidence"]:
+                raise ValueError("missing scenario evidence")
+            for evidence in incident["evidence"]:
+                expected.append(dict(run_id=run, incident_id=incident["incident_id"],
+                                     evidence_id=evidence["evidence_id"],
+                                     payload_hash=evidence["payload_hash"]))
+    return owners, expected
+
+
 def validate_stored_advisory(db, record, decision):
     """Replay writer invariants against the persisted evidence, without inference."""
     try:
@@ -191,35 +226,13 @@ def validate_stored_advisory(db, record, decision):
                                                sha256=skill["sha256"]))
                     if cid in uncovered:
                         raise ValueError("missing cited SRE projection")
-        owners = {}
-        wanted = set(record["run_ids"])
         if refs and len({item["run_id"] for item in observed}) < 2:
             raise ValueError("missing candidate run")
-        expected = []
-        scenario_table = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scenarios'"
-        ).fetchone()
-        if scenario_table is None:
-            if refs:
-                raise ValueError("missing scenario receipt table")
-            return
-        for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
-            incidents = EnterpriseClock.decode_capture(row)["incidents"]
-            batches = json.loads(row[0])
-            for incident, batch in zip(incidents, batches, strict=True):
-                run = incident["run_id"]
-                if run not in wanted:
-                    continue
-                resource = incident["resource"]
-                if run in owners or not batch or any(signal["resource"] != resource for signal in batch):
-                    raise ValueError("ambiguous SRE run owner")
-                owners[run] = resource
-                if not incident["evidence"]:
-                    raise ValueError("missing scenario evidence")
-                for evidence in incident["evidence"]:
-                    expected.append(dict(run_id=run, incident_id=incident["incident_id"],
-                                         evidence_id=evidence["evidence_id"],
-                                         payload_hash=evidence["payload_hash"]))
+        owners, expected = _scenario_evidence(db, record["run_ids"])
+        pin = record.get("evidence_provenance")
+        if pin is not None and (not set(pin["owner_runs"]).issubset(owners)
+                                or digest(observed) != pin["observed_sha256"]):
+            raise ValueError("missing scenario owner or altered evidence")
         # Both model lists can agree on the same incomplete or relabelled set.
         # Verify scenario-owned Runs even without SRE citations.
         # Preserve historical Runs without a scenario receipt.
@@ -1023,13 +1036,22 @@ class InvocationLedger:
         if row is None: raise KeyError("NovaShop review unavailable")
         return self._novashop_row(row,read_case,run_id,providers)
 
-    def _store(self,record,decision=None):
+    def _store(self,record,decision=None,*,bind_evidence=False):
         validate_record(record)
-        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT COUNT(*) FROM ai_invocation_reviews").fetchone()[0]>=MAX_RECORDS:
                 raise ValueError("ledger capacity reached")
+            if bind_evidence:
+                # The invocation receipt is the trust boundary, not a signature
+                # against replacement of the entire SQLite database.
+                owners, _ = _scenario_evidence(db, record["run_ids"])
+                record["evidence_provenance"] = dict(
+                    version=1, owner_runs=sorted(owners),
+                    observed_sha256=digest(decision["observed_evidence"]))
+                validate_record(record)
+                decision["receipt_sha256"] = digest(record)
+            raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
             db.execute("INSERT INTO ai_invocation_reviews(review_id,payload,payload_hash) VALUES(?,?,?)",
                        (record["review_id"],raw,digest(record)))
             if decision is not None:
@@ -1062,7 +1084,7 @@ class InvocationLedger:
             decision['learned_references']=project_learned_references(record,out,rag_context[0],decision)
             sre=project_sre_references(record,out,rag_context[0],decision)
             if sre:decision['sre_references']=sre
-        self._store(record,decision)
+        self._store(record,decision,bind_evidence=True)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
         with closing(self.clock.connect()) as db:

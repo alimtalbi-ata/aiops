@@ -104,6 +104,74 @@ class StoredSreTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     decision_snapshot(clock, key, ids)
 
+    def test_restored_no_sre_requires_original_scenario_owners(self):
+        import json
+        import tempfile
+        import threading
+        from contextlib import closing
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from ai_invocation_ledger import InvocationLedger
+        from http_demo import server
+        from test_historical_analyst_critic import HistoricalAnalystCriticTest
+        from test_dual_model_advisory import provider
+
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as restored:
+            source = InvocationLedger(root)
+            history = HistoricalAnalystCriticTest().history()
+            ids = history["run_ids"]
+            with closing(source.clock.connect()) as src:
+                seed_scope(src, ids)
+            with provider("fixture-a", "ANALYST") as (a, _), provider("fixture-c", "CRITIC") as (c, _):
+                result = source.execute(history, a, c)
+            key = result["review_id"]
+            valid = source.read_decision(key)["decision"]
+            self.assertFalse(valid.get("sre_references"))
+            self.assertEqual(valid["receipt_sha256"], result["receipt_sha256"])
+            ledger = InvocationLedger(restored)
+            with closing(source.clock.connect()) as src, closing(ledger.clock.connect()) as db, \
+                    server(enterprise_clock=ledger.clock) as http:
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                base = "http://127.0.0.1:%d" % http.server_port
+                req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
+                              data=json.dumps(dict(review_id=key, run_ids=ids)).encode())
+                try:
+                    for case in ("valid", "partial", "deleted", "null", "table", "both_rehashed"):
+                        with self.subTest(case=case):
+                            src.backup(db)
+                            batches, owners = map(json.loads, db.execute("SELECT batches,receipt FROM scenarios").fetchone())
+                            if case == "partial":
+                                batches.pop()
+                                owners.pop()
+                            if case == "both_rehashed":
+                                d = deepcopy(valid)
+                                d["observed_evidence"][0]["payload_hash"] = "f"*64
+                                owners[0]["evidence"][0]["payload_hash"] = "f"*64
+                                db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=?",
+                                           (json.dumps(d), digest(d)))
+                            if case in ("partial", "both_rehashed"):
+                                db.execute("UPDATE scenarios SET batches=?,batch_hash=?,receipt=?",
+                                           (json.dumps(batches), digest(batches), json.dumps(owners)))
+                            if case == "deleted": db.execute("DELETE FROM scenarios")
+                            if case == "null": db.execute("UPDATE scenarios SET receipt=NULL")
+                            if case == "table": db.execute("DROP TABLE scenarios")
+                            db.commit()
+                            before = list(db.iterdump())
+                            if case == "valid":
+                                self.assertEqual(ledger.read_decision(key)["decision"], valid)
+                                with urlopen(req, timeout=5) as response:
+                                    self.assertEqual(json.load(response)["decision"], valid)
+                            else:
+                                with self.assertRaises(HTTPError) as error: urlopen(req, timeout=5)
+                                self.assertEqual(error.exception.code, 503)
+                                self.assertEqual(json.load(error.exception)["policy"], "DENY")
+                                with self.assertRaises(ValueError): ledger.read_decision(key)
+                            self.assertEqual(list(db.iterdump()), before)
+                finally:
+                    http.shutdown()
+                    thread.join(5)
+
     def test_http_and_ledger_owner_binding(self):
         self._check_owner_binding(disputed=False)
 
