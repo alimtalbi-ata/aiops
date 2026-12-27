@@ -42,7 +42,7 @@ async function check(page,width) {
     const req=route.request(), url=new URL(req.url());
     if(req.method()!=='GET')writes.push(url.pathname);
     if(url.pathname==='/api/v1/enterprise-discovery')return route.fulfill({json:discovery()});
-    if(url.pathname==='/api/v1/enterprise-inventory')return route.fulfill({json:{classification:'SYNTHETIC_ENTERPRISE_INVENTORY',production_authorized:false,operational_decision:'DENY',nodes:[{node_id:'NODE-CI-APP',type:'application',name:'Payments API'},{node_id:'NODE-CI-DB',type:'database',name:'Orders DB'},{node_id:'NODE-CI-CACHE',type:'cache',name:'Orders Cache'}],edges:[{source_id:'NODE-CI-APP',target_id:'NODE-CI-DB',relation_type:'depends_on'},{source_id:'NODE-CI-DB',target_id:'NODE-CI-CACHE',relation_type:'uses'}],incident_roots:['NODE-CI-APP']}});
+    if(url.pathname==='/api/v1/enterprise-inventory')return route.fulfill({json:{classification:'SYNTHETIC_ENTERPRISE_INVENTORY',production_authorized:false,operational_decision:'DENY',nodes:[{node_id:'NODE-CI-APP',type:'application',name:'Payments API'},{node_id:'NODE-CI-DB',type:'database',name:'Orders DB'},{node_id:'NODE-CI-CACHE',type:'cache',name:'Orders Cache'},{node_id:'NODE-CI-NET',type:'network',name:'Payments VLAN'}],edges:[{source_id:'NODE-CI-APP',target_id:'NODE-CI-DB',relation_type:'depends_on'},{source_id:'NODE-CI-DB',target_id:'NODE-CI-CACHE',relation_type:'uses'},{source_id:'NODE-CI-CACHE',target_id:'NODE-CI-NET',relation_type:'uses'}],incident_roots:['NODE-CI-APP']}});
     if(url.pathname==='/api/v1/ingest/create'){
       if(fail)return route.fulfill({status:503});
       const rows=req.postDataJSON();
@@ -86,6 +86,13 @@ async function check(page,width) {
     'Applications → Données & stockage','Données & stockage → Données & stockage']);
   assert.match(await page.locator('#gx-relations-diagram').innerText(),/Niveau 1[\\s\\S]*Niveau 2/);
   assert.match(await page.locator('#gx-relations-diagram').innerText(),/Payments API[\\s\\S]*Orders Cache/);
+  await page.locator('#gx-relations-depth').selectOption('3');
+  assert.equal(await page.locator('#gx-relations-diagram [role="listitem"]').count(),3);
+  assert.deepEqual(await page.locator('#gx-relations-layers span').allTextContents(),
+    ['Applications','Données & stockage','Network & sécurité']);
+  assert.match(await page.locator('#gx-relations-status').innerText(),/depth 3/);
+  assert.ok((await page.locator('#gx-relations-diagram h5').allTextContents())
+    .includes('Données & stockage → Network & sécurité'));
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
     ['Référence 40 ms','Incident 160 ms','Signalement client','Alerte']);
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'4');
