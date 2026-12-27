@@ -138,6 +138,9 @@ async function check(page,width) {
   await page.getByText(/Contexte non confirmé pour/).waitFor();
   assert.equal(await page.locator('#gx-tree').textContent(),'');
   assert.ok(await page.locator('#overview-content').isHidden());
+  await page.waitForFunction(()=>document.querySelector('#gx-relations-root')?.disabled===true);
+  assert.equal(await page.locator('#gx-relations-impact-summary').count(),0);
+  assert.ok(await page.locator('#inventory-impact').isDisabled());
   fail=true;
   await click('gx-latency');
   await page.getByText(/Création non confirmée/).waitFor();
