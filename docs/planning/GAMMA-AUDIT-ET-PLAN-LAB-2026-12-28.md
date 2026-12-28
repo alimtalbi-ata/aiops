@@ -17,6 +17,36 @@ Dans le sélecteur Catalogue de GAMMA, choisir « Enterprise Mix V2 (59 scénari
 
 [Validation Chromium des pistes concurrentes sur 1a62e68a](https://github.com/alimtalbi-ata/aiops/actions/runs/52347249192).
 
+## Évaluation à identité masquée — 59 séries Enterprise
+
+[Résultats détaillés par scénario](../benchmarks/GAMMA-59-LAB.csv) · [Programme de rejeu](../../v3-spike/vertical/blind_enterprise_lab.py) · moteur de référence `6513d437721ae690dede7b58d7e80f08a7f50e5c`
+
+Le moteur reçoit uniquement les observations publiques et le graphe. Le corrigé reste dans le programme de notation. Chaque scénario a un couple ressource/métrique distinct. Les valeurs sont celles des fixtures connues, ce qui facilite la tâche. Cette expérience vérifie la détection sur ces fixtures. Aucune conclusion sur la précision d’une cause racine ou la généralisation à des incidents réels.
+
+| Épreuve | Résultat local |
+|---|---|
+| Anomalie isolée | 59/59 alertes sur le bon couple, dont 53 canoniques et 6 issues de la revue historique séparée sans attribution utilisateur |
+| Témoin nominal | 0 alerte sur 59 |
+| Bruit | 59/59 cibles retrouvées sans alerte supplémentaire avec cinq séries nominales et un doublon de la cible |
+| Mesure actuelle absente | 59/59 anciennes anomalies classées sans mesure courante |
+| Valeurs contradictoires | 59/59 conflits identifiés sans alerte affirmative |
+| Deux anomalies au même instant | 1 711/1 711 paires non ordonnées avec exactement les deux séries attendues. Chaque ligne du CSV participe à 58 paires. Aucun lien causal attendu entre ces valeurs superposées. |
+| Cause racine | Aucune établie. La vérité causale indépendante manque pour noter la RCA. |
+
+**Sensibilité exploratoire.** À mi-chemin entre référence et panne, 32 séries sur 49 déclenchent encore une alerte, 17 restent dans la plage admise. Pour les 10 autres, le point intermédiaire arrondi coïncide avec une extrémité. Par exemple, deux chemins SAN actifs ou une baie à 31,5 °C ne déclenchent pas ces règles. Aucun de ces points intermédiaires ne possède de corrigé opérationnel. Ne pas les compter comme erreurs. Priorité suivante proposée : faire qualifier ces zones par des observations indépendantes de service, puis tester des causes distinctes partageant les mêmes symptômes.
+
+**Reproduction** depuis v3-spike/vertical :
+
+```bash
+python3 blind_enterprise_lab.py > /tmp/gamma-59.csv
+cmp /tmp/gamma-59.csv ../../docs/benchmarks/GAMMA-59-LAB.csv
+python3 -m unittest discover -p 'test_enterprise*.py'
+```
+
+Deux sorties CSV locales identiques et 103 tests réussis, y compris le rejet d’étiquettes privées et d’une référence de preuve altérée. Tests hors ligne sans IA, Chromium, écriture Core ni exécution Worker.
+
+[Validation Chromium du sélecteur V2 sur 6513d437](https://github.com/alimtalbi-ata/aiops/actions/runs/52349920901).
+
 ## 1. Périmètre et état des preuves
 
 Inventaire et recherche transversale dans les 930 fichiers de la branche, dont 598 sous `v3-spike/`, 81 sous `app/`, 83 sous `docs/` et 73 workflows. Comparaison par empreintes avec l'arbre main `af660332c6e5909ab178efed67da65dc06989623` (914 fichiers communs, 25 de contenu différent et 16 supplémentaires sur la branche). Lecture ciblée des contrats, générateurs, consommateurs, tests et campagnes. Les branches historiques, services externes et matériels constructeurs ne sont pas qualifiés par cette revue.
