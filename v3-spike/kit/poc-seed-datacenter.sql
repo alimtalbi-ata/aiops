@@ -11,7 +11,14 @@ INSERT INTO aiops.twin_nodes(node_id,type,name,site) VALUES
 ('NODE-CI-ENT-UPS-PAR','ups','Paris rack UPS','PAR'),
 ('NODE-CI-ENT-PDU-PAR','pdu','Paris rack PDU','PAR'),
 ('NODE-CI-ENT-PSU-PAR','power_supply','Paris ESXi power supply pair','PAR'),
-('NODE-CI-ENT-COOLING-PAR','cooling','Paris rack cooling','PAR')
+('NODE-CI-ENT-COOLING-PAR','cooling','Paris rack cooling','PAR'),
+('NODE-CI-ENT-SANVOL-PAR','san_volume','Paris payment SAN volume','PAR'),
+('NODE-CI-ENT-SANCTRL-PAR','san_controller','Paris SAN controller','PAR'),
+('NODE-CI-ENT-SANFABRIC-PAR','san_fabric','Paris Fibre Channel fabric','PAR'),
+('NODE-CI-ENT-NASNODE-LYO','nas_node','Lyon NAS node','LYO'),
+('NODE-CI-ENT-NASVOL-LYO','nas_volume','Lyon HR NAS volume','LYO'),
+('NODE-CI-ENT-OBJENDPOINT-LYO','object_endpoint','Lyon S3 API endpoint','LYO'),
+('NODE-CI-ENT-OBJBUCKET-LYO','object_bucket','Lyon HR object bucket','LYO')
 ON CONFLICT (node_id) DO NOTHING;
 INSERT INTO aiops.twin_edges(edge_id,source_id,target_id,relation_type,confidence) VALUES
 ('EDGE-CI-DC-01','NODE-CI-ENT-INFRA-PAR','NODE-CI-ENT-ESXI-PAR','contains',1),
@@ -35,6 +42,21 @@ INSERT INTO aiops.twin_edges(edge_id,source_id,target_id,relation_type,confidenc
 ('EDGE-CI-DC-19','NODE-CI-ENT-PDU-PAR','NODE-CI-ENT-UPS-PAR','requires',1),
 ('EDGE-CI-DC-20','NODE-CI-ENT-PSU-PAR','NODE-CI-ENT-PDU-PAR','requires',1),
 ('EDGE-CI-DC-21','NODE-CI-ENT-ESXI-PAR','NODE-CI-ENT-PSU-PAR','requires',1),
-('EDGE-CI-DC-22','NODE-CI-ENT-ESXI-PAR','NODE-CI-ENT-COOLING-PAR','requires',1)
+('EDGE-CI-DC-22','NODE-CI-ENT-ESXI-PAR','NODE-CI-ENT-COOLING-PAR','requires',1),
+('EDGE-CI-DC-23','NODE-CI-ENT-INFRA-PAR','NODE-CI-ENT-SANVOL-PAR','contains',1),
+('EDGE-CI-DC-24','NODE-CI-ENT-INFRA-PAR','NODE-CI-ENT-SANCTRL-PAR','contains',1),
+('EDGE-CI-DC-25','NODE-CI-ENT-INFRA-PAR','NODE-CI-ENT-SANFABRIC-PAR','contains',1),
+('EDGE-CI-DC-26','NODE-CI-ENT-INFRA-LYO','NODE-CI-ENT-NASNODE-LYO','contains',1),
+('EDGE-CI-DC-27','NODE-CI-ENT-INFRA-LYO','NODE-CI-ENT-NASVOL-LYO','contains',1),
+('EDGE-CI-DC-28','NODE-CI-ENT-INFRA-LYO','NODE-CI-ENT-OBJENDPOINT-LYO','contains',1),
+('EDGE-CI-DC-29','NODE-CI-ENT-INFRA-LYO','NODE-CI-ENT-OBJBUCKET-LYO','contains',1),
+('EDGE-CI-DC-30','NODE-CI-ENT-SAN-PAR','NODE-CI-ENT-SANVOL-PAR','requires',1),
+('EDGE-CI-DC-31','NODE-CI-ENT-SAN-PAR','NODE-CI-ENT-SANCTRL-PAR','requires',1),
+('EDGE-CI-DC-32','NODE-CI-ENT-SAN-PAR','NODE-CI-ENT-SANFABRIC-PAR','requires',1),
+('EDGE-CI-DC-33','NODE-CI-ENT-NAS-LYO','NODE-CI-ENT-NASNODE-LYO','requires',1),
+('EDGE-CI-DC-34','NODE-CI-ENT-NAS-LYO','NODE-CI-ENT-NASVOL-LYO','requires',1),
+('EDGE-CI-DC-35','NODE-CI-ENT-APP-HR','NODE-CI-ENT-OBJBUCKET-LYO','requires',1),
+('EDGE-CI-DC-36','NODE-CI-ENT-OBJBUCKET-LYO','NODE-CI-ENT-OBJENDPOINT-LYO','requires',1),
+('EDGE-CI-DC-37','NODE-CI-ENT-OBJBUCKET-LYO','NODE-CI-ENT-OBJPOOL-LYO','requires',1)
 ON CONFLICT (edge_id) DO NOTHING;
 COMMIT;

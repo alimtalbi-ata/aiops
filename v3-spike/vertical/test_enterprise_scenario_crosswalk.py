@@ -16,7 +16,7 @@ class CrosswalkTests(unittest.TestCase):
         all_rows=campaign_crosswalk()
         self.assertEqual(set(all_rows),{VERSION,DC_VERSION})
         self.assertEqual(all_rows[VERSION],scenario_crosswalk())
-        self.assertEqual(len(all_rows[DC_VERSION]),14)
+        self.assertEqual(len(all_rows[DC_VERSION]),27)
         self.assertEqual({r["scenario_id"] for r in all_rows[DC_VERSION]},set(DC_BY_ID))
         expected={r["scenario_id"]:r["related_incident_type"] for r in definitions()["items"]}
         for row in all_rows[DC_VERSION]:

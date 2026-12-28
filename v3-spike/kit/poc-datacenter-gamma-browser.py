@@ -59,15 +59,16 @@ def run(report,out,dns=None):
                         prefix=f"{i:02d}-{ident.lower()}"
                         page.locator("#overview-persisted").select_option(rid)
                         page.locator("#overview-persisted-open").click()
-                        expect(page.locator("#overview-status")).to_have_text("Verified DEMO context / DENY",timeout=15000)
+                        expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)
                         expect(page.locator("#overview-identity")).to_contain_text(rid)
                         expect(page.locator("#overview-identity")).to_contain_text(iid)
                         expect(page.locator("#overview-evidence-count")).to_have_text("4")
-                        expect(page.locator("#overview-context-summary")).to_contain_text("Root cause UNKNOWN")
+                        expect(page.locator("#overview-context-summary")).to_contain_text("Cause racine inconnue (UNKNOWN)")
                         expect(page.locator("#overview-modeled-scenario")).to_be_visible(timeout=15000)
                         expect(page.locator("#overview-modeled-title")).to_contain_text(ident)
                         expect(page.locator("#overview-modeled-hash")).to_have_text(saved["binding_sha256"])
-                        expect(page.locator("#overview-modeled-safety")).to_contain_text("Not measured")
+                        expect(page.locator("#overview-modeled-safety")).to_contain_text("Aucune panne attestée")
+                        expect(page.locator("#overview-modeled-safety")).to_contain_text("Aucune autorisation · DENY")
                         expect(page.locator("#overview-modeled-values")).to_contain_text("Baseline: "+str(saved["modeled_baseline"])+" "+saved["unit"])
                         expect(page.locator("#overview-modeled-values")).to_contain_text("Incident: "+str(saved["modeled_incident"])+" "+saved["unit"])
                         expect(page.locator("#overview-modeled-values .gamma-depth-bar")).to_have_count(2)
@@ -92,21 +93,21 @@ def run(report,out,dns=None):
                                       "evidence_ids":sorted(e["evidence_id"] for e in saved["evidence"]),
                                       "overview":captures[-2]["file"],"timeline":captures[-1]["file"]})
                     page.locator("#inventory-load").click()
-                    expect(page.locator("#inventory-result")).to_contain_text("57 nodes · 100 typed relationships",timeout=15000)
+                    expect(page.locator("#inventory-result")).to_contain_text("64 nodes · 115 typed relationships",timeout=15000)
                     for saved in rows:
                         root=saved["asset_id"]
                         page.locator("#inventory-root").select_option(root)
                         expect(page.locator("#inventory-graph-state")).to_contain_text(root)
                         expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
                     page.locator("#inventory-graph").scroll_into_view_if_needed()
-                    capture("15-twin-inventory")
+                    capture("28-twin-inventory")
                     if dns is not None:
                         assert dns["source_sha"]==sha and dns["result"]=="PASS" and dns["rejected_pairs"]==6
                         for index,d in enumerate(dns["comparisons"],1):
                             rid,cid=d["original_run_id"],d["comparison_run_id"]
                             page.locator("#overview-persisted").select_option(rid)
                             page.locator("#overview-persisted-open").click()
-                            expect(page.locator("#overview-status")).to_have_text("Verified DEMO context / DENY",timeout=15000)
+                            expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)
                             page.locator("#overview-verify-open").click()
                             expect(page.locator("#e17-original")).to_have_value(rid)
                             page.locator("#e17-catalog-read").click()

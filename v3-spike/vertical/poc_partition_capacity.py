@@ -28,7 +28,7 @@ def partition_rows(index):
     return rows
 
 def partitions(count):
-    base=graph(include_facilities=False)
+    base=graph(include_facilities=False,include_storage=False)
     raw={"nodes":list(base.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in base.edges]}
     for i in range(count):
         yield "PART-%04d"%i,Graph(raw),partition_rows(i)

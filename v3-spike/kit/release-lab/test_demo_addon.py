@@ -24,7 +24,7 @@ class DemoAddonTest(unittest.TestCase):
         self.assertEqual({r["incident_type"] for r in discovery},
                          {r["incident_type"] for r in catalog_projection()["items"]})
         guided = [m for m in self.rows.values() if m["kind"] == "guided-scenario"]
-        self.assertEqual(len(guided), 30)
+        self.assertEqual(len(guided), 43)
         self.assertEqual(len([m for m in self.rows.values() if m["kind"] == "campaign-scenario"]),
                          len(CATALOG))
         self.assertEqual(len([m for m in self.rows.values() if m["kind"] == "instrumented-scenario"]),
@@ -85,6 +85,28 @@ class DemoAddonTest(unittest.TestCase):
         self.assertEqual(diff["requalify"], ["facilities-power", target])
         self.assertFalse(diff["enterprise_restart"])
         self.assertIn("scenario-nas-quota-exhaustion",diff["unchanged"])
+
+    def test_storage_guided_coverage_and_granular_update(self):
+        from storage_vendor_catalog import storage_catalog
+        rows=self.rows["storage-guided"]["data"]
+        canonical={r["canonical_incident_type"] for r in storage_catalog()["incidents"]}
+        self.assertEqual({r["incident_type"] for r in rows},canonical)
+        self.assertEqual(len(rows),16)
+        self.assertEqual(set(self.rows["storage-guided"]["requires_modules"]),{r["scenario_module"] for r in rows})
+        for row in rows:
+            self.assertEqual(self.rows[row["scenario_module"]]["requires_modules"],["seed-datacenter"])
+        old=a.build(self.root/"old")
+        updated=copy.deepcopy(self.rows)
+        target="scenario-object-auth-failure"
+        updated[target]["data"]["messages"]["log"]+=" (reference context)"
+        with patch.object(a,"modules",return_value=updated):
+            new=a.build(self.root/"new")
+        diff=a.plan(old,new)
+        self.assertEqual(diff["changed"],[target])
+        self.assertEqual(diff["requalify"],[target,"storage-guided"])
+        self.assertIn("scenario-san-controller-down",diff["unchanged"])
+        self.assertIn("scenario-nas-node-failure",diff["unchanged"])
+        self.assertFalse(diff["enterprise_restart"])
 
     def test_refuse_tampering_and_missing_dependency(self):
         out = self.root / "layout"

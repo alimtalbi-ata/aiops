@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$V3_ROOT/data/postgres" "$RUNNER_TEMP/datacenter"
           docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
-      - name: Seed, publish and read back fourteen modeled incident Runs
+      - name: Seed, publish and read back twenty-seven modeled incident Runs
         run: |
           set -euo pipefail
           compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
@@ -56,8 +56,8 @@ jobs:
           import json,os,sys
           p=json.load(open(sys.argv[1]))
           assert p["source_sha"]==os.environ["GITHUB_SHA"] and p["result"]=="PASS"
-          assert p["nodes"]==57 and p["edges"]==100 and p["distinct_runs"]==14 and p["distinct_evidence"]==56
-          assert p["idempotent_replays"]==14 and p["gamma_context_readbacks"]==14
+          assert p["nodes"]==64 and p["edges"]==115 and p["distinct_runs"]==27 and p["distinct_evidence"]==108
+          assert p["idempotent_replays"]==27 and p["gamma_context_readbacks"]==27
           assert p["worker_executions"]==0 and p["real_ai"]=="NOT_RUN" and p["production_authorized"] is False
           PY
       - name: Publish measured DNS positive and negative comparison Runs
@@ -80,13 +80,13 @@ jobs:
         run: |
           python3 -m pip install playwright==1.51.0
           python3 -m playwright install --with-deps chromium
-      - name: Exercise facilities discovery and guided PDU creation in Chromium
+      - name: Exercise storage and facilities discovery and guided PDU creation in Chromium
         env:
           GAMMA_MODELED_SCREENSHOTS: ${{ runner.temp }}/datacenter/discovery
         run: |
           cd v3-spike/vertical
           python3 -m unittest -v test_gamma_http.GammaHttpTests.test_enterprise_discovery_versioned_scenario_links
-      - name: Open all fourteen persisted Datacenter incidents in actual GAMMA desktop
+      - name: Open all twenty-seven persisted Datacenter incidents in actual GAMMA desktop
         run: |
           set -euo pipefail
           python3 v3-spike/kit/poc-datacenter-gamma-browser.py "$RUNNER_TEMP/datacenter/readback.json" "$RUNNER_TEMP/datacenter/desktop" "$RUNNER_TEMP/datacenter/dns-after-restart.json" > "$RUNNER_TEMP/datacenter/browser.json"
@@ -94,7 +94,7 @@ jobs:
           import json,os,sys
           p=json.load(open(sys.argv[1]))
           assert p["source_sha"]==os.environ["GITHUB_SHA"] and p["result"]=="PASS"
-          assert len(p["cases"])==14 and len(p["captures"])==32 and len(p["dns_cases"])==2 and {d["state"] for d in p["dns_cases"]}=={"RECOVERED","NOT_RECOVERED"} and p["mutating_requests"]==0
+          assert len(p["cases"])==27 and len(p["captures"])==58 and len(p["dns_cases"])==2 and {d["state"] for d in p["dns_cases"]}=={"RECOVERED","NOT_RECOVERED"} and p["mutating_requests"]==0
           assert p["worker_executions"]==0 and p["production_authorized"] is False
           PY
       - name: Preserve exact receipts

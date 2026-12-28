@@ -12,11 +12,16 @@ established by this contract.
 * The discovery projection has 78 incident types, including 16 storage-vendor
   reference incident mappings. Discovery is not equivalent to an executable fault.
 * E10 has 16 model-generated scenarios (compute, device, application, database,
-  identity, network and storage); V2 has 16 guided scenarios; V3 Datacenter has 14
-  guided scenarios. The V3 SAN multipath, NAS quota, and object capacity cases are
-  modeled. Other SAN paths/controllers/fabric, NAS/node/snapshot and object
-  replication/auth cases are in the discovery catalog and not all linked to guided
-  runtime scenarios.
+  identity, network and storage); V2 has 16 guided scenarios; V3 Datacenter has 27
+  guided scenarios. All 16 canonical storage reference types now link to guided
+  source definitions: six SAN (paths, latency, capacity, controller, replication,
+  fabric), five NAS (quota, protocol, node, latency, snapshot), five object
+  storage / S3 (capacity, HTTP errors, redundancy, replication, authorization).
+  Seven new typed assets and fifteen relationships bind these to Payments or HR
+  in the correct site. Every scenario has its own artifact; the storage-guided
+  coverage artifact depends on the 16 canonical modules. Vendor platform names
+  remain reference mappings, not claims of vendor SDK connectivity or physical
+  fault injection. A changed shared seed requalifies its dependent modules.
 * NovaShop has ten instrumented LAB scenario definitions including API, Gateway,
   PostgreSQL, Redis and S3 down/latency/missing media. Its existing separate
   qualification workflows remain the authority for observed evidence; this

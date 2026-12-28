@@ -409,7 +409,7 @@ function twinShortestPath(graph,root,target,depth){
    if(/^(site_power|ups|pdu|power_supply|cooling)$/.test(t))return "Énergie & refroidissement";
    if(/^(compute|esxi_host|nova_compute|container_platform|container)$/.test(t))return "Compute";
    if(/^(network|virtual_network|load_balancer|firewall|vpn|dns)$/.test(t))return "Network & sécurité";
-   if(/^(database|storage|cache|message_broker|backup|object_storage|san_path|nas_share|object_pool)$/.test(t))return "Données & stockage";
+   if(/^(database|storage|cache|message_broker|backup|object_storage|san_path|nas_share|object_pool|san_volume|san_controller|san_fabric|nas_node|nas_volume|object_endpoint|object_bucket)$/.test(t))return "Données & stockage";
    if(/^(identity|user_group|user|endpoint|certificate|registry)$/.test(t))return "Identité & terminaux";
    return "Infrastructure";
   };

@@ -22,7 +22,7 @@ def port(service,n):
 def run(prior,*,datacenter=False):
     profile=v3 if datacenter else v2
     describe,batch,SCENARIOS=profile.describe,profile.batch,profile.SCENARIOS
-    expected_nodes,expected_edges=(57,100) if datacenter else (46,78)
+    expected_nodes,expected_edges=(64,115) if datacenter else (46,78)
     expected_runs=len(SCENARIOS)
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
     assert os.environ.get("V3_ROOT")=="/tmp/aiops-v3-ci"

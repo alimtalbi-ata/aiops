@@ -88,6 +88,15 @@ def modules(root=ROOT):
         for row in sorted(v3.FACILITIES_SCENARIOS)],
         dependencies=tuple("scenario-" + row[0].lower().replace("_", "-")
                            for row in v3.FACILITIES_SCENARIOS))
+    storage_rows = [r for r in v3.SCENARIOS if r[0].startswith(("SAN_", "NAS_", "OBJECT_"))]
+    storage_ids = {row[0] for row in storage_rows}
+    canonical_storage = {row["canonical_incident_type"] for row in p["storage_reference"]["incidents"]}
+    require(storage_ids == canonical_storage, "storage guided coverage mismatch")
+    add("storage-guided", "coverage", [
+        {"incident_type": row[0], "signal": row[3], "state": "GUIDED_MODEL_AVAILABLE",
+         "scenario_module": "scenario-" + row[0].lower().replace("_", "-")}
+        for row in sorted(storage_rows)],
+        dependencies=tuple("scenario-" + row[0].lower().replace("_", "-") for row in storage_rows))
     add("seed-base", "configuration", {"application": "empty disposable LAB database"},
         ("v3-spike/kit/poc-seed.sql",))
     for library, suffix in ((v2, "expanded"), (v3, "datacenter")):
@@ -100,8 +109,8 @@ def modules(root=ROOT):
             row = by_id[scenario_id]
             data = {"campaign": library.VERSION, "definition": definition, "link": row,
                     "submission": "/api/v1/ingest/create"}
-            if library is v3 and scenario_id in v3.FACILITIES_MESSAGES:
-                data["messages"] = dict(zip(("log","event"), v3.FACILITIES_MESSAGES[scenario_id]))
+            if library is v3 and scenario_id in v3.SCENARIO_MESSAGES:
+                data["messages"] = dict(zip(("log","event"), v3.SCENARIO_MESSAGES[scenario_id]))
             add("scenario-" + scenario_id.lower().replace("_", "-"), "guided-scenario",
                 data, dependencies=(seed,))
     for row in legacy.describe():

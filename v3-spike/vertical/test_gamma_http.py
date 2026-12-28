@@ -200,7 +200,7 @@ class GammaHttpTests(unittest.TestCase):
                         page.goto(base+"/")
                         page.locator("#discovery-load").click()
                         expect(page.locator("#discovery-status")).to_contain_text("78 reference types")
-                        expect(page.locator("#discovery-coverage")).to_contain_text("30/30 modeled scenario links")
+                        expect(page.locator("#discovery-coverage")).to_contain_text("43/43 modeled scenario links")
                         expect(page.locator("#discovery-rows tr")).to_have_count(78)
                         expect(page.locator("#novashop-rows tr")).to_have_count(10)
                         page.locator("#novashop-resource").select_option("novashop-s3")
@@ -228,6 +228,23 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
                         expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
                         expect(page.locator("#inventory-impact")).to_be_enabled()
+                        page.locator("#discovery-domain").select_option("storage")
+                        for root,expected_name in (("NODE-CI-ENT-SANCTRL-PAR","Paris SAN path"),
+                                                   ("NODE-CI-ENT-NASNODE-LYO","Lyon NAS share"),
+                                                   ("NODE-CI-ENT-OBJBUCKET-LYO","Lyon S3 API endpoint")):
+                            row=page.locator("#discovery-rows tr").filter(has_text={
+                                "NODE-CI-ENT-SANCTRL-PAR":"SAN_CONTROLLER_DOWN",
+                                "NODE-CI-ENT-NASNODE-LYO":"NAS_NODE_FAILURE",
+                                "NODE-CI-ENT-OBJBUCKET-LYO":"OBJECT_REPLICATION_LAG"}[root])
+                            row.get_by_role("button",name="Open modeled Twin asset "+root,exact=True).click()
+                            expect(page.locator("#inventory-root")).to_have_value(root)
+                            expect(page.locator("#inventory-graph")).to_contain_text(expected_name)
+                            expect(page.locator("#inventory-impact")).to_be_enabled()
+                            expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
+                            target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
+                            if target:
+                                Path(target).mkdir(parents=True,exist_ok=True)
+                                page.locator("#inventory-graph").screenshot(path=str(Path(target)/("storage-"+root.lower()+".png")))
                         page.locator("#discovery-domain").select_option("facilities")
                         expect(page.locator("#discovery-rows tr")).to_have_count(6)
                         page.get_by_role("button",name="Open modeled Twin asset NODE-CI-ENT-PDU-PAR",exact=True).click()

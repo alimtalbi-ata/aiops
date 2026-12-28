@@ -9,7 +9,7 @@ from enterprise_catalog_contract import catalog_projection
 from ingestion_demo import ingest
 from test_enterprise_catalog_v2 import expanded_graph
 
-def graph(*,include_facilities=True):
+def graph(*,include_facilities=True,include_storage=True):
     base=expanded_graph()
     sql=(Path(__file__).resolve().parent.parent/"kit"/"poc-seed-datacenter.sql").read_text()
     nodes=[{"node_id":i,"type":k,"name":n,"site":s} for i,k,n,s in re.findall(r"\('([^']+)','([^']+)','([^']+)','([^']+)'\)",sql)]
@@ -19,16 +19,21 @@ def graph(*,include_facilities=True):
         facility_ids={P+row[0] for row in FACILITIES_ASSETS}
         nodes=[n for n in nodes if n["node_id"] not in facility_ids]
         edges=[e for e in edges if e["source_id"] not in facility_ids and e["target_id"] not in facility_ids]
+    if not include_storage:
+        from enterprise_datacenter_scenarios import STORAGE_ASSETS
+        storage_ids={P+row[0] for row in STORAGE_ASSETS}
+        nodes=[n for n in nodes if n["node_id"] not in storage_ids]
+        edges=[e for e in edges if e["source_id"] not in storage_ids and e["target_id"] not in storage_ids]
     return Graph({"nodes":list(base.nodes.values())+nodes,"edges":[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in base.edges]+edges})
 
 class DatacenterTests(unittest.TestCase):
     def test_inventory_and_catalog(self):
         g=graph()
-        self.assertEqual(len(g.nodes),57)
-        self.assertEqual(len(g.edges),100)
+        self.assertEqual(len(g.nodes),64)
+        self.assertEqual(len(g.edges),115)
         self.assertEqual(len(describe_v2(g)["scenarios"]),16)
         result=describe(g)
-        self.assertEqual(len(result["items"]),14)
+        self.assertEqual(len(result["items"]),27)
         self.assertEqual(catalog_projection()["datacenter_scenarios"],definitions())
         self.assertEqual({r["domain"] for r in result["items"]},{"virtualization","cloud","storage","loadbalancing","security","facilities"})
         for r in result["items"]:
@@ -67,7 +72,7 @@ class DatacenterTests(unittest.TestCase):
         from enterprise_datacenter_scenarios import FACILITIES_ASSETS,FACILITIES_EDGES,FACILITIES_SCENARIOS
         from incident_adapter_contract import INCIDENT_TYPES,KNOWN_LAB_CANDIDATES
         g=graph()
-        legacy=graph(include_facilities=False)
+        legacy=graph(include_facilities=False,include_storage=False)
         self.assertEqual((len(legacy.nodes),len(legacy.edges)),(52,90))
         chain=["APP-PAY","ESXI-PAR","PSU-PAR","PDU-PAR","UPS-PAR","SITEPOWER-PAR"]
         for a,b in zip(chain,chain[1:]):
@@ -87,6 +92,33 @@ class DatacenterTests(unittest.TestCase):
                if (a,b,rel)!=(P+"UPS-PAR",P+"SITEPOWER-PAR","requires")]
         with self.assertRaises(ValueError):describe(Graph({"nodes":nodes,"edges":edges}))
         edges.append({"source_id":P+"APP-HR","target_id":P+"UPS-PAR","relation_type":"requires"})
+        with self.assertRaises(ValueError):Graph({"nodes":nodes,"edges":edges})
+    def test_complete_storage_coverage_scoped_dependencies_and_no_action(self):
+        from enterprise_datacenter_scenarios import STORAGE_ASSETS,STORAGE_EDGES,STORAGE_SCENARIOS
+        from storage_vendor_catalog import storage_catalog
+        from incident_adapter_contract import INCIDENT_TYPES,KNOWN_LAB_CANDIDATES
+        g=graph()
+        canonical={r["canonical_incident_type"] for r in storage_catalog()["incidents"]}
+        mapped={r["scenario_id"] for r in describe(g)["items"] if r["scenario_id"] in canonical}
+        self.assertEqual(len(canonical),16)
+        self.assertEqual(mapped,canonical)
+        self.assertEqual(len(STORAGE_SCENARIOS),13)
+        self.assertTrue(canonical<=INCIDENT_TYPES)
+        self.assertFalse(canonical & set(KNOWN_LAB_CANDIDATES))
+        self.assertEqual((len(graph(include_storage=False).nodes),len(graph(include_storage=False).edges)),(57,100))
+        for root,_,_,site in STORAGE_ASSETS:
+            scope=g.scope(P+root)
+            self.assertEqual(scope["applications"],{P+("APP-PAY" if site=="PAR" else "APP-HR")})
+            exposure=g.synthetic_exposure(P+root)
+            self.assertFalse(exposure["observed_outage_established"])
+            self.assertFalse(exposure["causality_established"])
+        for a,b,relation in STORAGE_EDGES:
+            self.assertIn((P+a,P+b,relation),g.edges)
+        nodes=list(g.nodes.values())
+        edges=[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in g.edges
+               if (a,b,rel)!=(P+"OBJBUCKET-LYO",P+"OBJENDPOINT-LYO","requires")]
+        with self.assertRaises(ValueError):describe(Graph({"nodes":nodes,"edges":edges}))
+        edges.append({"source_id":P+"APP-PAY","target_id":P+"NASNODE-LYO","relation_type":"requires"})
         with self.assertRaises(ValueError):Graph({"nodes":nodes,"edges":edges})
     def test_modeled_only_new_roots(self):
         g=graph()

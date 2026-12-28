@@ -114,14 +114,14 @@ function context(evidence) {
 }
 function discovery() {
   const safety = {action_authorized:false,production_authorized:false,operational_decision:'DENY'};
-  const items = Array.from({length:30},(_,i)=>({...safety,incident_type:'FAULT_'+i,
+  const items = Array.from({length:43},(_,i)=>({...safety,incident_type:'FAULT_'+i,
     domain:'Storage',asset_type:'NAS',signal:'latency',maturity:'LAB',candidate:null}));
   const links = items.map(({incident_type},i)=>({...safety,incident_type,scenario_id:'NAS_'+i,
     classification:'MODEL_GENERATED',relationship:'RELATED_NOT_EQUIVALENT'}));
   return {schema:'enterprise-discovery/v1',inventory_authority:false,items,
-    scenario_links_by_campaign:{ENTERPRISE_DATACENTER_V3:links.slice(0,14),ENTERPRISE_EXPANDED_V2:links.slice(14)},
+    scenario_links_by_campaign:{ENTERPRISE_DATACENTER_V3:links.slice(0,27),ENTERPRISE_EXPANDED_V2:links.slice(27)},
     datacenter_scenarios:{version:'ENTERPRISE_DATACENTER_V3',inventory_authority:false,
-      items:links.slice(0,14).map((l,i)=>({...l,asset_type:'nas',metric:'latency',asset_id:'NODE-CI-NAS-'+i,
+      items:links.slice(0,27).map((l,i)=>({...l,asset_type:'nas',metric:'latency',asset_id:'NODE-CI-NAS-'+i,
         related_incident_type:l.incident_type,measurement_performed:false,worker_submission:null}))}};
 }
 async function check(page,width) {

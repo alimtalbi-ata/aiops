@@ -2057,7 +2057,7 @@ function renderSignalTimeline(d){
  $("timeline-state").textContent=rows.length+" scoped signals · "+d.run_id+" · DENY";
 }
 function typedInventory(d){
- const types=["enterprise","site","infrastructure","asset","service","application","user_group","user","network","compute","database","storage","identity","endpoint","container_platform","container","registry","dns","load_balancer","firewall","certificate","cache","message_broker","backup","object_storage","vpn","esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool","site_power","ups","pdu","power_supply","cooling"];
+ const types=["enterprise","site","infrastructure","asset","service","application","user_group","user","network","compute","database","storage","identity","endpoint","container_platform","container","registry","dns","load_balancer","firewall","certificate","cache","message_broker","backup","object_storage","vpn","esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool","site_power","ups","pdu","power_supply","cooling","san_volume","san_controller","san_fabric","nas_node","nas_volume","object_endpoint","object_bucket"];
  const relations=["contains","hosts","depends_on","uses","member_of","depends","requires","uses_device"];
  if(d?.classification!=="SYNTHETIC_ENTERPRISE_INVENTORY"||d.production_authorized!==false||d.operational_decision!=="DENY"||!Array.isArray(d.nodes)||d.nodes.length>100||!Array.isArray(d.edges)||d.edges.length>1000||!Array.isArray(d.incident_roots))throw Error("unverified inventory");
  const nodes=new Map(),edges=[],seen=new Set();
@@ -2287,7 +2287,7 @@ function discoveryScenarioIndex(d){
   if(!denied(x)||!ident(x.incident_type)||ids.has(x.incident_type)||typeof x.domain!=="string"||!x.domain||typeof x.asset_type!=="string"||typeof x.signal!=="string"||typeof x.maturity!=="string"||!(x.candidate===null||typeof x.candidate==="string"))throw Error("reference");
   ids.add(x.incident_type);
  }
- const campaigns=d.scenario_links_by_campaign,expected={"ENTERPRISE_EXPANDED_V2":16,"ENTERPRISE_DATACENTER_V3":14};
+ const campaigns=d.scenario_links_by_campaign,expected={"ENTERPRISE_EXPANDED_V2":16,"ENTERPRISE_DATACENTER_V3":27};
  if(!campaigns||typeof campaigns!=="object"||Object.keys(campaigns).length!==2)throw Error("campaigns");
  const byIncident=new Map(),expandedByIncident=new Map(),seen=new Set();let total=0,mapped=0;
  for(const [campaign,count] of Object.entries(expected)){
