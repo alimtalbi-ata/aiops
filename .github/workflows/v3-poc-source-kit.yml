@@ -48,11 +48,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY' | node --check
+          import re
           from pathlib import Path
-          html=Path("v3-spike/vertical/operator.html").read_text()
-          assert html.count("<script>")==1 and html.count("</script>")==1
-          print(html.split("<script>",1)[1].split("</script>",1)[0])
+          html = Path("v3-spike/vertical/operator.html").read_text()
+          assert re.findall(r"<script\b[^>]*>", html, flags=re.IGNORECASE) == [
+              "<script>", '<script src="/operator-guide.js">'
+          ], "unexpected GAMMA scripts"
+          assert html.count("</script>") == 2, "unbalanced GAMMA scripts"
+          print(html.split("<script>", 1)[1].split("</script>", 1)[0])
           PY
+          node --check v3-spike/vertical/operator-guide.js
       - name: Validate GAMMA storage simulator receipt codec
         run: node v3-spike/kit/san-sim/test-gamma-storage-reader.mjs
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
