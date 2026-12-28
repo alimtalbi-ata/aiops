@@ -89,10 +89,74 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
                                        "dependent_resource":dependent["resource"],"dependency_resource":dependency["resource"],
                                        "gap_seconds":gap,"path":path,"relationship":"TEMPORAL_DEPENDENCY_CANDIDATE_NOT_CAUSAL_PROOF"})
     candidates.sort(key=lambda c:(c["gap_seconds"],c["dependent_group_id"],c["dependency_group_id"]))
-    return {"classification":"SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW","version":VERSION,
+    result = {"classification":"SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW","version":VERSION,
             "window_seconds":window_seconds,"tenant":"synthetic-demo",
             "graph_sha256":digest({"nodes":sorted(graph.nodes.values(),key=lambda n:n["node_id"]),"edges":sorted(graph.edges)}),
             "received":normalized["ingestion"]["received"],"unique":normalized["ingestion"]["unique"],
             "groups":groups,"undated":sorted(undated,key=lambda e:(e["resource"],e["event_id"])),
             "candidate_count":len(candidates),"candidates":candidates[:100],"candidates_truncated":len(candidates)>100,
             "causality_established":False,"incidents_created":False,"production_authorized":False,"operational_decision":"DENY"}
+
+    reviews = sql_reviews(normalized["incidents"], graph, window_seconds)
+    if reviews:
+        result["sql_reviews"] = reviews
+    return result
+
+
+def sql_reviews(incidents, graph, window_seconds):
+    """Review validated LAB logs in one preview. Never infer a LUN from app scope."""
+    signals = []
+    for incident in incidents:
+        root = incident["resource"]
+        for event in incident["evidence"]:
+            scope = event.get("enterprise", {})
+            if (not event["source"].startswith("log:") or scope.get("asset_id") != root
+                    or "scenario" in scope):
+                continue
+            message = scope.get("message", "")
+            if message not in {"SQL_TIMEOUT", "LOCK_WAIT_HIGH", "LOCK_WAIT_NORMAL",
+                               "IO_WAIT_HIGH", "IO_WAIT_NORMAL"}:
+                continue
+            ref = {k: event[k] for k in ("event_id", "sha256", "source")}
+            ref.update(resource=root, occurred_at=scope["occurred_at"], message=message)
+            signals.append((timestamp(scope["occurred_at"]), root, scope, ref))
+
+    signals.sort(key=lambda item: (item[0], item[3]["event_id"]))
+    reviews = []
+    for at, db, context, timeout in signals:
+        if timeout["message"] != "SQL_TIMEOUT" or graph.nodes[db]["type"] != "database":
+            continue
+        evidence = [timeout]
+        locks, io = set(), set()
+        paths = {}
+        for when, root, scope, ref in signals:
+            if not 0 < (at - when).total_seconds() <= window_seconds or not compatible(context, scope):
+                continue
+            message = ref["message"]
+            if root == db and message.startswith("LOCK_WAIT_"):
+                locks.add(message)
+            elif message.startswith("IO_WAIT_") and graph.nodes[root]["type"] == "storage":
+                path = dependency_path(graph, db, root)
+                if not path:
+                    continue
+                paths[root] = path
+                io.add(message)
+            else:
+                continue
+            evidence.append(ref)
+
+        family, resource = "UNKNOWN", None
+        check = "Compare database lock waits and I/O waits on mapped storage"
+        if len(paths) == 1:
+            if locks == {"LOCK_WAIT_HIGH"} and io == {"IO_WAIT_NORMAL"}:
+                family, resource = "SQL_LOCK_CONTENTION", db
+                check = "Inspect blocking sessions and transaction timestamps"
+            elif locks == {"LOCK_WAIT_NORMAL"} and io == {"IO_WAIT_HIGH"}:
+                family, resource = "STORAGE_IO_DELAY", next(iter(paths))
+                check = "Verify database volume mapping and independent host and array observations"
+        reviews.append({"timeout_id": timeout["event_id"], "family": family,
+                        "candidate_resource": resource, "evidence": evidence,
+                        "dependency_paths": paths, "next_check": check,
+                        "causality_established": False, "operational_decision": "DENY",
+                        "production_authorized": False})
+    return reviews

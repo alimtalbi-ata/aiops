@@ -103,6 +103,16 @@ class TemporalCorrelationTest(unittest.TestCase):
                 payload={"records":records,"window_seconds":120}
                 self.assertEqual(post(payload),preview(records,self.graph))
                 get.assert_called_once_with(18101,"/api/twin/graph")
+                sql = []
+                for i, (node, message) in enumerate((("DB-PAY", "LOCK_WAIT_NORMAL"),
+                                                      ("STORAGE-PAR", "IO_WAIT_HIGH"),
+                                                      ("DB-PAY", "SQL_TIMEOUT"))):
+                    entry = row("log"+str(i), P+node, "2026-01-01T09:00:0%dZ" % i)
+                    entry["kind"] = "log"
+                    entry["enterprise"]["message"] = message
+                    sql.append(entry)
+                answer = post({"records":sql,"window_seconds":120})
+                self.assertEqual(answer["sql_reviews"][0]["family"], "STORAGE_IO_DELAY")
                 for bad,origin in ((payload,"http://foreign.invalid"),({"records":[dict(records[0],tenant="foreign")],"window_seconds":120},base),({"records":records,"window_seconds":True},base)):
                     with self.assertRaises(HTTPError) as err:post(bad,origin)
                     self.assertEqual(err.exception.code,503)
@@ -111,4 +121,58 @@ class TemporalCorrelationTest(unittest.TestCase):
             finally:
                 http.shutdown()
                 thread.join(5)
-if __name__=="__main__":unittest.main()
+
+
+
+class SQLReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.graph = graph()
+
+    def log(self, ident, root, message, at=T):
+        record = row(ident, P + root, at)
+        record["kind"] = "log"
+        record["enterprise"]["message"] = message
+        return record
+
+    def test_blind_sql_review(self):
+        timeout = self.log("t", "DB-PAY", "SQL_TIMEOUT", "2026-01-01T09:02:00Z")
+        lock = self.log("a", "DB-PAY", "LOCK_WAIT_HIGH")
+        normal = self.log("b", "DB-PAY", "LOCK_WAIT_NORMAL")
+        slow = self.log("c", "STORAGE-PAR", "IO_WAIT_HIGH")
+        fast = self.log("d", "STORAGE-PAR", "IO_WAIT_NORMAL")
+        cases = [
+            ([lock, fast], "SQL_LOCK_CONTENTION", P+"DB-PAY"),
+            ([normal, slow], "STORAGE_IO_DELAY", P+"STORAGE-PAR"),
+            ([], "UNKNOWN", None),
+            ([normal], "UNKNOWN", None),
+            ([slow], "UNKNOWN", None),
+            ([lock, slow], "UNKNOWN", None),
+            ([normal, fast], "UNKNOWN", None),
+            ([lock, normal, slow], "UNKNOWN", None),
+            ([normal, fast, slow], "UNKNOWN", None),
+            ([normal, self.log("e", "STORAGE-LYO", "IO_WAIT_HIGH")], "UNKNOWN", None),
+            ([normal, self.log("f", "STORAGE-PAR", "IO_WAIT_HIGH", "2026-01-01T09:02:01Z")], "UNKNOWN", None),
+            ([normal, self.log("g", "STORAGE-PAR", "IO_WAIT_HIGH", "2026-01-01T08:59:59Z")], "UNKNOWN", None),
+        ]
+        for signals, family, resource in cases:
+            batch = signals + [timeout]
+            with self.subTest(ids=[r["id"] for r in batch]):
+                result = preview(batch, self.graph)
+                review, = result["sql_reviews"]
+                self.assertEqual(preview(batch[::-1]+[timeout], self.graph)["sql_reviews"], [review])
+                self.assertEqual((review["family"], review["candidate_resource"]), (family, resource))
+                self.assertFalse(review["causality_established"])
+                self.assertFalse(review["production_authorized"])
+                self.assertEqual(review["operational_decision"], "DENY")
+                refs = {s["event_id"]: s["sha256"] for group in result["groups"] for s in group["signals"]}
+                for ref in review["evidence"]:
+                    self.assertEqual(ref["sha256"], refs[ref["event_id"]])
+                    self.assertNotIn(ref["event_id"], {"e", "f", "g"})
+                if resource:
+                    self.assertEqual(len(review["evidence"]), 3)
+                    self.assertEqual(review["dependency_paths"][P+"STORAGE-PAR"][0]["source_id"], P+"DB-PAY")
+        self.assertNotIn("sql_reviews", preview([normal, fast], self.graph))
+
+
+if __name__ == "__main__":
+    unittest.main()

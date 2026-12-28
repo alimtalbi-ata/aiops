@@ -69,6 +69,14 @@ Les **78 types de découverte**, les **59 scénarios Enterprise** et les **10 d�
 
 Reproduction depuis v3-spike/vertical avec `python -m unittest test_rca_preview test_ingestion_demo test_evidence_integrity`. Le test vérifie les références de preuve et le maintien de DENY. Ce contrôle de règles ne mesure ni la justesse générale de l’IA, ni la performance sur des incidents réels. La campagne multitechnique ci-dessous reste à réaliser.
 
+### Deuxième contrôle local — délais SQL et stockage
+
+Sur la base de `43bc286d`, POST /api/v1/enterprise-correlation/preview enrichit la réponse avec sql_reviews pour les logs LAB SQL_TIMEOUT portés par une base. Envoyer un seul run par requête. Les messages exacts LOCK_WAIT_HIGH ou LOCK_WAIT_NORMAL sur cette base et IO_WAIT_HIGH ou IO_WAIT_NORMAL sur son stockage sont déjà qualifiés en amont. Ce format synthétique ne traite pas encore les logs SQL libres. Les événements doivent précéder le délai dans la fenêtre demandée. Les signaux portant une étiquette de scénario sont exclus de ce diagnostic.
+
+Le moteur propose une contention SQL si l’attente de verrou est élevée et les E/S normales, ou une lenteur du stockage dans le cas inverse. Il joint les références, le chemin du jumeau et la vérification suivante. Une alerte sur un volume accessible depuis l’application seule ne prouve pas que la base l’utilise. La correspondance base-volume et les mesures de baie restent à obtenir avant attribution SAN.
+
+[Tests SQL](../../v3-spike/vertical/test_enterprise_correlation.py) en local sur 12 cas synthétiques conformes aux attentes, dont deux hypothèses et dix abstentions. Rejeu en ordre inverse avec doublon, témoin sans délai et appel HTTP local avec graphe simulé. 43 tests ciblés réussis depuis v3-spike/vertical avec `python -m unittest test_enterprise_correlation test_enterprise_historical_correlation test_rca_preview test_ingestion_demo test_evidence_integrity test_enterprise_datacenter_scenarios`. Aucune validation Chromium ou mesure de justesse sur incidents réels pour cette extension.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.
