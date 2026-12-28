@@ -11,6 +11,13 @@ def review_public(rows, twin):
     if any(set(row) != set(PUBLIC_OBSERVATION_FIELDS) for row in rows):
         raise ValueError("private or incomplete observation")
     registry = {"model-observation-" + digest(row)[:32]: digest(row) for row in rows}
+    from enterprise_observation_correlation import correlate_observations
+    projection = correlate_observations(rows, twin, through_tick=2)
+    for signal in projection['signals']:
+        event_id = signal['event_id']
+        if event_id not in registry:
+            raise ValueError('unknown normalized observation')
+        registry[event_id] = signal['sha256']
     reports = evaluate(rows, twin)
     output = []
     for report in reports:
