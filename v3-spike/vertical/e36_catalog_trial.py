@@ -1,10 +1,11 @@
-"""Disposable E36 catalog trial with an explicitly provisioned LAB identity."""
+"""Disposable E36 catalog trial with an automatically provisioned LAB identity."""
 import os
 import re
 import subprocess
 import time
 from pathlib import Path
 from e36_backend import TARGET, REFERENCE, BACKEND, docker, healthy, networks, probe
+from e36_lab_identity import resolve, IdentityUnavailable
 
 
 def create(image, token):
@@ -27,7 +28,7 @@ def create(image, token):
 
 def trial(token):
     if not re.fullmatch("[0-9a-f]{64}", token):
-        raise SystemExit("Set E36_LAB_TOKEN locally to a provisioned Core LAB credential")
+        raise SystemExit("E36_LAB_IDENTITY_UNAVAILABLE")
     image = docker("inspect", "--format", "{{.Image}}", TARGET)
     if not image.startswith("sha256:467ab2a2c1c6"):
         raise SystemExit("Unexpected E36 image")
@@ -59,5 +60,13 @@ def trial(token):
     print("E36_CATALOG_TRIAL_PASS")
 
 
+def main():
+    try:
+        token = resolve()
+    except IdentityUnavailable:
+        raise SystemExit("E36_LAB_IDENTITY_UNAVAILABLE") from None
+    trial(token)
+
+
 if __name__ == "__main__":
-    trial(os.environ.pop("E36_LAB_TOKEN", ""))
+    main()
