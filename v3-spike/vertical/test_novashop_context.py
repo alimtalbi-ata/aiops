@@ -13,7 +13,7 @@ RID = "RUN-" + "A"*16
 
 def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     now=1767225600
-    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else 0.0,clock=lambda:now)
+    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else (1.0 if scenario=="NOVASHOP_API_LOSS" else 0.0),clock=lambda:now)
     incident,=ingest(records(observation))["incidents"]
     iid="INC-CI-INGEST-"+hashlib.sha256(json.dumps(incident,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:32]
     payload={"run_id":rid,"incident_id":iid,"resource":incident["resource"],
@@ -24,7 +24,8 @@ def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     root, targets = {"NOVASHOP_S3_DOWN":("S3",["IMAGES","TEXTS","VIDEOS"]),
                      "NOVASHOP_REDIS_DOWN":("REDIS",["CATALOG"]),
                      "NOVASHOP_POSTGRES_DOWN":("POSTGRES",["CATALOG","ORDERS"]),
-                     "NOVASHOP_GATEWAY_DOWN":("NGINX",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"])}[scenario]
+                     "NOVASHOP_GATEWAY_DOWN":("NGINX",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]),
+                     "NOVASHOP_API_LOSS":("API",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"])}[scenario]
     impact={"root":"NODE-CI-NOVASHOP-"+root,"affected":[{"node_id":"NODE-CI-NOVASHOP-"+n,"depth":0 if n==root else 1} for n in [root,*targets]]}
     return item,graph,impact
 
@@ -68,6 +69,17 @@ class NovaContextTests(unittest.TestCase):
         verify_impact(link,impact["affected"])
         with self.assertRaises(ValueError):
             verify_impact(link,impact["affected"]+[{"node_id":"NODE-CI-NOVASHOP-POSTGRES","depth":1}])
+
+    def test_partial_api_loss_keeps_distinct_replica_metric(self):
+        item,graph,impact=fixture("NOVASHOP_API_LOSS")
+        link,observation=bind([item],graph)
+        self.assertEqual((observation["resource"],observation["value"],observation["threshold"],observation["unit"]),
+                         ("novashop-api",1.0,2,"replicas"))
+        self.assertEqual(len(link["potential_capabilities"]),5)
+        self.assertFalse(link["causality_established"])
+        verify_impact(link,impact["affected"])
+        with self.assertRaises(ValueError):
+            verify_impact(link,impact["affected"]+[{"node_id":"NODE-CI-NOVASHOP-NGINX","depth":1}])
 
     def test_only_read_route_can_opt_in_and_hash_is_verified(self):
         item,graph,impact=fixture()

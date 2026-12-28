@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS
+from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids
 from novashop_lab import collect
 
 REF="redis@sha256:"+"a"*64
@@ -70,6 +70,23 @@ def gateway_report():
     for stage in ("media_before","media_after"):
         for item,path in zip(row[stage],GATEWAY_PATHS[2:]): item["key"]=path.removeprefix("/api/media/")
     row.update(upstreams=phases,gateway_down={path:{"status":None,"transport":"CONNECTION"} for path in GATEWAY_PATHS})
+    return row
+
+def api_fixture(count=2):
+    row=fixture(count)
+    row["Spec"]["Name"]="novashop_api"
+    return row
+
+def api_report():
+    row=gateway_report()
+    phases={}
+    for stage,slot,value in (("before","before",2),("during","observation",1),("after","after",2)):
+        stamp=row[slot]["observed_at"]
+        row[slot]=collect("NOVASHOP_API_LOSS",reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else value,clock=lambda:stamp)
+        phases[stage]={scenario:collect(scenario,reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else expected,clock=lambda:stamp)
+                       for scenario,(_,expected,_) in API_DEPENDENCIES.items()}
+    row.update(upstreams=phases,task_ids={"before":["a"*25,"b"*25],"during":["a"*25],"after":["a"*25,"c"*25]},
+               catalog_during_http=200,order_replay_during_http=200,media_during=deepcopy(row["media_before"]))
     return row
 
 class IncidentProfileTests(unittest.TestCase):
@@ -192,6 +209,52 @@ class IncidentProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"nginx")
                 self.assertEqual([x.args[-1] for x in docker.call_args_list],[SID+"=0",SID+"=2"])
                 self.assertFalse((path/"nginx-observation.json").exists())
+
+    def test_api_loss_preserves_survivor_and_requires_actual_continuity(self):
+        base=api_fixture()
+        verify_service(base,REF,2,profile="api")
+        verify_service(api_fixture(1),REF,1,base,"api")
+        with self.assertRaises(ValueError): verify_service(api_fixture(0),REF,0,base,"api")
+        row=api_report()
+        self.assertEqual(archive_inputs(row,{"active":ACTIVE},SOURCE,"api")[0]["resource"],"novashop-api")
+        for stage,ids in (("during",["c"*25]),("after",["a"*25,"b"*25]),("after",["b"*25,"c"*25])):
+            bad=deepcopy(row);bad["task_ids"][stage]=ids
+            with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api")
+        for key,val in (("catalog_during_http",503),("order_during_http",503),("media_during",[])):
+            with self.assertRaises(ValueError): archive_inputs(dict(row,**{key:val}),{"active":ACTIVE},SOURCE,"api")
+        bad=deepcopy(row);bad["upstreams"]["during"]["NOVASHOP_GATEWAY_DOWN"]["triggered"]=True
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api")
+        bad=deepcopy(row);bad["observation"]["value"]=0
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api")
+
+    def test_actual_api_task_identity_rejects_foreign_container(self):
+        task="a"*25
+        engine="sha256:"+"e"*64
+        expected={"engine_image_id":engine,"reference":REF}
+        row={"ID":task,"ServiceID":SID,"Status":{"State":"running","ContainerStatus":{"ContainerID":"container"}}}
+        container={"State":{"Running":True},"Image":engine,"Config":{"Image":REF,"Labels":{"com.docker.swarm.service.name":"novashop_api"}}}
+        with patch("demo_addon_incident.runtime.docker",side_effect=[task,json.dumps([row]),json.dumps([container])]):
+            self.assertEqual(api_task_ids(expected,1,SID),[task])
+        container["Image"]="foreign"
+        with patch("demo_addon_incident.runtime.docker",side_effect=[task,json.dumps([row]),json.dumps([container])]):
+            with self.assertRaisesRegex(ValueError,"image identity"): api_task_ids(expected,1,SID)
+
+    def test_api_restores_two_replicas_after_failed_probe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            (path/"prepare.json").write_text(json.dumps({"active":ACTIVE,"images":{"api":{"reference":REF}}}))
+            (path/"runtime.json").write_text(json.dumps({"source_sha":SOURCE,"active":ACTIVE,"result":"PASS"}))
+            redis=SimpleNamespace(order=Mock(return_value={"body":{"id":"fixture"}}),catalog_probe=Mock())
+            media=SimpleNamespace(wait_media=Mock())
+            row=api_report()
+            with patch.dict("sys.modules",{"novashop_redis_campaign":redis,"novashop_s3_campaign":media}), \
+                 patch("demo_addon_incident.runtime.guard"),patch("demo_addon_incident.runtime.check_render"), \
+                 patch("demo_addon_incident.runtime.tasks"),patch("demo_addon_incident.runtime.docker") as docker, \
+                 patch("demo_addon_incident.api_state",side_effect=[(row["before"],row["upstreams"]["before"],row["task_ids"]["before"]),RuntimeError("measurement failed")]), \
+                 patch("demo_addon_incident.service",side_effect=[api_fixture(),api_fixture(),api_fixture(1),api_fixture(1)]):
+                with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"api")
+                self.assertEqual([x.args[-1] for x in docker.call_args_list],[SID+"=1",SID+"=2"])
+                self.assertFalse((path/"api-observation.json").exists())
 
     def test_postgres_restores_after_failed_probe(self):
         with tempfile.TemporaryDirectory() as temp:

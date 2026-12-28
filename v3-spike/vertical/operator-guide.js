@@ -911,6 +911,20 @@ function validGuidedAISelection(active,chosen,items){
   const timestamp=document.createElement("span");timestamp.style.display="block";timestamp.textContent="Mesure Prometheus enregistrée · "+new Date(o.observed_at*1000).toISOString();
   const impact=document.createElement("span");impact.style.display="block";impact.textContent="Périmètre potentiel : "+capabilities.map(x=>labels[x.node_id]).join(", ");
   const evidence=document.createElement("span");evidence.style.display="block";evidence.textContent="Preuve "+o.evidence_id+" · causalité non établie · DENY";
-  panel.append(title,values,timestamp,impact,evidence);root.append(panel);
+  panel.append(title,values);
+  if(o.scenario_id==="NOVASHOP_API_LOSS"&&o.unit==="replicas"&&Number.isInteger(o.value)&&
+     Number.isInteger(o.threshold)&&o.value>=0&&o.threshold>=2&&o.threshold<=8&&o.value<o.threshold){
+   const capacity=document.createElement("span");capacity.id="gx-novashop-replicas";
+   capacity.style.cssText="display:block;margin:10px 0;padding:10px;border:1px solid #d5dee9;border-radius:8px;background:#f8fafc";
+   const count=document.createElement("strong");count.style.display="block";count.textContent=o.value+" / "+o.threshold+" réplicas disponibles lors de la mesure";
+   const tiles=document.createElement("span");tiles.style.cssText="display:flex;gap:6px;margin-top:8px";tiles.setAttribute("aria-hidden","true");
+   for(let i=0;i<o.threshold;i++){
+    const tile=document.createElement("span");tile.dataset.replica=i<o.value?"available":"missing";
+    tile.style.cssText="flex:1;min-width:0;height:12px;border-radius:4px;background:"+(i<o.value?"#16a34a":"#f59e0b");
+    tiles.append(tile);
+   }
+   capacity.append(count,tiles);panel.append(capacity);
+  }
+  panel.append(timestamp,impact,evidence);root.append(panel);
  };
 })();

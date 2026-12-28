@@ -64,6 +64,8 @@ jobs:
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
       - name: Measure gateway outage with independently healthy API and dependencies
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+      - name: Measure partial API loss, survivor identity and business continuity
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
       - name: Publish measured observations and verify persisted Core Evidence and Twin after restart
         run: |
           set -euo pipefail
@@ -77,6 +79,7 @@ jobs:
           python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
           python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
           python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
           "${compose[@]}" restart core evidence twin policy
           "${compose[@]}" up --no-build --wait --wait-timeout 180 postgres core evidence twin policy
           python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
@@ -84,9 +87,11 @@ jobs:
           python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
           python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
           python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
           cmp "$RUNNER_TEMP/nova-addon/redis-incident-publish.json" "$RUNNER_TEMP/nova-addon/redis-incident-readback.json"
           cmp "$RUNNER_TEMP/nova-addon/postgres-incident-publish.json" "$RUNNER_TEMP/nova-addon/postgres-incident-readback.json"
           cmp "$RUNNER_TEMP/nova-addon/nginx-incident-publish.json" "$RUNNER_TEMP/nova-addon/nginx-incident-readback.json"
+          cmp "$RUNNER_TEMP/nova-addon/api-incident-publish.json" "$RUNNER_TEMP/nova-addon/api-incident-readback.json"
       - name: Read the persisted measured incident in actual GAMMA Chromium
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
       - name: Switch isolated Redis and S3 incidents in GAMMA Chromium
@@ -95,6 +100,8 @@ jobs:
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
       - name: Verify isolated gateway and storage, cache and database incidents in GAMMA Chromium
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+      - name: Verify measured API replica capacity and isolated incidents in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
       - name: Retain exact configuration and runtime receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -124,6 +131,11 @@ jobs:
             ${{ runner.temp }}/nova-addon/nginx-incident-readback.json
             ${{ runner.temp }}/nova-addon/gamma-nginx-incident.json
             ${{ runner.temp }}/nova-addon/gamma-nginx-measured.png
+            ${{ runner.temp }}/nova-addon/api-observation.json
+            ${{ runner.temp }}/nova-addon/api-incident-publish.json
+            ${{ runner.temp }}/nova-addon/api-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-api-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-api-measured.png
           if-no-files-found: warn
           retention-days: 7
       - name: Remove disposable test fixture

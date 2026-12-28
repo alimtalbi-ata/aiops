@@ -222,3 +222,21 @@ the Twin exposes five potential capabilities, not a backend outage. Chromium
 switches between all four dossiers without mixing evidence or making writes.
 Qualification remains pending until the disposable CI passes; no production
 or physical network fault is established by this campaign.
+
+### Partial API capacity loss
+
+The disposable runtime additionally reduces the exact NovaShop API service
+from two replicas to one, never to zero. Actual task and running container
+identity are checked alongside the digest-bound service specification.
+Prometheus must observe one of two expected healthy API replicas while the
+gateway, PostgreSQL, Redis and S3 remain healthy independently. All five
+business routes must remain available at the reduced capacity after
+convergence; both a new order and a prior-order replay must succeed.
+The original survivor must remain, both replicas must return, and one new
+task identity must be observed. Media hashes and order identities must
+remain unchanged across restoration. The independent persisted Run shows
+measured replica capacity (not a total outage) and potential capability
+exposure in GAMMA, with a two-segment capacity visual and isolated selection
+across five incidents. This tests single-node Swarm replica recovery, not
+physical host failure or a production action. Runtime and Chromium
+qualification are gated by the hosted CI.
