@@ -1,0 +1,87 @@
+"""Bounded local history of verified offline qualification reports (optional LAB only)."""
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+
+LIMIT = 20
+MAX_REPORT_BYTES = 2_000_000
+
+
+class History:
+    def __init__(self, path, protected_paths):
+        self.root = Path(path)
+        self.protected = tuple(Path(p).resolve() for p in protected_paths)
+        self.file = self.root / "qualification.sqlite3"
+        self.check_root()
+        try:
+            fd = os.open(self.file, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+        with closing(self.connect()) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS qualification (job TEXT PRIMARY KEY, metadata TEXT NOT NULL, report TEXT NOT NULL, digest TEXT NOT NULL)")
+
+    def check_root(self):
+        if not self.root.is_absolute() or self.root.resolve(strict=True) != self.root:
+            raise ValueError("absolute non-symlink history directory required")
+        info = self.root.stat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o700
+                or any(self.root == p or self.root.is_relative_to(p) or p.is_relative_to(self.root)
+                       for p in self.protected)):
+            raise ValueError("dedicated private history directory required")
+
+    def connect(self):
+        self.check_root()
+        info = self.file.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+            raise ValueError("private history database required")
+        return sqlite3.connect(self.file.as_uri() + "?mode=rw", uri=True, timeout=5)
+
+    def save(self, metadata, report):
+        payload = json.dumps(report, ensure_ascii=False, allow_nan=False)
+        if len(payload.encode("utf-8")) > MAX_REPORT_BYTES:
+            raise ValueError("report exceeds history limit")
+        header = json.dumps(metadata, allow_nan=False)
+        digest = self.digest(header, payload)
+        with closing(self.connect()) as db, db:
+            db.execute("INSERT INTO qualification(job, metadata, report, digest) VALUES (?, ?, ?, ?)",
+                       (metadata["job"], header, payload, digest))
+            db.execute("DELETE FROM qualification WHERE rowid NOT IN "
+                       "(SELECT rowid FROM qualification ORDER BY rowid DESC LIMIT ?)", (LIMIT,))
+
+    def list(self):
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT job, metadata FROM qualification ORDER BY rowid DESC LIMIT ?", (LIMIT,)).fetchall()
+        return [self.decode_header(job, raw) for job, raw in rows]
+
+    @staticmethod
+    def decode_header(job, raw):
+        if len(raw.encode("utf-8")) > 4096:
+            raise ValueError("oversized history header")
+        metadata = json.loads(raw)
+        if metadata["job"] != job:
+            raise ValueError("history identity mismatch")
+        return metadata
+
+    @staticmethod
+    def digest(header, report):
+        return hashlib.sha256(header.encode("utf-8") + b"\0" + report.encode("utf-8")).hexdigest()
+
+    def read(self, job):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT metadata, report, digest FROM qualification WHERE job = ?", (job,)).fetchone()
+        if row is None:
+            return None
+        header, report, digest = row
+        if digest != self.digest(header, report):
+            raise ValueError("history record digest mismatch")
+        if len(report.encode("utf-8")) > MAX_REPORT_BYTES:
+            raise ValueError("oversized history report")
+        return dict(metadata=self.decode_header(job, header), report=json.loads(report))

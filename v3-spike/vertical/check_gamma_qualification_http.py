@@ -50,6 +50,7 @@ def check():
             groups = {"extended": {"extended": 203}, "differential": {"differential": 60},
                       "uncertainty": {"CONTROL": 60, "MISSING": 30, "CONFLICT": 30, "BOTH": 30}}
             previous = None
+            completed = []
             for selection in (None, *groups):
                 selected = list(groups) if selection is None else [selection]
                 expected = {key: size for name in selected for key, size in groups[name].items()}
@@ -76,6 +77,15 @@ def check():
                 assert report["addon"]["live_requested"] is False
                 assert report["addon"]["campaigns"] == selected
                 assert {key: row["idle"] for key, row in report["campaigns"].items()} == expected
+                completed.append((job, report))
+            if os.environ.get("GAMMA_OCI_HISTORY"):
+                rows = request("GET", 200, {"X-Gamma-History": "list"})["history"]
+                assert [row["job"] for row in rows] == [job for job, _ in reversed(completed)]
+                for job, report in completed:
+                    archive = request("GET", 200, {"X-Gamma-History": job})
+                    assert archive["report"] == report and archive["metadata"]["job"] == job
+                    assert archive["metadata"]["revision"] == report["sha"]
+                request("GET", 403, {"X-Gamma-History": "list", "Origin": "http://foreign.invalid"})
         finally:
             http.shutdown()
 

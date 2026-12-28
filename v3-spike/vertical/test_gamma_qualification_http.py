@@ -1,6 +1,8 @@
 """Offline HTTP selection and report binding without any model or OCI subprocess."""
 from email.message import Message
 import json
+import sqlite3
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -30,7 +32,7 @@ class QualificationHTTP(unittest.TestCase):
         self.addCleanup(patch.stopall)
 
     def request(self, method="POST", selections=(), origin="http://127.0.0.1:7777",
-                host="127.0.0.1:7777", lab="offline", length="0", address="127.0.0.1"):
+                host="127.0.0.1:7777", lab="offline", length="0", address="127.0.0.1", history=()):
         headers = Message()
         for key, value in (("Host", host), ("Origin", origin), ("X-Gamma-Lab", lab),
                            ("Content-Length", length)):
@@ -38,6 +40,8 @@ class QualificationHTTP(unittest.TestCase):
                 headers[key] = value
         for selection in selections:
             headers["X-Gamma-Campaign"] = selection
+        for value in history:
+            headers["X-Gamma-History"] = value
         result = []
         handler = SimpleNamespace(command=method, headers=headers,
                                   server=SimpleNamespace(server_port=7777, server_address=(address, 7777),
@@ -114,6 +118,85 @@ class QualificationHTTP(unittest.TestCase):
                 state = self.run_selection(names, report, returncode=int(variant == "exit"))
                 self.assertEqual(state["status"], "failed")
                 self.assertNotIn("report", state)
+
+    def enable_history(self, temp):
+        root = Path(temp) / "history"
+        root.mkdir(mode=0o700)
+        env = dict(ENV, GAMMA_OCI_HISTORY=str(root))
+        with patch.dict(api.os.environ, env):
+            self.jobs = api.Jobs()
+        return root, env
+
+    def test_history_reopen_after_restart_and_revision_change(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, env = self.enable_history(temp)
+            self.assertEqual(self.request(method="GET", history=["list"]), (200, {"history": []}))
+            for name in ("extended", "uncertainty"):
+                self.assertEqual(self.request(selections=[name])[0], 202)
+                self.assertEqual(self.run_selection((name,), report_for((name,)))["status"], "complete")
+            self.assertEqual(self.request(selections=["differential"])[0], 202)
+            self.assertEqual(self.run_selection(("differential",), report_for(("differential",)), 1)["status"], "failed")
+            with patch.dict(api.os.environ, dict(env, GITHUB_SHA="c"*40,
+                                                GAMMA_OCI_ACTIVE="sha256:"+"d"*64)):
+                self.jobs = api.Jobs()
+                code, payload = self.request(method="GET", history=["list"])
+                self.assertEqual(code, 200)
+                rows = payload["history"]
+                self.assertEqual([r["campaigns"] for r in rows], [["uncertainty"], ["extended"]])
+                for row in rows:
+                    self.assertEqual(row["revision"], SHA)
+                    self.assertEqual(row["active"], ACTIVE)
+                    self.assertEqual(self.request(method="GET", history=[row["job"]]),
+                                     (200, {"metadata": row, "report": report_for(row["campaigns"])}))
+                self.assertEqual(self.request(method="GET"), (200, {"status": "idle"}))
+                self.assertEqual(self.request(method="GET", history=["0"*24])[0], 404)
+                self.assertEqual(self.request(method="GET", history=["../history"])[0], 400)
+                self.assertEqual(self.request(method="GET", history=["list", "list"])[0], 400)
+                self.assertEqual(self.request(method="GET", history=["list"], origin="http://foreign")[0], 403)
+                self.assertEqual(self.request(method="GET", history=["list"], address="0.0.0.0")[0], 403)
+                self.assertEqual(self.request(history=["list"])[0], 403)
+            self.assertEqual((root / "qualification.sqlite3").stat().st_mode & 0o777, 0o600)
+
+    def test_history_retention_and_integrity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, _ = self.enable_history(temp)
+            for i in range(22):
+                meta = dict(job=f"{i:024x}", campaigns=["extended"], revision=SHA, active=ACTIVE,
+                            completed_at="2026-01-01T00:00:00Z")
+                self.jobs.history.save(meta, report_for(["extended"]))
+            code, payload = self.request(method="GET", history=["list"])
+            self.assertEqual(code, 200)
+            rows = payload["history"]
+            self.assertEqual(len(rows), 20)
+            self.assertEqual(rows[0]["job"], f"{21:024x}")
+            self.assertEqual(self.request(method="GET", history=[f"{0:024x}"])[0], 404)
+            job = rows[0]["job"]
+            forged = report_for(["extended"])
+            forged["addon"]["live_requested"] = True
+            with sqlite3.connect(root / "qualification.sqlite3") as db:
+                db.execute("UPDATE qualification SET report=? WHERE job=?", (json.dumps(forged), job))
+            self.assertEqual(self.request(method="GET", history=[job])[0], 503)
+
+    def test_private_history_and_failed_write(self):
+        self.assertEqual(self.request(method="GET", history=["list"])[0], 403)
+        with tempfile.TemporaryDirectory() as temp:
+            root, env = self.enable_history(temp)
+            root.chmod(0o755)
+            with patch.dict(api.os.environ, env), self.assertRaises(ValueError):
+                api.Jobs()
+            root.chmod(0o700)
+            with patch.dict(api.os.environ, dict(env, GAMMA_OCI_STORE=str(root))), self.assertRaises(ValueError):
+                api.Jobs()
+            link = Path(temp) / "link"
+            link.symlink_to(root, target_is_directory=True)
+            with patch.dict(api.os.environ, dict(env, GAMMA_OCI_HISTORY=str(link))), self.assertRaises(ValueError):
+                api.Jobs()
+            self.assertEqual(self.request(selections=["extended"])[0], 202)
+            with patch.object(self.jobs.history, "save", side_effect=OSError("test failure")):
+                state = self.run_selection(("extended",), report_for(("extended",)))
+            self.assertEqual(state["status"], "failed")
+            self.assertNotIn("report", state)
+            self.assertEqual(self.request(method="GET", history=["list"]), (200, {"history": []}))
 
 
 if __name__ == "__main__":

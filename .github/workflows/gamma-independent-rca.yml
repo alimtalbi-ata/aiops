@@ -105,7 +105,8 @@ jobs:
           python "$kit/demo_addon_install.py" install "$RUNNER_TEMP/layout" "$RUNNER_TEMP/store" --expected NONE --environment LAB > activation.json
           active=$(python -c 'import json;print(json.load(open("activation.json"))["active"])')
           python "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/store" "$candidate" results --expected "$active"
-          GAMMA_OCI_UI=LAB_OFFLINE GAMMA_OCI_STORE="$RUNNER_TEMP/store" GAMMA_OCI_ACTIVE="$active" GAMMA_OCI_CANDIDATE="$PWD/$candidate" python v3-spike/vertical/check_gamma_qualification_http.py
+          install -d -m 700 "$RUNNER_TEMP/qualification-history"
+          GAMMA_OCI_HISTORY="$RUNNER_TEMP/qualification-history" GAMMA_OCI_UI=LAB_OFFLINE GAMMA_OCI_STORE="$RUNNER_TEMP/store" GAMMA_OCI_ACTIVE="$active" GAMMA_OCI_CANDIDATE="$PWD/$candidate" python v3-spike/vertical/check_gamma_qualification_http.py
           cp results/e25.json e25-offline.json
           cp results/dashboard.json .
           for name in extended differential uncertainty; do mv "results/$name" .; done

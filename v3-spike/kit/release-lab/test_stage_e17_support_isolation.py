@@ -198,6 +198,19 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('novashop_context', result.stderr)
 
+    def test_qualification_history_is_staged_with_http(self):
+        vertical = self.src / 'vertical'
+        self.assertIn('gamma_qualification_history', stage.VERTICAL)
+        (vertical / 'gamma_qualification_http.py').write_text('from gamma_qualification_history import marker\n')
+        (vertical / 'gamma_qualification_history.py').write_text('marker = 1\n')
+        self.build()
+        result = self.probe('gamma_qualification_http', 'gamma_qualification_history')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'gamma_qualification_history.py').unlink()
+        result = self.probe('gamma_qualification_http')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('gamma_qualification_history', result.stderr)
+
     def test_unreviewed_policy_module_refused(self):
         self.entry.write_text('from policy.unreviewed import marker\n')
         with self.assertRaisesRegex(ValueError, 'unreviewed local dependencies'):

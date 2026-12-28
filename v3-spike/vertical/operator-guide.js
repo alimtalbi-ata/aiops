@@ -1411,6 +1411,67 @@ function validGuidedAISelection(active,chosen,items){
   for(const el of [controls,progress,note])panel.insertBefore(el,status);
   const url="/api/v1/gamma/qualification";
   let watching=false;
+  const history=add(panel,"div","");history.hidden=true;
+  const historyButton=add(history,"button","Actualiser l’historique LAB");historyButton.type="button";
+  const historyNote=add(history,"p","");historyNote.setAttribute("aria-live","polite");
+  const historyRows=add(history,"div","");
+  panel.insertBefore(history,status);
+  let historyGeneration=0;
+  const validScopes=names=>Array.isArray(names)&&(names.length===1&&scopes.includes(names[0])
+    ||JSON.stringify(names)===JSON.stringify(scopes));
+  function validHistory(meta){
+    return meta&&typeof meta.job==="string"&&/^[a-f0-9]{24}$/.test(meta.job)
+      &&validScopes(meta.campaigns)
+      &&typeof meta.revision==="string"&&/^[a-f0-9]{40}$/.test(meta.revision)
+      &&typeof meta.active==="string"&&/^sha256:[a-f0-9]{64}$/.test(meta.active)
+      &&typeof meta.completed_at==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(meta.completed_at);
+  }
+  async function openHistory(meta){
+    if(watching){historyNote.textContent="Attendre la fin de la campagne active.";return;}
+    clear();input.value="";
+    const id=epoch;
+    historyNote.textContent="Lecture du rapport historique…";
+    try{
+      const response=await fetch(url,{headers:{"X-Gamma-History":meta.job},cache:"no-store"});
+      if(!response.ok)throw Error();
+      const record=await response.json();
+      if(id!==epoch)return;
+      const saved=record.metadata, report=record.report;
+      if(!validHistory(saved)||saved.job!==meta.job||saved.revision!==meta.revision||saved.active!==meta.active
+        ||saved.completed_at!==meta.completed_at||JSON.stringify(saved.campaigns)!==JSON.stringify(meta.campaigns)
+        ||report?.sha!==saved.revision||report.addon?.revision!==saved.revision||report.addon.active!==saved.active
+        ||report.addon.live_requested!==false||JSON.stringify(report.addon.campaigns)!==JSON.stringify(saved.campaigns))throw Error();
+      render(report);
+      note.textContent="Rapport historique hors ligne · "+saved.completed_at+" · aucune inférence.";
+      historyNote.textContent="Rapport "+saved.job+" chargé. Empreinte OCI historique : "+saved.active;
+    }catch{
+      if(id===epoch){clear();historyNote.textContent="Rapport historique indisponible ou incompatible · DENY";}
+    }
+  }
+  historyButton.onclick=async()=>{
+    const generation=++historyGeneration;
+    historyRows.replaceChildren();historyButton.disabled=true;
+    historyNote.textContent="Lecture de l’historique…";
+    try{
+      const response=await fetch(url,{headers:{"X-Gamma-History":"list"},cache:"no-store"});
+      if(generation!==historyGeneration)return;
+      if(response.status===403){historyNote.textContent="Historique LAB non activé.";return;}
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(generation!==historyGeneration)return;
+      const rows=data.history;
+      if(!Array.isArray(rows)||rows.length>20||!rows.every(validHistory)
+        ||new Set(rows.map(r=>r.job)).size!==rows.length)throw Error();
+      historyNote.textContent=rows.length?rows.length+" qualification(s) hors ligne conservée(s).":"Aucun rapport historique.";
+      for(const row of rows){
+        const label=row.campaigns.length===3?"3 campagnes":campaignLabels[row.campaigns[0]];
+        const button=add(historyRows,"button",row.completed_at+" · "+label+" · "+row.revision.slice(0,8));
+        button.type="button";button.style.margin="4px";button.onclick=()=>openHistory(row);
+      }
+    }catch{
+      if(generation===historyGeneration){historyRows.replaceChildren();historyNote.textContent="Historique LAB indisponible · DENY";}
+    }finally{if(generation===historyGeneration)historyButton.disabled=false;}
+  };
   async function follow(selection){
     if(watching)return;
     const start=selection!==undefined;
@@ -1420,7 +1481,7 @@ function validGuidedAISelection(active,chosen,items){
       let response=await fetch(url,start?{method:"POST",headers:{"X-Gamma-Lab":"offline","X-Gamma-Campaign":selection}}:{});
       if(!start&&!response.ok)return;
       if(id!==epoch)return;
-      controls.hidden=false;
+      controls.hidden=false;history.hidden=false;
       let job,names;
       while(id===epoch){
         if(!response.ok&&response.status!==409)throw Error();

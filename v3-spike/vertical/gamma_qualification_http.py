@@ -1,13 +1,17 @@
 """One offline qualification at a time for the optional loopback LAB server."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+
+from gamma_qualification_history import History
 
 PATH = "/api/v1/gamma/qualification"
 RUNNER = Path(__file__).resolve().parents[1] / "kit/release-lab/demo_addon_qualify.py"
@@ -16,11 +20,14 @@ GROUPS = {"extended": {"extended": 203}, "differential": {"differential": 60},
           "uncertainty": {"CONTROL": 60, "MISSING": 30, "CONFLICT": 30, "BOTH": 30}}
 
 
-def verify_report(report, names, active):
+def verify_report(report, names, active, revision=None):
+    revision = os.environ["GITHUB_SHA"] if revision is None else revision
+    if not re.fullmatch(r"[a-f0-9]{40}", revision) or not re.fullmatch(r"sha256:[a-f0-9]{64}", active):
+        raise ValueError("invalid report identity")
     addon = report["addon"]
     if (addon["live_requested"] is not False or addon["campaigns"] != list(names)
             or addon["active"] != active or addon["incomplete"] != []
-            or addon["revision"] != os.environ["GITHUB_SHA"] or report["sha"] != addon["revision"]):
+            or addon["revision"] != revision or report["sha"] != addon["revision"]):
         raise ValueError("unexpected offline report identity")
     expected = {group: size for name in names for group, size in GROUPS[name].items()}
     campaigns = report["campaigns"]
@@ -31,10 +38,43 @@ def verify_report(report, names, active):
         raise ValueError("unexpected offline report counts")
 
 
+def validate_metadata(metadata):
+    if (set(metadata) != {"job", "campaigns", "revision", "active", "completed_at"}
+            or not re.fullmatch(r"[a-f0-9]{24}", metadata["job"])
+            or not (metadata["campaigns"] == list(NAMES)
+                    or metadata["campaigns"] in [[name] for name in NAMES])
+            or not re.fullmatch(r"[a-f0-9]{40}", metadata["revision"])
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}", metadata["active"])
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", metadata["completed_at"])):
+        raise ValueError("invalid history metadata")
+    datetime.strptime(metadata["completed_at"], "%Y-%m-%dT%H:%M:%SZ")
+    return metadata
+
+
 class Jobs:
     def __init__(self):
         self.lock = threading.Lock()
         self.state = dict(status="idle")
+        history = os.environ.get("GAMMA_OCI_HISTORY")
+        self.history = (History(history, (os.environ["GAMMA_OCI_STORE"], os.environ["GAMMA_OCI_CANDIDATE"]))
+                        if history else None)
+
+    def history_get(self, selection):
+        if self.history is None:
+            return 403, {"status": "disabled"}
+        try:
+            if selection == "list":
+                return 200, {"history": [validate_metadata(row) for row in self.history.list()]}
+            if not re.fullmatch(r"[a-f0-9]{24}", selection):
+                return 400, {"status": "invalid_job"}
+            record = self.history.read(selection)
+            if record is None:
+                return 404, {"status": "not_found"}
+            meta = validate_metadata(record["metadata"])
+            verify_report(record["report"], meta["campaigns"], meta["active"], meta["revision"])
+            return 200, record
+        except Exception:
+            return 503, {"status": "history_unavailable", "policy": "DENY"}
 
     def start(self, selection="all"):
         if selection != "all" and selection not in NAMES:
@@ -53,6 +93,7 @@ class Jobs:
             with tempfile.TemporaryDirectory() as temp:
                 out = Path(temp) / "reports"
                 active = os.environ["GAMMA_OCI_ACTIVE"]
+                revision = os.environ["GITHUB_SHA"]
                 args = [sys.executable, "-E", "-s", str(RUNNER), os.environ["GAMMA_OCI_STORE"],
                         os.environ["GAMMA_OCI_CANDIDATE"], str(out), "--expected", active]
                 if len(names) == 1:
@@ -65,8 +106,12 @@ class Jobs:
                     if proc.returncode:
                         raise ValueError("qualification failed")
                 report = json.loads((out / "dashboard.json").read_bytes())
-                verify_report(report, names, active)
+                verify_report(report, names, active, revision)
             with self.lock:
+                if self.history is not None:
+                    metadata = dict(job=self.state["job"], campaigns=list(names), active=active,
+                                    revision=revision, completed_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                    self.history.save(validate_metadata(metadata), report)
                 self.state.update(status="complete", done=len(names), report=report)
         except Exception:
             with self.lock:
@@ -107,10 +152,17 @@ def dispatch(handler):
             and headers.get("Origin", origin) == origin and hasattr(server, "qualification_jobs")):
         jobs = server.qualification_jobs
         if handler.command == "GET":
-            with jobs.lock:
-                code, value = 200, dict(jobs.state)
+            history = headers.get_all("X-Gamma-History", [])
+            if len(history) > 1:
+                code, value = 400, {"status": "invalid_job"}
+            elif history:
+                code, value = jobs.history_get(history[0])
+            else:
+                with jobs.lock:
+                    code, value = 200, dict(jobs.state)
         elif (handler.command == "POST" and headers.get("Origin") == origin and headers.get("X-Gamma-Lab") == "offline"
-              and headers.get("Content-Length", "0") == "0" and not headers.get("Transfer-Encoding")):
+              and headers.get("Content-Length", "0") == "0" and not headers.get("Transfer-Encoding")
+              and not headers.get_all("X-Gamma-History", [])):
             selections = headers.get_all("X-Gamma-Campaign", [])
             if len(selections) > 1:
                 code, value = 400, {"status": "invalid_campaign"}

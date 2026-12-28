@@ -26,6 +26,9 @@ const assert = require("node:assert/strict");
         row("scenario-novashop-down","instrumented",["novashop-stack"])
       ]};
     let catalogReply = catalog, catalogStatus = 200;
+    const historical={job:"a".repeat(24),campaigns:["extended"],revision:report.sha,
+      active:hash("c"),completed_at:"2026-01-01T00:00:00Z"};
+    let invalidHistory=false;
     await page.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
       if(path==="/api/v1/gamma/demo/catalog"){
@@ -41,6 +44,15 @@ const assert = require("node:assert/strict");
           const campaigns=conflict?["uncertainty"]:selection==="all"?Object.keys(groups):[selection];
           active={job:"test-"+(++serial),campaigns,total:campaigns.length,done:0};
           return route.fulfill({status:conflict?409:202,json:{...active,status:"running"}});
+        }
+        const history=route.request().headers()["x-gamma-history"];
+        if(history==="list")return route.fulfill({json:{history:[historical]}});
+        if(history===historical.job){
+          const data=JSON.parse(fs.readFileSync(file,"utf8"));
+          data.addon={live_requested:invalidHistory,campaigns:historical.campaigns,
+            revision:historical.revision,active:historical.active};
+          data.campaigns={extended:{total:203,idle:203,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0}};
+          return route.fulfill({json:{metadata:historical,report:data}});
         }
         if(!active)return route.fulfill({json:{status:"idle"}});
         const data=JSON.parse(fs.readFileSync(file,"utf8"));
@@ -110,6 +122,17 @@ const assert = require("node:assert/strict");
     await panel.getByText(/Qualification indisponible/).waitFor();
     assert.equal(await panel.locator("[data-results]").innerText(),"");
     corrupted=false;
+    await panel.getByText("Actualiser l’historique LAB").click();
+    await panel.getByText("1 qualification(s) hors ligne conservée(s).",{exact:true}).waitFor();
+    const archived=panel.getByRole("button",{name:/2026-01-01T00:00:00Z · Scénarios et incidents/});
+    await archived.click();
+    await panel.getByText(/Rapport historique hors ligne/).waitFor();
+    assert.match(await panel.locator("[data-results]").innerText(),/203/);
+    assert.equal(await panel.getByText("Campagne absente",{exact:true}).count(),5);
+    invalidHistory=true;
+    await archived.click();
+    await panel.getByText("Rapport historique indisponible ou incompatible · DENY",{exact:true}).waitFor();
+    assert.equal(await panel.locator("[data-results]").innerText(),"");
     await panel.getByText("Effacer").click();
     await input.setInputFiles(file);
     await panel.getByText("Signal ·", {exact:false}).first().waitFor();
