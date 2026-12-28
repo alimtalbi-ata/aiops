@@ -28,6 +28,38 @@ def get_json(port, token, path, *, timeout=5, limit=65536):
     return _request_json(port, token, path, method="GET", body=None, timeout=timeout, limit=limit)
 
 
+
+def get_e36_evidence_page(
+    port, token, run_id, evidence_id,
+    *, offset=0, page_size=16384, timeout=5
+):
+    """Fixed authenticated E36 LAB readback."""
+    if (
+        not isinstance(run_id, str)
+        or re.fullmatch(r"RUN-[A-F0-9]{16}", run_id) is None
+        or not isinstance(evidence_id, str)
+        or re.fullmatch(r"EVD-[A-F0-9]{16}", evidence_id) is None
+        or type(offset) is not int
+        or not 0 <= offset <= 10485760
+        or type(page_size) is not int
+        or not 1 <= page_size <= 16384
+    ):
+        raise ValueError("invalid E36 readback scope")
+
+    path = (
+        "/internal/evidence/e36/"
+        + run_id + "/" + evidence_id
+        + "?offset=" + str(offset)
+        + "&limit=" + str(page_size)
+    )
+
+    return _request_json(
+        port, token, path,
+        method="GET", body=None,
+        timeout=timeout, limit=65536
+    )
+
+
 def post_core_json(port, token, path, body, *, timeout=5, limit=65536):
     """Only the two synthetic Core creation routes; never retry a write."""
     if path not in ("/api/incidents", "/api/runs") or type(body) is not dict:
@@ -80,7 +112,33 @@ def _request_json(port, token, path, *, method, body, timeout, limit, legacy_evi
             raise ValueError("invalid legacy Evidence transport")
     elif not isinstance(token, str) or not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
         raise ValueError("invalid internal token")
-    if not isinstance(path, str) or not path.startswith("/api/") or any(not 33 <= ord(c) <= 126 for c in path) or "#" in path:
+    e36_path = (
+        isinstance(path, str)
+        and method == "GET"
+        and body is None
+        and not legacy_evidence
+        and re.fullmatch(
+            r"/internal/evidence/e36/"
+            r"RUN-[A-F0-9]{16}/EVD-[A-F0-9]{16}"
+            r"\?offset=(?:0|[1-9][0-9]{0,7})"
+            r"&limit=[1-9][0-9]{0,4}",
+            path
+        ) is not None
+    )
+    if e36_path:
+        offset_value, limit_value = (
+            int(part.split("=")[1])
+            for part in path.split("?")[1].split("&")
+        )
+        if offset_value > 10485760 or limit_value > 16384:
+            raise ValueError("invalid E36 HTTP bounds")
+
+    if (
+        not isinstance(path, str)
+        or not (path.startswith("/api/") or e36_path)
+        or any(not 33 <= ord(c) <= 126 for c in path)
+        or "#" in path
+    ):
         raise ValueError("invalid API path")
     if type(timeout) not in (int, float) or not 0 < timeout <= 5 or type(limit) is not int or not 0 < limit <= 65536:
         raise ValueError("invalid transport bounds")

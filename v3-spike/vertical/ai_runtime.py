@@ -70,6 +70,48 @@ class AdvisoryRuntime:
         if include_sre and os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB")=="1":
             raise ValueError("SRE requires isolated advisory LAB")
         self.include_sre=include_sre
+
+        # E36 is explicit and disabled by default.
+        e36_mode = os.getenv(
+            "AIOPS_V3_GAMMA_E36_LAB", "0"
+        )
+
+        if e36_mode not in ("0", "1"):
+            raise ValueError("invalid E36 runtime mode")
+
+        self.include_e36 = e36_mode == "1"
+
+        technical_mode = os.getenv(
+            "AIOPS_V3_GAMMA_E36_TECHNICAL_LAB", "0"
+        )
+
+        if technical_mode not in ("0", "1"):
+            raise ValueError("invalid E36 technical runtime mode")
+
+        self.include_e36_technical = technical_mode == "1"
+
+        if self.include_e36_technical and not self.include_e36:
+            raise ValueError("E36 technical runtime requires E36 LAB")
+
+        self._e36_token = None
+
+        if self.include_e36:
+            if (
+                os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB") != "1"
+                or os.getenv("AIOPS_V3_E36_EVIDENCE_READBACK") != "1"
+            ):
+                raise ValueError("explicit E36 container LAB required")
+
+            token = os.getenv("AIOPS_INTERNAL_TOKEN", "")
+
+            if (
+                not 32 <= len(token) <= 256
+                or any(not 33 <= ord(c) <= 126 for c in token)
+            ):
+                raise ValueError("invalid E36 internal token")
+
+            self._e36_token = token
+
         if clock is None:raise ValueError("dedicated clock required")
         self.providers=provider_pair(providers,forbidden_ports)
 
@@ -98,7 +140,8 @@ class AdvisoryRuntime:
                 "model":DGX_MODEL
             }
 
-            a,c=lab_pair()
+            profile=os.getenv("AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE","legacy")
+            a,c=lab_pair(profile)
 
             ports={
                 urlsplit(p["endpoint"]).port
@@ -108,12 +151,14 @@ class AdvisoryRuntime:
             if ports & set(forbidden_ports):
                 raise ValueError("forbidden DGX provider port")
 
-            self.router=DGXFallbackRouter(
-                *provider_pair(
-                    {"analyst":a,"critic":c},
-                    forbidden_ports
+            # Only the opt-in routed RAG path accepts the exact shared LAB pair.
+            # Keep provider_pair and the non-RAG Enterprise paths unchanged.
+            if profile=="qwen35-9b-shared":
+                self.router=DGXFallbackRouter(a,c)
+            else:
+                self.router=DGXFallbackRouter(
+                    *provider_pair({"analyst":a,"critic":c},forbidden_ports)
                 )
-            )
 
             self.rag_providers=(dict(primary),dict(primary))
 
@@ -136,6 +181,21 @@ class AdvisoryRuntime:
         try:
             history=history_loader()
             options={"include_sre":True} if self.include_sre else {}
+
+            if self.include_e36:
+                from e36_runtime_bridge import collect_for_rag
+
+                options["e36_retrieved"] = collect_for_rag(
+                    history,
+                    18112,
+                    self._e36_token
+                )
+
+            if getattr(self, "include_e36_technical", False):
+                if not self.include_e36:
+                    raise ValueError("E36 technical runtime requires E36 LAB")
+                options["e36_technical"] = True
+
             result=self.ledger.execute_rag(history,*self.rag_providers,timeout_seconds=120,router=self.router,**options)
             persisted=self.ledger.read(result["review_id"])
             if persisted["receipt_sha256"]!=result["receipt_sha256"] or persisted["record"]["invocations"]!=result["assessment"]["invocations"]:

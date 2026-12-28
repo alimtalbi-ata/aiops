@@ -22,6 +22,38 @@ PORTS={
     18112:("evidence",812,{"GET":r"/api/evidence\?run_id=(?:RUN-CI-CONTEXT|RUN-[A-F0-9]{16})&limit=20","POST":r"/api/evidence"}),
     18113:("policy",813,{"POST":r"/api/policy/check"}),
 }
+E36_EVIDENCE_ROUTE = re.compile(
+    r"/internal/evidence/e36/"
+    r"RUN-[A-F0-9]{16}/EVD-[A-F0-9]{16}"
+    r"\?offset=(0|[1-9][0-9]{0,7})"
+    r"&limit=([1-9][0-9]{0,4})"
+)
+
+
+def e36_evidence_allowed(host, method, path, history_only):
+    if (
+        host != "evidence"
+        or method != "GET"
+        or history_only
+        or os.getenv("AIOPS_V3_GAMMA_CONTAINER_LAB") != "1"
+        or os.getenv("AIOPS_V3_GAMMA_E36_LAB") != "1"
+        or os.getenv("AIOPS_V3_E36_EVIDENCE_READBACK") != "1"
+    ):
+        return False
+
+    match = E36_EVIDENCE_ROUTE.fullmatch(path)
+
+    if match is None:
+        return False
+
+    offset, limit = map(int, match.groups())
+
+    return (
+        0 <= offset <= 10485760
+        and 1 <= limit <= 16384
+    )
+
+
 class Relay(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def reply(self,status,data):
@@ -44,10 +76,15 @@ class Relay(BaseHTTPRequestHandler):
             allowed=routes.get(method,r"(?!)")
             if history_only and host=="core":
                 allowed=r"/api/noc/(?:incident-catalog|runs/RUN-[A-F0-9]{16}(?:\?include_ingestion_scenario=true)?)"
-            if not re.fullmatch(allowed,self.path): raise ValueError("unsupported route")
+            e36_route = e36_evidence_allowed(
+                host, method, self.path, history_only
+            )
+
+            if not e36_route and not re.fullmatch(allowed,self.path):
+                raise ValueError("unsupported route")
             stage="authentication"
             headers={"Accept":"application/json","Content-Type":"application/json"}
-            if host=="core":
+            if host=="core" or e36_route:
                 auth=self.headers.get("Authorization","")
                 if not hmac.compare_digest(auth,"Bearer "+TOKEN): raise ValueError("internal token required")
                 headers["Authorization"]=auth
@@ -73,7 +110,15 @@ class Relay(BaseHTTPRequestHandler):
                 raw=response.read(65537)
                 if len(raw)>65536 or 300<=response.status<400: raise ValueError("invalid upstream")
                 print("GAMMA_RELAY",service,method,"status",response.status,flush=True)
-                self.reply(response.status,raw)
+                if e36_route and response.status == 200:
+                    self.send_response(200)
+                    self.send_header("Content-Type","application/json")
+                    self.send_header("Cache-Control","no-store")
+                    self.send_header("Content-Length",str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                else:
+                    self.reply(response.status,raw)
             finally: conn.close()
         except Exception as exc:
             print("GAMMA_RELAY_FAILURE",service,method,stage,type(exc).__name__,flush=True)

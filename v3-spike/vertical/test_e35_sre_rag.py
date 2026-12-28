@@ -128,6 +128,8 @@ class SreRagIntegrationTests(unittest.TestCase):
             with self.subTest(enabled=enabled):
                 runtime=AdvisoryRuntime.__new__(AdvisoryRuntime)
                 runtime.include_sre=enabled
+                runtime.include_e36=False
+                runtime._e36_token=None
                 runtime.lock=Lock()
                 runtime.rag_providers=({}, {})
                 runtime.router=None

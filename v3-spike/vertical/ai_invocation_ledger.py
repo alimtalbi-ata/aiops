@@ -45,13 +45,16 @@ def validate_rag_receipt(r):
     if not isinstance(r,dict) or "dgx_attempt" not in r:
         return validate_receipt(r)
     from dgx_fallback_router import lab_pair
-    PROMPT_VERSION="E25_V5"  # Persisted routing contract
+    allowed_versions={"E25_V5","E36_V1","E36_V2"}
+    version=r.get("prompt_version")
+    if version not in allowed_versions:
+        raise ValueError("invalid routed prompt version")
     a,c=lab_pair()
     final=dict(r)
     primary=final.pop("dgx_attempt")
     def check(item,model):
         if (not isinstance(item,dict) or item.get("model")!=model or item.get("role")!=final.get("role")
-                or item.get("prompt_version")!=PROMPT_VERSION):
+                or item.get("prompt_version")!=version):
             raise ValueError("unbound routing receipt")
         if "reason" not in item:
             validate_receipt(item)
@@ -62,15 +65,22 @@ def validate_rag_receipt(r):
                 or item["retry_count"]!=0 or any(item[k] is not None for k in
                 (*TOKENS,"request_count","request_bytes","latency_ms","cost","ttft_ms"))):
             raise ValueError("invalid deadline receipt")
-    check(final,(a if final.get("role")=="ANALYST" else c)["model"])
+    # Preserve historical 0.5B Analyst receipts and allow the exact new
+    # shared Qwen 3.5 9B model for either role. Receipts never attest endpoint identity.
+    allowed = {c["model"], lab_pair("qwen35-9b-shared")[0]["model"]}
+    if final.get("role")=="ANALYST":
+        allowed.add(a["model"])
+    if final.get("model") not in allowed:
+        raise ValueError("unbound routing receipt")
+    check(final,final["model"])
     if primary is not None:
         check(primary,DGX_MODEL)
         if primary["status"]!="UNAVAILABLE_OR_INVALID":
             raise ValueError("fallback after a verdict")
     return r
 
-def validate_record(r):
-    if not isinstance(r,dict) or set(r)!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
+def validate_record(r, *, constructing=False):
+    if not isinstance(r,dict) or set(r)-{"e36_projection_sha256"}!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
         raise ValueError("invalid record")
     if (r["classification"]!="SYNTHETIC_AI_INVOCATION_LEDGER_E23" or r["production_authorized"] is not False or r["operational_decision"]!="DENY"
         or not re.fullmatch(r"AI-[a-f0-9]{32}",r["review_id"]) or r["state"] not in ("UNKNOWN","DISPUTED","CANDIDATE_ONLY")
@@ -81,6 +91,23 @@ def validate_record(r):
         raise ValueError("invalid record binding")
     if datetime.fromisoformat(r["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None):raise ValueError("invalid recorded time")
     calls=[validate_rag_receipt(x) for x in r["invocations"]]
+    if "e36_projection_sha256" in r:
+        sha=r["e36_projection_sha256"]
+        if (not isinstance(sha,str)
+                or not re.fullmatch(r"[a-f0-9]{64}",sha)
+                or any(x["prompt_version"] not in (
+                    "E36_V1", "E36_V2"
+                ) for x in calls)):
+            raise ValueError("invalid E36 record projection digest")
+    if any(x["prompt_version"] in (
+        "E36_V1", "E36_V2"
+    ) for x in calls):
+        if not constructing and "e36_projection_sha256" not in r:
+            raise ValueError("missing E36 record projection digest")
+        if len({
+            x["prompt_version"] for x in calls
+        }) != 1:
+            raise ValueError("mixed E36 prompt versions")
     if [x["role"] for x in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]):raise ValueError("invalid role sequence")
     if len(calls)==2 and calls[0]["status"]!="VALIDATED":raise ValueError("critic after rejected analyst")
     if r["state"]!="UNKNOWN" and (len(calls)!=2 or any(x["status"]!="VALIDATED" for x in calls)):
@@ -89,7 +116,7 @@ def validate_record(r):
 
 def decision_projection(record, assessment, hypotheses):
     """Bounded server-owned diagnostic handoff; never an action or authorization."""
-    validate_record(record)
+    validate_record(record, constructing=True)
     if (assessment.get("classification") not in ("SYNTHETIC_DUAL_MODEL_ADVISORY_E20","SYNTHETIC_RAG_ADVISORY_E24")
             or assessment.get("state")!=record["state"] or assessment.get("context_sha256")!=record["context_sha256"]
             or assessment.get("invocations")!=record["invocations"] or assessment.get("production_authorized") is not False
@@ -939,12 +966,20 @@ class InvocationLedger:
                 db.execute("INSERT INTO ai_decision_handoffs VALUES(?,?,?)",(record["review_id"],json.dumps(decision,sort_keys=True,separators=(",",":"),allow_nan=False),digest(decision)))
     def execute(self,history,analyst_provider,critic_provider,*,timeout_seconds=10):
         return self._execute(history,lambda:review(history,analyst_provider,critic_provider,timeout_seconds=timeout_seconds))
-    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10,include_sre=False,router=None):
+    def execute_rag(self,history,analyst_provider,critic_provider,*,timeout_seconds=10,include_sre=False,router=None,e36_retrieved=None,e36_technical=False):
         from rag_model_advisory import review_with_rag
         if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
+        if type(e36_technical) is not bool:
+            raise ValueError("invalid E36 technical mode")
+        if e36_technical and e36_retrieved is None:
+            raise ValueError("E36 technical mode requires retrieval")
         captured=[]
         options={"include_sre":True} if include_sre else {}
         if router is not None:options["router"]=router
+        if e36_retrieved is not None:
+            options["e36_retrieved"]=e36_retrieved
+        if e36_technical:
+            options["e36_technical"]=True
         return self._execute(history,lambda:review_with_rag(history,self.clock,analyst_provider,critic_provider,timeout_seconds=timeout_seconds,context_sink=captured.append,**options),rag_context=captured)
     def _execute(self,history,perform,*,rag_context=None):
         baseline=assess(history)
@@ -965,6 +1000,15 @@ class InvocationLedger:
             decision['learned_references']=project_learned_references(record,out,rag_context[0],decision)
             sre=project_sre_references(record,out,rag_context[0],decision)
             if sre:decision['sre_references']=sre
+            from e36_decision_projection import project_e36
+            e36=project_e36(record,rag_context[0],decision)
+            if e36 is not None:
+                decision["e36_evidence"]=e36
+                record["e36_projection_sha256"]=digest(e36)
+                decision["receipt_sha256"]=digest(record)
+        validate_record(record)
+        from e36_decision_projection import validate_e36_projection
+        validate_e36_projection(decision,record)
         self._store(record,decision)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
@@ -992,6 +1036,8 @@ class InvocationLedger:
             raise ValueError("corrupt decision handoff")
         validate_learned_projection(decision)
         validate_sre_projection(decision)
+        from e36_decision_projection import validate_e36_projection
+        validate_e36_projection(decision,record)
         return {"decision":decision,"decision_sha256":row[1]}
 
 

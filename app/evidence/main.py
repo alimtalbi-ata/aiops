@@ -75,3 +75,114 @@ def metrics():
     with db() as c:
         count=c.execute('select count(*) from aiops.evidence').fetchone()[0]
     return PlainTextResponse(f'aiops_evidence_total {count}\n', media_type='text/plain; version=0.0.4')
+
+
+@app.get(
+    "/internal/evidence/e36/{rid}/{eid}",
+    include_in_schema=False
+)
+def read_e36_evidence(
+    rid: str,
+    eid: str,
+    offset: int = 0,
+    limit: int = 16384,
+    authorization: str | None = Header(default=None)
+):
+    """Opt-in synthetic LAB readback, never operational authority."""
+    import base64
+
+    headers = {"Cache-Control": "no-store"}
+
+    def deny(status):
+        raise HTTPException(
+            status,
+            "e36_readback_unavailable",
+            headers=headers
+        )
+
+    if os.getenv("AIOPS_V3_E36_EVIDENCE_READBACK") != "1":
+        deny(404)
+
+    secret = os.getenv("AIOPS_INTERNAL_TOKEN", "")
+    if (
+        not 32 <= len(secret) <= 256
+        or not secret.isascii()
+        or any(not 33 <= ord(c) <= 126 for c in secret)
+    ):
+        deny(503)
+
+    supplied = authorization or ""
+    if not supplied.isascii() or not hmac.compare_digest(
+        supplied, "Bearer " + secret
+    ):
+        deny(401)
+
+    if (
+        re.fullmatch(r"RUN-[A-F0-9]{16}", rid) is None
+        or re.fullmatch(r"EVD-[A-F0-9]{16}", eid) is None
+        or not 0 <= offset <= 10485760
+        or not 1 <= limit <= 16384
+    ):
+        deny(422)
+
+    with db() as c:
+        row = c.execute(
+            "select provenance,payload_hash,payload "
+            "from aiops.evidence "
+            "where evidence_id=%s "
+            "and provenance->>'run_id'=%s",
+            (eid, rid)
+        ).fetchone()
+
+    if row is None:
+        deny(404)
+
+    provenance, expected_hash, payload = row
+
+    if (
+        not isinstance(provenance, dict)
+        or provenance.get("synthetic") is not True
+        or provenance.get("run_id") != rid
+        or not isinstance(payload, dict)
+        or not isinstance(expected_hash, str)
+        or re.fullmatch(r"[a-f0-9]{64}", expected_hash) is None
+    ):
+        deny(409)
+
+    try:
+        raw = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False
+        ).encode("utf-8")
+    except (ValueError, TypeError, RecursionError):
+        deny(409)
+
+    if len(raw) > 10485760:
+        deny(413)
+
+    actual_hash = hashlib.sha256(raw).hexdigest()
+
+    if not hmac.compare_digest(actual_hash, expected_hash):
+        deny(409)
+
+    if offset > len(raw):
+        deny(416)
+
+    chunk = raw[offset:offset + limit]
+    end = offset + len(chunk)
+
+    return JSONResponse({
+        "classification": "SYNTHETIC_E36_READBACK",
+        "run_id": rid,
+        "evidence_id": eid,
+        "payload_hash": actual_hash,
+        "total_bytes": len(raw),
+        "offset": offset,
+        "next_offset": end if end < len(raw) else None,
+        "chunk_base64": base64.b64encode(chunk).decode("ascii"),
+        "complete": end == len(raw),
+        "operational_decision": "DENY",
+        "production_authorized": False
+    }, headers=headers)

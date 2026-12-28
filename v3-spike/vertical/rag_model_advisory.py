@@ -13,6 +13,20 @@ from urllib.request import Request,build_opener,ProxyHandler
 import time
 
 PROMPT_VERSION="E25_V5"
+E36_PROMPT_VERSION="E36_V1"
+E36_TECHNICAL_PROMPT_VERSION="E36_V2"
+
+
+def prompt_version(context):
+    version = context.get("e36_projection_version")
+    if version is None:
+        return PROMPT_VERSION
+    if version == "E36_TECHNICAL_V2":
+        return E36_TECHNICAL_PROMPT_VERSION
+    if version != "E36_METADATA_V1":
+        raise ValueError("invalid E36 prompt projection")
+    return E36_PROMPT_VERSION
+
 REFERENCE_VERDICTS=("APPLICABLE_CHECK","NOT_APPLICABLE","UNCERTAIN")
 def prepare(history,clock,*,include_sre=False):
     if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
@@ -151,12 +165,52 @@ def invoke(provider,role,context,candidates,timeout_seconds,*,strict_transport=F
             +("Select a candidate for review." if role=="ANALYST" else
             critic_task()+" Interpret temporal_order literally: DEPENDENCY_OBSERVED_FIRST is dependency first; "
             "DEPENDENT_OBSERVED_FIRST is dependent first; OVERLAPPING_OR_SIMULTANEOUS is unresolved."))
-    body=json.dumps({"model":provider["model"],"temperature":0,"max_tokens":1024,
+    if context.get("e36_projection_version") in (
+        "E36_METADATA_V1", "E36_TECHNICAL_V2"
+    ):
+        # E36_AVAILABILITY_INSTRUCTIONS
+        system += (
+            " Evidence availability is retrieval metadata only. "
+            "VERIFIED means payload integrity was verified, "
+            "not that its claim is true or causal. "
+            "OMITTED means excluded by a retrieval or context budget. "
+            "NOT_RETRIEVED means content was not retrieved. "
+            "Missing content does not prove absence of an event. "
+            "Never invent observations from availability metadata. "
+            "If evidence is insufficient, ABSTAIN. "
+            "Never establish root cause or authorize action."
+        )
+    if context.get("e36_projection_version") == "E36_TECHNICAL_V2":
+        system += (
+            " Technical observations are bounded synthetic LAB measurements. "
+            "measurement_verified means the reported median matches "
+            "validated samples, not that causality is established. "
+            "Interpret latency values in milliseconds and preserve their phases. "
+            "Use only supplied observations and Evidence aliases. "
+            "Never invent missing measurements or extrapolate causality. "
+            "Critic must independently evaluate the selected candidate. "
+            "If evidence is insufficient, ABSTAIN. "
+            "Never authorize operational action."
+        )
+    # E36_QWEN35_BOUNDED_GENERATION
+    local_qwen = (
+        provider.get("model") == "qwen3.5:9b"
+        and provider.get("endpoint") ==
+        "http://llm-critic:11434/v1/chat/completions"
+    )
+
+    generation = (
+        {"max_tokens":256, "reasoning_effort":"none"}
+        if local_qwen
+        else {"max_tokens":1024}
+    )
+
+    body=json.dumps({"model":provider["model"],"temperature":0,**generation,
       "response_format":{"type":"json_schema","json_schema":{"name":"rag_advisory","strict":True,"schema":schema(candidates,role)}},
       "messages":[{"role":"system","content":system},{"role":"user","content":json.dumps(context,sort_keys=True,separators=(",",":"))}]},
       separators=(",",":")).encode()
     if len(body)>65536:raise ValueError("REQUEST_TOO_LARGE")
-    receipt={"role":role,"model":provider["model"],"prompt_version":PROMPT_VERSION,
+    receipt={"role":role,"model":provider["model"],"prompt_version":prompt_version(context),
         "request_bytes":len(body),"request_count":1,"retry_count":0,"status":"UNAVAILABLE_OR_INVALID",
         "usage_source":"unavailable","prompt_tokens":None,"completion_tokens":None,"total_tokens":None,
         "cost":None,"ttft_ms":None,"provider_identity_attested":False}
@@ -196,7 +250,7 @@ def routed_invoke(router,role,payload,candidates,timeout):
         if "reason" not in receipt:
             return receipt
         # A busy worker may never have sent the request.
-        return {**receipt,"prompt_version":PROMPT_VERSION,"request_count":None,
+        return {**receipt,"prompt_version":prompt_version(payload),"request_count":None,
                 "request_bytes":None,"retry_count":0,"latency_ms":None,
                 "cost":None,"ttft_ms":None,"provider_identity_attested":False,**usage({})}
 
@@ -205,7 +259,11 @@ def routed_invoke(router,role,payload,candidates,timeout):
         return output,final
     return output,{**complete(final),"dgx_attempt":complete(attempts[0]) if len(attempts)==2 else None}
 
-def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None,include_sre=False,router=None):
+def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_seconds=10,context_sink=None,include_sre=False,router=None,e36_retrieved=None,e36_technical=False):
+    if type(e36_technical) is not bool:
+        raise ValueError("invalid E36 technical mode")
+    if e36_technical and e36_retrieved is None:
+        raise ValueError("E36 technical mode requires retrieval")
     if type(include_sre) is not bool:raise ValueError("invalid SRE mode")
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:raise ValueError("invalid socket timeout")
     primary={"endpoint":DGX_ENDPOINT,"model":DGX_MODEL}
@@ -222,6 +280,12 @@ def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_sec
     if not shared_dgx and (a["model"]==c["model"] or a["endpoint"]==c["endpoint"]):raise ValueError("distinct providers required")
     if router is not None and not shared_dgx:raise ValueError("DGX primary required")
     context=prepare(history,clock,include_sre=True) if include_sre else prepare(history,clock)
+    if e36_technical:
+        from e36_technical_projection import project_technical
+        context=project_technical(history,context,e36_retrieved)
+    elif e36_retrieved is not None:
+        from e36_rag_projection import project
+        context=project(history,context,e36_retrieved)
     # Private ledger callback; no context or excerpts returned to callers.
     if context_sink is not None:context_sink(context)
     result={"classification":"SYNTHETIC_RAG_ADVISORY_E24","context_sha256":digest(context),
@@ -232,6 +296,12 @@ def review_with_rag(history,clock,analyst_provider,critic_provider,*,timeout_sec
     candidates=context["candidates"]
     if not candidates:return result
     wire,maps,reverse=wire_projection(context)
+    if e36_technical:
+        from e36_technical_projection import project_technical_wire
+        wire=project_technical_wire(context,wire,maps)
+    elif e36_retrieved is not None:
+        from e36_rag_projection import project_wire
+        wire=project_wire(context,wire,maps)
     wire_candidates=wire["candidates"]
     for role,provider in (("ANALYST",a),("CRITIC",c)):
         payload={**wire,"candidates":wire_candidates}
