@@ -13,7 +13,7 @@ RID = "RUN-" + "A"*16
 
 def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     now=1767225600
-    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else (1.0 if scenario=="NOVASHOP_API_LOSS" else 0.0),clock=lambda:now)
+    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else (1.0 if scenario=="NOVASHOP_API_LOSS" else 0.8 if scenario=="NOVASHOP_S3_LATENCY" else 0.0),clock=lambda:now)
     incident,=ingest(records(observation))["incidents"]
     iid="INC-CI-INGEST-"+hashlib.sha256(json.dumps(incident,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:32]
     payload={"run_id":rid,"incident_id":iid,"resource":incident["resource"],
@@ -21,7 +21,7 @@ def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     item={"evidence_id":"EVD-"+"C"*16,"payload_hash":hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
           "source":"v3-synthetic-ingestion","provenance":{"run_id":rid,"synthetic":True},"payload":payload}
     graph=topology()
-    root, targets = {"NOVASHOP_S3_DOWN":("S3",["IMAGES","TEXTS","VIDEOS"]),
+    root, targets = {"NOVASHOP_S3_DOWN":("S3",["IMAGES","TEXTS","VIDEOS"]),"NOVASHOP_S3_LATENCY":("S3",["IMAGES","TEXTS","VIDEOS"]),
                      "NOVASHOP_REDIS_DOWN":("REDIS",["CATALOG"]),
                      "NOVASHOP_POSTGRES_DOWN":("POSTGRES",["CATALOG","ORDERS"]),
                      "NOVASHOP_GATEWAY_DOWN":("NGINX",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]),
@@ -80,6 +80,16 @@ class NovaContextTests(unittest.TestCase):
         verify_impact(link,impact["affected"])
         with self.assertRaises(ValueError):
             verify_impact(link,impact["affected"]+[{"node_id":"NODE-CI-NOVASHOP-NGINX","depth":1}])
+
+    def test_s3_latency_distinct_from_unavailability(self):
+        slow,graph,impact=fixture("NOVASHOP_S3_LATENCY")
+        down,_,_=fixture("NOVASHOP_S3_DOWN")
+        link,observation=bind([slow],graph)
+        self.assertEqual((observation["resource"],observation["value"],observation["threshold"],observation["unit"]),
+                         ("novashop-s3",0.8,0.5,"seconds"))
+        self.assertNotEqual(slow["payload_hash"],down["payload_hash"])
+        verify_impact(link,impact["affected"])
+        self.assertFalse(link["causality_established"])
 
     def test_only_read_route_can_opt_in_and_hash_is_verified(self):
         item,graph,impact=fixture()

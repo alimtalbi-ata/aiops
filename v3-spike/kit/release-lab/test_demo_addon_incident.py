@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids
+from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint
 from novashop_lab import collect
 
 REF="redis@sha256:"+"a"*64
@@ -87,6 +87,25 @@ def api_report():
                        for scenario,(_,expected,_) in API_DEPENDENCIES.items()}
     row.update(upstreams=phases,task_ids={"before":["a"*25,"b"*25],"during":["a"*25],"after":["a"*25,"c"*25]},
                catalog_during_http=200,order_replay_during_http=200,media_during=deepcopy(row["media_before"]))
+    return row
+
+def latency_fixture(endpoint=S3_DIRECT):
+    row=api_fixture()
+    row["Spec"]["TaskTemplate"]["ContainerSpec"]["Env"]=["S3_ENDPOINT="+endpoint,"OTHER=unchanged"]
+    return row
+
+def latency_report():
+    row=api_report()
+    phases={}
+    for stage,slot,value in (("before","before",0.05),("during","observation",0.8),("after","after",0.04)):
+        stamp=row[slot]["observed_at"]
+        row[slot]=collect("NOVASHOP_S3_LATENCY",reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else value,clock=lambda:stamp)
+        phases[stage]={scenario:collect(scenario,reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else expected,clock=lambda:stamp)
+                       for scenario,(_,expected,_) in LATENCY_DEPENDENCIES.items()}
+    row.update(upstreams=phases,task_ids={"before":["a"*25,"b"*25],"during":["c"*25,"d"*25],"after":["e"*25,"f"*25]},
+               endpoints={"before":S3_DIRECT,"during":S3_DELAYED,"after":S3_DIRECT})
+    for stage,value in (("media_before",50),("media_during",850),("media_after",40)):
+        for item in row[stage]: item["latency_ms"]=value
     return row
 
 class IncidentProfileTests(unittest.TestCase):
@@ -255,6 +274,51 @@ class IncidentProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"api")
                 self.assertEqual([x.args[-1] for x in docker.call_args_list],[SID+"=1",SID+"=2"])
                 self.assertFalse((path/"api-observation.json").exists())
+
+    def test_latency_endpoint_only_and_archive(self):
+        base=latency_fixture()
+        delayed=latency_fixture(S3_DELAYED)
+        verify_endpoint(delayed,base,REF,S3_DELAYED)
+        delayed["Spec"]["TaskTemplate"]["ContainerSpec"]["Env"].reverse()
+        verify_endpoint(delayed,base,REF,S3_DELAYED)
+        for value in ("OTHER=foreign","S3_ENDPOINT=http://foreign:8333"):
+            bad=deepcopy(delayed)
+            bad["Spec"]["TaskTemplate"]["ContainerSpec"]["Env"].append(value)
+            with self.assertRaises(ValueError): verify_endpoint(bad,base,REF,S3_DELAYED)
+        bad=deepcopy(delayed);bad["Spec"]["TaskTemplate"]["ContainerSpec"]["Image"]="foreign"
+        with self.assertRaises(ValueError): verify_endpoint(bad,base,REF,S3_DELAYED)
+        with patch("demo_addon_incident.service",side_effect=[base,delayed]),patch("demo_addon_incident.runtime.docker") as docker:
+            update_endpoint(base,REF,S3_DIRECT,S3_DELAYED)
+            docker.assert_called_once_with("service","update","--detach=false","--env-add","S3_ENDPOINT="+S3_DELAYED,SID,timeout=240)
+        row=latency_report()
+        self.assertEqual(archive_inputs(row,{"active":ACTIVE},SOURCE,"s3_latency")[0]["resource"],"novashop-s3")
+        for stage,lat in (("media_before",800),("media_during",500),("media_after",800)):
+            bad=deepcopy(row);bad[stage][0]["latency_ms"]=lat
+            with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"s3_latency")
+        bad=deepcopy(row);bad["upstreams"]["during"]["NOVASHOP_S3_DOWN"]["triggered"]=True
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"s3_latency")
+        bad=deepcopy(row);bad["endpoints"]["after"]=S3_DELAYED
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"s3_latency")
+        bad=deepcopy(row);bad["task_ids"]["after"]=bad["task_ids"]["during"]
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"s3_latency")
+
+    def test_s3_latency_restores_endpoint_after_failed_probe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            (path/"prepare.json").write_text(json.dumps({"active":ACTIVE,"images":{"api":{"reference":REF}}}))
+            (path/"runtime.json").write_text(json.dumps({"source_sha":SOURCE,"active":ACTIVE,"result":"PASS"}))
+            redis=SimpleNamespace(order=Mock(return_value={"body":{"id":"fixture"}}),catalog_probe=Mock())
+            media=SimpleNamespace(wait_media=Mock())
+            row=latency_report();base=latency_fixture()
+            with patch.dict("sys.modules",{"novashop_redis_campaign":redis,"novashop_s3_campaign":media}), \
+                 patch("demo_addon_incident.runtime.guard"),patch("demo_addon_incident.runtime.check_render"), \
+                 patch("demo_addon_incident.runtime.tasks"),patch("demo_addon_incident.verify_latency_proxy"), \
+                 patch("demo_addon_incident.update_endpoint") as update, \
+                 patch("demo_addon_incident.latency_state",side_effect=[(row["before"],row["upstreams"]["before"],row["task_ids"]["before"]),RuntimeError("measurement failed")]), \
+                 patch("demo_addon_incident.service",side_effect=[base,latency_fixture(S3_DELAYED)]):
+                with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"s3_latency")
+                self.assertEqual([x.args[-2:] for x in update.call_args_list],[(S3_DIRECT,S3_DELAYED),(S3_DELAYED,S3_DIRECT)])
+                self.assertFalse((path/"s3_latency-observation.json").exists())
 
     def test_postgres_restores_after_failed_probe(self):
         with tempfile.TemporaryDirectory() as temp:

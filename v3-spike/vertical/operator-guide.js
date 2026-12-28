@@ -925,6 +925,17 @@ function validGuidedAISelection(active,chosen,items){
    }
    capacity.append(count,tiles);panel.append(capacity);
   }
+  if(o.scenario_id==="NOVASHOP_S3_LATENCY"&&o.unit==="seconds"&&o.comparison==="gt"&&o.threshold===0.5&&o.value>o.threshold&&o.value<10){
+   const latency=document.createElement("span");latency.id="gx-novashop-latency";
+   latency.style.cssText="display:block;margin:10px 0;padding:10px;border:1px solid #d5dee9;border-radius:8px;background:#f8fafc";
+   const count=document.createElement("strong");count.style.display="block";count.textContent=Math.round(o.value*1000)+" ms · seuil 500 ms";
+   const caption=document.createElement("small");caption.textContent="Latence du contrôle S3 lors de la mesure";
+   const track=document.createElement("span");track.style.cssText="display:block;position:relative;height:12px;background:#e2e8f0;border-radius:5px;margin-top:8px";track.setAttribute("aria-hidden","true");
+   const scale=Math.max(o.value,o.threshold)*1.15;
+   const fill=document.createElement("span");fill.style.cssText="display:block;height:100%;border-radius:5px;background:#d97706;width:"+(o.value/scale*100)+"%";
+   const marker=document.createElement("span");marker.style.cssText="position:absolute;top:-3px;bottom:-3px;width:2px;background:#334155;left:"+(o.threshold/scale*100)+"%";
+   track.append(fill,marker);latency.append(count,caption,track);panel.append(latency);
+  }
   panel.append(timestamp,impact,evidence);root.append(panel);
  };
 })();

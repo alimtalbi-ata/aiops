@@ -240,3 +240,23 @@ exposure in GAMMA, with a two-segment capacity visual and isolated selection
 across five incidents. This tests single-node Swarm replica recovery, not
 physical host failure or a production action. Runtime and Chromium
 qualification are gated by the hosted CI.
+
+### S3 latency while media remain available
+
+The sixth incident uses the existing bounded TCP latency proxy on the
+disposable stack, with the fixed 800 ms first-response delay. Only the API
+service S3 endpoint changes, from the direct S3 endpoint to that proxy and
+back in a finally block; exact service identity, image, replica count and all
+other service configuration are preserved. Each rollout requires two actual
+running digest-bound API tasks. Prometheus measures the S3 dependency probe
+duration above 0.5 seconds, while the independent S3 availability, API,
+gateway, database and cache observations must remain healthy. All three media
+routes must return HTTP 200 and their byte hashes must be identical across
+phases. Each measured public-media duration must exceed 650 ms during the
+incident and decrease by at least 300 ms after restoration (also compared
+with the baseline). Catalogue and order continuity, including idempotent
+replay, are required. The exact S3 latency event is persisted independently
+from the S3 outage; GAMMA displays its measured milliseconds and threshold.
+The archive retains before/during/after observations and media durations.
+This is isolated application-to-storage latency, not physical network or
+datacenter qualification, and remains pending until CI and Chromium pass.
