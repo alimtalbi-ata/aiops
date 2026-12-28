@@ -38,3 +38,37 @@ jobs:
           path: v3-spike/vertical/gamma-e36-hd.png
           retention-days: 7
           if-no-files-found: error
+
+  core-postgres-source:
+    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: app:v3-spike/vertical
+      DATABASE_URL: postgresql:///aiops_e36_ci
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Provision disposable PostgreSQL schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
+          test "$GITHUB_REF_NAME" = lab/e36-isolated-auto-provision-20261229
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" aiops_e36_ci
+          for sql in 001_schema.sql 004_operational_model.sql 008_event_idempotency.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/migrations/$sql" >/dev/null
+          done
+      - name: Verify real Core authorization and catalogue
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/e36-core-pg"
+          py="$RUNNER_TEMP/e36-core-pg/bin/python"
+          "$py" -m pip install --disable-pip-version-check -r app/requirements.txt
+          "$py" -B v3-spike/vertical/e36_core_postgres_ci.py
