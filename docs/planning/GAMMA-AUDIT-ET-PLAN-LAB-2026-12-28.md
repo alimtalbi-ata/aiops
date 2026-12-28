@@ -89,6 +89,12 @@ Dans POST /api/v1/enterprise-correlation/preview, storage_reviews compare deux m
 
 Contrôle local sur base `fc18c1ec` avec les six suites du contrôle SQL et test_storage_historical_twin, test_storage_vendor_catalog. 51 tests réussis, dont 16 scénarios guidés conformes dans StorageReviewTest. Rejeu avec doublon et ordre inversé. Abstention si référence absente, fenêtre dépassée ou ticks distincts. Aucune cause confirmée automatiquement. Chromium, logs libres, sondes indépendantes et mesures constructeur restent à qualifier.
 
+### Quatrième contrôle local — cascades électriques, serveurs et réseau
+
+cascade_reviews expose 11 indicateurs supplémentaires avec preuves et chemins applicatifs potentiels. Exemple LAB de CascadeReviewTest : perte secteur puis dégradation ESXi 15 secondes après. Le chemin ESXi → PSU → PDU → UPS → alimentation justifie une hypothèse. Contrôler la sortie UPS, les secours et une transaction Payments avant toute conclusion sur la disponibilité. Une réserve batterie dégradée ou une redondance PSU réduite ne suffit pas à retenir une cause amont.
+
+Un seul run par requête. Dépendance orientée, même tick et antériorité stricte dans la fenêtre exigés. Les huit suites du contrôle précédent donnent 53 tests locaux réussis. Cas négatifs sur ordre inversé, simultanéité, autre site, fenêtre dépassée et référence absente. Chromium, pannes physiques et corrélation entre ticks restent à qualifier.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.

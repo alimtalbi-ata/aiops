@@ -219,5 +219,54 @@ class StorageReviewTest(unittest.TestCase):
         self.assertEqual(storage_indicator("san_path", "active_paths", "count", [4, 0]), "NO_ACTIVE_PATH")
 
 
+
+class CascadeReviewTest(unittest.TestCase):
+    def test_scoped_exposure(self):
+        from test_enterprise_datacenter_scenarios import graph, batch
+        twin = graph()
+        cases = {
+            "SITE_POWER_LOSS": "SITE_INPUT_LOSS", "UPS_ON_BATTERY": "UPS_INPUT_LOSS",
+            "UPS_BATTERY_DEGRADED": "BATTERY_RESERVE_DEGRADED",
+            "PSU_REDUNDANCY_LOSS": "FEWER_HEALTHY_SUPPLIES",
+            "PDU_OUTLET_FAILURE": "OUTLET_LOAD_DROP", "COOLING_FAILURE": "RACK_TEMPERATURE_RISE",
+            "ESXI_HOST_DOWN": "HOST_HEALTH_DROP", "NOVA_COMPUTE_DOWN": "COMPUTE_HEALTH_DROP",
+            "NEUTRON_NETWORK_FAILURE": "PROBE_LOSS_INCREASE",
+            "LB_SATURATION": "CONNECTIONS_INCREASE", "FIREWALL_SESSION_FULL": "SESSION_USAGE_INCREASE"}
+        for case, indicator in cases.items():
+            with self.subTest(case=case):
+                rows = batch(case, 1, T)
+                review, = preview(rows, twin)["cascade_reviews"]
+                self.assertEqual(review["indicator"], indicator)
+                app = "APP-HR" if case.startswith(("NOVA", "NEUTRON")) else "APP-PAY"
+                self.assertEqual(list(review["potential_application_paths"]), [P+app])
+                self.assertFalse(review["application_outage_established"])
+                self.assertFalse(review["production_authorized"])
+                self.assertEqual(review["operational_decision"], "DENY")
+                missing, = preview(rows[1:], twin)["cascade_reviews"]
+                self.assertEqual(missing["indicator"], "UNKNOWN")
+                self.assertFalse(missing["potential_application_paths"])
+
+    def test_cascade_direction(self):
+        from test_enterprise_datacenter_scenarios import graph, batch
+        twin = graph()
+        def upstream(case, when, tick=1):
+            rows = batch(case, tick, T) + batch("ESXI_HOST_DOWN", 1, when)
+            result = preview(rows[::-1]+rows[:1], twin)["cascade_reviews"]
+            host, = [r for r in result if r["resource"] == P+"ESXI-PAR"]
+            self.assertFalse(host["causality_established"])
+            return host["upstream_candidates"]
+
+        later = "2026-01-01T09:00:15Z"
+        candidate, = upstream("SITE_POWER_LOSS", later)
+        self.assertEqual(candidate["gap_seconds"], 15)
+        self.assertEqual([edge["target_id"] for edge in candidate["dependency_path"]],
+                         [P+n for n in ("PSU-PAR", "PDU-PAR", "UPS-PAR", "SITEPOWER-PAR")])
+        for case in ("UPS_BATTERY_DEGRADED", "PSU_REDUNDANCY_LOSS", "NEUTRON_NETWORK_FAILURE"):
+            self.assertEqual(upstream(case, later), [])
+        for when in (T, "2026-01-01T08:59:59Z", "2026-01-01T09:02:01Z"):
+            self.assertEqual(upstream("SITE_POWER_LOSS", when), [])
+        self.assertEqual(upstream("SITE_POWER_LOSS", later, 2), [])
+
+
 if __name__ == "__main__":
     unittest.main()

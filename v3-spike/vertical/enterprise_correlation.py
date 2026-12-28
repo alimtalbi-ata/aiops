@@ -97,7 +97,11 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
             "candidate_count":len(candidates),"candidates":candidates[:100],"candidates_truncated":len(candidates)>100,
             "causality_established":False,"incidents_created":False,"production_authorized":False,"operational_decision":"DENY"}
 
-    storage = storage_reviews(normalized["incidents"], graph, window_seconds)
+    pairs = list(datacenter_pairs(normalized["incidents"], graph, window_seconds))
+    cascades = cascade_reviews(pairs, graph, window_seconds)
+    if cascades:
+        result["cascade_reviews"] = cascades
+    storage = storage_reviews(pairs)
     if storage:
         result["storage_reviews"] = storage
     reviews = sql_reviews(normalized["incidents"], graph, window_seconds)
@@ -205,7 +209,7 @@ def storage_indicator(asset_type, metric, unit, values):
     return "UNKNOWN"
 
 
-def storage_reviews(incidents, graph, window_seconds):
+def datacenter_pairs(incidents, graph, window_seconds):
     """Pair only validated Datacenter metrics from the same synthetic tick."""
     groups = defaultdict(list)
     for incident in incidents:
@@ -216,16 +220,23 @@ def storage_reviews(incidents, graph, window_seconds):
             meta = scope.get("scenario", {})
             if (not event["source"].startswith("metric:") or scope.get("asset_id") != root
                     or meta.get("campaign") != "ENTERPRISE_DATACENTER_V3"
-                    or (kind, meta["metric"]) not in _STORAGE):
+                    or (kind, meta["metric"]) not in _STORAGE.keys() | _INFRA.keys()):
                 continue
             key = (root, kind, meta["tick"], meta["metric"], meta["unit"], event["source"])
             groups[key].append({"occurred_at": scope["occurred_at"], "value": meta["value"],
                                 "sha256": event["sha256"], "event_id": event["event_id"]})
-    output = []
     for (root, kind, tick, metric, unit, source), samples in sorted(groups.items()):
         samples.sort(key=lambda s: (s["occurred_at"], s["sha256"]))
         gap = (timestamp(samples[-1]["occurred_at"]) - timestamp(samples[0]["occurred_at"])).total_seconds()
         values = [s["value"] for s in samples] if 0 < gap <= window_seconds else []
+        yield root, kind, tick, metric, unit, source, samples, values
+
+
+def storage_reviews(pairs):
+    output = []
+    for root, kind, tick, metric, unit, source, samples, values in pairs:
+        if (kind, metric) not in _STORAGE:
+            continue
         indicator = storage_indicator(kind, metric, unit, values)
         output.append({"resource": root, "tick": tick, "metric": metric, "unit": unit,
                        "source": source, "indicator": indicator, "evidence": samples,
@@ -234,3 +245,59 @@ def storage_reviews(incidents, graph, window_seconds):
                        "classification": "MODELED_STORAGE_REVIEW", "causality_established": False,
                        "production_authorized": False, "operational_decision": "DENY"})
     return output
+
+
+# Direction of deterioration, symptom, independent check. No outage inference.
+_INFRA = {
+    ("site_power", "site_power_available"): (-1, "SITE_INPUT_LOSS", "Check UPS output and alternate feed"),
+    ("ups", "input_power_available"): (-1, "UPS_INPUT_LOSS", "Check output voltage and autonomy"),
+    ("ups", "battery_health"): (-1, "BATTERY_RESERVE_DEGRADED", "Test reserve under load"),
+    ("pdu", "outlet_power_watts"): (-1, "OUTLET_LOAD_DROP", "Check outlet state and alternate feed"),
+    ("power_supply", "healthy_power_supplies"): (-1, "FEWER_HEALTHY_SUPPLIES", "Check remaining feed and host heartbeat"),
+    ("cooling", "rack_temperature_celsius"): (1, "RACK_TEMPERATURE_RISE", "Compare rack sensors and airflow"),
+    ("esxi_host", "host_health"): (-1, "HOST_HEALTH_DROP", "Check heartbeat and VM failover"),
+    ("nova_compute", "service_health"): (-1, "COMPUTE_HEALTH_DROP", "Check scheduler and instance probes"),
+    ("virtual_network", "probe_loss_pct"): (1, "PROBE_LOSS_INCREASE", "Repeat from an independent network path"),
+    ("load_balancer", "active_connections"): (1, "CONNECTIONS_INCREASE", "Compare configured limit and rejected requests"),
+    ("firewall", "session_utilization_pct"): (1, "SESSION_USAGE_INCREASE", "Check session drops and new connections"),
+}
+
+
+def cascade_reviews(pairs, graph, window_seconds):
+    reviews = []
+    for root, kind, tick, metric, unit, source, samples, values in pairs:
+        rule = _INFRA.get((kind, metric))
+        if not rule:
+            continue
+        direction, symptom, check = rule
+        supported = len(values) == 2 and direction * (values[1] - values[0]) > 0
+        paths = {}
+        if supported:
+            for app in sorted(graph.scope(root)["applications"]):
+                path = dependency_path(graph, app, root)
+                if path:
+                    paths[app] = path
+        reviews.append({"classification": "MODELED_CASCADE_REVIEW", "resource": root,
+                        "tick": tick, "metric": metric, "unit": unit, "source": source,
+                        "indicator": symptom if supported else "UNKNOWN", "evidence": samples,
+                        "potential_application_paths": paths, "upstream_candidates": [],
+                        "next_check": check if supported else "Verify reference and current sample",
+                        "application_outage_established": False, "causality_established": False,
+                        "production_authorized": False, "operational_decision": "DENY"})
+    for effect in reviews:
+        if effect["indicator"] == "UNKNOWN":
+            continue
+        for cause in reviews:
+            if (cause["indicator"] in {"UNKNOWN", "BATTERY_RESERVE_DEGRADED", "FEWER_HEALTHY_SUPPLIES"} or cause["tick"] != effect["tick"]
+                    or cause["resource"] == effect["resource"]):
+                continue
+            earlier, later = cause["evidence"][-1], effect["evidence"][-1]
+            gap = (timestamp(later["occurred_at"]) - timestamp(earlier["occurred_at"])).total_seconds()
+            if not 0 < gap <= window_seconds:
+                continue
+            path = dependency_path(graph, effect["resource"], cause["resource"])
+            if path:
+                effect["upstream_candidates"].append({"resource": cause["resource"],
+                    "evidence_id": earlier["event_id"], "sha256": earlier["sha256"],
+                    "gap_seconds": int(gap), "dependency_path": path})
+    return reviews
