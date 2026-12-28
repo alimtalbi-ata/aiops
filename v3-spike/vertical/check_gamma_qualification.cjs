@@ -14,8 +14,24 @@ const assert = require("node:assert/strict");
       uncertainty:{CONTROL:60,MISSING:30,CONFLICT:30,BOTH:30}};
     const launched = [];
     let conflict = false, corrupted = false;
+    const hash = n => "sha256:"+n.repeat(64);
+    const row = (module,category,requires_modules=[]) => ({module,category,requires_modules,
+      digest:hash("a"),qualification_state:"NOT_ATTESTED",execution_authorized:false});
+    const catalog = {schema:"aiops.demo.operator-catalog.v1",active:hash("b"),module_count:5,
+      environment:"LAB",production_authorized:false,action_authorized:false,operational_decision:"DENY",
+      l4:"HOLD",runtime_qualification_attested:false,entries:[
+        row("scenario-san-latency","guided",["seed-base"]),
+        row("scenario-dns-failure","guided",["seed-base"]),
+        row("qualification-extended","qualification"),
+        row("scenario-novashop-down","instrumented",["novashop-stack"])
+      ]};
+    let catalogReply = catalog, catalogStatus = 200;
     await page.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
+      if(path==="/api/v1/gamma/demo/catalog"){
+        assert.equal(route.request().method(),"GET");
+        return route.fulfill({status:catalogStatus,json:catalogReply});
+      }
       if(path==="/api/v1/gamma/qualification"){
         if(route.request().method()==="POST"){
           const selection = route.request().headers()["x-gamma-campaign"];
@@ -41,6 +57,36 @@ const assert = require("node:assert/strict");
       return route.fulfill(asset ? {path:asset} : {status:404});
     });
     await page.goto("http://127.0.0.1:7777/");
+    const inventory = page.locator("#gamma-oci-catalog");
+    await inventory.locator("summary").click();
+    await inventory.getByText("4 / 4 modules affichés",{exact:true}).waitFor();
+    assert.match(await inventory.getByRole("status").innerText(),/5 modules dans l’OCI/);
+    await inventory.locator("#gamma-oci-category").selectOption("guided");
+    await inventory.locator("#gamma-oci-search").fill("san");
+    await inventory.getByText("1 / 4 modules affichés",{exact:true}).waitFor();
+    assert.equal(await inventory.locator("#gamma-oci-module").inputValue(),"scenario-san-latency");
+    assert.match(await inventory.locator("#gamma-oci-detail").innerText(),/seed-base/);
+    await inventory.locator("#gamma-oci-search").fill("inconnu");
+    await inventory.getByText("Aucun module correspondant.").waitFor();
+    assert.equal(await inventory.locator("#gamma-oci-module").isDisabled(),true);
+    catalogReply = {...catalog,action_authorized:true};
+    await inventory.getByText("Actualiser le catalogue").click();
+    await inventory.getByText(/Catalogue OCI indisponible/).waitFor();
+    assert.equal(await inventory.locator("#gamma-oci-results").isVisible(),false);
+    assert.equal(await inventory.locator("#gamma-oci-module option").count(),0);
+    catalogReply = catalog;
+    catalogStatus = 503;
+    await inventory.getByText("Actualiser le catalogue").click();
+    await inventory.getByText(/Catalogue OCI indisponible/).waitFor();
+    catalogStatus = 200;
+    await inventory.getByText("Actualiser le catalogue").click();
+    await inventory.getByText("4 / 4 modules affichés",{exact:true}).waitFor();
+    await inventory.locator("#gamma-oci-category").selectOption("qualification");
+    await inventory.getByText("Consulter les campagnes de qualification").click();
+    const qualificationPanel = page.locator("#gamma-qualification");
+    assert.equal(await qualificationPanel.evaluate(el=>el.open),true);
+    await qualificationPanel.locator("summary").click();
+    await inventory.locator("summary").click();
     const panel = page.locator("#gamma-qualification");
     await panel.locator("summary").click();
     const input = panel.locator("input");

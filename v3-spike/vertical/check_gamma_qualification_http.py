@@ -11,16 +11,37 @@ from http_demo import server
 def check():
     with server() as http:
         threading.Thread(target=http.serve_forever, daemon=True).start()
-        def request(method, expected, headers=None):
+        def request(method, expected, headers=None, path="/api/v1/gamma/qualification"):
             client = HTTPConnection("127.0.0.1", http.server_port, timeout=10)
             try:
-                client.request(method, "/api/v1/gamma/qualification", headers=headers or {})
+                client.request(method, path, headers=headers or {})
                 response = client.getresponse()
                 assert response.status == expected, response.status
                 return json.loads(response.read())
             finally:
                 client.close()
         try:
+            path = "/api/v1/gamma/demo/catalog"
+            request("POST", 403, path=path)
+            request("GET", 403, {"Origin": "http://foreign.invalid"}, path)
+            request("GET", 403, {"Host": "foreign.invalid"}, path)
+            catalog = request("GET", 200, path=path)
+            assert catalog["active"] == os.environ["GAMMA_OCI_ACTIVE"]
+            assert catalog["schema"] == "aiops.demo.operator-catalog.v1"
+            assert catalog["environment"] == "LAB" and catalog["operational_decision"] == "DENY"
+            assert catalog["production_authorized"] is False
+            entries = catalog["entries"]
+            assert len(entries) == len({row["module"] for row in entries})
+            assert {row["module"] for row in entries if row["category"] == "qualification"} == {
+                "qualification-extended", "qualification-differential", "qualification-uncertainty"}
+            assert all(row["execution_authorized"] is False and row["qualification_state"] == "NOT_ATTESTED" for row in entries)
+            assert not any(set(row) - {"module","digest","category","requires_modules","qualification_state","execution_authorized"} for row in entries)
+            active = os.environ["GAMMA_OCI_ACTIVE"]
+            try:
+                os.environ["GAMMA_OCI_ACTIVE"] = "sha256:" + "0"*64
+                request("GET", 503, path=path)
+            finally:
+                os.environ["GAMMA_OCI_ACTIVE"] = active
             request("POST", 403)
             headers = {"Origin": "http://127.0.0.1:%d" % http.server_port, "X-Gamma-Lab":"offline"}
             for invalid in ("", "live", "extended,differential", "--live-lab"):

@@ -1464,3 +1464,123 @@ function validGuidedAISelection(active,chosen,items){
    catch{if(epoch===id){clear();status.textContent="Rapport incompatible ou incomplet.";}}
  };
 })();
+
+// Active DEMO package inventory. Metadata only, independent of the selected incident.
+;(() => {
+ const panel=document.createElement("details");
+ panel.id="gamma-oci-catalog";
+ panel.style.cssText="margin:12px 0;padding:14px;border:1px solid #93aac5;border-radius:12px;background:white;color:#162d49;overflow-wrap:anywhere";
+ panel.innerHTML=`<summary style="cursor:pointer;font-weight:700">Catalogue OCI DEMO actif</summary>
+ <p>Configuration LAB en lecture seule · PROD DENY · L4 HOLD</p>
+ <button type="button" id="gamma-oci-refresh">Actualiser le catalogue</button>
+ <p id="gamma-oci-state" role="status">Catalogue non chargé.</p>
+ <div id="gamma-oci-results" hidden>
+   <div id="gamma-oci-counts" style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0"></div>
+   <label for="gamma-oci-category">Catégorie</label>
+   <select id="gamma-oci-category"></select>
+   <label for="gamma-oci-search">Rechercher un module</label>
+   <input id="gamma-oci-search" type="search" maxlength="81" placeholder="Ex. san, dns, novashop">
+   <p id="gamma-oci-matches"></p>
+   <label for="gamma-oci-module">Module</label>
+   <select id="gamma-oci-module" style="max-width:100%"></select>
+   <div id="gamma-oci-detail"></div>
+ </div>`;
+ document.getElementById("gx-launch").append(panel);
+ const get=id=>document.getElementById(id);
+ const refresh=get("gamma-oci-refresh"), state=get("gamma-oci-state"), results=get("gamma-oci-results"),
+       counts=get("gamma-oci-counts"), category=get("gamma-oci-category"), search=get("gamma-oci-search"),
+       matches=get("gamma-oci-matches"), pick=get("gamma-oci-module"), detail=get("gamma-oci-detail");
+ const names={guided:"Scénarios guidés",instrumented:"Scénarios instrumentés",historical:"Scénarios historiques",
+              qualification:"Campagnes de qualification",coverage:"Couverture déclarée"};
+ const moduleName=s=>typeof s==="string"&&/^[a-z0-9][a-z0-9-]{0,80}$/.test(s);
+ const digest=s=>typeof s==="string"&&/^sha256:[a-f0-9]{64}$/.test(s);
+ let entries=[], filtered=[], generation=0, controller;
+ function el(parent,tag,value){
+   const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;
+ }
+ function option(parent,key,label){
+   const node=el(parent,"option",label);node.value=key;return node;
+ }
+ function validate(data){
+   const rows=data.entries;
+   if(data.schema!=="aiops.demo.operator-catalog.v1"||!digest(data.active)||data.environment!=="LAB"
+     ||data.production_authorized!==false||data.action_authorized!==false||data.operational_decision!=="DENY"
+     ||data.l4!=="HOLD"||data.runtime_qualification_attested!==false||
+     !Number.isInteger(data.module_count)||data.module_count<1||data.module_count>512||
+     !Array.isArray(rows)||!rows.length||rows.length>data.module_count||
+     new Set(rows.map(r=>r.module)).size!==rows.length||
+     !rows.every(r=>moduleName(r.module)&&digest(r.digest)&&Object.hasOwn(names,r.category)&&
+       r.qualification_state==="NOT_ATTESTED"&&r.execution_authorized===false&&
+       Array.isArray(r.requires_modules)&&r.requires_modules.length<data.module_count&&
+       new Set(r.requires_modules).size===r.requires_modules.length&&
+       r.requires_modules.every(d=>moduleName(d)&&d!==r.module)))throw Error();
+   return rows;
+ }
+ function line(label,value){
+   const p=el(detail,"p","");el(p,"strong",label+" · ");el(p,"span",value);
+ }
+ function showDetail(){
+   detail.replaceChildren();
+   const row=filtered.find(r=>r.module===pick.value);
+   if(!row)return;
+   el(detail,"h4",row.module);
+   line("Catégorie",names[row.category]);
+   line("Empreinte",row.digest);
+   line("État","Qualification non attestée · exécution non autorisée");
+   line("Modules requis",row.requires_modules.length?row.requires_modules.join(", "):"Aucun module requis déclaré");
+   if(row.category==="qualification"){
+     const link=el(detail,"a","Consulter les campagnes de qualification");
+     link.href="#gamma-qualification";
+     link.onclick=()=>{const p=get("gamma-qualification");if(p)p.open=true;};
+   }
+ }
+ function filter(){
+   const selected=pick.value, query=search.value.trim().toLowerCase();
+   filtered=entries.filter(r=>(!category.value||r.category===category.value)&&(!query||
+     [r.module,...r.requires_modules].some(n=>n.includes(query))));
+   matches.textContent=filtered.length+" / "+entries.length+" modules affichés";
+   pick.replaceChildren();
+   for(const r of filtered)option(pick,r.module,r.module);
+   if(filtered.some(r=>r.module===selected))pick.value=selected;
+   pick.disabled=!filtered.length;showDetail();
+   if(!filtered.length)el(detail,"p","Aucun module correspondant.");
+ }
+ function reset(){
+   entries=[];filtered=[];results.hidden=true;counts.replaceChildren();category.replaceChildren();
+   pick.replaceChildren();detail.replaceChildren();matches.textContent="";
+ }
+ async function load(){
+   const id=++generation;
+   controller?.abort();controller=new AbortController();
+   reset();refresh.disabled=true;
+   state.textContent="Lecture de la configuration active…";
+   try{
+     const response=await fetch("/api/v1/gamma/demo/catalog",{cache:"no-store",
+       signal:AbortSignal.any([controller.signal,AbortSignal.timeout(35000)])});
+     if(!response.ok)throw Error();
+     const data=await response.json();
+     if(id!==generation)return;
+     entries=validate(data);
+     state.textContent=data.module_count+" modules dans l’OCI · "+entries.length+
+       " entrées exposées · révision "+data.active;
+     option(category,"","Toutes les catégories");
+     search.value="";
+     for(const [key,name] of Object.entries(names)){
+       const n=entries.filter(r=>r.category===key).length;
+       if(n){
+         const card=el(counts,"strong",name+" "+n);
+         card.style.cssText="padding:8px;background:#edf4fe;color:#153f72;border-radius:6px";
+         option(category,key,name+" ("+n+")");
+       }
+     }
+     results.hidden=false;filter();
+   }catch{
+     if(id===generation){reset();state.textContent="Catalogue OCI indisponible ou non vérifié · DENY";}
+   }finally{if(id===generation)refresh.disabled=false;}
+ }
+ refresh.onclick=load;category.onchange=filter;search.oninput=filter;pick.onchange=showDetail;
+ panel.addEventListener("toggle",()=>{
+   if(panel.open)load();
+   else{generation++;controller?.abort();reset();refresh.disabled=false;state.textContent="Catalogue non chargé.";}
+ });
+})();
