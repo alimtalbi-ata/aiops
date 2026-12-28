@@ -155,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif "review_id" in data:
                     result=runtime.ledger.read_dependency(data["review_id"],load,data["run_id"])
                 else:
-                    result=runtime.ledger.find_dependency(load,data["run_id"],*runtime.providers)
+                    result=runtime.ledger.find_dependency(load,data["run_id"],*runtime.providers,router=runtime.router)
                 self.reply(200,json.dumps(result).encode())
                 return
             if self.path=="/api/v1/ai-decision":

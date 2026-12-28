@@ -1,0 +1,18 @@
+name: E36.1 DGX advisory LAB
+on:
+  push:
+    branches: ['lab/e36-1-dgx-advisory-0ceeb781']
+permissions:
+  contents: read
+jobs:
+  advisory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - working-directory: v3-spike/vertical
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_dgx_*.py' -v
+          python3 -B -m unittest test_dependency_ai_review test_dependency_ai_ledger test_ai_runtime test_e35_sre_rag test_e36_ledger test_e36_model_integration

@@ -52,7 +52,7 @@ def usage(payload):
         return {"usage_source":"provider_reported",**{k:item[k] for k in keys}}
     return {"usage_source":"unavailable",**{k:None for k in keys}}
 
-def call(role,provider,context,timeout_seconds=10,*,domain=None):
+def call(role,provider,context,timeout_seconds=10,*,domain=None,strict_transport=False):
     if domain not in (None,"DNS_V1","MODELED_OBSERVATION_V1","DEPENDENCY_ARCHIVE_V1","DEPENDENCY_PREACTION_V1","ENTERPRISE_PROXY_PREACTION_V1","NOVASHOP_ARCHIVE_V1","NOVASHOP_ARCHIVE_V2","NOVASHOP_ARCHIVE_V3","NOVASHOP_PREACTION_V1","NOVASHOP_PREACTION_V2","NOVASHOP_REDIS_REVIEW_V1"):raise ValueError("unsupported review domain")
     candidates=context["candidates"]
     selected=context.get("analyst_selection")
@@ -201,7 +201,10 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
                 +("True pattern: SELECT_CANDIDATE. Otherwise ABSTAIN. " if role=="ANALYST" else
                   "True pattern: AGREE_CANDIDATE. Contradiction: CHALLENGE_CANDIDATE. Unable to assess: ABSTAIN. ")
                 +"Judge the observation, not its cause. Copy candidate_id and all evidence_ids; abstain with null and []. JSON only. No action authorization.")
-    body=json.dumps({"model":provider["model"],"temperature":0,"max_tokens":MAX_OUTPUT_TOKENS,
+    generation = {"max_tokens": MAX_OUTPUT_TOKENS}
+    if strict_transport and provider["model"] == "qwen3.5:9b":
+        generation = {"max_tokens": 256, "reasoning_effort": "none"}
+    body=json.dumps({"model":provider["model"],"temperature":0,**generation,
                      "response_format":{"type":"json_schema","json_schema":{"name":"advisory","strict":True,"schema":schema}},
                      "messages":[{"role":"system","content":system},
                      {"role":"user","content":json.dumps(context,separators=(",",":"),sort_keys=True)}]},separators=(",",":")).encode()
@@ -251,6 +254,9 @@ def call(role,provider,context,timeout_seconds=10,*,domain=None):
         result=None
         receipt["status"]="UNAVAILABLE_OR_INVALID"
         receipt["rejection_code"]="TRANSPORT_OR_ENVELOPE_INVALID"
+        if strict_transport and (not isinstance(exc, OSError) or
+                                 isinstance(exc, HTTPError) and exc.code not in (429, 502, 503, 504)):
+            receipt["status"]="REJECTED"
         # Preserve the existing receipt contract; distinguish failures in LAB logs.
         if domain=="ENTERPRISE_PROXY_PREACTION_V1":
             import logging

@@ -225,17 +225,17 @@ def modeled_review_context(projection):
     return context,candidates,alias_map
 
 
-def review_modeled_projection(projection,analyst_provider,critic_provider,*,timeout_seconds=10):
+def review_modeled_projection(projection,analyst_provider,critic_provider,*,timeout_seconds=10,router=None):
     """Server-owned projection only. Reuse transport and strict citation validation.
 
     No persistent Run or Evidence identity is fabricated. Wire aliases are
     local to this review and translated back into modeled observation refs.
     """
     from dual_model_advisory import call,config,_validate,AdvisoryRejection
-    from ai_invocation_ledger import validate_receipt
+    from dgx_advisory import review_pair, invoke, validate_call, pair_hash, MODELED_PROMPT_VERSION
     if type(timeout_seconds) is not int or not 1<=timeout_seconds<=120:
         raise ValueError("invalid review timeout")
-    a,c=config(analyst_provider),config(critic_provider)
+    a,c=review_pair(analyst_provider,critic_provider,router)
     if a["model"]==c["model"] or a["endpoint"]==c["endpoint"]:
         raise ValueError("distinct providers required")
     context,candidates,alias_map=modeled_review_context(projection)
@@ -255,16 +255,16 @@ def review_modeled_projection(projection,analyst_provider,critic_provider,*,time
     for role,provider in (("ANALYST",a),("CRITIC",c)):
         payload=context if role=="ANALYST" else {**context,"candidates":[candidates[selection["candidate_id"]]],
             "analyst_selection":{k:selection[k] for k in ("candidate_id","evidence_ids")}}
-        raw,receipt=call(role,provider,payload,timeout_seconds,domain="MODELED_OBSERVATION_V1")
+        raw,receipt=invoke(router,call,role,provider,payload,timeout_seconds,domain="MODELED_OBSERVATION_V1")
         try:
             checked=_validate(raw,candidates,role,selection["candidate_id"] if role=="CRITIC" else None)
         except AdvisoryRejection as exc:
             if receipt["status"]=="RECEIVED":
                 receipt.update(status="REJECTED",rejection_code=str(exc))
-            result["invocations"].append(validate_receipt(receipt))
+            result["invocations"].append(validate_call(receipt,MODELED_PROMPT_VERSION,pair_hash(a,c,router)))
             return result
         receipt["status"]="VALIDATED"
-        result["invocations"].append(validate_receipt(receipt))
+        result["invocations"].append(validate_call(receipt,MODELED_PROMPT_VERSION,pair_hash(a,c,router)))
         chosen=candidates.get(checked["candidate_id"])
         result[role.lower()]={"verdict":checked["verdict"],"candidate_id":checked["candidate_id"],
             "resource":chosen["resource"] if chosen else None,"metric":chosen["metric"] if chosen else None,

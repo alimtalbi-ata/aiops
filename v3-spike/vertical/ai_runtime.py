@@ -151,8 +151,8 @@ class AdvisoryRuntime:
             if ports & set(forbidden_ports):
                 raise ValueError("forbidden DGX provider port")
 
-            # Only the opt-in routed RAG path accepts the exact shared LAB pair.
-            # Keep provider_pair and the non-RAG Enterprise paths unchanged.
+            # Shared providers are exclusive to the routed LAB profile.
+
             if profile=="qwen35-9b-shared":
                 self.router=DGXFallbackRouter(a,c)
             else:
@@ -210,10 +210,10 @@ class AdvisoryRuntime:
         """Share the existing advisory lock and providers; no fabricated ledger Run."""
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
         try:
-            return self.ledger.execute_modeled(projection_loader(),*self.providers,timeout_seconds=120)
+            return self.ledger.execute_modeled(projection_loader(),*self.providers,timeout_seconds=120,router=self.router)
         finally:self.lock.release()
 
     def execute_dependency(self,read_context,run_id):
         if not self.lock.acquire(blocking=False):raise ValueError("advisory runtime busy")
-        try:return self.ledger.execute_dependency(read_context,run_id,*self.providers,timeout_seconds=120)
+        try:return self.ledger.execute_dependency(read_context,run_id,*self.providers,timeout_seconds=120,router=self.router)
         finally:self.lock.release()

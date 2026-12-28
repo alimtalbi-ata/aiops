@@ -8,6 +8,7 @@ import json
 import math
 import re
 import uuid
+from dgx_advisory import pair_hash as advisory_hash, validate_call, route_hash, PROFILES
 from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from historical_analyst_critic import assess
@@ -44,8 +45,11 @@ def validate_receipt(r):
 def validate_rag_receipt(r):
     if not isinstance(r,dict) or "dgx_attempt" not in r:
         return validate_receipt(r)
+    return validate_routed_receipt(r, ("E25_V5","E36_V1","E36_V2"))
+
+
+def validate_routed_receipt(r, allowed_versions):
     from dgx_fallback_router import lab_pair
-    allowed_versions={"E25_V5","E36_V1","E36_V2"}
     version=r.get("prompt_version")
     if version not in allowed_versions:
         raise ValueError("invalid routed prompt version")
@@ -191,10 +195,11 @@ def validate_modeled_record(record,projection):
             or any(out[k] is not False for k in ("causality_established","action_authorized","production_authorized","tenant_acl_qualified","model_independence_attested"))):
         raise ValueError("unbound modeled assessment")
     if not isinstance(out["invocations"],list) or len(out["invocations"])>2:raise ValueError("invalid modeled invocations")
-    calls=[validate_rag_receipt(r) for r in out["invocations"]]
+    routed = record["provider_pair_sha256"] in {route_hash(p) for p in PROFILES}
+    calls=[validate_call(r,prompt,record["provider_pair_sha256"]) for r in out["invocations"]]
     if [r["role"] for r in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]) or any(r["prompt_version"]!=prompt for r in calls):
         raise ValueError("invalid modeled role sequence")
-    if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or calls[0]["model"]==calls[1]["model"]):
+    if len(calls)==2 and (calls[0]["status"]!="VALIDATED" or (not routed and calls[0]["model"]==calls[1]["model"])):
         raise ValueError("invalid modeled critic invocation")
     if not candidates or len(candidates)>24 or len(aliases)>64:
         if calls:raise ValueError("unexpected modeled invocation")
@@ -539,7 +544,7 @@ class InvocationLedger:
         for index,role in enumerate(("ANALYST","CRITIC")):
             answer=out[role.lower()]
             call=calls[index] if index<len(calls) else None
-            if call is not None and (validate_receipt(call)!=call or call["prompt_version"]!="E31_V1"):
+            if call is not None and (validate_call(call,"E31_V1",record["provider_pair_sha256"])!=call):
                 raise ValueError("invalid dependency invocation")
             if call is None or call["status"]!="VALIDATED":
                 if answer is not None:raise ValueError("unvalidated dependency answer")
@@ -556,14 +561,14 @@ class InvocationLedger:
         return {"review_id":rid,"receipt_sha256":sha,"assessment":out,"receipt_persisted":True,
                 "operational_decision":"DENY","production_authorized":False}
 
-    def execute_dependency(self,read_context,run_id,analyst_provider,critic_provider,*,timeout_seconds=120):
+    def execute_dependency(self,read_context,run_id,analyst_provider,critic_provider,*,timeout_seconds=120,router=None):
         from dependency_ai_review import review
         from recovery_verify import verify_component_archive
         from ai_runtime import provider_pair
         import fcntl,os,stat
         a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
         proof=verify_component_archive(read_context,run_id)
-        pair=digest([a,c]);key=digest([digest(proof),pair,"E31_V1"])
+        pair=advisory_hash(a,c,router);key=digest([digest(proof),pair,"E31_V1"])
         fd=os.open(self.clock.path.parent/"dependency-review.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
         try:
             info=os.fstat(fd)
@@ -574,7 +579,7 @@ class InvocationLedger:
                 row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_dependency_reviews WHERE review_key=?",(key,)).fetchone()
                 if row is not None:return self._dependency_row(row,read_context,run_id)
                 if db.execute("SELECT COUNT(*) FROM ai_dependency_reviews").fetchone()[0]>=MAX_RECORDS:raise ValueError("dependency ledger capacity reached")
-            out=review(read_context,run_id,a,c,timeout_seconds=timeout_seconds)
+            out=review(read_context,run_id,a,c,timeout_seconds=timeout_seconds,router=router)
             if out["archive_sha256"]!=digest(proof):raise ValueError("dependency archive changed before inference")
             record={"classification":"SYNTHETIC_DEPENDENCY_AI_LEDGER","review_id":"DAI-"+uuid.uuid4().hex,
                     "provider_pair_sha256":pair,"prompt_version":"E31_V1","assessment":out}
@@ -587,13 +592,13 @@ class InvocationLedger:
             return result
         finally:os.close(fd)
 
-    def find_dependency(self,read_context,run_id,analyst_provider,critic_provider):
+    def find_dependency(self,read_context,run_id,analyst_provider,critic_provider,*,router=None):
         """Read only the exact configured pair and verified archive, never infer."""
         from recovery_verify import verify_component_archive
         from ai_runtime import provider_pair
         a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
         proof=verify_component_archive(read_context,run_id)
-        key=digest([digest(proof),digest([a,c]),"E31_V1"])
+        key=digest([digest(proof),advisory_hash(a,c,router),"E31_V1"])
         with closing(self.clock.connect()) as db:
             row=db.execute("SELECT review_id,review_key,run_id,payload,payload_hash FROM ai_dependency_reviews WHERE review_key=? AND run_id=?",(key,run_id)).fetchone()
         if row is None:raise KeyError("dependency review unavailable")
@@ -1051,12 +1056,12 @@ class InvocationLedger:
         validate_modeled_record(record,projection)
         return {**record["assessment"],"review_id":review_id,"receipt_sha256":sha}
 
-    def execute_modeled(self,projection,analyst_provider,critic_provider,*,timeout_seconds=10):
+    def execute_modeled(self,projection,analyst_provider,critic_provider,*,timeout_seconds=10,router=None):
         from enterprise_observation_correlation import review_modeled_projection,modeled_review_context
         from ai_runtime import provider_pair
         a,c=provider_pair({"analyst":analyst_provider,"critic":critic_provider})
         modeled_review_context(projection)
-        pair_hash=digest([a,c])
+        pair_hash=advisory_hash(a,c,router)
         key=digest([projection["projection_sha256"],pair_hash,MODELED_PROMPT_VERSION])
         # Dedicated nonblocking process lock, not a long SQLite transaction.
         # A process crash before receipt commit may repeat inference on explicit retry.
@@ -1072,7 +1077,7 @@ class InvocationLedger:
                 if row is not None:return self._modeled_row(row,projection)
                 if db.execute("SELECT COUNT(*) FROM ai_modeled_reviews").fetchone()[0]>=MAX_RECORDS:
                     raise ValueError("modeled ledger capacity reached")
-            out=review_modeled_projection(projection,a,c,timeout_seconds=timeout_seconds)
+            out=review_modeled_projection(projection,a,c,timeout_seconds=timeout_seconds,router=router)
             out["receipt_persisted"]=True
             record={"classification":"SYNTHETIC_MODELED_AI_LEDGER","review_id":"MAI-"+uuid.uuid4().hex,
                 "recorded_at":datetime.now(timezone.utc).isoformat(),"provider_pair_sha256":pair_hash,"prompt_version":MODELED_PROMPT_VERSION,"assessment":out}

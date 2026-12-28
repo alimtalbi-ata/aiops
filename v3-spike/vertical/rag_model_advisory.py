@@ -246,11 +246,15 @@ def routed_invoke(router,role,payload,candidates,timeout):
     def transport(provider,seconds):
         return invoke(provider,role,payload,candidates,seconds,strict_transport=True)
 
+    return routed_transport(router, role, transport, timeout, prompt_version(payload))
+
+
+def routed_transport(router, role, transport, timeout, version):
     def complete(receipt):
         if "reason" not in receipt:
             return receipt
         # A busy worker may never have sent the request.
-        return {**receipt,"prompt_version":prompt_version(payload),"request_count":None,
+        return {**receipt,"prompt_version":version,"request_count":None,
                 "request_bytes":None,"retry_count":0,"latency_ms":None,
                 "cost":None,"ttft_ms":None,"provider_identity_attested":False,**usage({})}
 
