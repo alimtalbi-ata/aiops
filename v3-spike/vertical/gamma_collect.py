@@ -44,12 +44,50 @@ def collect(rag, router, cases, bindings):
     return answers, scores
 
 
+def extended(rag, router=None):
+    batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_extended.py")]))
+    cases, bindings, metadata = [], {}, {}
+    for item in batch["probes"]:
+        candidate = item["candidate"]
+        wire, maps, _ = rag.wire_projection(dict(candidates=[candidate]))
+        key = rag.digest([candidate, wire])
+        cases.append((key, wire, maps["reference_ids"][item["target"]]))
+        bindings[key] = candidate["candidate_id"]
+        metadata[key] = item
+    if len(cases) != 203 or len(bindings) != len(cases):
+        raise ValueError("unexpected extended cases")
+    if router is None:
+        answers, scores = {}, report(rag, cases, {})
+    else:
+        answers, scores = collect(rag, router, cases, bindings)
+    for key, row in scores["results"].items():
+        item = metadata[key]
+        row.update(label=item["label"], metric=item["metric"])
+        order = item["candidate"]["temporal_order"]
+        row["temporal_order"] = order
+        if row["status"] == "COMPLETE":
+            expected = "AGREE_CANDIDATE" if order == "DEPENDENCY_OBSERVED_FIRST" else "CHALLENGE_CANDIDATE"
+            row["chronology_match"] = row["CRITIC"]["verdict"] == expected
+    scores["chronology_matches"] = sum(r.get("chronology_match", False) for r in scores["results"].values())
+    scores.update(campaign="EXTENDED_SYNTHETIC_LAB", no_supported_path=batch["no_supported_path"],
+                  fixtures=metadata)
+    return answers, scores
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--live-lab", action="store_true")
+    parser.add_argument("--extended", action="store_true")
     args = parser.parse_args()
+    if args.extended and not args.live_lab:
+        sys.path.insert(0, str(args.candidate.resolve()))
+        import rag_model_advisory as rag
+        args.output.mkdir(mode=0o700)
+        _, scores = extended(rag)
+        (args.output / "extended.json").write_text(json.dumps(scores, sort_keys=True))
+        return 0
     if not args.live_lab or not enabled(os.environ):
         parser.error("explicit LAB mode and shared Qwen profile required")
     sha = os.environ.get("GITHUB_SHA", "")
@@ -58,6 +96,14 @@ def main():
     sys.path.insert(0, str(args.candidate.resolve()))
     import rag_model_advisory as rag
     from dgx_fallback_router import DGXFallbackRouter, lab_pair
+    if args.extended:
+        args.output.mkdir(mode=0o700)
+        answers, scores = extended(rag, DGXFallbackRouter(*lab_pair("qwen35-9b-shared")))
+        scores["revision"] = sha
+        (args.output / "extended.json").write_text(json.dumps(scores, sort_keys=True))
+        (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
+        print(json.dumps(scores["statuses"]))
+        return 0 if scores["complete"] else 2
     bindings = {}
     cases = list(prepare(rag, bindings))
     if len(cases) != 24 or len(set(bindings.values())) != 24:

@@ -96,6 +96,7 @@ jobs:
       - name: Validate E25 aliases and paired reviews offline
         run: |
           candidate=candidate/v3-spike/vertical
+          python -I v3-spike/vertical/gamma_collect.py "$candidate" extended --extended
           python -I v3-spike/vertical/check_gamma_rag_bridge.py "$candidate" -v
           python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" --export > e25-contexts.json
           python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" > e25-offline.json
@@ -109,4 +110,5 @@ jobs:
             e25-contexts.json
             e25-offline.json
             dashboard.json
+            extended/extended.json
           if-no-files-found: error

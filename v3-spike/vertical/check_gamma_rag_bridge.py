@@ -51,6 +51,20 @@ class Bridge(unittest.TestCase):
         answers[k] = {"ANALYST": self.pair(w)["ANALYST"]}
         self.assertEqual(report(rag, self.cases, answers)["statuses"]["INCOMPLETE"], 1)
 
+    def test_extended(self):
+        from gamma_collect import extended
+        def simulated(router, role, payload, candidates, timeout):
+            answer = self.pair(payload)[role]
+            if role == "CRITIC" and candidates[0]["temporal_order"] == "DEPENDENCY_OBSERVED_FIRST":
+                answer["verdict"] = "AGREE_CANDIDATE"
+            return rag.validate_wire(answer, candidates, role), {"status": "VALIDATED"}
+        with patch.object(rag, "routed_invoke", side_effect=simulated):
+            _, scores = extended(rag, object())
+        self.assertEqual(scores["complete"], 203)
+        self.assertEqual(scores["chronology_matches"], 203)
+        self.assertEqual(scores["paired_guide_matches"], 203)
+        self.assertEqual(len(scores["no_supported_path"]), 2)
+
     def test_collection(self):
         from gamma_collect import collect, enabled
         self.assertFalse(enabled({}))

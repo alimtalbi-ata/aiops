@@ -11,3 +11,17 @@ GITHUB_SHA=$(git rev-parse HEAD) python -I gamma_collect.py "$CANDIDATE_ROOT/v3-
 Le routeur reçoit uniquement les 24 contextes synthétiques E25. Il privilégie Nemotron et peut utiliser Qwen en secours. Un échec ou une abstention Analyst arrête le cas avant Critic. Les rôles peuvent partager un modèle. Aucun fournisseur ni aucune indépendance ne sont attestés.
 
 Après la campagne, replies.json contient les réponses structurées validées et reconstituées sous alias, e25.json les scores et reçus, dashboard.json la vue importable dans Qualification RCA. Les autres parcours sont absents. Les fichiers sont écrits en fin de campagne, sans reprise automatique. Le code de sortie 2 signale aussi une campagne sans paire complète. Contrôler les statuts même en cas de sortie 0. La CI utilise uniquement des simulations. PROD DENY, L4 HOLD.
+
+## P0.24 — Campagne étendue distincte
+
+Depuis le même répertoire, avec la même révision candidate de confiance, générer sans réseau le rapport extended.json dans un nouveau dossier :
+
+```bash
+python -I gamma_collect.py "$CANDIDATE_ROOT/v3-spike/vertical" campagne-59 --extended
+```
+
+La CI publie ce rapport dans gamma-e25. Les 203 résultats hors ligne restent NOT_RUN. Le tableau de bord historique reste limité à 24 variantes. Pour une campagne réelle, utiliser un autre dossier, les prérequis LAB ci-dessus et ajouter --live-lab avec GITHUB_SHA défini. Prévoir jusqu’à 406 évaluations de rôle, chacune avec possibilité de secours local.
+
+Les 59 défauts sont appariés à une sonde fictive aux instants 1, 2 et 3 autour du défaut à 2. Le Critic doit contester les deux premiers ordres et accepter uniquement la compatibilité temporelle du dernier. Les 16 rejeux complexes fournissent 26 pistes évaluées séparément, toutes simultanées. Deux rejeux sans chemin valide figurent dans no_supported_path et ne sollicitent aucun modèle.
+
+La grille contrôle la lecture de l’ordre fourni et la distinction entre une vérification générique de la métrique et une référence étrangère. Les mesures et les empreintes sont conservées dans fixtures. Le modèle reçoit la projection E25 avec alias, sans le corrigé. Les références synthétiques ne sont pas des guides métier validés. Ce test ne mesure ni la découverte autonome des pannes, ni le classement conjoint des causes, ni la causalité réelle.
