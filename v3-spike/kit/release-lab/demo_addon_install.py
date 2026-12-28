@@ -1,0 +1,230 @@
+"""Activate verified OCI add-on configuration in an isolated LAB store, never run it."""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+import demo_addon as a
+
+SCHEMA = "aiops-v3-addon-config-store/v1"
+SHA = re.compile(r"sha256:[0-9a-f]{64}")
+NONE = "NONE"
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_write(path, raw):
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".staging-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+        sync_dir(path.parent)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def read(path):
+    a.require(path.is_file() and not path.is_symlink() and path.resolve() == path.absolute()
+              and path.stat().st_size <= a.MAX, "invalid store file")
+    return path.read_bytes()
+
+
+def sha_name(sha):
+    a.require(isinstance(sha, str) and SHA.fullmatch(sha), "invalid digest")
+    return sha[7:]
+
+
+def stored(folder, sha):
+    raw = read(folder / sha_name(sha))
+    a.require(a.digest(raw) == sha, "cached object integrity failure")
+    return raw
+
+
+def put(folder, raw):
+    sha = a.digest(raw)
+    path = folder / sha_name(sha)
+    if path.exists() or path.is_symlink():
+        a.require(stored(folder, sha) == raw, "cached object mismatch")
+        return sha, False
+    atomic_write(path, raw)
+    return sha, True
+
+
+@contextmanager
+def locked(root, *, initialize=False):
+    a.require(root.is_absolute() and root.resolve() == root, "store must be an absolute non-symlink path")
+    if initialize and not root.exists():
+        root.mkdir(mode=0o700)
+        (root / "objects").mkdir(mode=0o700)
+        (root / "indexes").mkdir(mode=0o700)
+        atomic_write(root / "state.json", a.encode({"schema": SCHEMA, "active": NONE, "history": []}))
+    a.require(root.is_dir() and root.stat().st_uid == os.getuid()
+              and root.stat().st_mode & 0o077 == 0, "private owned LAB store required")
+    a.require({p.name for p in root.iterdir() if not p.name.startswith(".staging-")} <= {"objects", "indexes", "state.json", ".lock"},
+              "unexpected store entries")
+    for folder in ("objects", "indexes"):
+        p = root / folder
+        a.require(p.is_dir() and not p.is_symlink(), "invalid store directory")
+    fd = os.open(root / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        state = json.loads(read(root / "state.json"))
+        a.require(set(state) == {"schema", "active", "history"} and state["schema"] == SCHEMA
+                  and isinstance(state["history"], list) and len(state["history"]) <= 512,
+                  "invalid store state")
+        history = state["history"]
+        a.require(all(isinstance(x, str) and SHA.fullmatch(x) for x in history)
+                  and len(history) == len(set(history))
+                  and (state["active"] in history or state["active"] == NONE and not history),
+                  "invalid active history")
+        yield state
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def verified_layout(root, sha):
+    """Reconstruct only the referenced OCI objects, validating all before use."""
+    a.require(sha != NONE, "no active configuration")
+    raw = stored(root / "indexes", sha)
+    index = json.loads(raw)
+    with tempfile.TemporaryDirectory() as temp:
+        layout = Path(temp)
+        objects = layout / "blobs/sha256"
+        objects.mkdir(parents=True)
+        (layout / "oci-layout").write_bytes(a.encode({"imageLayoutVersion": "1.0.0"}))
+        (layout / "index.json").write_bytes(raw)
+        for desc in index["manifests"]:
+            manifest_sha = desc["digest"]
+            manifest = stored(root / "objects", manifest_sha)
+            (objects / sha_name(manifest_sha)).write_bytes(manifest)
+            data = json.loads(manifest)
+            for ref in [data["config"], *data["layers"]]:
+                ref_sha = ref["digest"]
+                (objects / sha_name(ref_sha)).write_bytes(stored(root / "objects", ref_sha))
+        rows = a.validate(layout)
+        yield layout, rows
+
+
+def snapshot(root, sha):
+    if sha == NONE:
+        return {}
+    with verified_layout(root, sha) as (_, rows):
+        return rows
+
+
+def render_active(root, lock, out, expected):
+    a.require(out.is_absolute() and out.resolve() == out, "output must be an absolute non-symlink path")
+    a.require(root != out and root not in out.parents and out not in root.parents,
+              "output and store must be separate")
+    with locked(root) as state:
+        a.require(state["active"] == expected, "stale active digest")
+        with verified_layout(root, expected) as (layout, _):
+            return {"active": expected, **a.render_novashop(layout, lock, out)}
+
+
+def receipt(before, after, prior, active, copied):
+    return {**a.plan(before, after), "previous": prior, "active": active,
+            "new_cached_objects": copied, "configuration_active": True,
+            "runtime_started": False, "deployment_authorized": False,
+            "enterprise_restart": False}
+
+
+def switch(root, state, target, before, after, copied):
+    prior = state["active"]
+    if prior != target:
+        history = state["history"]
+        if target not in history:
+            a.require(len(history) < 512, "history capacity reached")
+            history = [*history, target]
+        atomic_write(root / "state.json", a.encode({"schema": SCHEMA,
+                     "active": target, "history": history}))
+    return receipt(before, after, prior, target, copied)
+
+
+def install(layout, root, expected, environment):
+    a.require(environment == "LAB", "LAB only")
+    a.require(root != layout and root not in layout.parents and layout not in root.parents,
+              "layout and store must be separate")
+    desired = a.validate(layout)
+    index = read(layout / "index.json")
+    target = a.digest(index)
+    with locked(root, initialize=expected == NONE) as state:
+        a.require(state["active"] == expected, "stale active digest")
+        before = snapshot(root, expected)
+        copied = 0
+        # The source was validated; check byte identities again during transfer.
+        for path in sorted((layout / "blobs/sha256").iterdir()):
+            raw = read(path)
+            a.require(a.digest(raw) == "sha256:" + path.name, "source changed during transfer")
+            _, created = put(root / "objects", raw)
+            copied += int(created)
+        put(root / "indexes", index)
+        after = snapshot(root, target)
+        a.require(after == desired, "source changed during transfer")
+        return switch(root, state, target, before, after, copied)
+
+
+def rollback(root, target, expected, environment):
+    a.require(environment == "LAB", "LAB only")
+    with locked(root) as state:
+        a.require(state["active"] == expected, "stale active digest")
+        a.require(target in state["history"], "target was never activated")
+        before, after = snapshot(root, expected), snapshot(root, target)
+        return switch(root, state, target, before, after, 0)
+
+
+def status(root):
+    with locked(root) as state:
+        rows = snapshot(root, state["active"])
+        return {**state, "modules": rows, **a.FENCES, "runtime_started": False}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    i = sub.add_parser("install")
+    i.add_argument("layout", type=Path)
+    i.add_argument("store", type=Path)
+    r = sub.add_parser("rollback")
+    r.add_argument("store", type=Path)
+    r.add_argument("target")
+    for cmd in (i, r):
+        cmd.add_argument("--expected", required=True)
+        cmd.add_argument("--environment", required=True, choices=["LAB"])
+    render = sub.add_parser("render-active")
+    render.add_argument("store", type=Path)
+    render.add_argument("lock", type=Path)
+    render.add_argument("out", type=Path)
+    render.add_argument("--expected", required=True)
+    s = sub.add_parser("status")
+    s.add_argument("store", type=Path)
+    args = parser.parse_args()
+    root = args.store.absolute()
+    if args.command == "install":
+        result = install(args.layout.absolute(), root, args.expected, args.environment)
+    elif args.command == "rollback":
+        result = rollback(root, args.target, args.expected, args.environment)
+    elif args.command == "render-active":
+        result = render_active(root, json.loads(args.lock.read_text()), args.out.absolute(), args.expected)
+    else:
+        result = status(root)
+    print(json.dumps(result, sort_keys=True, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -4,6 +4,8 @@ on:
     paths:
       - 'v3-spike/kit/release-lab/demo_addon.py'
       - 'v3-spike/kit/release-lab/test_demo_addon.py'
+      - 'v3-spike/kit/release-lab/demo_addon_install.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon_install.py'
       - 'v3-spike/kit/poc-seed*.sql'
       - 'v3-spike/vertical/**'
       - 'v3-spike/qa/novashop/**'
@@ -25,14 +27,19 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           set -eu
-          python3 -m unittest -v test_demo_addon
+          python3 -m unittest -v test_demo_addon test_demo_addon_install
           python3 demo_addon.py build "$RUNNER_TEMP/aiops-demo-addon" > "$RUNNER_TEMP/addon-modules.json"
           python3 demo_addon.py verify "$RUNNER_TEMP/aiops-demo-addon" > /dev/null
-          echo "qualification=local_oci_layout_and_plan_only production_authorized=false l4=HOLD"
+          python3 demo_addon_install.py install "$RUNNER_TEMP/aiops-demo-addon" "$RUNNER_TEMP/aiops-addon-store" --expected NONE --environment LAB > "$RUNNER_TEMP/addon-install.json"
+          python3 demo_addon_install.py status "$RUNNER_TEMP/aiops-addon-store" > "$RUNNER_TEMP/addon-status.json"
+          echo "qualification=local_oci_configuration_activation_only production_authorized=false l4=HOLD"
       - name: Retain OCI contract evidence (no image layers)
         uses: actions/upload-artifact@v4
         with:
           name: aiops-demo-addon-module-contract
-          path: ${{ runner.temp }}/addon-modules.json
+          path: |
+            ${{ runner.temp }}/addon-modules.json
+            ${{ runner.temp }}/addon-install.json
+            ${{ runner.temp }}/addon-status.json
           if-no-files-found: error
           retention-days: 7

@@ -1,0 +1,109 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import demo_addon as a
+import demo_addon_install as i
+
+
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.store = self.root / "store"
+        self.old = self.root / "v1"
+        self.new = self.root / "v2"
+        rows = a.modules()
+        a.build(self.old)
+        self.target = "scenario-object-auth-failure"
+        rows[self.target]["data"]["messages"]["log"] += " (updated reference)"
+        with patch.object(a, "modules", return_value=rows):
+            a.build(self.new)
+
+    def first(self):
+        return i.install(self.old, self.store, i.NONE, "LAB")
+
+    def test_install_granular_update_rollback(self):
+        first = self.first()
+        self.assertEqual(len(first["added"]), 99)
+        before = i.status(self.store)["modules"]
+        old_objects = {p.name: (p.stat().st_ino, p.stat().st_mtime_ns)
+                       for p in (self.store / "objects").iterdir()}
+        same = i.install(self.old, self.store, first["active"], "LAB")
+        self.assertEqual(same["new_cached_objects"], 0)
+        self.assertEqual(same["changed"], [])
+        updated = i.install(self.new, self.store, first["active"], "LAB")
+        self.assertEqual(updated["changed"], [self.target])
+        self.assertEqual(updated["requalify"], [self.target, "storage-guided"])
+        self.assertEqual(updated["new_cached_objects"], 2)
+        for name, old_stat in old_objects.items():
+            p = self.store / "objects" / name
+            self.assertEqual((p.stat().st_ino, p.stat().st_mtime_ns), old_stat)
+        back = i.rollback(self.store, first["active"], updated["active"], "LAB")
+        self.assertEqual(back["new_cached_objects"], 0)
+        self.assertEqual(i.status(self.store)["modules"], before)
+        self.assertFalse(back["enterprise_restart"])
+        self.assertFalse(back["runtime_started"])
+        self.assertFalse(back["production_authorized"])
+        self.assertEqual(back["l4"], "HOLD")
+
+    def test_reject_stale_unknown_or_production(self):
+        with self.assertRaisesRegex(ValueError, "LAB only"):
+            i.install(self.old, self.store, i.NONE, "PROD")
+        self.assertFalse(self.store.exists())
+        first = self.first()
+        with self.assertRaisesRegex(ValueError, "stale"):
+            i.install(self.new, self.store, i.NONE, "LAB")
+        with self.assertRaisesRegex(ValueError, "never activated"):
+            i.rollback(self.store, "sha256:" + "a"*64, first["active"], "LAB")
+        self.assertEqual(i.status(self.store)["active"], first["active"])
+
+    def test_failed_activation_preserves_previous_state(self):
+        first = self.first()
+        old_state = (self.store / "state.json").read_bytes()
+        original_write = i.atomic_write
+        def fail(path, raw):
+            if path.name == "state.json":
+                raise OSError("interrupted before activation")
+            original_write(path, raw)
+        with patch.object(i, "atomic_write", side_effect=fail):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                i.install(self.new, self.store, first["active"], "LAB")
+        self.assertEqual((self.store / "state.json").read_bytes(), old_state)
+        self.assertEqual(i.status(self.store)["active"], first["active"])
+        updated = i.install(self.new, self.store, first["active"], "LAB")
+        self.assertEqual(updated["changed"], [self.target])
+
+    def test_detect_tampered_cached_and_source_objects(self):
+        first = self.first()
+        index = json.loads((self.new / "index.json").read_bytes())
+        blob = self.new / "blobs/sha256" / index["manifests"][0]["digest"][7:]
+        blob.write_bytes(blob.read_bytes() + b" ")
+        with self.assertRaises(ValueError):
+            i.install(self.new, self.store, first["active"], "LAB")
+        self.assertEqual(i.status(self.store)["active"], first["active"])
+        active = json.loads((self.store / "indexes" / first["active"][7:]).read_bytes())
+        obj = self.store / "objects" / active["manifests"][0]["digest"][7:]
+        obj.write_bytes(obj.read_bytes() + b" ")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            i.status(self.store)
+
+    def test_render_active_external_references_no_deployment(self):
+        first = self.first()
+        lock = {key: image.rsplit(":",1)[0] + "@sha256:" + "b"*64
+                for key, image in a.NOVA_IMAGES.items()}
+        out = self.root / "render"
+        report = i.render_active(self.store, lock, out, first["active"])
+        self.assertEqual(report["active"], first["active"])
+        self.assertFalse(report["deployment_authorized"])
+        self.assertTrue((out / "stack.yml").is_file())
+        self.assertNotIn("@IMAGE_", (out / "stack.yml").read_text())
+        with self.assertRaisesRegex(ValueError, "stale"):
+            i.render_active(self.store, lock, self.root / "stale", i.NONE)
+
+
+if __name__ == "__main__":
+    unittest.main()

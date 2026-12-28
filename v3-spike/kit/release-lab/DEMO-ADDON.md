@@ -60,8 +60,9 @@ Catalog types are grouped by domain; scenario descriptors, seeds, and NovaShop
 service references/configs are independently hashed. Dependencies are explicit;
 a modified module marks dependent scenarios for requalification without claiming
 that Enterprise must restart. An Enterprise BOM diff reports changed exact
-image digests separately. Nothing is applied automatically, and rollback means
-retaining the previous layout/lock for a separately qualified update procedure.
+image digests separately. Nothing is applied automatically. A separate local LAB configuration store can
+activate verified snapshots and restore earlier activated snapshots without
+rewriting unchanged OCI objects; runtime update/rollback remains a separate gate.
 
 NovaShop uses the existing Swarm stack, config files, and seed. Common stack
 metadata and each service's image reference are separate modules. Standard
@@ -96,3 +97,34 @@ all missing physical fault producers (including hardware/power), and end-to-end
 Core/Twin/Evidence/Policy/Worker/GAMMA/Chromium read-back are not qualified by
 this static contract. Treat them as explicit follow-up gates; never publish
 a PASS for those based on the layout tests.
+
+## Activate and roll back the configuration store (LAB only)
+
+The separate installer does not require Docker, apt, root or signatures. It
+creates a private store in a new directory, validates the OCI payloads, caches
+only missing content-addressed objects, and atomically switches the active index.
+A lease on the expected active index prevents stale updates; retained indexes
+allow rollback without re-downloading or rewriting unchanged modules.
+No application is started and no Enterprise service is modified or restarted.
+The store is configuration-only and is not a trusted package registry; use
+authorized source layouts and image locks.
+
+```sh
+python3 demo_addon_install.py install /tmp/addon-v1 /tmp/addon-store --environment LAB --expected NONE
+python3 demo_addon_install.py status /tmp/addon-store
+# Copy the active SHA from the status receipt:
+python3 demo_addon_install.py install /tmp/addon-v2 /tmp/addon-store --environment LAB --expected "$ACTIVE_V1"
+python3 demo_addon_install.py render-active /tmp/addon-store /path/to/image-lock.json /tmp/novashop-config-v2 --expected "$ACTIVE_V2"
+python3 demo_addon_install.py rollback /tmp/addon-store "$ACTIVE_V1" --environment LAB --expected "$ACTIVE_V2"
+```
+
+All nine existing and five additional installer tests cover immutable module
+updates, cached-object reuse, idempotency, stale leases, invalid production
+requests, corrupted objects, interruption before the active pointer switch,
+rollback, and configuration rendering from the selected snapshot. A change to
+one S3 scenario adds two objects (module payload and manifest), marks its
+coverage dependency for requalification, and preserves every prior object.
+This does not prove installation of external services or application-level
+recovery. Retained objects and history are preserved deliberately; automatic
+garbage collection is not implemented. The store is intended for a private,
+local filesystem supporting atomic rename, fsync and advisory locks.
