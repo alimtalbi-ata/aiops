@@ -3,11 +3,13 @@ from contextlib import contextmanager
 from pathlib import Path
 import runpy
 import sys
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 root = Path(__file__).resolve().parent
 recipe = root / "check_autonomous_verify_hd.py"
-module = runpy.run_path(str(recipe))
+# This CLI-only test never launches a browser. Keep it independent of the Python driver.
+with patch.dict(sys.modules, {"playwright.sync_api": Mock(spec=["expect", "sync_playwright"])}):
+    module = runpy.run_path(str(recipe))
 main = module["main"]
 scope = main.__globals__
 base = ["http://127.0.0.1:21001", "http://127.0.0.1:21002",

@@ -27,6 +27,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check Policy binding and six-case CLI dispatch (no E28 browser execution)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/lab/a-e35-guided-69acfc45'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=app python3 -B v3-spike/qa/test_e28_hd_binding.py -v
+          PYTHONPATH=app python3 -B -O v3-spike/qa/test_e28_hd_binding.py -v
+          python3 -B -S v3-spike/qa/check_autonomous_verify_cli_coverage.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
