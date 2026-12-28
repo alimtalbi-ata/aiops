@@ -137,6 +137,16 @@ Dans Diagnostic SQL, rejouer « Verrous et E/S élevés ». Les deux pistes ont 
 
 39 tests locaux réussis dans test_enterprise_correlation, test_enterprise_historical_correlation, test_rca_preview et test_enterprise_datacenter_scenarios. Cinq parcours SQL rejoués avec Node et API HTTP locale. Le contrôle Chromium Datacenter couvre les deux nouvelles variantes.
 
+[Validation Chromium du diagnostic SQL concurrent sur 48f0aadd](https://github.com/alimtalbi-ata/aiops/actions/runs/52345796836).
+
+### Onzième contrôle — pistes multiples et précédents
+
+Dans Cascades, sélectionner « Perte secteur et hausse de température » puis ESXi une minute après. Les deux dépendances ont la même priorité de vérification. Examiner la sortie UPS et les sondes thermiques. Rejouer avec des signaux simultanés pour retirer la priorité liée à l’antériorité.
+
+Les niveaux proposés orientent les vérifications, sans mesurer la gravité ni la probabilité. Niveau 1 pour un signal antérieur sur une dépendance avec effet observé dans le modèle, 2 pour les autres variations, 3 pour la réserve batterie, la réduction des alimentations ou chemins actifs et la hausse des connexions en l’absence de lien amont retenu. Sans paire valide, aucune priorité. La prévisualisation historique retourne precedents pour les revues infrastructure et stockage. Elle exige une autre exécution sélectionnée, une observation antérieure au début de la paire courante et les mêmes ressource, source, métrique, unité et indicateur. Les références antérieures restent distinctes. Elles ne prouvent ni cause commune ni résolution.
+
+47 tests locaux réussis dans test_enterprise_correlation, test_enterprise_historical_correlation, test_rca_preview, test_enterprise_datacenter_scenarios, test_storage_historical_twin et test_storage_vendor_catalog. Contrôle du scénario combiné ajouté au parcours Chromium Datacenter.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.

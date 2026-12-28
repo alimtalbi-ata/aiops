@@ -286,6 +286,26 @@ class CascadeReviewTest(unittest.TestCase):
                 self.assertEqual(missing["indicator"], "UNKNOWN")
                 self.assertFalse(missing["potential_application_paths"])
 
+    def test_multiple_priorities(self):
+        from test_enterprise_datacenter_scenarios import graph, batch
+        twin = graph()
+        records = []
+        for case in ("SITE_POWER_LOSS", "COOLING_FAILURE", "NEUTRON_NETWORK_FAILURE",
+                     "SAN_MULTIPATH_DEGRADED", "NAS_QUOTA_EXHAUSTION", "OBJECT_API_ERRORS"):
+            records.extend(batch(case, 1, T))
+        records.extend(batch("ESXI_HOST_DOWN", 2, "2026-01-01T09:01:00Z"))
+        report = preview(records[::-1], twin)
+        items = report["cascade_reviews"] + report["storage_reviews"]
+        tiers = {r["metric"]: r["check_priority"] for r in items}
+        self.assertEqual(tiers, {"site_power_available": 1, "rack_temperature_celsius": 1,
+                                 "host_health": 2, "probe_loss_pct": 2, "active_paths": 3,
+                                 "quota_free_bytes": 2, "http_5xx_rate": 2})
+        host = next(r for r in items if r["metric"] == "host_health")
+        self.assertEqual(len(host["upstream_candidates"]), 2)
+        self.assertFalse(any(r["causality_established"] for r in items))
+        incomplete, = preview(batch("SITE_POWER_LOSS", 1, T)[1:], twin)["cascade_reviews"]
+        self.assertIsNone(incomplete["check_priority"])
+
     def test_cascade_direction(self):
         from test_enterprise_datacenter_scenarios import graph, batch
         twin = graph()

@@ -75,6 +75,9 @@ def historical_preview(run_ids,window_seconds,graph,load):
                     ]
                 result.setdefault(key, []).append(dict(review, run_id=rid))
 
+    for key in ("cascade_reviews", "storage_reviews"):
+        attach_precedents(result.get(key, []))
+
     def attach(item):
         source=refs[(item["event_id"],item["sha256"])]
         if not source:raise ValueError("missing evidence source")
@@ -85,3 +88,25 @@ def historical_preview(run_ids,window_seconds,graph,load):
     return {**result,"classification":"SYNTHETIC_HISTORICAL_CORRELATION_PREVIEW",
             "run_ids":sorted(run_ids),"verified_evidence_count":len(evidence_ids),
             "tenant_acl_qualified":False}
+
+
+def attach_precedents(reviews):
+    """Only earlier verified observations from the selected history; no voting."""
+    for current in reviews:
+        current["precedents"] = []
+        if current["indicator"] == "UNKNOWN":
+            continue
+        for prior in reviews:
+            if (prior["run_id"] == current["run_id"]
+                    or any(prior[k] != current[k] for k in
+                           ("resource", "metric", "unit", "indicator", "source"))
+                    or prior["evidence"][-1]["occurred_at"] >= current["evidence"][0]["occurred_at"]):
+                continue
+            current["precedents"].append({
+                "run_id": prior["run_id"],
+                "observed_at": prior["evidence"][-1]["occurred_at"],
+                "evidence_refs": [ref for e in prior["evidence"] for ref in e["evidence_refs"]],
+                "classification": "HISTORICAL_SIMILARITY_ONLY",
+                "causality_established": False,
+            })
+        current["precedents"].sort(key=lambda p: p["observed_at"], reverse=True)

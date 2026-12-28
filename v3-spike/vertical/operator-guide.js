@@ -1118,7 +1118,7 @@ function validGuidedAISelection(active,chosen,items){
     return (r.id==="lab-baseline"?"Référence":"Incident")+" · "+e.value+" "+row.unit+" · "+e.occurred_at+"\nSHA-256 "+e.sha256;
    });
    const check=review.indicator==="UNKNOWN"?"Vérifier la mesure de référence.":cases.get(row.scenario_id)[1];
-   proof.textContent=[row.asset_id+" · "+row.metric,...lines,check].join("\n\n");
+   proof.textContent=[...(review.check_priority?["Priorité de vérification "+review.check_priority]:[]),row.asset_id+" · "+row.metric,...lines,check].join("\n\n");
    state.textContent=labels.get(review.indicator)+" · Cause non confirmée · DENY";
   }catch{if(id===generation)state.textContent="Preuves indisponibles ou incohérentes · DENY";}
  };
@@ -1146,6 +1146,7 @@ function validGuidedAISelection(active,chosen,items){
   LB_SATURATION:"Connexions en hausse",FIREWALL_SESSION_FULL:"Utilisation des sessions en hausse"
  }));
  for(const [key,title] of names)source.add(new Option(title,key));
+ source.add(new Option("Perte secteur et hausse de température","compound"));
  let generation=0;
  function reset(){
   generation++;trace.replaceChildren();status.textContent="";
@@ -1157,7 +1158,7 @@ function validGuidedAISelection(active,chosen,items){
  const host="ESXI_HOST_DOWN";
  get("play").onclick=async()=>{
   reset();
-  const id=generation, second=delay.value, ids=[source.value];
+  const id=generation, second=delay.value, ids=source.value==="compound"?["SITE_POWER_LOSS","COOLING_FAILURE"]:[source.value];
   if(second!=="none")ids.push(host);
   status.textContent="Lecture du jumeau…";
   try{
@@ -1169,7 +1170,7 @@ function validGuidedAISelection(active,chosen,items){
     const row=catalog.items.find(x=>x.scenario_id===key);
     if(!safe(row)||row.action_authorized!==false||row.measurement_performed!==false||
        row.classification!=="MODEL_GENERATED")throw Error();
-    const offset=i*Number(second==="60");
+    const offset=Number(key===host&&i>0&&second==="60");
     return ["baseline","incident"].map(phase=>({
      id:"cascade-"+i+"-"+phase,resource:row.asset_id,tenant:"synthetic-demo",synthetic:true,severity:"critical",
      kind:"metric",source:"datacenter-enterprise-v3",enterprise:{asset_id:row.asset_id,
@@ -1198,6 +1199,10 @@ function validGuidedAISelection(active,chosen,items){
     const [before,after]=review.evidence;
     add(fragment,"h3",after.occurred_at.slice(11,19)+" UTC · "+names.get(key));
     add(fragment,"p",root+" · "+meta.metric+" · "+before.value+" → "+after.value+" "+meta.unit);
+    const reasons={PRECEDES_DEPENDENT_SIGNAL:"Signal antérieur sur une dépendance",
+      OBSERVED_CHANGE:"Variation observée",VERIFY_RESERVE_OR_LOAD:"Réserve ou charge à vérifier"};
+    if(![1,2,3].includes(review.check_priority)||!Object.hasOwn(reasons,review.priority_reason))throw Error();
+    add(fragment,"p","Priorité "+review.check_priority+" · "+reasons[review.priority_reason]);
     for(const [app,path] of Object.entries(review.potential_application_paths)){
      const nodes=[app];
      for(const edge of path){
@@ -1217,12 +1222,14 @@ function validGuidedAISelection(active,chosen,items){
      add(details,"p",e.occurred_at+" · "+e.value+" "+meta.unit+" · SHA-256 "+e.sha256);
     });
     for(const link of review.upstream_candidates){
-     const first=data.cascade_reviews.find(x=>x.resource===records[0].resource);
-     if(i!==1||second!=="60"||link.resource!==first.resource||link.gap_seconds!==60||
-        link.tick_delta!==1||link.sha256!==first.evidence[1].sha256||link.evidence_id!==records[1].id)throw Error();
+     const first=data.cascade_reviews.find(x=>x.resource===link.resource);
+     if(key!==host||second!=="60"||first.check_priority!==1||link.gap_seconds!==60||
+        link.tick_delta!==1||link.sha256!==first.evidence[1].sha256||link.evidence_id!==first.evidence[1].event_id)throw Error();
      candidate=true;
     }
    });
+   if(data.cascade_reviews.some(r=>r.upstream_candidates.length>1))
+    add(fragment,"strong","Deux pistes de même priorité · Vérifier la sortie UPS et les sondes thermiques.");
    trace.replaceChildren(fragment);
    status.textContent=(candidate?"Lien possible avec ESXi · Écart de 60 s.":"Aucun lien amont retenu.")+
      " Panne applicative non établie. Vérifier la disponibilité par une sonde indépendante · DENY";

@@ -72,4 +72,25 @@ class HistoricalCorrelationTest(unittest.TestCase):
             self.assertNotEqual(review["indicator"], "UNKNOWN")
             self.assertFalse(review["upstream_candidates"])
 
+    def test_precedents_only_before_current_baseline(self):
+        from test_enterprise_datacenter_scenarios import graph as dc_graph, batch
+        for kind, key in (("OBJECT_AUTH_FAILURE", "storage_reviews"),
+                          ("NEUTRON_NETWORK_FAILURE", "cascade_reviews")):
+            runs = {}
+            for rid, tick, at in ((B, 1, T), (A, 2, "2026-01-01T09:02:00Z")):
+                first, second = batch(kind, tick, at)[:2]
+                core, details = fixture(rid, first, rid+"0")
+                _, extra = fixture(rid, second, rid+"1")
+                for field in ("evidence", "verified_signals"):
+                    details[field].extend(extra[field])
+                runs[rid] = core, details
+            result = historical_preview([B, A], 120, dc_graph(), runs.__getitem__)
+            current, earlier = result[key]
+            self.assertEqual(earlier["precedents"], [])
+            prior, = current["precedents"]
+            self.assertEqual(prior["run_id"], B)
+            self.assertEqual([r["run_id"] for r in prior["evidence_refs"]], [B, B])
+            self.assertEqual(current["check_priority"], earlier["check_priority"])
+            self.assertFalse(current["causality_established"])
+
 if __name__=="__main__":unittest.main()

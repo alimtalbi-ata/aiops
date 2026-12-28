@@ -240,8 +240,9 @@ class GammaHttpTests(unittest.TestCase):
                         timing = page.locator("#cascade-delay")
                         trace = page.locator("#cascade-trace")
                         verdict = page.locator("#cascade-status")
-                        expect(cascade.locator("option")).to_have_count(11)
-                        for case, delay, linked in (("SITE_POWER_LOSS", "60", True),
+                        expect(cascade.locator("option")).to_have_count(12)
+                        for case, delay, linked in (("compound", "60", True),
+                                                    ("SITE_POWER_LOSS", "60", True),
                                                     ("SITE_POWER_LOSS", "0", False),
                                                     ("UPS_BATTERY_DEGRADED", "60", False),
                                                     ("NEUTRON_NETWORK_FAILURE", "60", False),
@@ -252,7 +253,10 @@ class GammaHttpTests(unittest.TestCase):
                             page.locator("#cascade-play").click()
                             expect(verdict).to_contain_text("Panne applicative non établie")
                             self.assertEqual("Lien possible" in verdict.inner_text(), linked)
-                            expect(trace.locator("details")).to_have_count(1 if delay=="none" else 2)
+                            expect(trace.locator("details")).to_have_count(3 if case=="compound" else 1 if delay=="none" else 2)
+                            if case=="compound":
+                                expect(trace).to_contain_text("Deux pistes de même priorité")
+                                self.assertEqual(trace.inner_text().count("Priorité 1"), 2)
                             trace.locator("summary").first.click()
                             expect(trace.locator("details").first).to_contain_text("SHA-256")
                             if linked:

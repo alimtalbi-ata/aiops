@@ -103,6 +103,7 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
     if cascades:
         result["cascade_reviews"] = cascades
     storage = storage_reviews(pairs)
+    prioritize_checks(cascades + storage)
     if storage:
         result["storage_reviews"] = storage
     reviews = sql_reviews(normalized["incidents"], graph, window_seconds)
@@ -351,3 +352,23 @@ def cascade_reviews(pairs, graph, window_seconds):
                     "evidence_id": earlier["event_id"], "sha256": earlier["sha256"],
                     "tick_delta": steps, "gap_seconds": int(gap), "dependency_path": path})
     return reviews
+
+
+def prioritize_checks(reviews):
+    """Fixed investigation tiers, not probabilities or confirmed causes."""
+    upstream = {(link["evidence_id"], link["sha256"])
+                for review in reviews for link in review.get("upstream_candidates", [])}
+    for review in reviews:
+        signal = review["evidence"][-1]
+        indicator = review["indicator"]
+        if indicator == "UNKNOWN":
+            tier, reason = None, "INSUFFICIENT_EVIDENCE"
+        elif (signal["event_id"], signal["sha256"]) in upstream:
+            tier, reason = 1, "PRECEDES_DEPENDENT_SIGNAL"
+        elif indicator in {"BATTERY_RESERVE_DEGRADED", "FEWER_HEALTHY_SUPPLIES",
+                           "REDUCED_PATH_REDUNDANCY", "CONNECTIONS_INCREASE"}:
+            tier, reason = 3, "VERIFY_RESERVE_OR_LOAD"
+        else:
+            tier, reason = 2, "OBSERVED_CHANGE"
+        review["check_priority"] = tier
+        review["priority_reason"] = reason
