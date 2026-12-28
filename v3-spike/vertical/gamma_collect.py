@@ -137,6 +137,16 @@ def differential(rag, router=None, uncertain=False):
     return answers, scores
 
 
+def live_exit_code(scores):
+    """0 means every requested case has a terminal validated outcome, not correctness."""
+    rows = scores["results"]
+    counts = Counter(row["status"] for row in rows.values())
+    if not rows or scores["total"] != len(rows) or counts != scores["statuses"]:
+        raise ValueError("inconsistent collection coverage")
+    terminal = {"COMPLETE", "ABSTAIN_ANALYST", "ABSTAIN_CRITIC"}
+    return 0 if set(counts) <= terminal else 2
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
@@ -173,7 +183,7 @@ def main():
         (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
         (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
         print(json.dumps(scores["statuses"]))
-        return 0 if scores["complete"] or (args.uncertainty and scores["statuses"].get("ABSTAIN_ANALYST")) else 2
+        return live_exit_code(scores)
     bindings = {}
     cases = list(prepare(rag, bindings))
     if len(cases) != 24 or len(set(bindings.values())) != 24:
@@ -186,9 +196,7 @@ def main():
                                          "--e25", str(args.output / "e25.json")])
     (args.output / "dashboard.json").write_bytes(dashboard)
     print(json.dumps(scores["statuses"]))
-    if scores["complete"] == 0:
-        return 2
-    return 0
+    return live_exit_code(scores)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 from pathlib import Path
 import io
 import json
+import os
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -123,6 +125,65 @@ class Bridge(unittest.TestCase):
         self.assertEqual(scores["chronology_matches"], 203)
         self.assertEqual(scores["paired_guide_matches"], 203)
         self.assertEqual(len(scores["no_supported_path"]), 2)
+
+    def test_live_coverage_exit_code(self):
+        from gamma_collect import live_exit_code
+        abstention = dict(candidate_id=None, evidence_ids=[], reference_reviews={}, verdict="ABSTAIN")
+        cases = self.cases[:2]
+        k1, w1, _ = cases[0]
+        k2, w2, _ = cases[1]
+        complete = self.pair(w1)
+        for answers, code in (
+                ({}, 2),
+                ({k1: complete}, 2),
+                ({k1: complete, k2: {}}, 2),
+                ({k1: {"ANALYST": abstention}, k2: {}}, 2),
+                ({k1: complete, k2: {"ANALYST": abstention}}, 0),
+                ({k1: {"ANALYST": abstention}, k2: {"ANALYST": self.pair(w2)["ANALYST"],
+                                                     "CRITIC": abstention}}, 0)):
+            with self.subTest(answers=answers):
+                self.assertEqual(live_exit_code(report(rag, cases, answers)), code)
+        invalid = report(rag, cases, {k1: complete, k2: {}})
+        invalid["statuses"] = {"COMPLETE": 2}
+        with self.assertRaises(ValueError):
+            live_exit_code(invalid)
+
+    def test_live_cli_preserves_partial_reports_and_marks_incomplete(self):
+        from gamma_collect import main
+        candidate = Path(rag.__file__).resolve().parent
+        env = {
+            "AIOPS_V3_GAMMA_CONTAINER_LAB": "1",
+            "AIOPS_V3_GAMMA_DGX_LAB": "1",
+            "AIOPS_V3_GAMMA_DGX_FALLBACK_LAB": "1",
+            "AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "qwen35-9b-shared",
+            "GITHUB_SHA": "a" * 40,
+        }
+        abstention = dict(candidate_id=None, evidence_ids=[], reference_reviews={}, verdict="ABSTAIN")
+        for campaign, total in (("extended", 203), ("differential", 60), ("uncertainty", 150)):
+            for partial in (True, False):
+                with self.subTest(campaign=campaign, partial=partial), tempfile.TemporaryDirectory() as td:
+                    calls = []
+                    def transport(router, role, payload, candidates, timeout):
+                        self.assertEqual(role, "ANALYST")
+                        calls.append(role)
+                        if partial and len(calls) > 1:
+                            return None, {"status": "UNAVAILABLE_OR_INVALID"}
+                        return rag.validate_wire(abstention, candidates, role), {"status": "VALIDATED"}
+                    out = Path(td) / "report"
+                    argv = ["gamma_collect.py", str(candidate), str(out), "--live-lab", "--" + campaign]
+                    with patch.dict(os.environ, env), patch.object(sys, "argv", argv), \
+                            patch.object(rag, "routed_invoke", side_effect=transport), \
+                            patch("builtins.print"):
+                        self.assertEqual(main(), 2 if partial else 0)
+                    self.assertEqual(len(calls), total)
+                    data = json.loads((out / (campaign + ".json")).read_text())
+                    self.assertEqual(data["statuses"], ({"ABSTAIN_ANALYST": 1, "INCOMPLETE": total - 1}
+                                                       if partial else {"ABSTAIN_ANALYST": total}))
+                    self.assertEqual(len(data["results"]), total)
+                    self.assertTrue((out / "replies.json").is_file())
+                    self.assertEqual(data["operational_decision"], "DENY")
+                    self.assertFalse(data["provider_identity_attested"])
+                    self.assertEqual(data["complete"], 0)
 
     def test_collection(self):
         from gamma_collect import collect, enabled
