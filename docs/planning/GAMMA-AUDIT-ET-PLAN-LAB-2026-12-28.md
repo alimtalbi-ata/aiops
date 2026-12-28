@@ -1,8 +1,8 @@
-# AIOps V3 Enterprise GAMMA — audit, performances et plan de démonstration LAB
+# AIOps V3 Enterprise GAMMA — audit, justesse des diagnostics et plan de démonstration LAB
 
 **28 décembre 2026 · [PR #1194](https://github.com/alimtalbi-ata/aiops/pull/1194) · révision examinée `8e29ffe0884706dd0800c9eda6c1e87edd948616`**
 
-**Décision proposée** — Conserver le socle Enterprise et rendre la démonstration reproductible en deux parcours. Le premier explique une cascade sur une topologie modélisée. Le second présente une dégradation observable dans NovaShop et sa vérification indépendante. Priorité au contrat de découverte et à la corrélation avant toute extension du sélecteur GAMMA.
+**Priorité P0 — produire la réponse la plus juste à partir des informations disponibles au moment de l’incident.** Le diagnostic doit expliquer les logs, isoler la ressource et le mécanisme de panne, distinguer les conséquences et proposer la vérification qui départage les hypothèses. Les résultats des tests logiciels et le nombre de scénarios ne mesurent pas cette justesse.
 
 **LAB uniquement · PROD DENY · L4 HOLD · CENTRAL inchangée · aucun merge ni déploiement.** Le présent document planifie les travaux. Aucune nouvelle capacité d'exécution ou autorisation n'en découle.
 
@@ -16,7 +16,7 @@ Inventaire et recherche transversale dans les 930 fichiers de la branche, dont 5
 | Suite locale Enterprise, Python 3.12 | **86 réussites sur 87**. Échec de [test_projection](../../v3-spike/vertical/test_enterprise_discovery_http.py#L30). GET local /api/v1/enterprise-discovery renvoie HTTP 200 et 78 types distincts. Le test exige 64. Les liens historiques restent au nombre de 16 et les campagnes V2/V3 ont 16 et 27 liens. |
 | Génération E14 locale | 100 graines par profil, chaque plan recalculé deux fois à l'identique. 16 identifiants sans profil, 24 avec DATACENTER_MIX_V1, 40 avec ENTERPRISE_MIX_V1. Union des sources de scénarios Enterprise : 59 identifiants distincts. |
 | Topologie locale | 64 nœuds et 115 relations dans le graphe complet. Le banc de capacité actuel utilise le sous-ensemble 52/90. |
-| Reste à vérifier | Chromium local, extension à 59, reprise après interruption du profil étendu, performances bout en bout, qualité du diagnostic IA, connecteurs constructeurs et scénarios physiques. Aucun de ces résultats ne se déduit des tests de génération. |
+| Reste à vérifier | Chromium local, extension à 59, reprise après interruption du profil étendu, qualité du diagnostic IA, connecteurs constructeurs et scénarios physiques. Aucun de ces résultats ne se déduit des tests de génération. |
 
 Le [workflow DNS isolé](../../.github/workflows/v3-dns-adapter-isolated-qa.yml) référence le test HTTP mais filtre ses branches. Les onze exécutions vertes de cette PR ne couvrent donc pas l'ensemble de la suite locale. Le [registre historique des capacités](../../v3-spike/qa/runs/2026-11-30-consolidated-capability-gates.csv) reste utile pour les lacunes par étape. Il faut le rapprocher des preuves datées par SHA avant de promouvoir un statut.
 
@@ -63,19 +63,45 @@ Les **78 types de découverte**, les **59 scénarios Enterprise** et les **10 d�
 
 **Point de conception** — 19 scénarios pour 18 noms. Autoriser explicitement `replication_lag_seconds` pour `san_volume` et `object_bucket` en secondes. Refuser les autres types. Éviter la confusion avec `replication_lag_s` déjà associée à la base de données. Distinguer perte de redondance et arrêt total, réserve batterie et alimentation effective, erreur 403 et indisponibilité 5xx.
 
-## 4. Mesures et protocole de performance
+## 4. Évaluer les réponses aux logs, erreurs et incidents
 
-Une passe locale par taille du [banc de corrélation](../../v3-spike/vertical/poc_partition_capacity.py), pendant la suite Enterprise. Exécution séquentielle en mémoire, avec 24 séries par partition. Le débit inclut les doublons reçus. Le p95 porte sur les durées des partitions. Le jeu de dix partitions donne un p95 égal au maximum.
+**État initial — justesse non mesurée.** Les 86 tests réussis sur 87 concernent le fonctionnement logiciel. Il reste à comparer les réponses à des diagnostics de référence indépendants.
 
-| Profil | Partitions | Reçues / uniques | Observations reçues/s | p95 par partition |
-|---|---:|---:|---:|---:|
-| ENTERPRISE | 10 | 540 / 300 | 2 762 | 26,16 ms |
-| LARGE | 50 | 2 700 / 1 500 | 3 031 | 22,68 ms |
-| GLOBAL | 200 | 10 800 / 6 000 | 3 143 | 25,49 ms |
+### Réponse attendue dans GAMMA
 
-Ces mesures excluent l'ingestion Core persistée, le réseau, l'inférence, le rendu et l'isolation réelle des clients. Elles servent à dimensionner le prochain essai. Aucune conclusion de capacité de production.
+1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.
+2. **Diagnostic** — classer les hypothèses, préciser la ressource et le mécanisme, expliquer les indices favorables et défavorables. Qualifier la cause de confirmée, probable ou indéterminée.
+3. **Impact** — distinguer service réellement dégradé, dépendance exposée et ressource saine. Expliquer le chemin CMDB qui les relie.
+4. **Prochaine vérification** — demander le signal manquant le plus discriminant et indiquer comment son résultat modifierait le diagnostic. Ne déclarer le rétablissement qu’après une observation indépendante.
 
-### Reproduire sur la révision examinée
+### Cas de référence à construire et à rejouer en aveugle
+
+| Observations disponibles | Réponse attendue | Erreur à détecter |
+|---|---|---|
+| Un délai SQL dépassé dans les logs applicatifs, aucune mesure base ou stockage | Symptôme confirmé, cause indéterminée. Comparer attente de verrous, saturation du pool et latence des E/S. | Accuser immédiatement la base ou le SAN. |
+| Même délai SQL, latence SAN élevée avant les erreurs sur plusieurs hôtes liés au même volume, verrous normaux | Prioriser le volume commun. Vérifier les chemins et les contrôleurs avant de nommer le composant défectueux. | Ouvrir un incident indépendant par application ou inventer un contrôleur en panne. |
+| Réponses S3 403 sur une identité, lecture témoin autorisée sur le même objet | Refus ciblé. Vérifier les droits effectifs et le contexte de la requête. | Déclarer une indisponibilité générale S3. |
+| UPS sur batterie, sortie stable, sonde Payments saine | Perte de l’entrée secteur, continuité observée, autonomie à vérifier. | Déclarer Payments indisponible sur la seule base du graphe. |
+| Rafale de logs dupliqués à Paris et erreur NAS à Lyon sans dépendance établie | Dédupliquer à Paris et conserver deux pistes indépendantes. | Fusionner les incidents par proximité temporelle. |
+| Trafic accru, réponses et métriques de santé normales | Activité inhabituelle sans panne démontrée. | Créer une alerte de saturation sans preuve. |
+
+### Protocole et critères de décision
+
+Pour chaque scénario, préparer une version complète, une version privée du signal décisif, une variante bruitée et un témoin sain. Conserver séparément la panne injectée et ce qu’un opérateur peut effectivement déduire à chaque instant. Une cause devinée sans preuve reste injustifiée. Pour les incidents réels anonymisés, faire valider la référence par un expert à partir du dossier de résolution.
+
+Rejouer les mêmes fenêtres avec règles seules, puis avec CMDB et corrélation, puis avec IA et connaissances. Isoler les familles de variantes entre réglage et évaluation. Retirer identifiants révélateurs, corrigés, graine, événements futurs et documents de résolution du même incident. Enregistrer version du modèle, consigne, graphe et références consultées.
+
+| Question | Mesure à publier par famille et par source de données |
+|---|---|
+| La première réponse est-elle correcte ? | Proportion des cas déterminables où la première cause et la ressource sont toutes deux correctes. Compter une abstention sur ces cas comme un échec. |
+| Détecte-t-on les vrais incidents ? | Précision, rappel, faux positifs sur témoins sains, incidents manqués, doublons et fusions abusives. |
+| L’incertitude est-elle bien gérée ? | Part des cas indéterminables reconnus comme tels, affirmations injustifiées et abstentions excessives sur les cas résolubles. |
+| Les explications sont-elles fiables ? | Vérifier chaque citation dans le bon run, son lien avec l’affirmation, les impacts annoncés et la pertinence de la prochaine vérification. |
+| L’enrichissement améliore-t-il le diagnostic ? | Publier les cas corrigés et les régressions sur les mêmes entrées, avec effectifs et matrice de confusion. Séparer simulations, observations LAB et dossiers réels. |
+
+**Critère proposé pour la démonstration** — bloquer tout cas avec preuve inventée, panne critique annoncée sans fondement ou rétablissement fictif. Exiger une revue des erreurs par famille avant de retenir un enrichissement. Vérifier en Chromium que le retrait d’une preuve décisive modifie le verdict affiché et que sa réintroduction permet une réévaluation justifiée.
+
+### Reproduire uniquement la couverture du générateur
 
 Depuis la racine d'une copie LAB, exécuter la suite puis les deux mesures séparément. Le premier bloc reproduit l'échec connu.
 
@@ -90,7 +116,6 @@ from enterprise_parametric import plan
 from enterprise_scenarios import CATALOG
 from enterprise_catalog_v2 import SCENARIOS as v2
 from enterprise_datacenter_scenarios import SCENARIOS as dc
-from poc_partition_capacity import run
 from hashlib import sha256
 import json
 ids = {r[0] for r in [*CATALOG, *v2, *dc]}
@@ -106,10 +131,6 @@ for profile in (None, "DATACENTER_MIX_V1", "ENTERPRISE_MIX_V1"):
         h.update(json.dumps(rows, sort_keys=True).encode())
         seen.update(r["scenario_id"] for r in rows)
     print(profile, len(seen), h.hexdigest(), sorted(ids - seen))
-for profile in ("ENTERPRISE", "LARGE", "GLOBAL"):
-    report = run(profile)
-    print(profile, report["performance"], report["totals"])
-PY
 ```
 
 Empreinte témoin ENTERPRISE_MIX_V1 pour ce protocole : `4300b4078f7214252db5ac62e205713981e84f184deeaca4e0a18bfaa48fdf3c`.
@@ -118,13 +139,12 @@ Empreinte témoin ENTERPRISE_MIX_V1 pour ce protocole : `4300b4078f7214252db5ac
 
 | Priorité et ordre | Travail | Critère de sortie à produire |
 |---|---|---|
+| P0.0 · justesse des réponses | Constituer les cas annotés de la section 4 et comparer les trois variantes en aveugle. | Publier les réponses, erreurs et preuves par cas. Transformer chaque erreur corrigée en test de non-régression. |
 | P0.1 · contrat HTTP | Rapprocher l'inventaire des types canoniques et les 14 ajouts. Remplacer le seul compteur figé par comparaison à un inventaire versionné indépendant, unicité et contrôles négatifs. Inclure la suite Enterprise sur les PR GAMMA. | 87 tests historiques verts plus nouveaux tests. Refus d'origine étrangère, aucune promotion implicite des types planifiés, aucune autorisation de production. |
 | P0.2 · moteur | Étendre les couples métrique/type, unités, bornes, sens de dégradation et revue des échantillons. Garder la gestion séparée des séries historiques non prises en charge. | Pour chacun des 19 cas, valeurs nominale, dégradée, contradictoire, absente et unité invalide. Vérifier les deux types de réplication et le rejet d'un troisième. |
 | P0.3 · génération après P0.2 | Ajouter ENTERPRISE_MIX_V2 sur option dans plan, API, sélecteur et manifeste DEMO. Réutiliser les 59 modules sources. Ne pas affecter arbitrairement un utilisateur ou une application aux racines techniques. | Couverture déterministe de 59 identifiants par fixtures exhaustives, puis campagne multigraines. Empreintes des profils antérieurs inchangées. Reprise d'horloge identique et aucune donnée privée dans les observations. |
 | P1.1 · démonstration après P0 | Exécuter les deux parcours ci-dessous. Conserver un jeu de preuves par run, scénario et SHA. | Chromium vérifie chronologie, chemins typés, absence d'impact injustifié, lien vers Evidence et isolation entre runs. Documenter séparément les échecs. |
-| P1.2 · capacité | Conserver le banc 52/90 et créer une variante 64/115. Mesurer séparément génération, ingestion, persistance, corrélation, IA et rendu sous charge nominale puis rafale. | Machine et limites fixes, une chauffe et dix répétitions par profil. Archiver p50/p95/p99, débit unique, CPU, RSS, retards de file et erreurs. Objectifs proposés à confirmer : zéro perte après rejeu, aucun double incident et alerte si p95 augmente de plus de 10 % à charge égale. |
-| P1.3 · OCI | Comparer deux manifestes dont un seul scénario a changé puis un seed partagé. Installer uniquement dans un LAB jetable autorisé lors d'une campagne séparée. | Comparer les digests, vérifier la fermeture des dépendances et la reprise de la version précédente. Aucun changement du socle pour une modification de scénario isolée. |
-| P2 · qualité IA | Évaluer les mêmes cas en aveugle avec et sans enrichissement, en séparant données d'apprentissage et d'évaluation. | Publier précision top-1 et top-3, faux positifs sur activité nominale, abstentions, références valides et latence par classe. Maintenir le refus en cas de preuve insuffisante. |
+| P1.2 · OCI | Comparer deux manifestes dont un seul scénario a changé puis un seed partagé. Installer uniquement dans un LAB jetable autorisé lors d'une campagne séparée. | Comparer les digests, vérifier la fermeture des dépendances et la reprise de la version précédente. Aucun changement du socle pour une modification de scénario isolée. |
 
 ## 6. Démonstration opérateur à préparer
 
