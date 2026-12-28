@@ -55,6 +55,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        if self.path == "/api/v1/gamma/qualification":
+            from gamma_qualification_http import dispatch
+            return dispatch(self)
         from e17_operator_http import dispatch as dispatch_e17_operator
         if dispatch_e17_operator(self, getattr(self.server, 'e17_operator', None)):
             return
@@ -330,6 +333,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        if self.path == "/api/v1/gamma/qualification":
+            from gamma_qualification_http import dispatch
+            return dispatch(self)
         if self.path.startswith("/api/v1/e34/oci-live/"):
             run_id = self.path[len("/api/v1/e34/oci-live/"):]
             callback = getattr(self.server, "e34_oci_readback", None)
@@ -823,6 +829,10 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     if guarded_config is not None and (http.server_port in ports or http.server_port in (7770, 7777, 7790)):
         http.server_close()
         raise ValueError('unverified collector listener port')
+    if (not container_lab and collector_guard is None and e17_operator is None
+            and os.environ.get("GAMMA_OCI_UI") == "LAB_OFFLINE"):
+        from gamma_qualification_http import Jobs
+        http.qualification_jobs = Jobs()
     http.e17_operator = e17_operator
     http.e34_readback = e34_readback
     http.e34_oci_readback = e34_oci_readback
@@ -855,3 +865,4 @@ if __name__ == "__main__":
     with server(core_config=config) as http:
         print("Synthetic demo: http://127.0.0.1:%d" % http.server_port, flush=True)
         http.serve_forever()
+

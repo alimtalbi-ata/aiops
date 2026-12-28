@@ -21,3 +21,9 @@ Dans l’artefact gamma-e25, importer dashboard.json comme précédemment. Pour 
 ```
 
 Les 203 et 60 essais évaluent séparément le choix des guides et la chronologie sur les réponses complètes des deux rôles. Les 150 essais d’abstention évaluent uniquement les décisions valides de l’Analyst, y compris si le Critic échoue ensuite. Les colonnes peuvent donc se recouper. Vérifier la couverture avant de comparer les proportions. Aucun taux global ne mélange ces tâches. Un tiret indique une absence de mesure ou une métrique sans objet. Les campagnes hors ligne ne fournissent aucune estimation de la justesse réelle.
+
+## P0.30 — Lancement local hors ligne
+
+Sur le serveur GAMMA de développement lié à 127.0.0.1, configurer avant démarrage GAMMA_OCI_UI=LAB_OFFLINE, GAMMA_OCI_STORE (chemin absolu du magasin privé), GAMMA_OCI_ACTIVE (digest actif), GAMMA_OCI_CANDIDATE (chemin absolu vers v3-spike/vertical du candidat de confiance #1196 à la révision 2ffdf919e60fb19ff157670b43f2cb5c30782abf) et GITHUB_SHA (révision de GAMMA). Les sources complètes de la PR avec le kit OCI sont requises. Le profil conteneur et les écouteurs dédiés aux collecteurs et à E17 sont exclus.
+
+Dans Qualification RCA · Rejeu LAB, choisir Lancer les 3 campagnes hors ligne. La progression compte les fichiers de campagne produits avant consolidation. Le dernier rapport est conservé en mémoire jusqu’au lancement suivant ou à l’arrêt du serveur. Effacer retire le résultat de la vue sans arrêter le travail. Un autre navigateur local peut consulter le dernier rapport en ouvrant le panneau. Le navigateur ne choisit aucun chemin ni fournisseur. Pour les inférences réelles utiliser le lanceur LAB en ligne de commande.

@@ -9,8 +9,16 @@ const assert = require("node:assert/strict");
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
+    let started = false;
     await page.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
+      if(path==="/api/v1/gamma/qualification"){
+        if(route.request().method()==="POST"){
+          started=true;
+          return route.fulfill({json:{status:"running",job:"test",done:1}});
+        }
+        return route.fulfill({json:started?{status:"complete",job:"test",report:JSON.parse(fs.readFileSync(file,"utf8"))}:{status:"idle"}});
+      }
       const asset = {"/":"operator.html", "/operator.css":"operator.css", "/operator-guide.js":"operator-guide.js"}[path];
       return route.fulfill(asset ? {path:asset} : {status:404});
     });
@@ -19,6 +27,9 @@ const assert = require("node:assert/strict");
     await panel.locator("summary").click();
     const input = panel.locator("input");
     const mode = panel.locator("select").first();
+    await panel.getByText("Lancer les 3 campagnes hors ligne").click();
+    await panel.getByText(/413 essais préparés/).waitFor();
+    await panel.getByText("Effacer").click();
     await input.setInputFiles(file);
     await panel.getByText("Signal ·", {exact:false}).first().waitFor();
     assert.match(await panel.innerText(), /301\/301/);
@@ -59,7 +70,7 @@ const assert = require("node:assert/strict");
     await upload({});
     await panel.getByText(/Rapport incompatible/).waitFor();
     assert.equal(await panel.locator("select").count(), 0);
-    await panel.locator("button").click();
+    await panel.getByText("Effacer").click();
     assert.equal(await panel.getByRole("status").innerText(), "");
   } finally {
     await browser.close();
