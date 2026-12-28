@@ -6,6 +6,17 @@
 
 **LAB uniquement · PROD DENY · L4 HOLD · CENTRAL inchangée · aucun merge ni déploiement.** Le présent document planifie les travaux. Aucune nouvelle capacité d'exécution ou autorisation n'en découle.
 
+## Mise à jour — Enterprise Mix V2
+
+Dans le sélecteur Catalogue de GAMMA, choisir « Enterprise Mix V2 (59 scénarios) » sur un LAB avec graphe Datacenter complet. Le profil reste optionnel. Les constats V1 et les lacunes décrites dans l’audit initial ci-dessous correspondent au SHA historique.
+
+* E14 peut tirer les 59 identifiants distincts des sources E10, Expanded et Datacenter. Les 19 ajouts sont techniques, sans population utilisateur ou application inventée. La couverture est cumulée sur dix graines de 0 à 9, horizon 120 et fréquence 100 %. Une seule campagne ne garantit pas les 59 cas.
+* 18 nouvelles métriques couvrent ces 19 cas. Le retard de réplication en secondes est admis pour volume SAN et bucket objet. Les seuils de revue LAB restent illustratifs. Les 19 observations dégradées produisent des alertes non corroborées, les 19 nominales aucune, et leurs combinaisons au même tick 19 conflits. Les limitations des observations historiques E10 restent distinctes.
+* Reproduction depuis v3-spike/vertical avec `python -m unittest discover -p 'test_enterprise*.py'`. 100 tests locaux réussis avec vérification des empreintes V1, réouverture de la première observation V2, rejet des unités et types incompatibles et contrôle du catalogue HTTP de 78 types. Test du budget HTML réussi. Vérification du sélecteur ajoutée au parcours Chromium.
+* Le résultat concerne la génération et le contrôle de signaux synthétiques. La précision des causes racines, la qualification physique, les modèles IA réels et une installation OCI du nouveau profil restent à vérifier.
+
+[Validation Chromium des pistes concurrentes sur 1a62e68a](https://github.com/alimtalbi-ata/aiops/actions/runs/52347249192).
+
 ## 1. Périmètre et état des preuves
 
 Inventaire et recherche transversale dans les 930 fichiers de la branche, dont 598 sous `v3-spike/`, 81 sous `app/`, 83 sous `docs/` et 73 workflows. Comparaison par empreintes avec l'arbre main `af660332c6e5909ab178efed67da65dc06989623` (914 fichiers communs, 25 de contenu différent et 16 supplémentaires sur la branche). Lecture ciblée des contrats, générateurs, consommateurs, tests et campagnes. Les branches historiques, services externes et matériels constructeurs ne sont pas qualifiés par cette revue.

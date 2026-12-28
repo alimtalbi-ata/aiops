@@ -215,6 +215,7 @@ class GammaHttpTests(unittest.TestCase):
                             if mode == "conflict":
                                 self.assertIn("Priorité 1 · Stockage", evidence)
                                 self.assertIn("Priorité 2 · Verrous SQL · signaux contradictoires", evidence)
+                        expect(page.locator('#param-profile option[value="ENTERPRISE_MIX_V2"]')).to_have_text("Enterprise Mix V2 (59 scénarios)")
                         page.locator("#storage-load").click()
                         storage = page.locator("#storage-case")
                         expect(storage.locator("option")).to_have_count(16)
