@@ -54,6 +54,19 @@ def read_text(root, name):
     return path.read_text(encoding="utf-8")
 
 
+QUALIFICATION = {"extended": 203, "differential": 60, "uncertainty": 150}
+
+
+def qualification(name, root=ROOT):
+    files = ["gamma_collect.py", "gamma_rag_bridge.py", "gamma_scenario_guides.py",
+             "gamma_extended.py" if name == "extended" else "gamma_differential.py"]
+    if name == "extended":
+        files.append("test_gamma_compound.py")
+    return {"campaign": name, "cases": QUALIFICATION[name], "live_default": False,
+            "binaries_included": False, "deploy_authorized": False,
+            "sources": {f: digest(read_text(root, "v3-spike/vertical/" + f).encode()) for f in files}}
+
+
 def modules(root=ROOT):
     """Reuse the actual GAMMA scenario and discovery sources, not a duplicate catalog."""
     sys.path.insert(0, str(root / "v3-spike/vertical"))
@@ -75,6 +88,8 @@ def modules(root=ROOT):
                         "requires_modules": sorted(set(dependencies)), **FENCES, "data": data,
                         "configuration": {path: read_text(root, path) for path in config}}
 
+    for name in QUALIFICATION:
+        add("qualification-" + name, "qualification", qualification(name, root))
     links = p["scenario_links_by_campaign"]
     linked = {r["incident_type"] for rows in links.values() for r in rows}
     for domain in sorted({r["domain"] for r in p["items"]}):

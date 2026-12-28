@@ -3,12 +3,14 @@ on:
   pull_request:
     paths:
       - 'v3-spike/vertical/**'
+      - 'v3-spike/kit/release-lab/demo_addon*.py'
       - '.github/workflows/gamma-independent-rca.yml'
   push:
     branches:
       - 'ui/gamma-twin-relationship-explorer-20261227'
     paths:
       - 'v3-spike/vertical/**'
+      - 'v3-spike/kit/release-lab/demo_addon*.py'
       - '.github/workflows/gamma-independent-rca.yml'
 permissions:
   contents: read
@@ -96,15 +98,17 @@ jobs:
       - name: Validate E25 aliases and paired reviews offline
         run: |
           candidate=candidate/v3-spike/vertical
-          python -I v3-spike/vertical/gamma_collect.py "$candidate" extended --extended
-          python -I v3-spike/vertical/gamma_collect.py "$candidate" differential --differential
-          python -I v3-spike/vertical/gamma_collect.py "$candidate" uncertainty --uncertainty
+          kit=v3-spike/kit/release-lab
           python -I v3-spike/vertical/check_gamma_rag_bridge.py "$candidate" -v
           python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" --export > e25-contexts.json
-          python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" > e25-offline.json
-          python v3-spike/vertical/gamma_advisory_score.py > advisory.json
-          python v3-spike/vertical/gamma_rag_score.py > rag-offline.json
-          python v3-spike/vertical/gamma_dashboard.py --advisory advisory.json --rag rag-offline.json --e25 e25-offline.json --extended extended/extended.json --differential differential/differential.json --uncertainty uncertainty/uncertainty.json > dashboard.json
+          python "$kit/demo_addon.py" build "$RUNNER_TEMP/layout" > /dev/null
+          python "$kit/demo_addon_install.py" install "$RUNNER_TEMP/layout" "$RUNNER_TEMP/store" --expected NONE --environment LAB > activation.json
+          active=$(python -c 'import json;print(json.load(open("activation.json"))["active"])')
+          python "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/store" "$candidate" results --expected "$active"
+          cp results/e25.json e25-offline.json
+          cp results/dashboard.json .
+          for name in extended differential uncertainty; do mv "results/$name" .; done
+          python -c 'import json; d=json.load(open("dashboard.json")); assert sum(r["idle"] for r in d["campaigns"].values()) == 413 and not d["addon"]["live_requested"]'
       - uses: actions/upload-artifact@v4
         with:
           name: gamma-e25-${{ github.sha }}
