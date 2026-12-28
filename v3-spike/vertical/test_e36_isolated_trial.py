@@ -1,0 +1,98 @@
+"""Unit tests for isolation, credential provisioning and cleanup; no Docker."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import e36_isolated_trial as m
+
+
+class TrialTests(unittest.TestCase):
+    def setUp(self):
+        self.trial = m.Trial()
+        self.calls = []
+        self.network = "a" * 64
+        self.llm = "b" * 64
+        self.ids = iter(c * 64 for c in "cde")
+        self.created = []
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        (root / "db/migrations").mkdir(parents=True)
+        for name in ("001_schema.sql", "004_operational_model.sql", "008_event_idempotency.sql"):
+            (root / "db/migrations" / name).write_text("SELECT 1;")
+        self.addCleanup(patch.stopall)
+        patch.object(m, "ROOT", root).start()
+        patch.object(m, "docker", side_effect=self.docker).start()
+        patch.object(m, "image", side_effect=["sha256:467ab2a2c1c6" + "0"*52,
+                     "sha256:" + "1"*64, "sha256:" + "2"*64]).start()
+        self.probe = patch.object(m, "probe", side_effect=self.probe_result).start()
+
+    def docker(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        if args[0] == "inspect":
+            return json.dumps({m.LLM_NET: {"NetworkID": self.llm},
+                               "v3-lab-enterprise_edge": {}})
+        if args[:2] == ("network", "create"):
+            return self.network
+        if args[:2] == ("network", "ls"):
+            return self.network
+        if args[0] == "create":
+            cid = next(self.ids)
+            self.created.append(cid)
+            return cid
+        if args[0] == "ps":
+            return "\n".join(self.created)
+        if args[0] == "exec" and "pg_isready" in args:
+            return "accepting connections"
+        if args[0] == "exec" and args[-1].find("/health") >= 0:
+            return "200"
+        if args[0] == "exec" and "getresponse" in args[-1]:
+            return "401"
+        return ""
+
+    def probe_result(self, cid, extra=False):
+        return dict(dns="OK", tcp="OK", relay=200, gamma=200,
+                    items=1, relay_items=1, dgx=True, qwen=True, runtime=True)
+
+    def test_isolated_success(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.trial.run()
+        self.assertIn("E36_ISOLATED_CATALOG_TRIAL_PASS", out.getvalue())
+        self.assertIn("enterprise_catalog_integration_qualified=false", out.getvalue())
+        creates = [(a, kw) for a, kw in self.calls if a[0] == "create"]
+        self.assertEqual(len(creates), 3)
+        self.assertEqual(creates[1][1]["env"]["AIOPS_INTERNAL_TOKEN"], self.trial.token)
+        self.assertEqual(creates[2][1]["env"]["AIOPS_INTERNAL_TOKEN"], self.trial.token)
+        for args, kw in creates:
+            self.assertNotIn(self.trial.token, " ".join(args))
+            self.assertNotIn(self.trial.password, " ".join(args))
+            self.assertNotIn("--publish", args)
+            self.assertNotIn("v3-lab-enterprise_edge", args)
+            self.assertNotIn("v3-lab-enterprise_backend", args)
+            self.assertNotIn("AIOPS_ADMIN_TOKEN", args)
+        self.assertEqual([a for a, _ in self.calls if a[:2] == ("network", "connect")],
+                         [("network", "connect", self.llm, self.created[-1])])
+        self.assertEqual([a[-1] for a, _ in self.calls if a[:2] == ("rm", "-f")],
+                         list(reversed(self.created)))
+        self.assertNotIn(self.trial.token, out.getvalue())
+
+    def test_auth_denial_cleanup(self):
+        self.probe.side_effect = lambda cid, extra=False: (
+            dict(relay=401) if extra else self.probe_result(cid))
+        with self.assertRaisesRegex(m.TrialError, "E36_AUTH_DENIED"):
+            self.trial.run()
+        self.assertEqual(len([a for a, _ in self.calls if a[:2] == ("rm", "-f")]), 3)
+        self.assertEqual(sum(call.args[1:] == (True,) for call in self.probe.call_args_list), 1)
+
+    def test_bad_topology_no_mutation(self):
+        m.docker.side_effect = lambda *a, **kw: json.dumps({})
+        with self.assertRaisesRegex(m.TrialError, "E36_LLM_NETWORK_MISSING"):
+            self.trial.run()
+        self.assertEqual(m.docker.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
