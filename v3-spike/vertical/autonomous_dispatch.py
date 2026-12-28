@@ -95,7 +95,7 @@ class Dispatch:
     def read(self,rid):
         with closing(self.clock.connect()) as db:return self._read(db,rid)
 
-    def advance(self,rid,prior,update):
+    def advance(self,rid,prior,update,*,verification=None):
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             record=self._read(db,rid)
@@ -104,6 +104,11 @@ class Dispatch:
             require((prior,next_state) in {("REVIEWING","PROPOSED"),("REVIEWING","ESCALATED"),("PROPOSED","SUBMITTING"),
                 ("SUBMITTING","RECOVERED"),("SUBMITTING","NOT_RECOVERED")})
             record.update(update)
+            if verification is not None:
+                check_verification(rid, record, verification)
+                record["verification_schema_version"] = 1
+                db.execute("CREATE TABLE IF NOT EXISTS autonomous_verification (run_id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+                db.execute("INSERT INTO autonomous_verification VALUES(?,?)", (rid,json.dumps(verification,sort_keys=True)))
             db.execute("UPDATE autonomous_dispatch SET payload=?,payload_hash=? WHERE run_id=?",(json.dumps(record,sort_keys=True),digest(record),rid))
         return record
     def reviewed(self,rid,proof):
@@ -130,34 +135,92 @@ class Dispatch:
             and b["lab_action"]==r["trigger"]["target"] and b["context_sha256"]==r["trigger"]["context_sha256"]
             and verification["classification"]=="SYNTHETIC_LAB_VERIFY" and verification["original_run_id"]==rid
             and verification["comparison_run_id"]!=rid and verification["action_receipt_sha256"]==digest(receipt)
+            and verification["action_receipt_id"]==receipt["receipt_id"]
             and verification["status"] in ("RECOVERED","NOT_RECOVERED") and verification["production_authorized"] is False
             and verification["causality_established"] is False and verification["operational_decision"]=="DENY")
         return self.advance(rid,"SUBMITTING",{"state":verification["status"],"receipt_sha256":digest(receipt),
-            "verification_sha256":digest(verification)})
+            "verification_sha256":digest(verification)},verification=verification)
+
+
+def check_verification(run_id, record, receipt):
+    measurements=receipt["measurements"]
+    require(receipt["classification"]=="SYNTHETIC_LAB_VERIFY"
+        and receipt["original_run_id"]==run_id
+        and re.fullmatch(r"RUN-[A-F0-9]{16}",receipt["comparison_run_id"])
+        and receipt["comparison_run_id"]!=run_id
+        and record["state"] in ("RECOVERED","NOT_RECOVERED")
+        and receipt["status"]==record["state"]
+        and receipt["action_receipt_sha256"]==record["receipt_sha256"]
+        and digest(receipt)==record["verification_sha256"]
+        and receipt["operational_decision"]=="DENY"
+        and receipt["production_authorized"] is False
+        and receipt["causality_established"] is False
+        and measurements["classification"]=="MEASURED_LAB_RECOVERY_COMPARISON"
+        and measurements["within_baseline_tolerance"] is (record["state"]=="RECOVERED"))
+
+
+def read_dispatch(db, run_id):
+    if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone()
+            and db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?", (run_id,)).fetchone()):
+        return Dispatch._read(db, run_id)
+    return None
+
+
+def read_verification(db, run_id, record, *, allow_missing=False):
+    versioned = record is not None and "verification_schema_version" in record
+    if versioned:
+        version = record["verification_schema_version"]
+        require(type(version) is int and version == 1)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_verification'").fetchone():
+        row = db.execute("SELECT payload FROM autonomous_verification WHERE run_id=?", (run_id,)).fetchone()
+        if row is not None:
+            require(versioned)
+            receipt = json.loads(row[0])
+            check_verification(run_id, record, receipt)
+            return receipt
+    require(not versioned or allow_missing)
+    return None
+
+
+def check_learn_binding(record, case, verification):
+    require(record["state"] == case["outcome"] == "RECOVERED"
+        and case["review_id"] == record["review_id"]
+        and case["plan_sha256"] == record["plan_sha256"]
+        and case["action_receipt_sha256"] == record["receipt_sha256"]
+        and case["verification_sha256"] == record["verification_sha256"]
+        and case["incident_id"] == record["trigger"]["incident_id"])
+    if verification is not None:
+        require(case["action"] == "RESET_LAB_HTTP_DELAY"
+            and "incident_type" not in case
+            and case["source_run_id"] == verification["original_run_id"]
+            and case["comparison_run_id"] == verification["comparison_run_id"]
+            and case["outcome"] == verification["status"]
+            and case["measurements"] == verification["measurements"])
 
 
 def progress_for_run(clock,run_id):
     """Read-only local journal summary. A stored transition is not fresh execution."""
-    from autonomous_resolution_memory import catalog_for_run
+    from autonomous_resolution_memory import _catalog_for_run
     require(isinstance(run_id,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",run_id))
     result={"classification":"SYNTHETIC_AUTONOMOUS_PROGRESS","run_id":run_id,
             "state":"NO_LOCAL_DISPATCH","journal":None,"learn":None,
             "production_authorized":False,"action_authorized":False,"operational_decision":"DENY"}
-    record=None;capacity=None
+    record=None;capacity=None;verification=None
     with closing(clock.connect()) as db:
+        db.execute("BEGIN")
         if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capacity_dispatch'").fetchone()
             and db.execute("SELECT 1 FROM capacity_dispatch WHERE run_id=?",(run_id,)).fetchone()):
             capacity=CapacityDispatch._read(db,run_id)
-        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='autonomous_dispatch'").fetchone()
-            and db.execute("SELECT 1 FROM autonomous_dispatch WHERE run_id=?",(run_id,)).fetchone()):
-            record=Dispatch._read(db,run_id)
+        record = read_dispatch(db, run_id)
+        verification = read_verification(db, run_id, record)
+        if capacity is None:
+            catalog = _catalog_for_run(db, run_id)
     require(capacity is None or record is None)
     if capacity is not None:
         return capacity_progress(clock,result,capacity)
     if record is None:
         # Capacity outcomes have a verified historical Learn receipt, not
         # an E17 dispatch journal. Never invent live lifecycle transitions.
-        catalog=catalog_for_run(clock,run_id)
         entries=[e for e in catalog["cases"] if "incident_type" in e["case"]]
         require(len(entries)<=1)
         if entries:
@@ -182,18 +245,15 @@ def progress_for_run(clock,run_id):
         and record["state"] in ("REVIEWING","ESCALATED","PROPOSED","SUBMITTING","RECOVERED","NOT_RECOVERED"))
     state=record["state"]
     result.update(state=state,journal=record,journal_sha256=digest(record))
-    catalog=catalog_for_run(clock,run_id)
+    if verification is not None:
+        result["verification"]=verification
     cases=[entry for entry in catalog["cases"] if entry["case"]["source_run_id"]==run_id]
     require(len(cases)<=1)
     if cases:
         entry=cases[0]
         case=entry["case"]
-        require(state=="RECOVERED" and case["review_id"]==record["review_id"]
-            and case["plan_sha256"]==record["plan_sha256"]
-            and case["action_receipt_sha256"]==record["receipt_sha256"]
-            and case["verification_sha256"]==record["verification_sha256"]
-            and case["incident_id"]==trigger["incident_id"]
-            and digest(case)==entry["case_sha256"])
+        check_learn_binding(record, case, verification)
+        require(digest(case)==entry["case_sha256"])
         result["learn"]=entry
     return result
 

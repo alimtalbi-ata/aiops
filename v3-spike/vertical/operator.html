@@ -2825,6 +2825,26 @@ $("overview-journey-read").addEventListener("click",()=>{
  $("overview-autonomy-read").click();
  $("overview-memory-read").click();
 });
+function describeAutonomousVerify(d,run){
+ const recorded=["RECOVERED","NOT_RECOVERED"].includes(d.state);
+ const j=d.journal;
+ const versioned=Object.hasOwn(j,"verification_schema_version");
+ if(!versioned&&d.verification===undefined)return recorded?"Recorded "+d.state:"No recorded verification";
+ if(j.verification_schema_version!==1)throw Error("unverified autonomous receipt version");
+ const v=d.verification,m=v?.measurements;
+ const sha=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ if(!recorded||v?.classification!=="SYNTHETIC_LAB_VERIFY"||v.status!==d.state||
+    v.original_run_id!==run||!/^RUN-[A-F0-9]{16}$/.test(v.comparison_run_id||"")||v.comparison_run_id===run||
+    !sha(j.receipt_sha256)||v.action_receipt_sha256!==j.receipt_sha256||!sha(j.verification_sha256)||
+    v.production_authorized!==false||v.causality_established!==false||v.operational_decision!=="DENY"||
+    m?.classification!=="MEASURED_LAB_RECOVERY_COMPARISON"||m.causality_established!==false||
+    m.production_authorized!==false||m.operational_decision!=="DENY"||
+    m.within_baseline_tolerance!==(d.state==="RECOVERED")||
+    ![m.baseline_ms,m.incident_ms,m.recovery_ms].every(x=>Number.isFinite(x)&&x>0))throw Error("unverified autonomous comparison");
+ const ms=x=>x.toFixed(3)+" ms";
+ return [v.status,"Référence "+ms(m.baseline_ms),"Incident "+ms(m.incident_ms),"Après action "+ms(m.recovery_ms),
+  "Run source "+run,"Run de comparaison "+v.comparison_run_id,"Mesures LAB enregistrées · DENY"].join(" · ");
+}
 $("overview-autonomy-read").addEventListener("click",async()=>{
  const run=selectedDynamicRun,g=++autonomyGeneration,root=$("overview-autonomy-cards"),state=$("overview-autonomy-state");
  root.replaceChildren();root.hidden=true;
@@ -2876,7 +2896,7 @@ $("overview-autonomy-read").addEventListener("click",async()=>{
   }
   const j=d.journal,t=j.trigger,m=t.measurement,states=["REVIEWING","ESCALATED","PROPOSED","SUBMITTING","RECOVERED","NOT_RECOVERED"];
   if(!states.includes(d.state)||j.state!==d.state||t.run_id!==run||t.action_authorized!==false||t.production_authorized!==false||t.operational_decision!=="DENY"||! /^[a-f0-9]{64}$/.test(d.journal_sha256)||![m.baseline_ms,m.incident_ms,m.application_ms].every(x=>Number.isFinite(x)&&x>0))throw Error("unverified journal");
-  const entries=[["Detect / Correlate",m.baseline_ms.toFixed(2)+" → "+m.incident_ms.toFixed(2)+" ms · Payments "+m.application_ms.toFixed(2)+" ms"],["Diagnosis / Plan",j.review_id||"Review started; no recorded proposal"],["Policy / Worker",d.state==="SUBMITTING"?"Submission in progress or unknown":j.receipt_sha256?"Recorded action receipt":"No recorded action receipt"],["Verify",["RECOVERED","NOT_RECOVERED"].includes(d.state)?"Recorded "+d.state:"No recorded verification"]];
+  const entries=[["Detect / Correlate",m.baseline_ms.toFixed(2)+" → "+m.incident_ms.toFixed(2)+" ms · Payments "+m.application_ms.toFixed(2)+" ms"],["Diagnosis / Plan",j.review_id||"Review started; no recorded proposal"],["Policy / Worker",d.state==="SUBMITTING"?"Submission in progress or unknown":j.receipt_sha256?"Recorded action receipt":"No recorded action receipt"],["Verify",describeAutonomousVerify(d,run)]];
   if(d.learn){
    const c=d.learn.case;
    if(d.state!=="RECOVERED"||c.source_run_id!==run||c.plan_sha256!==j.plan_sha256||c.verification_sha256!==j.verification_sha256||c.action_receipt_sha256!==j.receipt_sha256||c.observed_evidence!==false||c.production_authorized!==false||c.causality_established!==false||!Number.isFinite(c.measurements.recovery_ms))throw Error("unverified learned case");

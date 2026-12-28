@@ -82,9 +82,13 @@ def load(clock,case_id):
     with closing(clock.connect()) as db:
         row=db.execute("SELECT source_run_id,payload,payload_hash FROM measured_resolution_memory WHERE case_id=?",(case_id,)).fetchone()
     if row is None:raise KeyError("missing learned case")
-    record=json.loads(row[1])
+    return _decode_case(case_id, *row)
+
+
+def _decode_case(case_id, source_run_id, raw, checksum):
+    record=json.loads(raw)
     content={k:v for k,v in record.items() if k not in ("case_id","learned_at")}
-    if digest(record)!=row[2] or record["case_id"]!=case_id or record["source_run_id"]!=row[0] or case_id!="LEARN-"+digest(content):
+    if digest(record)!=checksum or record["case_id"]!=case_id or record["source_run_id"]!=source_run_id or case_id!="LEARN-"+digest(content):
         raise ValueError("corrupt learned case")
     return record
 
@@ -95,23 +99,33 @@ def catalog_for_run(clock, run_id):
     The caller must independently verify Core ownership. Only cases attached
     to this exact Run are visible; no cross-world or tenant ACL claim.
     """
+    with closing(clock.connect()) as db:
+        db.execute("BEGIN")
+        return _catalog_for_run(db, run_id)
+
+
+def _catalog_for_run(db, run_id):
+    from autonomous_dispatch import check_learn_binding, read_dispatch, read_verification
     if not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
         raise ValueError("invalid learned case query")
-    with closing(clock.connect()) as db:
-        exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measured_resolution_memory'").fetchone()
-        rows=[] if not exists else db.execute(
-            "SELECT case_id,payload,payload_hash FROM measured_resolution_memory WHERE source_run_id=? OR json_extract(payload,'$.comparison_run_id')=? ORDER BY case_id LIMIT 21",
-            (run_id,run_id)).fetchall()
+    exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measured_resolution_memory'").fetchone()
+    rows=[] if not exists else db.execute(
+        "SELECT case_id,source_run_id,payload,payload_hash FROM measured_resolution_memory WHERE source_run_id=? OR json_extract(payload,'$.comparison_run_id')=? ORDER BY case_id LIMIT 21",
+        (run_id,run_id)).fetchall()
     if len(rows)>20:raise ValueError("learned case catalogue truncated")
     result=[]
-    for ident,raw,sha in rows:
-        case=load(clock,ident)
-        if (digest(case)!=sha or case!=json.loads(raw) or run_id not in (case["source_run_id"],case["comparison_run_id"])
+    for ident,source_run_id,raw,sha in rows:
+        case=_decode_case(ident,source_run_id,raw,sha)
+        if (run_id not in (case["source_run_id"],case["comparison_run_id"])
                 or case["classification"]!="SYNTHETIC_MEASURED_RESOLUTION_REFERENCE"
                 or case["outcome"]!="RECOVERED" or case["observed_evidence"] is not False
                 or case["action_authorized"] is not False or case["production_authorized"] is not False
                 or case["causality_established"] is not False or case["operational_decision"]!="DENY"):
             raise ValueError("invalid measured case reference")
+        record = read_dispatch(db, source_run_id)
+        verification = read_verification(db, source_run_id, record, allow_missing=True)
+        if verification is not None:
+            check_learn_binding(record, case, verification)
         result.append({"case":case,"case_sha256":sha})
     return {"classification":"SYNTHETIC_MEASURED_RESOLUTION_CATALOG",
             "run_id":run_id,"state":"REFERENCES_ONLY" if result else "NO_LOCAL_REFERENCE",
