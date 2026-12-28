@@ -17,7 +17,7 @@ class RuntimeTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "AIOPS_V3_GAMMA_CONTAINER_LAB": "1", "AIOPS_V3_GAMMA_DGX_LAB": "1",
             "AIOPS_V3_GAMMA_DGX_FALLBACK_LAB": "1",
-            "AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "legacy"}))
+            "AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "qwen35-9b-shared"}))
         self.clock = EnterpriseClock(self.enterContext(tempfile.TemporaryDirectory()))
         self.providers = {
             "analyst": {
@@ -68,7 +68,7 @@ class RuntimeTests(unittest.TestCase):
     def test_both_backups_and_shared_breaker(self):
         row = self.review("offline", "SELECT_CANDIDATE", "offline", "CHALLENGE_CANDIDATE")
         self.assertEqual(row["state"], "DISPUTED")
-        a, c = lab_pair()
+        a, c = lab_pair("qwen35-9b-shared")
         self.assertEqual(self.calls, [(DGX_MODEL, 60), (a["model"], 120),
                                       (DGX_MODEL, 60), (c["model"], 120)])
         self.assertEqual(self.runtime.ledger.summary([self.review_id])["invocations"], 4)
@@ -92,8 +92,9 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(self.runtime.ledger.summary([self.review_id])["invocations"], 4)
             with self.assertRaises(ValueError):
                 AdvisoryRuntime(self.clock, self.providers, [11434])
-        # Read historical routing receipt after switching back to legacy.
+        os.environ.pop("AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE")
         self.runtime = AdvisoryRuntime(self.clock, self.providers)
+        self.assertEqual(self.runtime.router.providers["ANALYST"]["model"], "qwen3.5:9b")
         self.assertEqual(self.runtime.ledger.read(self.review_id)["record"], row)
         with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "arbitrary"}):
             with self.assertRaises(ValueError):

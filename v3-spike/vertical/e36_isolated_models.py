@@ -82,7 +82,7 @@ def main(infer, routed=False):
     print("GAMMA_CATALOG", len(catalog["items"]) if isinstance(catalog.get("items"), list) else "UNVERIFIED")
     print("STANDALONE_ONLY", "production_authorized=false", "DENY")
     found = {}
-    for p in lab_pair():
+    for p in lab_pair("qwen35-9b-shared")[:1]:
         url = p["endpoint"]
         models = read(url.split("/v1/")[0]+"/api/tags").get("models", [])
         found[url] = [m.get("name") or m.get("model") for m in models if isinstance(m, dict)]
@@ -94,9 +94,9 @@ def main(infer, routed=False):
         index = read(DGX_ENDPOINT.rsplit("/", 1)[0] + "/models")
         ids = [m.get("id") for m in index.get("data", []) if isinstance(m, dict)]
         print("DGX_MODEL_LIST", ascii(ids)[:800], "EXACT_MATCH", DGX_MODEL in ids)
-        pair = lab_pair()
+        pair = lab_pair("qwen35-9b-shared")
         if not all(found[p["endpoint"]].count(p["model"]) == 1 for p in pair):
-            print("LEGACY_PAIR_UNCONFIRMED")
+            print("QWEN35_UNCONFIRMED")
             return 1
         router = DGXFallbackRouter(*pair)
         with patch("rag_model_advisory.build_opener", traced_opener):
@@ -104,7 +104,7 @@ def main(infer, routed=False):
         print("ROUTED_PAIR", ok, router.breaker.snapshot(), "DEPLOYED_RUNTIME_NOT_QUALIFIED")
         return int(not ok)
     results = {}
-    for profile in ("dgx", "legacy", "qwen35-9b-shared"):
+    for profile in ("dgx", "qwen35-9b-shared"):
         pair = (dgx, dgx) if profile == "dgx" else lab_pair(profile)
         if profile != "dgx" and not all(found[p["endpoint"]].count(p["model"]) == 1 for p in pair):
             print(profile, "SKIP_UNCONFIRMED_MODELS")
@@ -117,13 +117,13 @@ def main(infer, routed=False):
                 return 1
     print("DIRECT_ROLE_PAIRS", results, "DEPLOYED_RUNTIME_NOT_QUALIFIED")
     return int(infer and not (results.get("dgx") and
-               (results.get("legacy") or results.get("qwen35-9b-shared"))))
+               results.get("qwen35-9b-shared")))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--infer", action="store_true")
-    modes.add_argument("--route-legacy", action="store_true")
+    modes.add_argument("--route-qwen35", action="store_true")
     args = parser.parse_args()
-    raise SystemExit(main(args.infer, args.route_legacy))
+    raise SystemExit(main(args.infer, args.route_qwen35))

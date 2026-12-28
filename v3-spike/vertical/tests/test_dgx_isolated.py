@@ -7,7 +7,7 @@ class Isolated(unittest.TestCase):
     @patch.object(probe, "invoke")
     def test_abstention_stops(self, call):
         call.return_value = (({"verdict": "ABSTAIN"}, {}), dict(status="VALIDATED", latency_ms=1))
-        self.assertFalse(probe.check(probe.lab_pair()))
+        self.assertFalse(probe.check(probe.lab_pair("qwen35-9b-shared")))
         self.assertEqual(call.call_count, 1)
 
     @patch.object(probe, "check", return_value=True)
@@ -24,7 +24,7 @@ class Isolated(unittest.TestCase):
         selection = dict(candidate_id="C001", evidence_ids=["E002","E001"], reference_ids=[])
         call.side_effect = [((dict(selection, verdict="SELECT_CANDIDATE"), {}), receipt),
                             ((dict(selection, verdict="CHALLENGE_CANDIDATE"), {}), receipt)]
-        self.assertTrue(probe.check(probe.lab_pair()))
+        self.assertTrue(probe.check(probe.lab_pair("qwen35-9b-shared")))
         self.assertEqual(call.call_args.args[2]["analyst_selection"], selection)
 
     def test_real_router_http_failure(self):
@@ -47,7 +47,7 @@ class Isolated(unittest.TestCase):
             choice = dict(finish_reason="stop", message=dict(content=json.dumps(answer)))
             return io.BytesIO(json.dumps(dict(model=payload["model"], choices=[choice])).encode())
 
-        pair = probe.lab_pair()
+        pair = probe.lab_pair("qwen35-9b-shared")
         router = DGXFallbackRouter(*pair)
         with patch("urllib.request.OpenerDirector.open", side_effect=send), \
                 patch("rag_model_advisory.build_opener", probe.traced_opener):

@@ -8,7 +8,7 @@ id=$(docker_lab inspect --format '{{.Id}}' "$target")
 image=$(docker_lab inspect --format '{{.Image}}' "$id")
 test "$image" = sha256:6ac6f7f55b919a6ccfc120372cbac8a66b811fbffc7a503c4315c15d4c9eeec6
 test "$(docker_lab inspect --format '{{.State.Running}}' "$id")" = true
-if [[ ${1:-} == --route-legacy ]]; then
+if [[ ${1:-} == --route-qwen35 ]]; then
   python3 -B - <<'PY'
 from e36_isolated_models import read, DGX_ENDPOINT, DGX_MODEL
 models = read(DGX_ENDPOINT.rsplit("/", 1)[0] + "/models")

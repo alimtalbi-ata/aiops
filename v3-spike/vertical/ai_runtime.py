@@ -140,7 +140,9 @@ class AdvisoryRuntime:
                 "model":DGX_MODEL
             }
 
-            profile=os.getenv("AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE","legacy")
+            profile=os.getenv("AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE","qwen35-9b-shared")
+            if profile!="qwen35-9b-shared":
+                raise ValueError("DGX LAB requires qwen35-9b-shared")
             a,c=lab_pair(profile)
 
             ports={
@@ -153,13 +155,7 @@ class AdvisoryRuntime:
 
             # Shared providers are exclusive to the routed LAB profile.
 
-            if profile=="qwen35-9b-shared":
-                self.router=DGXFallbackRouter(a,c)
-            else:
-                self.router=DGXFallbackRouter(
-                    *provider_pair({"analyst":a,"critic":c},forbidden_ports)
-                )
-
+            self.router=DGXFallbackRouter(a,c)
             self.rag_providers=(dict(primary),dict(primary))
 
         self.ledger=InvocationLedger(clock.path.parent.parent)

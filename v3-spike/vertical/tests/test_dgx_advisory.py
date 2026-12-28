@@ -69,7 +69,12 @@ class RoutedReviews(unittest.TestCase):
         self.assertEqual(reopened.execute_modeled(lambda: self.projection), m)
         self.assertEqual(reopened.execute_dependency(load, RID), d)
         self.assertEqual(reopened.ledger.find_dependency(load, RID, *r.providers, router=reopened.router), d)
-        legacy = self.runtime("legacy")
+        with self.assertRaises(ValueError):
+            self.runtime("legacy")
+        # Construct a historical fixture only for replay isolation.
+        from dgx_fallback_router import DGXFallbackRouter
+        legacy = self.runtime()
+        legacy.router = DGXFallbackRouter(*lab_pair("legacy"))
         with self.assertRaises(KeyError):
             legacy.ledger.find_dependency(load, RID, *r.providers, router=legacy.router)
         self.assertEqual(len(self.calls), 7)
