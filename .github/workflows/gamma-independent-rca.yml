@@ -32,9 +32,10 @@ jobs:
           python -m unittest -v test_enterprise_service_differential test_enterprise_differential test_enterprise_rca_catalog_replay
       - name: Paired LAB comparison
         run: |
-          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance
+          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance test_gamma_advisory_score
           python test_enterprise_comparison.py > comparison.csv
           python test_gamma_sql_guidance.py > sql-guidance.csv
+          python gamma_advisory_score.py > advisory.json
           python gamma_qualification.py > qualification.json
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import csv
@@ -60,6 +61,7 @@ jobs:
             v3-spike/vertical/comparison.csv
             v3-spike/vertical/sql-guidance.csv
             v3-spike/vertical/qualification.json
+            v3-spike/vertical/advisory.json
           if-no-files-found: error
       - name: Qualification report in headless Chrome
         run: |
