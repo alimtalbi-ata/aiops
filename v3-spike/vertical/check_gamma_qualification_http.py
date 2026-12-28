@@ -89,6 +89,19 @@ def check():
         finally:
             http.shutdown()
 
+    # Start a new server and a new Jobs instance with the same archive directory.
+    if os.environ.get("GAMMA_OCI_HISTORY"):
+        with server() as http:
+            threading.Thread(target=http.serve_forever, daemon=True).start()
+            try:
+                assert request("GET", 200)["status"] == "idle"
+                rows = request("GET", 200, {"X-Gamma-History": "list"})["history"]
+                assert [row["job"] for row in rows] == [job for job, _ in reversed(completed)]
+                for job, report in completed:
+                    assert request("GET", 200, {"X-Gamma-History": job})["report"] == report
+            finally:
+                http.shutdown()
+
 
 if __name__ == "__main__":
     check()

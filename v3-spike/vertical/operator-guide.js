@@ -1244,12 +1244,21 @@ function validGuidedAISelection(active,chosen,items){
  panel.innerHTML=`<summary style="cursor:pointer;font-weight:700">Qualification RCA · Rejeu LAB</summary>
  <p>Rapport local · indépendant du run actif · aucun appel IA depuis cette vue · PROD DENY</p>
  <label>Importer qualification.json ou dashboard.json
- <input type="file" accept=".json"></label> <button type="button">Effacer</button>
+ <input type="file" accept=".json"></label> <button type="button">Effacer</button> <button type="button" id="gamma-qualification-export" disabled>Exporter le rapport JSON</button>
  <p role="status"></p><div data-results></div>`;
  document.getElementById("sql-lab").before(panel);
  const input=panel.querySelector("input"), status=panel.querySelector("[role=status]"), body=panel.querySelector("[data-results]");
- let epoch=0;
- function clear(){epoch++;body.replaceChildren();status.textContent="";note.textContent="";}
+ const exportButton=panel.querySelector("#gamma-qualification-export");
+ let epoch=0, displayedReport=null;
+ function clear(){epoch++;body.replaceChildren();status.textContent="";note.textContent="";displayedReport=null;exportButton.disabled=true;}
+ exportButton.onclick=()=>{
+   if(!displayedReport)return;
+   const file=new Blob([JSON.stringify(displayedReport,null,2)],{type:"application/json"});
+   const url=URL.createObjectURL(file),link=document.createElement("a");
+   link.href=url;link.download="gamma-qualification-"+displayedReport.sha.slice(0,12)+".json";
+   document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
  panel.querySelector("button").onclick=()=>{clear();input.value="";};
  function add(parent,tag,value){
    const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
@@ -1258,6 +1267,7 @@ function validGuidedAISelection(active,chosen,items){
  const bad=r=>r.match===false||[r.detection_match,r.check_match,r.guidance_match].includes(false);
  const labels={fault:"Panne",normal:"Témoin",stale:"Ancienne mesure",duplicate:"Doublon",conflict:"Contradiction",offsite_noise:"Bruit hors site"};
  function render(data){
+   displayedReport=null;exportButton.disabled=true;
    const {rows,sql,sha}=data;
    const hash=h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h);
    const valid=a=>Array.isArray(a)&&a.length<=100&&a.every(x=>Array.isArray(x)&&x.every(v=>typeof v==="string"||Number.isInteger(v)));
@@ -1393,6 +1403,7 @@ function validGuidedAISelection(active,chosen,items){
      };pick.onchange();
    }
    mode.onchange=filter;filter();
+   displayedReport=data;exportButton.disabled=false;
  }
   const campaignSizes={extended:203,differential:60,uncertainty:150};
   const campaignLabels={extended:"Scénarios et incidents",differential:"Diagnostics concurrents",uncertainty:"Abstentions et ambiguïtés"};
@@ -1465,7 +1476,7 @@ function validGuidedAISelection(active,chosen,items){
       historyNote.textContent=rows.length?rows.length+" qualification(s) hors ligne conservée(s).":"Aucun rapport historique.";
       for(const row of rows){
         const label=row.campaigns.length===3?"3 campagnes":campaignLabels[row.campaigns[0]];
-        const button=add(historyRows,"button",row.completed_at+" · "+label+" · "+row.revision.slice(0,8));
+        const button=add(historyRows,"button",row.completed_at+" · "+label+" · "+row.revision.slice(0,8)+" · "+row.campaigns.reduce((sum,n)=>sum+campaignSizes[n],0)+" essais");
         button.type="button";button.style.margin="4px";button.onclick=()=>openHistory(row);
       }
     }catch{

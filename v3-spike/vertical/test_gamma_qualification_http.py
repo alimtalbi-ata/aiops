@@ -176,6 +176,20 @@ class QualificationHTTP(unittest.TestCase):
             with sqlite3.connect(root / "qualification.sqlite3") as db:
                 db.execute("UPDATE qualification SET report=? WHERE job=?", (json.dumps(forged), job))
             self.assertEqual(self.request(method="GET", history=[job])[0], 503)
+            self.assertEqual(self.request(method="GET", history=["list"])[0], 503)
+
+    def test_history_metadata_tampering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, _ = self.enable_history(temp)
+            job = "e"*24
+            meta = dict(job=job, campaigns=["extended"], revision=SHA, active=ACTIVE,
+                        completed_at="2026-01-01T00:00:00Z")
+            self.jobs.history.save(meta, report_for(["extended"]))
+            meta["revision"] = "f"*40
+            with sqlite3.connect(root / "qualification.sqlite3") as db:
+                db.execute("UPDATE qualification SET metadata=? WHERE job=?", (json.dumps(meta), job))
+            self.assertEqual(self.request(method="GET", history=["list"])[0], 503)
+            self.assertEqual(self.request(method="GET", history=[job])[0], 503)
 
     def test_private_history_and_failed_write(self):
         self.assertEqual(self.request(method="GET", history=["list"])[0], 403)

@@ -30,3 +30,7 @@ Le serveur conserve les 20 derniers rapports hors ligne vérifiés et terminés 
 Depuis **Qualification RCA · Rejeu LAB**, utiliser **Actualiser l’historique LAB** puis ouvrir le rapport voulu. Le GET existant accepte l'en-tête facultatif `X-Gamma-History` : `list` pour les métadonnées, ou l'identifiant hexadécimal (24 caractères) pour un rapport précis. Aucune écriture ni exécution via ce GET. Les rapports historiques sont relus contre leur propre révision et digest, non ceux de l'OCI courant ; un format incompatible est refusé. Ils restent NOT_RUN pour l'inférence, ne prouvent pas la justesse réelle des modèles et ne sont pas une attestation cryptographique.
 
 Le stockage est hors OCI (aucun nouveau binaire/layer). LAB uniquement, PROD DENY, L4 HOLD, CENTRAL inchangée. La progression par scénario et la comparaison de résultats d'inférence réelle restent hors de cet incrément.
+
+### Intégrité de la liste et export du rapport
+
+La liste des archives vérifie également l'empreinte liant métadonnées et contenu de chaque rapport avant affichage ; une incohérence refuse la liste entière (503), sans afficher de révision douteuse. **Exporter le rapport JSON** télécharge localement le rapport validé actuellement affiché, y compris un rapport historique, avec sa révision dans le nom du fichier. Le bouton est désactivé après effacement ou échec de validation. L'export ne déclenche aucun nouveau travail ni aucune inférence. Le contrôle HTTP vérifie la réouverture des quatre rapports après création d'un nouveau serveur avec le même répertoire privé.

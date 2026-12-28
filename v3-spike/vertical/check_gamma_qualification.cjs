@@ -127,11 +127,20 @@ const assert = require("node:assert/strict");
     const archived=panel.getByRole("button",{name:/2026-01-01T00:00:00Z · Scénarios et incidents/});
     await archived.click();
     await panel.getByText(/Rapport historique hors ligne/).waitFor();
+    const exportButton=panel.getByRole("button",{name:"Exporter le rapport JSON"});
+    const downloadPromise=page.waitForEvent("download");
+    await exportButton.click();
+    const download=await downloadPromise;
+    const exported=JSON.parse(fs.readFileSync(await download.path(),"utf8"));
+    assert.equal(exported.sha,historical.revision);
+    assert.deepEqual(exported.addon.campaigns,historical.campaigns);
+    assert.equal(download.suggestedFilename(),"gamma-qualification-"+historical.revision.slice(0,12)+".json");
     assert.match(await panel.locator("[data-results]").innerText(),/203/);
     assert.equal(await panel.getByText("Campagne absente",{exact:true}).count(),5);
     invalidHistory=true;
     await archived.click();
     await panel.getByText("Rapport historique indisponible ou incompatible · DENY",{exact:true}).waitFor();
+    assert.equal(await exportButton.isDisabled(),true);
     assert.equal(await panel.locator("[data-results]").innerText(),"");
     await panel.getByText("Effacer").click();
     await input.setInputFiles(file);
@@ -176,6 +185,7 @@ const assert = require("node:assert/strict");
     assert.equal(await panel.locator("select").count(), 0);
     await panel.getByText("Effacer").click();
     assert.equal(await panel.getByRole("status").innerText(), "");
+    assert.equal(await exportButton.isDisabled(),true);
   } finally {
     await browser.close();
   }

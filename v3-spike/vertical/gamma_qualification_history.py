@@ -58,8 +58,11 @@ class History:
 
     def list(self):
         with closing(self.connect()) as db:
-            rows = db.execute("SELECT job, metadata FROM qualification ORDER BY rowid DESC LIMIT ?", (LIMIT,)).fetchall()
-        return [self.decode_header(job, raw) for job, raw in rows]
+            rows = db.execute("SELECT job, metadata, report, digest FROM qualification ORDER BY rowid DESC LIMIT ?", (LIMIT,)).fetchall()
+        # Verify the bound header before exposing it as a selectable report.
+        for job, header, report, digest in rows:
+            self.verify_storage(header, report, digest)
+        return [self.decode_header(job, header) for job, header, _, _ in rows]
 
     @staticmethod
     def decode_header(job, raw):
@@ -74,14 +77,18 @@ class History:
     def digest(header, report):
         return hashlib.sha256(header.encode("utf-8") + b"\0" + report.encode("utf-8")).hexdigest()
 
+    @classmethod
+    def verify_storage(cls, header, report, digest):
+        if len(header.encode("utf-8")) > 4096 or len(report.encode("utf-8")) > MAX_REPORT_BYTES:
+            raise ValueError("oversized history record")
+        if digest != cls.digest(header, report):
+            raise ValueError("history record digest mismatch")
+
     def read(self, job):
         with closing(self.connect()) as db:
             row = db.execute("SELECT metadata, report, digest FROM qualification WHERE job = ?", (job,)).fetchone()
         if row is None:
             return None
         header, report, digest = row
-        if digest != self.digest(header, report):
-            raise ValueError("history record digest mismatch")
-        if len(report.encode("utf-8")) > MAX_REPORT_BYTES:
-            raise ValueError("oversized history report")
+        self.verify_storage(header, report, digest)
         return dict(metadata=self.decode_header(job, header), report=json.loads(report))
