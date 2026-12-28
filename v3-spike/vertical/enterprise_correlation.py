@@ -97,6 +97,9 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
             "candidate_count":len(candidates),"candidates":candidates[:100],"candidates_truncated":len(candidates)>100,
             "causality_established":False,"incidents_created":False,"production_authorized":False,"operational_decision":"DENY"}
 
+    storage = storage_reviews(normalized["incidents"], graph, window_seconds)
+    if storage:
+        result["storage_reviews"] = storage
     reviews = sql_reviews(normalized["incidents"], graph, window_seconds)
     if reviews:
         result["sql_reviews"] = reviews
@@ -160,3 +163,74 @@ def sql_reviews(incidents, graph, window_seconds):
                         "causality_established": False, "operational_decision": "DENY",
                         "production_authorized": False})
     return reviews
+
+
+# LAB indicators only. A single series cannot establish cause or blast radius.
+_STORAGE = {
+    ("san_path", "active_paths"): ("count", "paths", "Check host paths and fabric ports"),
+    ("san_volume", "io_latency_ms"): ("ms", "rise", "Compare host queue and array latency"),
+    ("san_volume", "free_bytes"): ("bytes", "zero", "Verify volume allocation and write errors"),
+    ("san_controller", "health_status"): ("binary", "zero", "Check peer controller and failover"),
+    ("san_volume", "replication_lag_seconds"): ("seconds", "rise", "Compare replication backlog and link state"),
+    ("san_fabric", "fc_link_errors"): ("count", "rise", "Compare counters at both ends of the FC link"),
+    ("nas_share", "quota_free_bytes"): ("bytes", "zero", "Compare share quota with pool capacity"),
+    ("nas_share", "client_probe_ok"): ("binary", "zero", "Compare another client, network path and NAS service"),
+    ("nas_node", "node_health"): ("binary", "zero", "Verify cluster membership and peer health"),
+    ("nas_share", "protocol_latency_ms"): ("ms", "rise", "Compare client RTT and server processing"),
+    ("nas_volume", "snapshot_job_state"): ("binary", "zero", "Inspect snapshot job and last valid restore point"),
+    ("object_pool", "usable_bytes"): ("bytes", "zero", "Check usable pool capacity and write result"),
+    ("object_endpoint", "http_5xx_rate"): ("percent", "rise", "Compare endpoint and upstream server logs"),
+    ("object_pool", "replica_health"): ("binary", "zero", "Check replica count and independent reads"),
+    ("object_bucket", "replication_lag_seconds"): ("seconds", "rise", "Check bucket replication queue"),
+    ("object_endpoint", "http_403_rate"): ("percent", "rise", "Compare same-object access with an authorized control identity"),
+}
+
+
+def storage_indicator(asset_type, metric, unit, values):
+    """No campaign, event ID, phase, message or expected answer enters this rule."""
+    rule = _STORAGE.get((asset_type, metric))
+    if not rule or rule[0] != unit or len(values) != 2:
+        return "UNKNOWN"
+    before, after = values
+    if rule[1] == "paths" and before > after:
+        return "NO_ACTIVE_PATH" if after == 0 else "REDUCED_PATH_REDUNDANCY"
+    if rule[1] == "zero" and before > 0 and after == 0:
+        return "EXHAUSTED" if unit == "bytes" else "HEALTH_CHECK_FAILED"
+    if rule[1] == "rise" and after > before:
+        if metric == "http_403_rate":
+            return "ACCESS_REFUSALS_INCREASED"
+        if metric == "http_5xx_rate":
+            return "SERVER_ERRORS_INCREASED"
+        return "INCREASE_OBSERVED"
+    return "UNKNOWN"
+
+
+def storage_reviews(incidents, graph, window_seconds):
+    """Pair only validated Datacenter metrics from the same synthetic tick."""
+    groups = defaultdict(list)
+    for incident in incidents:
+        root = incident["resource"]
+        kind = graph.nodes[root]["type"]
+        for event in incident["evidence"]:
+            scope = event.get("enterprise", {})
+            meta = scope.get("scenario", {})
+            if (not event["source"].startswith("metric:") or scope.get("asset_id") != root
+                    or meta.get("campaign") != "ENTERPRISE_DATACENTER_V3"
+                    or (kind, meta["metric"]) not in _STORAGE):
+                continue
+            key = (root, kind, meta["tick"], meta["metric"], meta["unit"], event["source"])
+            groups[key].append({"occurred_at": scope["occurred_at"], "value": meta["value"],
+                                "sha256": event["sha256"], "event_id": event["event_id"]})
+    output = []
+    for (root, kind, tick, metric, unit, source), samples in sorted(groups.items()):
+        samples.sort(key=lambda s: (s["occurred_at"], s["sha256"]))
+        gap = (timestamp(samples[-1]["occurred_at"]) - timestamp(samples[0]["occurred_at"])).total_seconds()
+        values = [s["value"] for s in samples] if 0 < gap <= window_seconds else []
+        indicator = storage_indicator(kind, metric, unit, values)
+        output.append({"resource": root, "tick": tick, "metric": metric, "unit": unit,
+                       "source": source, "indicator": indicator, "evidence": samples,
+                       "next_check": _STORAGE[kind, metric][2] if indicator != "UNKNOWN"
+                       else "Verify a distinct earlier reference and current sample",
+                       "classification": "MODELED_STORAGE_REVIEW", "causality_established": False,
+                       "production_authorized": False, "operational_decision": "DENY"})
+    return output

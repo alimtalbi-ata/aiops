@@ -77,6 +77,18 @@ Le moteur propose une contention SQL si l’attente de verrou est élevée et le
 
 [Tests SQL](../../v3-spike/vertical/test_enterprise_correlation.py) en local sur 12 cas synthétiques conformes aux attentes, dont deux hypothèses et dix abstentions. Rejeu en ordre inverse avec doublon, témoin sans délai et appel HTTP local avec graphe simulé. 43 tests ciblés réussis depuis v3-spike/vertical avec `python -m unittest test_enterprise_correlation test_enterprise_historical_correlation test_rca_preview test_ingestion_demo test_evidence_integrity test_enterprise_datacenter_scenarios`. Aucune validation Chromium ou mesure de justesse sur incidents réels pour cette extension.
 
+### Troisième contrôle local — 16 scénarios de stockage guidés
+
+Dans POST /api/v1/enterprise-correlation/preview, storage_reviews compare deux mesures Datacenter V3 validées, de même source, ressource, métrique, unité et tick. La règle reçoit seulement le type CMDB, la métrique, l’unité et les valeurs chronologiques. La validation amont utilise le catalogue. Cette campagne vérifie des règles sur données guidées et ne constitue pas un test indépendant sur incidents réels.
+
+| Domaine | Interprétation et limite |
+|---|---|
+| SAN | Distinguer réduction des chemins et perte totale, capacité épuisée, hausse de latence, retard de réplication, erreurs FC et contrôle de santé du contrôleur. Vérifier la baie et les hôtes avant attribution matérielle. |
+| NAS | Un quota nul concerne le partage. Une sonde en échec nécessite une comparaison entre clients et service. Examiner séparément le nœud, la latence et les snapshots. |
+| S3 | Comparer les lectures du même objet avec une identité témoin pour les 403. Examiner les journaux du service et des intermédiaires pour les 5xx. La perte de redondance ne suffit pas à conclure à une perte de données. |
+
+Contrôle local sur base `fc18c1ec` avec les six suites du contrôle SQL et test_storage_historical_twin, test_storage_vendor_catalog. 51 tests réussis, dont 16 scénarios guidés conformes dans StorageReviewTest. Rejeu avec doublon et ordre inversé. Abstention si référence absente, fenêtre dépassée ou ticks distincts. Aucune cause confirmée automatiquement. Chromium, logs libres, sondes indépendantes et mesures constructeur restent à qualifier.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.

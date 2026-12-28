@@ -174,5 +174,50 @@ class SQLReviewTest(unittest.TestCase):
         self.assertNotIn("sql_reviews", preview([normal, fast], self.graph))
 
 
+
+class StorageReviewTest(unittest.TestCase):
+    def test_guided_storage(self):
+        from test_enterprise_datacenter_scenarios import graph, batch
+        twin = graph()
+        expected = {
+            "REDUCED_PATH_REDUNDANCY": ["SAN_MULTIPATH_DEGRADED"],
+            "EXHAUSTED": ["SAN_CAPACITY", "NAS_QUOTA_EXHAUSTION", "OBJECT_CAPACITY"],
+            "HEALTH_CHECK_FAILED": ["SAN_CONTROLLER_DOWN", "NAS_PROTOCOL_UNAVAILABLE",
+                                    "NAS_NODE_FAILURE", "NAS_SNAPSHOT_FAILURE", "OBJECT_REDUNDANCY_LOSS"],
+            "INCREASE_OBSERVED": ["SAN_LATENCY", "SAN_REPLICATION_LAG", "SAN_FABRIC_FAULT",
+                                  "NAS_LATENCY", "OBJECT_REPLICATION_LAG"],
+            "ACCESS_REFUSALS_INCREASED": ["OBJECT_AUTH_FAILURE"],
+            "SERVER_ERRORS_INCREASED": ["OBJECT_API_ERRORS"],
+        }
+        for indicator, scenarios in expected.items():
+            for scenario in scenarios:
+                with self.subTest(scenario=scenario):
+                    rows = batch(scenario, 1, T)
+                    report = preview(rows, twin)
+                    review, = report["storage_reviews"]
+                    self.assertEqual(review["indicator"], indicator)
+                    self.assertEqual(review["resource"], rows[0]["resource"])
+                    self.assertFalse(review["causality_established"])
+                    self.assertFalse(review["production_authorized"])
+                    self.assertEqual(review["operational_decision"], "DENY")
+                    self.assertEqual([s["event_id"] for s in review["evidence"]],
+                                     [r["id"] for r in rows if r["kind"] == "metric"])
+                    self.assertEqual(preview(rows[::-1]+rows[:1], twin)["storage_reviews"], [review])
+                    for subset, window in ((rows[1:], 120), (rows, 29)):
+                        self.assertEqual(preview(subset, twin, window)["storage_reviews"][0]["indicator"],
+                                         "UNKNOWN")
+
+    def test_isolation_and_controls(self):
+        from enterprise_correlation import storage_indicator
+        from test_enterprise_datacenter_scenarios import graph, batch
+        rows = batch("OBJECT_AUTH_FAILURE", 1, T)[:1] + batch("OBJECT_AUTH_FAILURE", 2, T)[1:]
+        reviews = preview(rows, graph())["storage_reviews"]
+        self.assertEqual([r["indicator"] for r in reviews], ["UNKNOWN", "UNKNOWN"])
+        for values in ([0, 0], [30, 0], [0, 20, 30]):
+            self.assertEqual(storage_indicator("object_endpoint", "http_403_rate", "percent", values), "UNKNOWN")
+        self.assertEqual(storage_indicator("nas_share", "http_403_rate", "percent", [0, 80]), "UNKNOWN")
+        self.assertEqual(storage_indicator("san_path", "active_paths", "count", [4, 0]), "NO_ACTIVE_PATH")
+
+
 if __name__ == "__main__":
     unittest.main()
