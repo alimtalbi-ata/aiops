@@ -229,6 +229,30 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#storage-run").click()
                         expect(status).to_contain_text("Comparaison impossible")
                         self.assertEqual(proof.inner_text().count("SHA-256"), 1)
+                        cascade = page.locator("#cascade-source")
+                        timing = page.locator("#cascade-delay")
+                        trace = page.locator("#cascade-trace")
+                        verdict = page.locator("#cascade-status")
+                        expect(cascade.locator("option")).to_have_count(11)
+                        for case, delay, linked in (("SITE_POWER_LOSS", "60", True),
+                                                    ("SITE_POWER_LOSS", "0", False),
+                                                    ("UPS_BATTERY_DEGRADED", "60", False),
+                                                    ("NEUTRON_NETWORK_FAILURE", "60", False),
+                                                    ("NOVA_COMPUTE_DOWN", "none", False)):
+                            cascade.select_option(case)
+                            timing.select_option(delay)
+                            expect(trace).to_be_empty()
+                            page.locator("#cascade-play").click()
+                            expect(verdict).to_contain_text("Panne applicative non établie")
+                            self.assertEqual("Lien possible" in verdict.inner_text(), linked)
+                            expect(trace.locator("details")).to_have_count(1 if delay=="none" else 2)
+                            trace.locator("summary").first.click()
+                            expect(trace.locator("details").first).to_contain_text("SHA-256")
+                            if linked:
+                                expect(trace).to_contain_text("APP-PAY → ESXI-PAR → PSU-PAR → PDU-PAR → UPS-PAR → SITEPOWER-PAR")
+                            if delay=="none":
+                                expect(trace).to_contain_text("APP-HR")
+                                expect(trace).not_to_contain_text("APP-PAY")
                         page.locator("#discovery-load").click()
                         expect(page.locator("#discovery-status")).to_contain_text("78 reference types")
                         expect(page.locator("#discovery-coverage")).to_contain_text("43/43 modeled scenario links")

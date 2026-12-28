@@ -121,6 +121,14 @@ Dans « Stockage · SAN, NAS et S3 », charger les scénarios du jumeau. Sélect
 
 Le gestionnaire JavaScript a été exécuté localement avec DOM simulé et serveur HTTP de test pour les 16 cas du catalogue. 17 tests locaux réussis sur le budget HTML, la corrélation et les scénarios Datacenter. Le workflow Datacenter contrôle le rendu Chromium des 16 cas et l’abstention sans référence.
 
+[Validation Chromium du stockage sur 4857f1d3](https://github.com/alimtalbi-ata/aiops/actions/runs/52342129092).
+
+### Neuvième contrôle — cascades interactives
+
+Dans « Cascades · Jumeau numérique », choisir « Perte secteur » et « Une minute après ». Rejouer et ouvrir les preuves de chaque signal. Les flèches vont de Payments vers ses dépendances. Les seuls signaux simulés dans cet exemple sont la perte secteur et la baisse de santé ESXi. Aucun arrêt de service ou défaut intermédiaire n’est déduit. Comparer à deux alertes simultanées, à une réserve batterie réduite et à une perte réseau à Lyon. Choisir ensuite Nova sans signal ESXi et vérifier que seule l’exposition RH subsiste.
+
+11 scénarios rejoués via Node, DOM simulé et serveur HTTP local. 17 tests ciblés réussis. Parcours Chromium intégré au workflow Datacenter avec vérification du changement de sélection et des preuves.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.

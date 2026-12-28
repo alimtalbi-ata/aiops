@@ -1113,3 +1113,109 @@ function validGuidedAISelection(active,chosen,items){
   }catch{if(id===generation)state.textContent="Preuves indisponibles ou incohérentes · DENY";}
  };
 })();
+
+;(() => {
+ const panel=document.createElement("section");
+ panel.id="cascade-lab";
+ panel.innerHTML=`<h2>Cascades · Jumeau numérique</h2>
+ <p>Simulation LAB · Les flèches suivent les dépendances de l’application vers l’infrastructure.</p>
+ <label for="cascade-source">Premier signal</label> <select id="cascade-source"></select>
+ <label for="cascade-delay">Signal ESXi Paris</label>
+ <select id="cascade-delay"><option value="60">Une minute après</option><option value="0">Simultané</option>
+ <option value="none">Absent</option></select>
+ <button type="button" id="cascade-play">Rejouer la chronologie</button>
+ <p role="status" id="cascade-status"></p><div id="cascade-trace"></div>`;
+ document.getElementById("storage-lab").after(panel);
+ const get=id=>panel.querySelector("#cascade-"+id);
+ const source=get("source"), delay=get("delay"), status=get("status"), trace=get("trace");
+ const names=new Map(Object.entries({
+  SITE_POWER_LOSS:"Perte secteur",UPS_ON_BATTERY:"UPS sur batterie",UPS_BATTERY_DEGRADED:"Réserve batterie réduite",
+  PDU_OUTLET_FAILURE:"Chute de charge PDU",PSU_REDUNDANCY_LOSS:"Redondance PSU réduite",
+  COOLING_FAILURE:"Température de baie en hausse",ESXI_HOST_DOWN:"Santé ESXi dégradée",
+  NOVA_COMPUTE_DOWN:"Santé Nova dégradée",NEUTRON_NETWORK_FAILURE:"Pertes réseau Neutron",
+  LB_SATURATION:"Connexions en hausse",FIREWALL_SESSION_FULL:"Utilisation des sessions en hausse"
+ }));
+ for(const [key,title] of names)source.add(new Option(title,key));
+ let generation=0;
+ function reset(){
+  generation++;trace.replaceChildren();status.textContent="";
+  delay.disabled=source.value==="ESXI_HOST_DOWN";
+  if(delay.disabled)delay.value="none";
+ }
+ source.onchange=delay.onchange=reset;
+ const safe=x=>x.operational_decision==="DENY"&&x.production_authorized===false;
+ const host="ESXI_HOST_DOWN";
+ get("play").onclick=async()=>{
+  reset();
+  const id=generation, second=delay.value, ids=[source.value];
+  if(second!=="none")ids.push(host);
+  status.textContent="Lecture du jumeau…";
+  try{
+   const res=await fetch("/api/v1/enterprise-datacenter-catalog");
+   const catalog=await res.json();
+   if(generation!==id)return;
+   if(!res.ok||catalog.version!=="ENTERPRISE_DATACENTER_V3"||catalog.inventory_authority!==false)throw Error();
+   const records=ids.flatMap((key,i)=>{
+    const row=catalog.items.find(x=>x.scenario_id===key);
+    if(!safe(row)||row.action_authorized!==false||row.measurement_performed!==false||
+       row.classification!=="MODEL_GENERATED")throw Error();
+    const offset=i*Number(second==="60");
+    return ["baseline","incident"].map(phase=>({
+     id:"cascade-"+i+"-"+phase,resource:row.asset_id,tenant:"synthetic-demo",synthetic:true,severity:"critical",
+     kind:"metric",source:"datacenter-enterprise-v3",enterprise:{asset_id:row.asset_id,
+      occurred_at:"2026-01-01T09:0"+offset+":"+(phase==="baseline"?"00":"30")+"Z",
+      scenario:{classification:"MODEL_GENERATED",campaign:catalog.version,scenario_id:key,tick:1+offset,
+       metric:row.metric,unit:row.unit,phase,value:row[phase]}}}));
+   });
+   const reply=await fetch("/api/v1/enterprise-correlation/preview",{method:"POST",
+     headers:{"Content-Type":"application/json"},body:JSON.stringify({records,window_seconds:120})});
+   const data=await reply.json();
+   if(generation!==id)return;
+   if(!reply.ok||!safe(data)||data.classification!=="SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW"||
+      data.causality_established!==false||data.incidents_created!==false||data.cascade_reviews.length!==ids.length)throw Error();
+   const fragment=document.createDocumentFragment();
+   const add=(parent,tag,text)=>{
+    const node=document.createElement(tag);node.textContent=text;node.style.overflowWrap="anywhere";
+    parent.append(node);return node;
+   };
+   let candidate=false;
+   ids.forEach((key,i)=>{
+    const pair=records.slice(i*2,i*2+2), root=pair[0].resource, meta=pair[0].enterprise.scenario;
+    const review=data.cascade_reviews.find(x=>x.resource===root);
+    if(!safe(review)||review.classification!=="MODELED_CASCADE_REVIEW"||review.application_outage_established!==false||
+       review.causality_established!==false||review.evidence.length!==2||review.indicator==="UNKNOWN"||
+       review.metric!==meta.metric||review.unit!==meta.unit||review.tick!==meta.tick)throw Error();
+    const [before,after]=review.evidence;
+    add(fragment,"h3",after.occurred_at.slice(11,19)+" UTC · "+names.get(key));
+    add(fragment,"p",root+" · "+meta.metric+" · "+before.value+" → "+after.value+" "+meta.unit);
+    for(const [app,path] of Object.entries(review.potential_application_paths)){
+     const nodes=[app];
+     for(const edge of path){
+      if(edge.source_id!==nodes.at(-1)||edge.relation_type!=="requires")throw Error();
+      nodes.push(edge.target_id);
+     }
+     if(nodes.at(-1)!==root)throw Error();
+     add(fragment,"p","Exposition potentielle · "+nodes.map(n=>n.replace(/^NODE-CI-ENT-/,"")).join(" → "));
+    }
+    const details=add(fragment,"details","");
+    add(details,"summary","Inspecter les deux preuves");
+    review.evidence.forEach((e,j)=>{
+     const r=pair[j];
+     if(e.event_id!==r.id||e.value!==r.enterprise.scenario.value||e.occurred_at!==r.enterprise.occurred_at||
+        !/^[a-f0-9]{64}$/.test(e.sha256)||!data.groups.some(g=>g.resource===root&&
+        g.signals.some(x=>x.event_id===r.id&&x.sha256===e.sha256)))throw Error();
+     add(details,"p",e.occurred_at+" · "+e.value+" "+meta.unit+" · SHA-256 "+e.sha256);
+    });
+    for(const link of review.upstream_candidates){
+     const first=data.cascade_reviews.find(x=>x.resource===records[0].resource);
+     if(i!==1||second!=="60"||link.resource!==first.resource||link.gap_seconds!==60||
+        link.tick_delta!==1||link.sha256!==first.evidence[1].sha256||link.evidence_id!==records[1].id)throw Error();
+     candidate=true;
+    }
+   });
+   trace.replaceChildren(fragment);
+   status.textContent=(candidate?"Lien possible avec ESXi · Écart de 60 s.":"Aucun lien amont retenu.")+
+     " Panne applicative non établie. Vérifier la disponibilité par une sonde indépendante · DENY";
+  }catch{if(generation===id)status.textContent="Chronologie non vérifiée · DENY";}
+ };
+})();
