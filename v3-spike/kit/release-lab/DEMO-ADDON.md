@@ -168,3 +168,18 @@ execution and admission contracts are not widened. A real Chromium test
 asserts the measured value, threshold, Run and Evidence binding, potential
 scope, and absence of browser writes. This is a new pending qualification,
 not evidence of an actual datacenter hardware fault or production outage.
+
+### Redis continuity and incident isolation
+
+The same disposable runtime supports a separate Redis replica-count test
+with a strict image/service/specification fence. Prometheus must observe Redis
+unavailable while PostgreSQL remains healthy. The catalogue must remain
+available, a new order must commit, an existing order must replay, and the
+new order must replay after Redis restoration. A failed measurement restores
+the exact service in the finally block without issuing an incident receipt.
+The observation is published using an independent Run and Evidence record.
+Redis exposes only the catalogue as a potential capability; PostgreSQL's
+catalogue and order exposure is tested separately in the topology contract,
+not claimed as a physical database outage. Chromium switches between the S3
+and Redis dossiers and rejects cross-Run evidence contamination. No Worker
+or production action is authorized.

@@ -896,9 +896,21 @@ function validGuidedAISelection(active,chosen,items){
      c.evidence.length!==1||!c.evidence.some(e=>e.evidence_id===o.evidence_id&&e.payload_hash===o.payload_hash))return;
   const panel=document.createElement("span");
   panel.id="gx-novashop-measurement";panel.style.display="block";panel.style.marginTop="0.75rem";
-  const title=document.createElement("strong");title.style.display="block";title.textContent="Mesure Prometheus · "+o.scenario_id;
-  const values=document.createElement("span");values.style.display="block";values.textContent="Valeur "+o.value+" "+o.unit+" · seuil "+o.threshold+" "+o.unit+" · "+new Date(o.observed_at*1000).toISOString();
-  const evidence=document.createElement("span");evidence.style.display="block";evidence.textContent="Preuve "+o.evidence_id+" · impact potentiel, causalité non établie · DENY";
-  panel.append(title,values,evidence);root.append(panel);
+  const names={NOVASHOP_S3_DOWN:"Stockage objet indisponible",NOVASHOP_REDIS_DOWN:"Cache Redis indisponible",
+   NOVASHOP_POSTGRES_DOWN:"Base PostgreSQL indisponible",NOVASHOP_API_LOSS:"Réplicas API insuffisants",
+   NOVASHOP_LATENCY:"Latence API élevée",NOVASHOP_HTTP_5XX:"Erreurs API",NOVASHOP_HIGH_LOAD:"Charge API élevée",
+   NOVASHOP_S3_LATENCY:"Latence S3 élevée",NOVASHOP_S3_MEDIA_MISSING:"Objet S3 absent",NOVASHOP_GATEWAY_DOWN:"Passerelle indisponible"};
+  const labels={"NODE-CI-NOVASHOP-CATALOG":"Catalogue","NODE-CI-NOVASHOP-ORDERS":"Commandes",
+   "NODE-CI-NOVASHOP-IMAGES":"Images","NODE-CI-NOVASHOP-TEXTS":"Descriptions","NODE-CI-NOVASHOP-VIDEOS":"Vidéos"};
+  const capabilities=o.potential_capabilities;
+  if(!Object.hasOwn(names,o.scenario_id)||!Array.isArray(capabilities)||capabilities.length!==c.affected.length-1||
+     new Set(capabilities.map(x=>x?.node_id)).size!==capabilities.length||
+     !capabilities.every(x=>x&&Object.hasOwn(labels,x.node_id)&&c.affected.some(n=>n.node_id===x.node_id&&n.depth===1)))return;
+  const title=document.createElement("strong");title.style.display="block";title.textContent=names[o.scenario_id]+" · "+o.scenario_id;
+  const values=document.createElement("span");values.style.display="block";values.textContent="Valeur "+o.value+" "+o.unit+" · seuil "+o.threshold+" "+o.unit;
+  const timestamp=document.createElement("span");timestamp.style.display="block";timestamp.textContent="Mesure Prometheus enregistrée · "+new Date(o.observed_at*1000).toISOString();
+  const impact=document.createElement("span");impact.style.display="block";impact.textContent="Périmètre potentiel : "+capabilities.map(x=>labels[x.node_id]).join(", ");
+  const evidence=document.createElement("span");evidence.style.display="block";evidence.textContent="Preuve "+o.evidence_id+" · causalité non établie · DENY";
+  panel.append(title,values,timestamp,impact,evidence);root.append(panel);
  };
 })();

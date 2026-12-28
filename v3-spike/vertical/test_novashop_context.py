@@ -11,17 +11,20 @@ from novashop_lab import collect, records, topology
 
 RID = "RUN-" + "A"*16
 
-def fixture():
+def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     now=1767225600
-    observation=collect("NOVASHOP_S3_DOWN",reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else 0.0,clock=lambda:now)
+    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else 0.0,clock=lambda:now)
     incident,=ingest(records(observation))["incidents"]
     iid="INC-CI-INGEST-"+hashlib.sha256(json.dumps(incident,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:32]
-    payload={"run_id":RID,"incident_id":iid,"resource":incident["resource"],
+    payload={"run_id":rid,"incident_id":iid,"resource":incident["resource"],
              "correlation_id":incident["id"],"signal":incident["evidence"][0]}
     item={"evidence_id":"EVD-"+"C"*16,"payload_hash":hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
-          "source":"v3-synthetic-ingestion","provenance":{"run_id":RID,"synthetic":True},"payload":payload}
+          "source":"v3-synthetic-ingestion","provenance":{"run_id":rid,"synthetic":True},"payload":payload}
     graph=topology()
-    impact={"root":"NODE-CI-NOVASHOP-S3","affected":[{"node_id":"NODE-CI-NOVASHOP-"+n,"depth":0 if n=="S3" else 1} for n in ("S3","IMAGES","TEXTS","VIDEOS")]}
+    root, targets = {"NOVASHOP_S3_DOWN":("S3",["IMAGES","TEXTS","VIDEOS"]),
+                     "NOVASHOP_REDIS_DOWN":("REDIS",["CATALOG"]),
+                     "NOVASHOP_POSTGRES_DOWN":("POSTGRES",["CATALOG","ORDERS"])}[scenario]
+    impact={"root":"NODE-CI-NOVASHOP-"+root,"affected":[{"node_id":"NODE-CI-NOVASHOP-"+n,"depth":0 if n==root else 1} for n in [root,*targets]]}
     return item,graph,impact
 
 class NovaContextTests(unittest.TestCase):
@@ -38,6 +41,22 @@ class NovaContextTests(unittest.TestCase):
         tampered["payload"]["signal"]["enterprise"]["message"]=tampered["payload"]["signal"]["enterprise"]["message"].replace('"value":0.0','"value":1.0')
         with self.assertRaises(ValueError): bind([tampered],graph)
         with self.assertRaises(ValueError): verify_impact(link,impact["affected"]+[{"node_id":"NODE-CI-NOVASHOP-ORDERS","depth":1}])
+
+    def test_redis_and_postgres_have_distinct_impact_and_evidence(self):
+        redis,graph,redis_impact=fixture("NOVASHOP_REDIS_DOWN","RUN-"+"B"*16)
+        pg,_,pg_impact=fixture("NOVASHOP_POSTGRES_DOWN","RUN-"+"D"*16)
+        r,ro=bind([redis],graph)
+        p,po=bind([pg],graph)
+        self.assertEqual(ro["resource"],"novashop-redis")
+        self.assertEqual(po["resource"],"novashop-postgres")
+        self.assertNotEqual(redis["payload_hash"],pg["payload_hash"])
+        verify_impact(r,redis_impact["affected"])
+        verify_impact(p,pg_impact["affected"])
+        self.assertEqual([x["node_id"] for x in r["potential_capabilities"]],["NODE-CI-NOVASHOP-CATALOG"])
+        self.assertIn("NODE-CI-NOVASHOP-ORDERS",{x["node_id"] for x in p["potential_capabilities"]})
+        with self.assertRaises(ValueError): verify_impact(r,pg_impact["affected"])
+        foreign=copy.deepcopy(redis);foreign["payload"]["incident_id"]=pg["payload"]["incident_id"]
+        with self.assertRaises(ValueError): bind([foreign],graph)
 
     def test_only_read_route_can_opt_in_and_hash_is_verified(self):
         item,graph,impact=fixture()

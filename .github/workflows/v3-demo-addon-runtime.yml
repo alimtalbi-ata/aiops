@@ -17,7 +17,7 @@ permissions:
 jobs:
   disposable-runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
       PYTHONDONTWRITEBYTECODE: '1'
@@ -32,7 +32,7 @@ jobs:
         working-directory: v3-spike/kit/release-lab
         env:
           PYTHONPATH: ${{ github.workspace }}/v3-spike/vertical
-        run: python3 -m unittest -v test_demo_addon test_demo_addon_install test_demo_addon_runtime test_novashop_context
+        run: python3 -m unittest -v test_demo_addon test_demo_addon_install test_demo_addon_runtime test_demo_addon_incident test_novashop_context
       - name: Prepare active configuration and pull exact upstream images on disposable runner
         run: |
           set -euo pipefail
@@ -58,7 +58,9 @@ jobs:
           python3 v3-spike/qa/novashop/capture_live.py "$RUNNER_TEMP/nova-addon/browser"
       - name: Measure and restore exact digest-bound S3 test service
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
-      - name: Publish measured observation and verify persisted Core Evidence and Twin after restart
+      - name: Measure Redis outage with new and replayed business orders
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
+      - name: Publish measured observations and verify persisted Core Evidence and Twin after restart
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -68,12 +70,17 @@ jobs:
           "${compose[@]}" up --build --wait --wait-timeout 300 postgres core evidence twin policy
           "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-novashop.sql
           python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
           "${compose[@]}" restart core evidence twin policy
           "${compose[@]}" up --no-build --wait --wait-timeout 180 postgres core evidence twin policy
           python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
           cmp "$RUNNER_TEMP/nova-addon/incident-publish.json" "$RUNNER_TEMP/nova-addon/incident-readback.json"
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
+          cmp "$RUNNER_TEMP/nova-addon/redis-incident-publish.json" "$RUNNER_TEMP/nova-addon/redis-incident-readback.json"
       - name: Read the persisted measured incident in actual GAMMA Chromium
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Switch isolated Redis and S3 incidents in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
       - name: Retain exact configuration and runtime receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -88,6 +95,11 @@ jobs:
             ${{ runner.temp }}/nova-addon/incident-readback.json
             ${{ runner.temp }}/nova-addon/gamma-incident.json
             ${{ runner.temp }}/nova-addon/gamma-s3-measured.png
+            ${{ runner.temp }}/nova-addon/redis-observation.json
+            ${{ runner.temp }}/nova-addon/redis-incident-publish.json
+            ${{ runner.temp }}/nova-addon/redis-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-redis-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-redis-measured.png
           if-no-files-found: warn
           retention-days: 7
       - name: Remove disposable test fixture

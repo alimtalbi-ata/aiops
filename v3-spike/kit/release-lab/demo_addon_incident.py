@@ -1,7 +1,7 @@
-"""One real, reversible S3 outage on the disposable active OCI fixture.
+"""Real, reversible S3 and Redis outages on the disposable active OCI fixture.
 
 No AIOps Worker action, no host/production execution. The CI test owner changes
-only the replica count of the exact digest-bound S3 test service and restores it
+only the replica count of an exact digest-bound test service and restores it
 in finally. Publish the measured observation after restoration, then read it
 from the actual Core/Evidence/Twin and GAMMA.
 """
@@ -10,6 +10,7 @@ from copy import deepcopy
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import subprocess
@@ -22,33 +23,45 @@ import demo_addon_runtime as runtime
 
 ROOT = a.ROOT
 sys.path[:0] = [str(ROOT / "v3-spike/qa"), str(ROOT / "v3-spike/vertical"), str(ROOT / "app")]
-from novashop_twin_campaign import port
-from novashop_lab import records, topology_impact, verify_topology
+from novashop_lab import records, topology_impact
 from core_ingest import create_and_persist, read_ingestion_evidence
 from core_read import read_run
 from ingestion_demo import ingest
-from lab_context import get, dynamic_context
+from lab_context import dynamic_context
 
 
-def service():
-    row, = json.loads(runtime.docker("service", "inspect", "novashop_s3"))
+PROFILES = {
+    "s3": {"scenario":"NOVASHOP_S3_DOWN","name":"novashop_s3","root":"NODE-CI-NOVASHOP-S3","nodes":4,
+           "targets":["IMAGES","TEXTS","VIDEOS"]},
+    "redis": {"scenario":"NOVASHOP_REDIS_DOWN","name":"novashop_redis","root":"NODE-CI-NOVASHOP-REDIS","nodes":2,
+              "targets":["CATALOG"]},
+}
+
+
+def service(profile="s3"):
+    row, = json.loads(runtime.docker("service", "inspect", PROFILES[profile]["name"]))
     return row
 
 
-def verify_service(row, ref, count, baseline=None):
+def verify_service(row, ref, count, baseline=None, profile="s3"):
     spec = row["Spec"]
     cs = spec["TaskTemplate"]["ContainerSpec"]
-    a.require(spec["Name"] == "novashop_s3" and spec["Labels"]["com.docker.stack.namespace"] == "novashop"
+    a.require(isinstance(row["ID"],str) and re.fullmatch(r"[a-z0-9]{25}",row["ID"])
+              and type(count) is int and count in (0,1) and type(spec["Mode"]["Replicated"]["Replicas"]) is int
+              and spec["Name"] == PROFILES[profile]["name"] and spec["Labels"]["com.docker.stack.namespace"] == "novashop"
               and cs["Image"] == ref and spec["Mode"]["Replicated"]["Replicas"] == count
-              and any(m["Type"] == "volume" and m["Source"] == "novashop_s3data" and m["Target"] == "/data" for m in cs["Mounts"]),
-              "foreign S3 fixture")
+              and (profile != "s3" or any(m["Type"] == "volume" and m["Source"] == "novashop_s3data" and m["Target"] == "/data" for m in cs["Mounts"])),
+              "foreign incident fixture")
     if baseline is not None:
         expected = deepcopy(baseline["Spec"])
         expected["Mode"]["Replicated"]["Replicas"] = count
-        a.require(row["ID"] == baseline["ID"] and spec == expected, "S3 identity/spec changed")
+        a.require(row["ID"] == baseline["ID"] and spec == expected, "service identity/spec changed")
 
 
-def measure(out, source):
+def measure(out, source, profile="s3"):
+    a.require(profile in PROFILES,"unknown incident profile")
+    if profile == "redis":
+        return measure_redis(out, source)
     runtime.guard(source)
     receipt=json.loads((out/"prepare.json").read_text())
     runtime.check_render(out,source,receipt)
@@ -102,27 +115,104 @@ def measure(out, source):
         "production_authorized":False,"action_owner":"DISPOSABLE_CI_FIXTURE","worker_executions":0})
 
 
-def publish(out,source,readback=False):
+def measure_redis(out, source):
     runtime.guard(source)
-    path=out/"s3-observation.json"
+    receipt=json.loads((out/"prepare.json").read_text())
+    runtime.check_render(out,source,receipt)
+    start=json.loads((out/"runtime.json").read_text())
+    a.require(start["result"]=="PASS" and start["source_sha"]==source and start["active"]==receipt["active"],
+              "runtime receipt mismatch")
+    runtime.tasks(receipt["images"])
+    from novashop_redis_campaign import wait_dependency, order, catalog_probe
+    ref=receipt["images"]["redis"]["reference"]
+    base=service("redis")
+    verify_service(base,ref,1,profile="redis")
+    before=wait_dependency(False,9090)
+    key1,key2=str(uuid4()),str(uuid4())
+    first=order(key1)["body"]
+    verify_service(service("redis"),ref,1,base,"redis")
+    try:
+        runtime.docker("service","scale","--detach=true",base["ID"]+"=0")
+        verify_service(service("redis"),ref,0,base,"redis")
+        observation=wait_dependency(True,9090)
+        catalog=catalog_probe()
+        created=order(key2)
+        replay=order(key1,first)
+        verify_service(service("redis"),ref,0,base,"redis")
+    finally:
+        current=service("redis")
+        count=current["Spec"]["Mode"]["Replicated"]["Replicas"]
+        a.require(count in (0,1),"unexpected replica count")
+        verify_service(current,ref,count,base,"redis")
+        if count==0:
+            runtime.docker("service","scale","--detach=true",base["ID"]+"=1")
+    after=wait_dependency(False,9090)
+    after_catalog=catalog_probe()
+    restored=order(key2,created["body"])
+    verify_service(service("redis"),ref,1,base,"redis")
+    deadline=time.monotonic()+120
+    while True:
+        try:
+            runtime.tasks(receipt["images"])
+            break
+        except (ValueError, KeyError, subprocess.CalledProcessError):
+            if time.monotonic()>=deadline: raise
+            time.sleep(2)
+    runtime.write(out/"redis-observation.json",{"source_sha":source,"active":receipt["active"],
+        "observation":observation,"before":before,"after":after,"catalog_http":catalog["status"],
+        "catalog_after_http":after_catalog["status"],"order_during_http":created["status"],
+        "order_replay_http":replay["status"],"order_after_http":restored["status"],
+        "production_authorized":False,"action_owner":"DISPOSABLE_CI_FIXTURE","worker_executions":0})
+
+
+def archive_inputs(report, prepared, source, profile):
+    a.require(report["source_sha"]==source and report["active"]==prepared["active"]
+              and report["production_authorized"] is False and type(report["worker_executions"]) is int
+              and report["worker_executions"]==0 and report["action_owner"]=="DISPOSABLE_CI_FIXTURE"
+              and report["observation"]["scenario_id"]==PROFILES[profile]["scenario"]
+              and report["catalog_http"]==200,"incomplete measured campaign")
+    if profile=="s3":
+        a.require(report["down_http"]==[503]*3
+                  and report["order_during_http"]==report["order_after_http"]==200
+                  and len(report["media_before"])==len(report["media_after"])==3
+                  and [(m["key"],m["sha256"]) for m in report["media_before"]]==[(m["key"],m["sha256"]) for m in report["media_after"]],
+                  "incomplete S3 evidence")
+    else:
+        a.require(report["catalog_after_http"]==200 and report["order_during_http"]==201
+                  and report["order_replay_http"]==report["order_after_http"]==200,
+                  "incomplete Redis business continuity")
+        for stage in ("before","after"):
+            row=report[stage]
+            a.require(row["scenario_id"]=="NOVASHOP_REDIS_DOWN" and row["resource"]=="novashop-redis"
+                      and row["classification"]=="PROMETHEUS_LAB_OBSERVATION"
+                      and row["production_authorized"] is False and row["triggered"] is False
+                      and row["value"]==row["threshold"]==1 and row["unit"]=="boolean" and row["comparison"]=="lt"
+                      and 0<=row["observed_at"]-row["oldest_sample_at"]<=20,"invalid Redis healthy phase")
+        a.require(report["before"]["observed_at"]<=report["observation"]["observed_at"]<=report["after"]["observed_at"],
+                  "Redis phase chronology mismatch")
+    return records(report["observation"])
+
+
+def filename(profile, stage):
+    a.require(profile in PROFILES and stage in ("publish","readback"),"invalid receipt identity")
+    return ("incident-" if profile=="s3" else "redis-incident-")+stage+".json"
+
+
+def publish(out,source,readback=False,profile="s3"):
+    a.require(profile in PROFILES,"unknown incident profile")
+    runtime.guard(source)
+    path=out/(profile+"-observation.json")
     raw=path.read_bytes()
     report=json.loads(raw)
     prepared=json.loads((out/"prepare.json").read_text())
-    a.require(report["source_sha"]==source and report["active"]==prepared["active"]
-              and report["production_authorized"] is False and report["worker_executions"]==0
-              and report["observation"]["scenario_id"]=="NOVASHOP_S3_DOWN"
-              and report["down_http"]==[503]*3 and report["catalog_http"]==200
-              and report["order_during_http"]==report["order_after_http"]==200
-              and len(report["media_before"])==len(report["media_after"])==3
-              and [(m["key"],m["sha256"]) for m in report["media_before"]]==[(m["key"],m["sha256"]) for m in report["media_after"]],
-              "incomplete measured campaign")
-    batch=records(report["observation"])
+    batch=archive_inputs(report,prepared,source,profile)
     incident,=ingest(batch)["incidents"]
+    from novashop_twin_campaign import port
     cp,ep,tp=port("core",810),port("evidence",812),port("twin",811)
     token=os.environ["V3_LAB_TOKEN"]
     archive=hashlib.sha256(raw).hexdigest()
     if readback:
-        prior=json.loads((out/"incident-publish.json").read_text())
+        prior=json.loads((out/filename(profile,"publish")).read_text())
         a.require(prior["source_sha"]==source and prior["archive_sha256"]==archive,"foreign receipt")
         run,refs=prior["run"],prior["evidence"]
     else:
@@ -133,21 +223,23 @@ def publish(out,source,readback=False):
     observed=read_ingestion_evidence(ep,run,incident,refs)
     _,details=dynamic_context(cp,token,run["run_id"],tp,ep,"NODE-CI-ROOT",multiasset=True,allow_novashop=True)
     a.require(details["novashop_observation"]["value"]==report["observation"]["value"]
-              and details["root"]==topology_impact("NOVASHOP_S3_DOWN")["twin_root"],"measurement binding mismatch")
+              and details["root"]==topology_impact(PROFILES[profile]["scenario"])["twin_root"],"measurement binding mismatch")
     result={"source_sha":source,"archive_sha256":archive,"run":run,"evidence":sorted(observed,key=lambda e:e["evidence_id"]),
             "affected":sorted(details["affected"],key=lambda e:e["node_id"]),
             "observation":details["novashop_observation"],"production_authorized":False,
             "operational_decision":"DENY","worker_executions":0}
     if readback: a.require(result==prior,"persisted readback changed")
-    runtime.write(out/("incident-readback.json" if readback else "incident-publish.json"),result)
+    runtime.write(out/filename(profile,"readback" if readback else "publish"),result)
 
 
-def browser(out,source):
+def browser(out,source,profile="s3"):
+    a.require(profile in PROFILES,"unknown incident profile")
     runtime.guard(source)
     from http_demo import server
     from playwright.sync_api import sync_playwright,expect
-    report=json.loads((out/"incident-readback.json").read_text())
+    report=json.loads((out/filename(profile,"readback")).read_text())
     a.require(report["source_sha"]==source and report["production_authorized"] is False,"foreign readback")
+    from novashop_twin_campaign import port
     cp,ep,tp=port("core",810),port("evidence",812),port("twin",811)
     rid=report["run"]["run_id"]
     writes=[]
@@ -166,20 +258,37 @@ def browser(out,source):
                 expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)
                 expect(page.locator("#overview-identity")).to_contain_text(rid)
                 expect(page.locator("#overview-evidence-count")).to_have_text("1")
-                expect(page.locator("#overview-impact-count")).to_have_text("4")
+                expect(page.locator("#overview-impact-count")).to_have_text(str(PROFILES[profile]["nodes"]))
                 panel=page.locator("#gx-novashop-measurement")
-                expect(panel).to_contain_text("NOVASHOP_S3_DOWN")
+                expect(panel).to_contain_text(PROFILES[profile]["scenario"])
                 expect(panel).to_contain_text("Valeur 0 boolean")
+                expect(panel).to_contain_text("Périmètre potentiel : "+("Images, Descriptions, Vidéos" if profile=="s3" else "Catalogue"))
                 expect(panel).to_contain_text(report["evidence"][0]["evidence_id"])
                 expect(page.locator("#overview-impact")).not_to_contain_text("ORDERS")
                 panel.scroll_into_view_if_needed()
-                dest=out/"gamma-s3-measured.png"
+                dest=out/("gamma-"+profile+"-measured.png")
                 page.screenshot(path=str(dest),animations="disabled")
+                if profile=="redis":
+                    other=json.loads((out/filename("s3","readback")).read_text())
+                    previous=other["run"]["run_id"]
+                    a.require(previous!=rid and other["evidence"][0]["evidence_id"]!=report["evidence"][0]["evidence_id"],"duplicate incident identity")
+                    page.locator("#overview-persisted").select_option(previous)
+                    page.locator("#overview-persisted-open").click()
+                    expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)
+                    expect(page.locator("#overview-identity")).to_contain_text(previous)
+                    expect(page.locator("#gx-novashop-measurement")).to_contain_text("NOVASHOP_S3_DOWN")
+                    expect(page.locator("#gx-novashop-measurement")).not_to_contain_text(report["evidence"][0]["evidence_id"])
+                    page.locator("#overview-persisted").select_option(rid)
+                    page.locator("#overview-persisted-open").click()
+                    expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)
+                    expect(page.locator("#gx-novashop-measurement")).to_contain_text("NOVASHOP_REDIS_DOWN")
+                    expect(page.locator("#gx-novashop-measurement")).not_to_contain_text(other["evidence"][0]["evidence_id"])
                 b.close()
         finally: gamma.shutdown();thread.join(5)
     a.require(not writes,"mutating browser request")
-    runtime.write(out/"gamma-incident.json",{"source_sha":source,"run_id":rid,"result":"PASS",
+    runtime.write(out/("gamma-incident.json" if profile=="s3" else "gamma-redis-incident.json"),{"source_sha":source,"run_id":rid,"result":"PASS",
         "capture_sha256":hashlib.sha256(dest.read_bytes()).hexdigest(),"mutating_requests":0,
+        "selection_isolation_verified":profile=="redis",
         "production_authorized":False,"operational_decision":"DENY"})
 
 
@@ -187,7 +296,8 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("command",choices=["measure","publish","readback","browser"])
     p.add_argument("out",type=Path);p.add_argument("source")
+    p.add_argument("--profile",choices=sorted(PROFILES),default="s3")
     args=p.parse_args()
-    if args.command=="measure": measure(args.out,args.source)
-    elif args.command=="browser": browser(args.out,args.source)
-    else: publish(args.out,args.source,args.command=="readback")
+    if args.command=="measure": measure(args.out,args.source,args.profile)
+    elif args.command=="browser": browser(args.out,args.source,args.profile)
+    else: publish(args.out,args.source,args.command=="readback",args.profile)
