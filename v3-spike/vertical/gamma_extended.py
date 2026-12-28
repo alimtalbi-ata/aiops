@@ -2,19 +2,28 @@
 import json
 from blind_enterprise_lab import catalog, observation, digest
 from test_gamma_compound import campaign
+from gamma_scenario_guides import GUIDES
+
+INDEX = {(c[1], c[2]): c[0] for c in catalog()}
+if len(INDEX) != 59 or set(INDEX.values()) != set(GUIDES) or len(set(GUIDES.values())) != 59:
+    raise ValueError("ambiguous or missing LAB guide")
 
 
 def probe(label, observations, resource, metric, symptom, order):
     identity = digest([label, observations, resource, metric, symptom])
     refs = []
-    for asset, text in [(resource, f"Compare {metric} on {resource} with its baseline and a second sample. Check sample freshness."),
-                        ("LAB-OTHER", "Check printer paper supply on LAB-OTHER only.")]:
+    name = INDEX[resource, metric]
+    alternatives = sorted((asset, key) for (asset, m), key in INDEX.items()
+                          if asset != resource and m != metric)
+    foreign = alternatives[int(identity[:8], 16) % len(alternatives)]
+    for asset, key in [(resource, name), foreign]:
+        text = GUIDES[key]
         refs.append(dict(resource=asset, excerpt=text, citation_id=digest([asset, text]), observed_evidence=False))
     candidate = dict(candidate_id=identity, dependency_resource=resource,
                      dependent_resource="LAB-SYNTHETIC-PROBE", temporal_order=order,
                      evidence_ids=sorted(set([digest(symptom)] + [digest(o) for o in observations])),
                      reference_context=sorted(refs, key=lambda x:x["citation_id"]))
-    return dict(label=label, metric=metric, candidate=candidate, target=refs[0]["citation_id"],
+    return dict(label=label, guide=name, metric=metric, candidate=candidate, target=refs[0]["citation_id"],
                 observations=observations, symptom=symptom)
 
 

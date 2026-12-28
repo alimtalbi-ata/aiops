@@ -61,6 +61,17 @@ class Bridge(unittest.TestCase):
         with patch.object(rag, "routed_invoke", side_effect=simulated):
             _, scores = extended(rag, object())
         self.assertEqual(scores["complete"], 203)
+        fixtures = list(scores["fixtures"].values())
+        self.assertEqual(len({f["guide"] for f in fixtures}), 59)
+        for f in fixtures:
+            candidate = f["candidate"]
+            refs = candidate["reference_context"]
+            self.assertEqual(len({r["resource"] for r in refs}), 2)
+            target, = [r for r in refs if r["citation_id"] == f["target"]]
+            self.assertEqual(target["resource"], candidate["dependency_resource"])
+            self.assertFalse(target["observed_evidence"])
+            if "/" not in f["label"]:
+                self.assertEqual(f["guide"], f["label"])
         self.assertEqual(scores["chronology_matches"], 203)
         self.assertEqual(scores["paired_guide_matches"], 203)
         self.assertEqual(len(scores["no_supported_path"]), 2)

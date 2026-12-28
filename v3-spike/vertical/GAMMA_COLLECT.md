@@ -24,4 +24,8 @@ La CI publie ce rapport dans gamma-e25. Les 203 résultats hors ligne restent NO
 
 Les 59 défauts sont appariés à une sonde fictive aux instants 1, 2 et 3 autour du défaut à 2. Le Critic doit contester les deux premiers ordres et accepter uniquement la compatibilité temporelle du dernier. Les 16 rejeux complexes fournissent 26 pistes évaluées séparément, toutes simultanées. Deux rejeux sans chemin valide figurent dans no_supported_path et ne sollicitent aucun modèle.
 
-La grille contrôle la lecture de l’ordre fourni et la distinction entre une vérification générique de la métrique et une référence étrangère. Les mesures et les empreintes sont conservées dans fixtures. Le modèle reçoit la projection E25 avec alias, sans le corrigé. Les références synthétiques ne sont pas des guides métier validés. Ce test ne mesure ni la découverte autonome des pannes, ni le classement conjoint des causes, ni la causalité réelle.
+La grille contrôle la lecture de l’ordre fourni et la distinction entre un guide propre au couple ressource–métrique et un guide associé à une autre ressource et une autre métrique. Les mesures et les empreintes sont conservées dans fixtures. Le modèle reçoit la projection E25 avec alias, sans le corrigé. Les références synthétiques ne sont pas des guides métier validés. Ce test ne mesure ni la découverte autonome des pannes, ni le classement conjoint des causes, ni la causalité réelle.
+
+## P0.25 — Guides par scénario
+
+Les 59 textes de gamma_scenario_guides.py proposent des vérifications en lecture seule. Le champ guide de chaque entrée de fixtures identifie le scénario source, y compris pour les pistes complexes. Le modèle reçoit uniquement les extraits et les alias E25. Le nom de la ressource peut suffire à reconnaître le témoin. Le score ne démontre donc pas une compréhension du texte. Les tests de simulation vérifient le câblage et non la qualité opérationnelle des réponses.
