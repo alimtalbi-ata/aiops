@@ -150,6 +150,41 @@ class DemoAddonTest(unittest.TestCase):
             a.render_novashop(layout, lock, self.root / "wrong")
         self.assertFalse((self.root / "wrong").exists())
 
+    def test_operator_catalog_is_verified_read_only_projection(self):
+        layout = self.root / "catalog"
+        rows = a.build(layout)
+        report = a.operator_catalog(layout)
+        categories = {"instrumented-scenario": "instrumented",
+                      "guided-scenario": "guided",
+                      "campaign-scenario": "historical",
+                      "qualification": "qualification", "coverage": "coverage"}
+        expected = {n for n, r in rows.items() if r["kind"] in categories}
+        entries = report["entries"]
+        self.assertEqual([r["module"] for r in entries], sorted(expected))
+        self.assertEqual(report["module_count"], len(rows))
+        self.assertEqual(report, a.operator_catalog(layout))
+        for key, value in a.FENCES.items():
+            self.assertEqual(report[key], value)
+        for entry in entries:
+            name = entry["module"]
+            self.assertEqual(set(entry), {"module", "digest", "category",
+                             "requires_modules", "qualification_state",
+                             "execution_authorized"})
+            self.assertEqual(entry["digest"], rows[name]["digest"])
+            self.assertEqual(entry["category"], categories[rows[name]["kind"]])
+            self.assertEqual(entry["requires_modules"], sorted(a.closure(name, rows)))
+            self.assertIs(entry["execution_authorized"], False)
+            self.assertEqual(entry["qualification_state"], "NOT_ATTESTED")
+
+    def test_operator_catalog_refuses_corrupted_layout(self):
+        layout = self.root / "catalog"
+        a.build(layout)
+        index = json.loads((layout / "index.json").read_bytes())
+        blob = layout / "blobs/sha256" / index["manifests"][0]["digest"][7:]
+        blob.write_bytes(blob.read_bytes() + b" ")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            a.operator_catalog(layout)
+
     def test_granular_enterprise_bom(self):
         def bom():
             return {"classification": "DISPOSABLE_POC_IMAGE_BOM", "production_authorized": False,
