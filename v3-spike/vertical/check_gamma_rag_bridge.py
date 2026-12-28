@@ -51,6 +51,36 @@ class Bridge(unittest.TestCase):
         answers[k] = {"ANALYST": self.pair(w)["ANALYST"]}
         self.assertEqual(report(rag, self.cases, answers)["statuses"]["INCOMPLETE"], 1)
 
+    def test_collection(self):
+        from gamma_collect import collect, enabled
+        self.assertFalse(enabled({}))
+        k, wire, _ = self.cases[0]
+        pair = self.pair(wire)
+        def respond(req, timeout):
+            body = json.loads(req.data)
+            critic = "analyst_selection" in json.loads(body["messages"][1]["content"])
+            if critic and body["model"] == DGX_MODEL:
+                raise OSError("offline")
+            msg = dict(content=json.dumps(pair["CRITIC" if critic else "ANALYST"]))
+            return io.BytesIO(json.dumps(dict(model=body["model"], choices=[
+                dict(message=msg, finish_reason="stop")])).encode())
+        def run():
+            router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
+            return collect(rag, router, self.cases[:1], {k:"fixture"})
+        with patch.object(rag, "build_opener") as opener:
+            opener.return_value.open.side_effect = respond
+            answers, scores = run()
+            self.assertEqual(answers[k], pair)
+            self.assertEqual(scores["complete"], 1)
+            receipts = scores["results"][k]["receipts"]
+            self.assertEqual(receipts["CRITIC"]["model"], "qwen3.5:9b")
+            pair["ANALYST"] = dict(candidate_id=None, evidence_ids=[], reference_reviews={}, verdict="ABSTAIN")
+            answers, scores = run()
+            self.assertNotIn("CRITIC", answers[k])
+            self.assertEqual(scores["statuses"], {"ABSTAIN_ANALYST":1})
+            opener.return_value.open.side_effect = OSError("offline")
+            self.assertEqual(run()[1]["statuses"], {"INCOMPLETE":1})
+
     def test_primary_and_local(self):
         k, wire, _ = self.cases[0]
         router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
