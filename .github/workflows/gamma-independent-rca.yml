@@ -34,7 +34,7 @@ jobs:
           python -m unittest -v test_enterprise_service_differential test_enterprise_differential test_enterprise_rca_catalog_replay
       - name: Paired LAB comparison
         run: |
-          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance test_gamma_advisory_score test_gamma_rag_score test_gamma_compound test_gamma_dashboard
+          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance test_gamma_advisory_score test_gamma_rag_score test_gamma_compound test_gamma_dashboard test_gamma_quality_evidence
           python test_enterprise_comparison.py > comparison.csv
           python test_gamma_sql_guidance.py > sql-guidance.csv
           python test_gamma_compound.py > compound.json
@@ -110,12 +110,26 @@ jobs:
           cp results/dashboard.json .
           for name in extended differential uncertainty; do mv "results/$name" .; done
           python -c 'import json; d=json.load(open("dashboard.json")); assert sum(r["idle"] for r in d["campaigns"].values()) == 413 and not d["addon"]["live_requested"]'
+          python v3-spike/vertical/gamma_quality_evidence.py --revision "$GITHUB_SHA" --extended extended/extended.json --differential differential/differential.json --uncertainty uncertainty/uncertainty.json > quality-evidence.json
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d=json.load(open("quality-evidence.json"))
+          print("## Qualité RCA démontrée — LAB hors ligne")
+          total=0
+          for campaign, source in d["campaigns"].items():
+              for name, group in source["groups"].items():
+                  assert group["evaluated"] == 0 and group["conditional_correctness"]["ratio"] is None
+                  if name != "differential_pairs": total += group["total"]
+                  print(f"- {name}: 0/{group['total']} évalués, justesse conditionnelle non mesurée")
+          assert total == 413 and not d["missing_campaigns"]
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: gamma-e25-${{ github.sha }}
           path: |
             e25-contexts.json
             e25-offline.json
+            quality-evidence.json
             dashboard.json
             extended/extended.json
             differential/differential.json
