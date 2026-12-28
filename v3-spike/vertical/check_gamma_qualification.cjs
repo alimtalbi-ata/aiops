@@ -1,0 +1,42 @@
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+
+(async () => {
+  const file = process.argv[2] || "qualification.json";
+  const report = JSON.parse(fs.readFileSync(file, "utf8"));
+  const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3000);
+    await page.route("**/*", route => {
+      const path = new URL(route.request().url()).pathname;
+      const asset = {"/":"operator.html", "/operator.css":"operator.css", "/operator-guide.js":"operator-guide.js"}[path];
+      return route.fulfill(asset ? {path:asset} : {status:404});
+    });
+    await page.goto("http://127.0.0.1:7777/");
+    const panel = page.locator("#gamma-qualification");
+    await panel.locator("summary").click();
+    const input = panel.locator("input");
+    const mode = panel.locator("select").first();
+    await input.setInputFiles(file);
+    await panel.getByText("Signal ·", {exact:false}).first().waitFor();
+    assert.match(await panel.innerText(), /301\/301/);
+    await mode.selectOption({index:2});
+    assert.equal(await panel.locator("select").last().locator("option").count(), 6);
+    assert.doesNotMatch(await panel.innerText(), /Signal ·/);
+    report.sql[0].match = false;
+    const upload = data => input.setInputFiles({name:"qualification.json", mimeType:"application/json", buffer:Buffer.from(JSON.stringify(data))});
+    await upload(report);
+    await panel.getByText(/1 écart/).waitFor();
+    await mode.selectOption({index:3});
+    await panel.getByText("Écart à examiner").waitFor();
+    await upload({});
+    await panel.getByText(/Rapport incompatible/).waitFor();
+    assert.equal(await panel.locator("select").count(), 0);
+    await panel.locator("button").click();
+    assert.equal(await panel.getByRole("status").innerText(), "");
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {console.error(error); process.exitCode = 1;});

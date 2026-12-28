@@ -1236,3 +1236,88 @@ function validGuidedAISelection(active,chosen,items){
   }catch{if(generation===id)status.textContent="Chronologie non vérifiée · DENY";}
  };
 })();
+
+;(() => {
+ const panel=document.createElement("details");
+ panel.id="gamma-qualification";
+ panel.style.cssText="margin:16px 0;padding:16px;border:1px solid #93aac5;border-radius:12px;background:white;color:#162d49;overflow-wrap:anywhere";
+ panel.innerHTML=`<summary style="cursor:pointer;font-weight:700">Qualification RCA · Rejeu LAB</summary>
+ <p>Rapport local · indépendant du run actif · IA et génération RAG non exécutées · PROD DENY</p>
+ <label>Importer qualification.json depuis l’artefact gamma-comparison
+ <input type="file" accept=".json"></label> <button type="button">Effacer</button>
+ <p role="status"></p><div data-results></div>`;
+ document.getElementById("sql-lab").before(panel);
+ const input=panel.querySelector("input"), status=panel.querySelector("[role=status]"), body=panel.querySelector("[data-results]");
+ let epoch=0;
+ function clear(){epoch++;body.replaceChildren();status.textContent="";}
+ panel.querySelector("button").onclick=()=>{clear();input.value="";};
+ function add(parent,tag,value){
+   const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
+ }
+ const pair=a=>a.map(x=>x.join(" · ")).join(" / ")||"Aucune";
+ const bad=r=>r.match===false||[r.detection_match,r.check_match,r.guidance_match].includes(false);
+ const labels={fault:"Panne",normal:"Témoin",stale:"Ancienne mesure",duplicate:"Doublon",conflict:"Contradiction",offsite_noise:"Bruit hors site"};
+ function render(data){
+   const {rows,sql,sha}=data;
+   const hash=h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h);
+   const valid=a=>Array.isArray(a)&&a.length<=100&&a.every(x=>Array.isArray(x)&&x.every(v=>typeof v==="string"||Number.isInteger(v)));
+   if(data.format!=="GAMMA-LAB-1"||!/^([a-f0-9]{40})$/.test(sha)||!Array.isArray(rows)||!Array.isArray(sql)
+      ||rows.length!==301||sql.length!==6||new Set(rows.map(r=>r.scenario)).size!==59
+      ||new Set(rows.map(r=>r.scenario+"/"+r.variant)).size!==rows.length
+      ||!rows.every(r=>typeof r.scenario==="string"&&Object.hasOwn(labels,r.variant)&&r.root_cause==="UNKNOWN"
+       &&[r.input_sha256,r.projection_sha256,r.topology_sha256].every(hash)
+       &&[r.alerts,r.legacy_alerts,r.expected_alerts,r.citations].every(valid)
+       &&(r.expected_checks===null||valid(r.expected_checks))&&typeof r.detection_match==="boolean"
+       &&[r.check_match,r.guidance_match].every(x=>x===null||typeof x==="boolean")
+       &&Array.isArray(r.checks)&&r.checks.every(c=>typeof c.next_check==="string"&&Array.isArray(c.signal_refs)
+        &&c.signal_refs.length&&c.signal_refs.every(s=>hash(s.sha256)&&typeof s.event_id==="string")
+        &&Object.values(c.possible_paths).every(path=>Array.isArray(path)&&path.every(e=>typeof e.target_id==="string"))))
+      ||!sql.every(r=>typeof r.match==="boolean"&&hash(r.input_sha256)&&typeof r.case==="string"&&typeof r.next_check==="string"))
+     throw Error();
+   const all=[...rows,...sql], errors=all.filter(bad);
+   status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s)";
+   const stats=add(body,"div","");stats.style.cssText="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0";
+   for(const [name,list,key] of [["Détection",rows,"detection_match"],["CMDB",rows,"check_match"],["Guides et termes",rows,"guidance_match"],["SQL",sql,"match"]]){
+     const scored=list.filter(r=>typeof r[key]==="boolean");
+     const card=add(stats,"strong",name+"  "+scored.filter(r=>r[key]).length+"/"+scored.length);
+     card.style.cssText="padding:10px;background:#edf4fe;color:#153f72;border-radius:8px";
+   }
+   add(body,"p","Les ratios excluent les cas non évalués. Une piste ou un document ne confirme aucune cause.");
+   const mode=add(body,"select",""), pick=add(body,"select",""), detail=add(body,"div","");
+   mode.setAttribute("aria-label","Filtrer les résultats"); pick.setAttribute("aria-label","Scénario et variante");
+   for(const s of [mode,pick])s.style.cssText="max-width:100%;margin:4px;padding:8px";
+   for(const title of ["Avec piste","Tous les scénarios","Diagnostic SQL","Écarts"])add(mode,"option",title);
+   function filter(){
+     const list=[rows.filter(r=>r.checks.length),rows,sql,errors][mode.selectedIndex];
+     pick.replaceChildren();detail.replaceChildren();pick.disabled=!list.length;
+     if(!list.length){add(detail,"p","Aucun résultat pour ce filtre.");return;}
+     for(const r of list)add(pick,"option",r.case||r.scenario+" · "+labels[r.variant]);
+     pick.onchange=()=>{
+       const r=list[pick.selectedIndex];detail.replaceChildren();
+       const line=(k,v)=>{const p=add(detail,"p","");add(p,"strong",k+" · ");add(p,"span",v);};
+       add(detail,"h3",bad(r)?"Écart à examiner":"Conforme aux contrôles évalués");
+       if(r.case){
+         line("Attendu",r.expected+" / "+(r.expected_asset||"—"));line("Hypothèse",r.actual+" / "+(r.actual_asset||"—"));
+         line("Vérification",r.next_check);line("Événements",r.evidence_ids);
+       }else{
+         line("Alertes attendues",pair(r.expected_alerts));line("Alertes obtenues",pair([...r.alerts,...r.legacy_alerts]));
+         line("Pistes attendues",r.expected_checks===null?"Non évaluées":pair(r.expected_checks));
+         if(!r.checks.length)line("Piste obtenue","Aucune");
+         for(const c of r.checks){
+           line(c.family,c.resource+" · "+c.metric);line("Vérification",c.next_check);
+           for(const [app,path] of Object.entries(c.possible_paths))line("Chemin possible",app+path.map(e=>" → "+e.target_id).join(""));
+           for(const ref of c.signal_refs)line("Signal",ref.event_id+" · "+ref.sha256);
+         }
+         line("Références documentaires",pair(r.citations));line("Projection",r.projection_sha256);line("CMDB",r.topology_sha256);
+       }
+       line("Empreinte des entrées",r.input_sha256);
+     };pick.onchange();
+   }
+   mode.onchange=filter;filter();
+ }
+ input.onchange=async()=>{
+   clear();const id=epoch,file=input.files[0];if(!file)return;
+   try{if(file.size>2000000)throw Error();const data=JSON.parse(await file.text());if(epoch===id)render(data);}
+   catch{if(epoch===id){clear();status.textContent="Rapport incompatible ou incomplet.";}}
+ };
+})();

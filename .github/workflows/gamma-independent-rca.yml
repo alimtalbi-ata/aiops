@@ -35,6 +35,7 @@ jobs:
           python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance
           python test_enterprise_comparison.py > comparison.csv
           python test_gamma_sql_guidance.py > sql-guidance.csv
+          python gamma_qualification.py > qualification.json
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import csv
           with open("comparison.csv") as f:
@@ -58,4 +59,9 @@ jobs:
           path: |
             v3-spike/vertical/comparison.csv
             v3-spike/vertical/sql-guidance.csv
+            v3-spike/vertical/qualification.json
           if-no-files-found: error
+      - name: Qualification report in headless Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qualification" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          NODE_PATH="$RUNNER_TEMP/qualification/node_modules" CHROMIUM="$(command -v google-chrome)" node check_gamma_qualification.cjs
