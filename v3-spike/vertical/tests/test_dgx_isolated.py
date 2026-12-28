@@ -55,3 +55,10 @@ class Isolated(unittest.TestCase):
         self.assertEqual(attempts, [probe.DGX_MODEL, pair[0]["model"],
                                     probe.DGX_MODEL, pair[1]["model"]])
         self.assertEqual(router.breaker.snapshot()["consecutive_failures"], 2)
+
+    @patch.object(probe, "read", return_value={})
+    def test_inventory_path_and_unavailable(self, read):
+        with patch("builtins.print") as log:
+            probe.inventory_dgx("HOST")
+        read.assert_called_once_with("http://10.79.94.31:8000/v1/models")
+        log.assert_called_once_with("HOST", "DGX_INVENTORY_UNVERIFIED")

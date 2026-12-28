@@ -8,6 +8,18 @@ from dual_model_advisory import DGX_ENDPOINT, DGX_MODEL, NoRedirect, strict_json
 from rag_model_advisory import invoke, critic_task
 
 
+DGX_MODELS = DGX_ENDPOINT.removesuffix("/chat/completions") + "/models"
+
+
+def inventory_dgx(location):
+    data = read(DGX_MODELS)
+    if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+        print(location, "DGX_INVENTORY_UNVERIFIED")
+        return
+    ids = [m.get("id") for m in data["data"] if isinstance(m, dict)]
+    print(location, "DGX_MODEL_LIST", ascii(ids)[:800], "EXACT_MATCH", DGX_MODEL in ids)
+
+
 def read(url):
     def get():
         with build_opener(ProxyHandler({}), NoRedirect()).open(url, timeout=5) as r:
@@ -20,7 +32,8 @@ def read(url):
     except HTTPError as e:
         print(url, "HTTP", e.code)
     except (OSError, ValueError) as e:
-        print(url, type(e).__name__)
+        reason = getattr(e, "reason", e)
+        print(url, type(reason).__name__, getattr(reason, "errno", None))
     return {}
 
 
@@ -81,19 +94,23 @@ def main(infer, routed=False):
     catalog = read("http://127.0.0.1:18080/api/v1/incident-catalog")
     print("GAMMA_CATALOG", len(catalog["items"]) if isinstance(catalog.get("items"), list) else "UNVERIFIED")
     print("STANDALONE_ONLY", "production_authorized=false", "DENY")
+    inventory_dgx("E36")
+    status = read("http://127.0.0.1:18080/api/v1/ai-runtime/status")
+    print("E36_RUNTIME", status.get("enabled"), "ROUTING",
+          (status.get("dgx_routing") or {}).get("enabled"), status.get("operational_decision"))
     found = {}
     for p in lab_pair("qwen35-9b-shared")[:1]:
         url = p["endpoint"]
         models = read(url.split("/v1/")[0]+"/api/tags").get("models", [])
+        for m in models:
+            if isinstance(m, dict) and m.get("name") == "qwen3.5:9b":
+                print("E36_QWEN_DIGEST", ascii(m.get("digest"))[:90])
         found[url] = [m.get("name") or m.get("model") for m in models if isinstance(m, dict)]
         print(url, ascii(found[url])[:1200], flush=True)
     dgx = dict(endpoint=DGX_ENDPOINT, model=DGX_MODEL)
     if routed:
         from unittest.mock import patch
         from dgx_fallback_router import DGXFallbackRouter
-        index = read(DGX_ENDPOINT.rsplit("/", 1)[0] + "/models")
-        ids = [m.get("id") for m in index.get("data", []) if isinstance(m, dict)]
-        print("DGX_MODEL_LIST", ascii(ids)[:800], "EXACT_MATCH", DGX_MODEL in ids)
         pair = lab_pair("qwen35-9b-shared")
         if not all(found[p["endpoint"]].count(p["model"]) == 1 for p in pair):
             print("QWEN35_UNCONFIRMED")

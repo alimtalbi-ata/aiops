@@ -141,7 +141,7 @@ if __name__ == "__main__":
         parser.error("--include-dgx requires --infer")
     # Never target the production/active Enterprise GAMMA container.
     result = subprocess.run(["docker", "--context", "rootless", "exec", "-i",
-                             "aiops-e35-gamma-qualification", "python", "-B", "-"],
+                             "aiops-e36-gamma-qualification", "python", "-B", "-"],
                             input=program(inventory_only=not args.infer, include_dgx=args.include_dgx),
                             text=True, timeout=420)
     raise SystemExit(result.returncode)
