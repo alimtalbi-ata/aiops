@@ -28,7 +28,9 @@ class InstallTest(unittest.TestCase):
 
     def test_install_granular_update_rollback(self):
         first = self.first()
-        self.assertEqual(len(first["added"]), 99)
+        campaigns = {"qualification-extended", "qualification-differential", "qualification-uncertainty"}
+        self.assertEqual({name for name in first["added"] if name.startswith("qualification-")}, campaigns)
+        self.assertEqual(len(first["added"]) - len(campaigns), 99)
         before = i.status(self.store)["modules"]
         old_objects = {p.name: (p.stat().st_ino, p.stat().st_mtime_ns)
                        for p in (self.store / "objects").iterdir()}
