@@ -22,3 +22,9 @@ Local Python orchestration unit tests: 3 PASS using actual repository backend im
 Expected runtime marker: `E36_ISOLATED_CATALOG_TRIAL_PASS`, only after the actual isolated Core accepts the newly provisioned Gamma identity, rejects an unauthenticated catalogue request, the synthetic row is visible through Gamma, DGX/Qwen inventory/runtime checks pass, and the Enterprise reference remains healthy. Docker runtime execution and actual model inference have not been performed in this workspace.
 
 Enterprise real-catalogue integration remains unqualified. A separate explicitly authorized read-only identity mechanism is needed for that boundary; a synthetic trial must not be reported as a live Enterprise catalogue qualification. Production remains DENY. Retain the old models until Enterprise convergence is qualified.
+
+## Hardened runtime gate
+
+The candidate refuses a non-rootless daemon, attaches the existing LLM network before starting Gamma, compares the exact synthetic run and incident IDs and full bounded catalogue between the Core relay and Gamma, and requires `production_authorized=false` and `operational_decision=DENY`. Label-scoped resource discovery must return empty after cleanup before PASS. The local orchestration and projection tests now pass 9/9 with mocked Docker/HTTP transports; the actual installed runtime remains unqualified.
+
+The existing E36 advisory CI also runs a real source Core on disposable PostgreSQL (no OCI build), checking missing/wrong/generated identity and the canonical readback. The source qualification is distinct from the installed OCI/Enterprise integration gate.

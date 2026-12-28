@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import e36_isolated_trial as m
 
 
@@ -17,6 +17,10 @@ class TrialTests(unittest.TestCase):
         self.llm = "b" * 64
         self.ids = iter(c * 64 for c in "cde")
         self.created = []
+        self.active = []
+        self.net_present = False
+        self.identity = "PASS"
+        self.residual = False
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
@@ -32,19 +36,30 @@ class TrialTests(unittest.TestCase):
 
     def docker(self, *args, **kwargs):
         self.calls.append((args, kwargs))
+        if args[0] == "info":
+            return json.dumps(["name=rootless"])
         if args[0] == "inspect":
             return json.dumps({m.LLM_NET: {"NetworkID": self.llm},
                                "v3-lab-enterprise_edge": {}})
         if args[:2] == ("network", "create"):
+            self.net_present = True
             return self.network
         if args[:2] == ("network", "ls"):
-            return self.network
+            return self.network if self.net_present else ""
+        if args[:2] == ("network", "rm"):
+            self.net_present = False
         if args[0] == "create":
             cid = next(self.ids)
             self.created.append(cid)
+            self.active.append(cid)
             return cid
         if args[0] == "ps":
-            return "\n".join(self.created)
+            return "\n".join(self.active)
+        if args[:2] == ("rm", "-f"):
+            if not self.residual:
+                self.active.remove(args[-1])
+        if args[0] == "exec" and kwargs.get("source", "").startswith("def catalogue_identity"):
+            return self.identity
         if args[0] == "exec" and "pg_isready" in args:
             return "accepting connections"
         if args[0] == "exec" and args[-1].find("/health") >= 0:
@@ -78,6 +93,11 @@ class TrialTests(unittest.TestCase):
         self.assertEqual([a[-1] for a, _ in self.calls if a[:2] == ("rm", "-f")],
                          list(reversed(self.created)))
         self.assertNotIn(self.trial.token, out.getvalue())
+        commands = [a for a, _ in self.calls]
+        self.assertLess(commands.index(("network", "connect", self.llm, self.created[-1])),
+                        commands.index(("start", self.created[-1])))
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
 
     def test_auth_denial_cleanup(self):
         self.probe.side_effect = lambda cid, extra=False: (
@@ -88,10 +108,66 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:] == (True,) for call in self.probe.call_args_list), 1)
 
     def test_bad_topology_no_mutation(self):
-        m.docker.side_effect = lambda *a, **kw: json.dumps({})
+        m.docker.side_effect = lambda *a, **kw: json.dumps(["name=rootless"] if a[0] == "info" else {})
         with self.assertRaisesRegex(m.TrialError, "E36_LLM_NETWORK_MISSING"):
             self.trial.run()
+        self.assertEqual(m.docker.call_count, 2)
+
+    def test_rootful_daemon_no_mutation(self):
+        m.docker.side_effect = lambda *a, **kw: json.dumps(["name=seccomp"])
+        with self.assertRaisesRegex(m.TrialError, "E36_ROOTLESS_REQUIRED"):
+            self.trial.run()
         self.assertEqual(m.docker.call_count, 1)
+        self.probe.assert_not_called()
+
+    def test_wrong_catalogue_identity_no_pass(self):
+        self.identity = "DENY"
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaisesRegex(m.TrialError, "E36_CATALOG_IDENTITY_MISMATCH"):
+                self.trial.run()
+        self.assertNotIn("E36_ISOLATED_CATALOG_TRIAL_PASS", out.getvalue())
+        self.assertFalse(self.active)
+
+    def test_residual_container_no_pass(self):
+        self.residual = True
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaisesRegex(m.TrialError, "E36_CLEANUP_FAILED"):
+                self.trial.run()
+        self.assertNotIn("E36_ISOLATED_CATALOG_TRIAL_PASS", out.getvalue())
+        self.assertNotIn("E36_ISOLATED_TRIAL_REMOVED", out.getvalue())
+
+
+class CatalogueIdentityTests(unittest.TestCase):
+    def check(self, gamma=None, relay=None):
+        expected = {"items": [{"run_id": "RUN-EEEEEEEEEEEEEEEE",
+                               "incident_id": "INC-CI-INGEST-" + "e"*32}],
+                    "production_authorized": False, "operational_decision": "DENY"}
+        responses = []
+        for value in (expected if relay is None else relay, expected if gamma is None else gamma):
+            conn = Mock()
+            conn.getresponse.return_value.status = 200
+            conn.getresponse.return_value.read.return_value = json.dumps(value).encode()
+            responses.append(conn)
+        with patch("http.client.HTTPConnection", side_effect=responses), \
+                patch.dict("os.environ", {"AIOPS_INTERNAL_TOKEN": "c"*64}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            m.catalogue_identity()
+        return out.getvalue().strip()
+
+    def test_exact_identity(self):
+        self.assertEqual(self.check(), "PASS")
+
+    def test_same_count_wrong_identity(self):
+        self.assertEqual(self.check(gamma={"items": [{"run_id": "RUN-FFFFFFFFFFFFFFFF",
+                                                      "incident_id": "INC-CI-INGEST-" + "e"*32}],
+                                          "production_authorized": False,
+                                          "operational_decision": "DENY"}), "DENY")
+
+    def test_policy_not_denied(self):
+        self.assertEqual(self.check(relay={"items": [{"run_id": "RUN-EEEEEEEEEEEEEEEE",
+                                                      "incident_id": "INC-CI-INGEST-" + "e"*32}],
+                                          "production_authorized": True,
+                                          "operational_decision": "ALLOW"}), "DENY")
 
 
 if __name__ == "__main__":

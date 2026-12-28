@@ -3,6 +3,7 @@
 Only image IDs are reused from the installed LAB. No Enterprise credentials,
 volumes, backend or application data are read or mounted into the trial.
 """
+import inspect
 import json
 import os
 import re
@@ -67,6 +68,43 @@ def wait_ready(check, code, timeout=75):
     raise TrialError(code)
 
 
+def catalogue_identity():
+    """Run inside disposable GAMMA; print only a boolean, never a payload."""
+    import json
+    import os
+    from http.client import HTTPConnection
+
+    expected_run = "RUN-EEEEEEEEEEEEEEEE"
+    expected_incident = "INC-CI-INGEST-" + "e" * 32
+    results = []
+    for port, path, headers in (
+        (18110, "/api/noc/incident-catalog",
+         {"Authorization": "Bearer " + os.environ["AIOPS_INTERNAL_TOKEN"]}),
+        (18080, "/api/v1/incident-catalog", {}),
+    ):
+        conn = HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", path, headers=headers)
+            response = conn.getresponse()
+            raw = response.read(65537)
+            if response.status != 200 or len(raw) > 65536:
+                print("DENY")
+                return
+            data = json.loads(raw)
+            items = data.get("items")
+            if (data.get("production_authorized") is not False
+                    or data.get("operational_decision") != "DENY"
+                    or not isinstance(items, list) or len(items) != 1
+                    or items[0].get("run_id") != expected_run
+                    or items[0].get("incident_id") != expected_incident):
+                print("DENY")
+                return
+            results.append(data)
+        finally:
+            conn.close()
+    print("PASS" if results[0] == results[1] else "DENY")
+
+
 class Trial:
     def __init__(self):
         self.label = "aiops-e36-isolated-" + secrets.token_hex(8)
@@ -76,7 +114,7 @@ class Trial:
         self.token = secrets.token_hex(32)
         self.password = secrets.token_hex(24)
 
-    def create(self, role, image_id, *, env=None, args=(), command=()):
+    def create(self, role, image_id, *, env=None, args=(), command=(), start=True):
         env = env or {}
         # Values are passed only in the Docker client environment.
         cid = docker("create", "--pull=never", "--name", self.label + "-" + role,
@@ -87,7 +125,8 @@ class Trial:
                      image_id, *command, env=dict(os.environ, **env))
         require(re.fullmatch(r"[a-f0-9]{64}", cid), "E36_CONTAINER_ID_INVALID")
         self.ids.append(cid)
-        docker("start", cid)
+        if start:
+            docker("start", cid)
         return cid
 
     def cleanup(self):
@@ -116,10 +155,19 @@ class Trial:
                 docker("network", "rm", nid)
         except TrialError:
             failed = True
+        try:
+            for args in (("ps", "-aq", "--no-trunc"), ("network", "ls", "-q", "--no-trunc")):
+                if docker(*args, "--filter", "label=aiops.e36.trial=" + self.label):
+                    failed = True
+        except TrialError:
+            failed = True
         require(not failed, "E36_CLEANUP_FAILED")
         print("E36_ISOLATED_TRIAL_REMOVED")
 
     def run(self):
+        security = json.loads(docker("info", "--format", "{{json .SecurityOptions}}"))
+        require(isinstance(security, list) and "name=rootless" in security,
+                "E36_ROOTLESS_REQUIRED")
         require(healthy(probe(REFERENCE)), "E36_REFERENCE_UNHEALTHY")
         gamma_image, core_image, db_image = map(image, (TARGET, CORE_REF, DB_REF))
         require(gamma_image.startswith("sha256:467ab2a2c1c6"), "E36_GAMMA_IMAGE_CHANGED")
@@ -166,8 +214,9 @@ class Trial:
                       "--mount", f"type=bind,src={ROOT / 'v3-spike/vertical'},dst=/lab/vertical,readonly",
                       "--mount", f"type=bind,src={ROOT / 'v3-spike/kit/gamma-container.py'},dst=/lab/gamma-container.py,readonly",
                       "--entrypoint", "python"),
-                command=("-B", "/lab/gamma-container.py"))
+                command=("-B", "/lab/gamma-container.py"), start=False)
             docker("network", "connect", llm_id, gamma)
+            docker("start", gamma)
 
             def qualified():
                 result = probe(gamma, True)
@@ -180,6 +229,9 @@ class Trial:
             while not qualified():
                 require(time.monotonic() < deadline, "E36_QUALIFICATION_TIMEOUT")
                 time.sleep(2)
+            result = docker("exec", "-i", gamma, "python", "-I", "-B", "-",
+                            source=inspect.getsource(catalogue_identity) + "\ncatalogue_identity()\n")
+            require(result == "PASS", "E36_CATALOG_IDENTITY_MISMATCH")
         finally:
             self.cleanup()
         require(healthy(probe(REFERENCE)), "E36_REFERENCE_UNHEALTHY_AFTER")
