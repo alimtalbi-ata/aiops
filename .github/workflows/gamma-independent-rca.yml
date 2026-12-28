@@ -73,3 +73,24 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/qualification" --ignore-scripts --no-audit --no-fund playwright@1.56.1
           NODE_PATH="$RUNNER_TEMP/qualification/node_modules" CHROMIUM="$(command -v google-chrome)" node check_gamma_qualification.cjs
+  dgx-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: v3-spike/vertical
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Enterprise numerical review stays isolated
+        run: python -I v3-spike/vertical/check_gamma_dgx_contract.py v3-spike/vertical Enterprise -v
+      - uses: actions/checkout@v4
+        with:
+          ref: 2ffdf919e60fb19ff157670b43f2cb5c30782abf
+          path: candidate
+          persist-credentials: false
+          sparse-checkout: v3-spike/vertical
+      - name: Simulate DGX failure and recovery on pinned LAB router
+        run: python -I v3-spike/vertical/check_gamma_dgx_contract.py candidate/v3-spike/vertical Routed -v
