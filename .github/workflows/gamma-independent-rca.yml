@@ -32,10 +32,30 @@ jobs:
           python -m unittest -v test_enterprise_service_differential test_enterprise_differential test_enterprise_rca_catalog_replay
       - name: Paired LAB comparison
         run: |
-          python -m unittest -v test_enterprise_comparison
+          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance
           python test_enterprise_comparison.py > comparison.csv
+          python test_gamma_sql_guidance.py > sql-guidance.csv
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import csv
+          with open("comparison.csv") as f:
+              rows = list(csv.DictReader(f))
+          print("## GAMMA · Qualification LAB sur données synthétiques")
+          for label, field in [("Détection", "detection_match"), ("Pistes CMDB", "check_match"),
+                               ("Guide et termes attendus", "guidance_match")]:
+              scored = [r[field] for r in rows if r[field]]
+              print(f"- {label} — {scored.count('True')}/{len(scored)} variantes évaluées")
+          print("\n### Délai SQL · hypothèses uniquement\n")
+          print("| Cas | Piste | Ressource | Événements |")
+          print("|---|---|---|---|")
+          with open("sql-guidance.csv") as f:
+              for r in csv.DictReader(f):
+                  print(f"| {r['case']} | {r['actual']} | {r['actual_asset'] or '—'} | {r['evidence_ids']} |")
+          print("\nAucune cause confirmée. IA et génération RAG non exécutées.")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: gamma-comparison-${{ github.sha }}
-          path: v3-spike/vertical/comparison.csv
+          path: |
+            v3-spike/vertical/comparison.csv
+            v3-spike/vertical/sql-guidance.csv
           if-no-files-found: error

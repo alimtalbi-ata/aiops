@@ -12,12 +12,35 @@ from unittest.mock import patch
 from blind_enterprise_lab import catalog, observation
 from enterprise_context import P, ROOT, digest
 from enterprise_corpus import initial_rows
+from gamma_lab_guides import guides
 from enterprise_hybrid import retrieve
 from enterprise_legacy_observation_review import differential_checks, review_legacy
 from enterprise_observation_correlation import correlate_observations, review_modeled_projection
 from test_enterprise_datacenter_scenarios import graph
 
 # Private expectations for service relevance only.
+EXTRA = {"DB_POOL_EXHAUSTION":"APP_DEPENDENCY", "DISK_FULL":"STORAGE",
+         "DNS_HIGH_LATENCY":"DNS"}
+# Expected reference and discriminating terms, never sent to retrieval.
+RUBRIC = {
+    "packet_loss": ("ENT-DOC-005","pertes","chemins"),
+    "auth_failure_rate": ("ENT-DOC-009","échecs","témoins"),
+    "connection_pool_used": ("ENT-DOC-007","attentes","pool"),
+    "capacity_used": ("ENT-DOC-008","capacité","écriture"),
+    "dns_failure_rate": ("LAB-GUIDE-DNS","second","résolveur"),
+    "resolution_latency_ms": ("LAB-GUIDE-DNS","dns","connexion"),
+    "remaining_validity_days": ("LAB-GUIDE-TLS","chaîne","certificat"),
+    "connection_failure_rate": ("LAB-GUIDE-CACHE","cache","service"),
+    "io_latency_ms": ("LAB-GUIDE-SAN","baie","hôte"),
+}
+
+
+def supported(check, citations):
+    doc, *terms = RUBRIC[check["metric"]]
+    return (any(asset == check["resource"] and ident == doc for asset,ident,_,_ in citations)
+            and all(t in check["next_check"].lower() for t in terms))
+
+
 TARGETS = dict(WAN="NETWORK", IDENTITY="IDENTITY", **{
     "DNS-PAR":"DNS", "TLS-PAY":"TLS", "CACHE-PAY":"APP_DEPENDENCY",
     "SANVOL-PAR":"STORAGE"})
@@ -66,7 +89,7 @@ def campaign(providers=None):
     symptom = observation(timeout, timeout[5])
     noise, = [c for c in cases if c[1:3] == (P+"NET-LYO", "packet_loss")]
     remote = observation(noise, noise[5])
-    docs = initial_rows(1)
+    docs = initial_rows(1) + list(guides())
     for c in cases:
         fault, normal = observation(c,c[5]), observation(c,c[4])
         family = TARGETS.get(c[1][len(P):]) if c[2] in METRICS else None
@@ -83,15 +106,18 @@ def campaign(providers=None):
             out = compare([anchor,*context], twin, docs, providers)
             wanted = variant in ("fault","duplicate","offsite_noise")
             actual = [(x["resource"],x["metric"],x["family"]) for x in out["checks"]]
-            expected = [(c[1],c[2],family)] if wanted and family else []
-            scored = bool(family or c == noise)
+            family_expected = family or EXTRA.get(c[0])
+            expected = [(c[1],c[2],family_expected)] if wanted and family_expected else []
+            scored = bool(family_expected or c == noise)
             detected = set(out["alerts"] + out["legacy_alerts"])
             expected_alerts = {(anchor["resource"],anchor["metric"])}
             if wanted:
                 expected_alerts.add(c[1:3])
             if variant == "offsite_noise":
                 expected_alerts.add(noise[1:3])
-            yield dict(expected_alerts=sorted(expected_alerts), detection_match=detected==expected_alerts,
+            yield dict(guidance_match=(bool(actual) and actual == expected and
+                       all(supported(x,out["citations"]) for x in out["checks"])) if expected else None,
+                       expected_alerts=sorted(expected_alerts), detection_match=detected==expected_alerts,
                        scenario=c[0],variant=variant,topology_sha256=topology,
                        expected_checks=expected if scored else None,
                        check_match=actual == expected if scored else None, **out)
@@ -102,7 +128,8 @@ class ComparisonTests(unittest.TestCase):
         rows = list(campaign())
         self.assertTrue(all(r["detection_match"] for r in rows))
         self.assertEqual(len({r["scenario"] for r in rows}),59)
-        self.assertEqual(sum(bool(r["expected_checks"]) for r in rows),18)
+        self.assertEqual(sum(bool(r["expected_checks"]) for r in rows),24)
+        self.assertEqual(sum(r["guidance_match"] is True for r in rows),24)
         self.assertFalse([r["scenario"] for r in rows if r["check_match"] is False])
         self.assertTrue(all(r["advisory"] is None for r in rows))
         for r in rows:
@@ -117,6 +144,13 @@ class ComparisonTests(unittest.TestCase):
             result = next(campaign(providers))
         self.assertEqual(result["ai_reason"], "MODEL_REVIEW_INCOMPLETE")
         self.assertEqual(result["advisory"]["invocations"][0]["status"], "UNAVAILABLE_OR_INVALID")
+
+    def test_unrelated_guidance(self):
+        check = dict(resource=P+"DNS-PAR", metric="dns_failure_rate", next_check="Contrôler le disque")
+        refs = [(check["resource"], "LAB-GUIDE-DNS", 1, "fixture")]
+        self.assertFalse(supported(check, refs))
+        check["next_check"] = "Comparer avec un second résolveur"
+        self.assertFalse(supported(check, []))
 
     def test_future_document(self):
         self.assertFalse(retrieve([dict(tenant="synthetic-demo",scope=["x"],
@@ -133,4 +167,4 @@ if __name__ == "__main__":
     for result in results:
         writer.writerow({k:json.dumps(v,sort_keys=True) if isinstance(v,(dict,list)) else v
                          for k,v in result.items()})
-    sys.exit(int(any(not r["detection_match"] or r["check_match"] is False for r in results)))
+    sys.exit(int(any(not r["detection_match"] or r["guidance_match"] is False or r["check_match"] is False for r in results)))
