@@ -63,6 +63,25 @@ Sur `12b4673a`, 30/32 réponses attendues. Deux erreurs SQL provenaient de la pe
 
 Après correction, 12 orientations attendues et 20 abstentions attendues. Les orientations sont des hypothèses ou des liens candidats, sans preuve de causalité. Les 32 variantes réutilisent des fixtures et ne constituent pas 32 incidents indépendants. Exécution locale depuis v3-spike/vertical avec `python3 test_enterprise_differential.py` puis `python3 -m unittest discover -p 'test_enterprise*.py'` (105 réussites).
 
+## Délai applicatif — six domaines à départager
+
+[36 variantes et empreinte du symptôme](../benchmarks/GAMMA-SERVICE-DIFFERENTIAL.csv) · [Programme de rejeu](../../v3-spike/vertical/test_enterprise_service_differential.py)
+
+Le même taux synthétique de délais dépassés (41 %) est observé sur un service partagé par Payments et CRM. La réponse de GET `/api/v1/enterprise-parametric/legacy-review?through_tick=2&lookback_ticks=4` contient désormais differential_checks. Utiliser un tick déjà matérialisé. Chaque piste regroupe la ressource, la métrique, les références des signaux, les chemins CMDB possibles et la prochaine vérification. La présence d’un chemin ne suffit pas à identifier l’application touchée.
+
+| Signal associé au même tick | Contrôle indépendant proposé |
+|---|---|
+| Pertes WAN | Comparer deux chemins réseau |
+| Échecs DNS | Interroger un second résolveur |
+| Validité TLS restante faible | Vérifier le certificat effectivement présenté et sa chaîne. Une expiration proche ne démontre pas un échec TLS |
+| Latence SAN | Comparer les files de baie et les délais hôte |
+| Échecs d’authentification | Comparer avec les accès témoins du service d’identité |
+| Échecs de connexion au cache | Tester la dépendance depuis le service |
+
+12 orientations conformes (6 simples et 6 avec doublon et bruit hors périmètre), 24 abstentions attendues (absence, valeur nominale, contradiction ou échantillon ancien). Un test distinct conserve les six pistes simultanées sans inventer de cause. La campagne utilise les fonctions de revue sur des observations synthétiques. Elle ne mesure pas la justesse causale sur incidents réels. Aucun changement de l’interface Chromium pour ce lot.
+
+Depuis v3-spike/vertical, exécuter `python3 test_enterprise_service_differential.py` puis `python3 -m unittest discover -p 'test_enterprise*.py'`. 107 tests locaux réussis.
+
 ## 1. Périmètre et état des preuves
 
 Inventaire et recherche transversale dans les 930 fichiers de la branche, dont 598 sous `v3-spike/`, 81 sous `app/`, 83 sous `docs/` et 73 workflows. Comparaison par empreintes avec l'arbre main `af660332c6e5909ab178efed67da65dc06989623` (914 fichiers communs, 25 de contenu différent et 16 supplémentaires sur la branche). Lecture ciblée des contrats, générateurs, consommateurs, tests et campagnes. Les branches historiques, services externes et matériels constructeurs ne sont pas qualifiés par cette revue.
