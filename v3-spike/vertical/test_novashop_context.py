@@ -13,7 +13,7 @@ RID = "RUN-" + "A"*16
 
 def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     now=1767225600
-    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else (1.0 if scenario=="NOVASHOP_API_LOSS" else 0.8 if scenario=="NOVASHOP_S3_LATENCY" else 0.0),clock=lambda:now)
+    observation=collect(scenario,reader=lambda p,e,t: now-1 if e.startswith("min(timestamp") else (1.0 if scenario=="NOVASHOP_API_LOSS" else 0.8 if scenario=="NOVASHOP_S3_LATENCY" else 55.0 if scenario=="NOVASHOP_HIGH_LOAD" else 0.0),clock=lambda:now)
     incident,=ingest(records(observation))["incidents"]
     iid="INC-CI-INGEST-"+hashlib.sha256(json.dumps(incident,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:32]
     payload={"run_id":rid,"incident_id":iid,"resource":incident["resource"],
@@ -25,7 +25,8 @@ def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
                      "NOVASHOP_REDIS_DOWN":("REDIS",["CATALOG"]),
                      "NOVASHOP_POSTGRES_DOWN":("POSTGRES",["CATALOG","ORDERS"]),
                      "NOVASHOP_GATEWAY_DOWN":("NGINX",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]),
-                     "NOVASHOP_API_LOSS":("API",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"])}[scenario]
+                     "NOVASHOP_API_LOSS":("API",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]),
+                     "NOVASHOP_HIGH_LOAD":("API",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"])}[scenario]
     impact={"root":"NODE-CI-NOVASHOP-"+root,"affected":[{"node_id":"NODE-CI-NOVASHOP-"+n,"depth":0 if n==root else 1} for n in [root,*targets]]}
     return item,graph,impact
 
@@ -90,6 +91,14 @@ class NovaContextTests(unittest.TestCase):
         self.assertNotEqual(slow["payload_hash"],down["payload_hash"])
         verify_impact(link,impact["affected"])
         self.assertFalse(link["causality_established"])
+
+    def test_high_load_preserves_request_rate_not_outage(self):
+        item,graph,impact=fixture("NOVASHOP_HIGH_LOAD")
+        link,observation=bind([item],graph)
+        self.assertEqual((observation["resource"],observation["value"],observation["threshold"],observation["unit"]),
+                         ("novashop-api",55.0,40,"requests/s"))
+        self.assertFalse(link["causality_established"])
+        verify_impact(link,impact["affected"])
 
     def test_only_read_route_can_opt_in_and_hash_is_verified(self):
         item,graph,impact=fixture()

@@ -260,3 +260,22 @@ from the S3 outage; GAMMA displays its measured milliseconds and threshold.
 The archive retains before/during/after observations and media durations.
 This is isolated application-to-storage latency, not physical network or
 datacenter qualification, and remains pending until CI and Chromium pass.
+
+### API traffic above the operating threshold
+
+A seventh campaign generates bounded read-only catalogue HTTP requests on the
+disposable loopback gateway only. Twelve pacing workers target at most 60
+requests per second, for at most 90 seconds and 5,400 attempts; all pacing
+workers stop in a finally block. The independent Prometheus one-minute API
+request rate must cross 40 requests/s, and return to at most 5 requests/s
+after the workload stops. At least 99 percent of the load attempts must
+succeed, with a successful average rate of at least 40 requests/s. All five
+business routes remain available at the measured high load, a new order and
+an existing order replay succeed, and identical media and order identities
+are verified across phases. Both API task IDs and the entire digest-bound
+service specification remain unchanged, and the independently observed
+gateway, API replicas, database, cache and storage remain healthy. GAMMA
+shows the actual request rate and threshold of its own persisted Run and
+Evidence; it does not equate high traffic with saturation, latency or outage.
+No Docker mutation is required by this campaign. Runtime qualification awaits
+the disposable hosted CI and Chromium readback.

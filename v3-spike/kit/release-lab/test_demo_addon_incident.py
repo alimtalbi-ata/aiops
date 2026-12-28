@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint
+from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint, catalogue_load, LOAD_WORKERS, LOAD_RATE, LOAD_SECONDS
 from novashop_lab import collect
 
 REF="redis@sha256:"+"a"*64
@@ -106,6 +106,18 @@ def latency_report():
                endpoints={"before":S3_DIRECT,"during":S3_DELAYED,"after":S3_DIRECT})
     for stage,value in (("media_before",50),("media_during",850),("media_after",40)):
         for item in row[stage]: item["latency_ms"]=value
+    return row
+
+def api_load_report():
+    row=latency_report()
+    phases={}
+    for stage,slot,value,stamp in (("before","before",1,100),("during","observation",55,160),("after","after",2,220)):
+        row[slot]=collect("NOVASHOP_HIGH_LOAD",reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else value,clock=lambda:stamp)
+        phases[stage]={scenario:collect(scenario,reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else expected,clock=lambda:stamp)
+                       for scenario,(_,expected,_) in LATENCY_DEPENDENCIES.items()}
+    row.update(upstreams=phases,task_ids={k:["a"*25,"b"*25] for k in phases},
+        traffic={"workers":LOAD_WORKERS,"target_rps":LOAD_RATE,"max_seconds":LOAD_SECONDS,
+                 "elapsed_seconds":60,"started_at":100.5,"stopped_at":160.5,"attempted":3300,"succeeded":3300})
     return row
 
 class IncidentProfileTests(unittest.TestCase):
@@ -319,6 +331,49 @@ class IncidentProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"s3_latency")
                 self.assertEqual([x.args[-2:] for x in update.call_args_list],[(S3_DIRECT,S3_DELAYED),(S3_DELAYED,S3_DIRECT)])
                 self.assertFalse((path/"s3_latency-observation.json").exists())
+
+    def test_api_load_archive_refuses_unmeasured_or_unbounded_traffic(self):
+        row=api_load_report()
+        self.assertEqual(archive_inputs(row,{"active":ACTIVE},SOURCE,"api_load")[0]["resource"],"novashop-api")
+        for key,value in (("attempted",6000),("succeeded",1000),("workers",50),("elapsed_seconds",120),("stopped_at",100)):
+            bad=deepcopy(row);bad["traffic"][key]=value
+            with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api_load")
+        bad=deepcopy(row);bad["after"]["value"]=20
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api_load")
+        bad=deepcopy(row);bad["task_ids"]["after"]=["a"*25,"c"*25]
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api_load")
+        bad=deepcopy(row);bad["upstreams"]["during"]["NOVASHOP_GATEWAY_DOWN"]["triggered"]=True
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"api_load")
+
+    def test_api_load_stops_on_measurement_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            (path/"prepare.json").write_text(json.dumps({"active":ACTIVE,"images":{"api":{"reference":REF}}}))
+            (path/"runtime.json").write_text(json.dumps({"source_sha":SOURCE,"active":ACTIVE,"result":"PASS"}))
+            redis=SimpleNamespace(order=Mock(return_value={"body":{"id":"fixture"}}),catalog_probe=Mock())
+            media=SimpleNamespace(wait_media=Mock())
+            row=api_load_report()
+            def worker(stop,*args):
+                self.assertTrue(stop.wait(5))
+                return {"attempted":0,"succeeded":0}
+            with patch.dict("sys.modules",{"novashop_redis_campaign":redis,"novashop_s3_campaign":media}), \
+                 patch("demo_addon_incident.runtime.guard"),patch("demo_addon_incident.runtime.check_render"), \
+                 patch("demo_addon_incident.runtime.tasks"),patch("demo_addon_incident.runtime.docker") as docker, \
+                 patch("demo_addon_incident.catalogue_load",side_effect=worker) as load, \
+                 patch("demo_addon_incident.load_state",side_effect=[(row["before"],row["upstreams"]["before"],row["task_ids"]["before"]),RuntimeError("measurement failed")]), \
+                 patch("demo_addon_incident.service",return_value=latency_fixture()):
+                with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"api_load")
+                self.assertEqual(load.call_count,LOAD_WORKERS)
+                docker.assert_not_called()
+                self.assertFalse((path/"api_load-observation.json").exists())
+
+    def test_catalogue_load_pre_stopped_never_calls_business_endpoint(self):
+        import threading,time
+        stop=threading.Event();stop.set()
+        probe=Mock()
+        with patch.dict("sys.modules",{"novashop_redis_campaign":SimpleNamespace(catalog_probe=probe)}):
+            self.assertEqual(catalogue_load(stop,time.monotonic(),time.monotonic()+1,0),{"attempted":0,"succeeded":0})
+        probe.assert_not_called()
 
     def test_postgres_restores_after_failed_probe(self):
         with tempfile.TemporaryDirectory() as temp:

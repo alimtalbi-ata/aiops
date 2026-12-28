@@ -7,6 +7,7 @@ from the actual Core/Evidence/Twin and GAMMA.
 """
 import argparse
 from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -46,6 +47,8 @@ PROFILES = {
             "targets":["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]},
     "s3_latency": {"scenario":"NOVASHOP_S3_LATENCY","name":"novashop_s3","root":"NODE-CI-NOVASHOP-S3","nodes":4,
                    "targets":["IMAGES","TEXTS","VIDEOS"]},
+    "api_load": {"scenario":"NOVASHOP_HIGH_LOAD","name":"novashop_api","root":"NODE-CI-NOVASHOP-API","nodes":6,
+                 "targets":["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]},
 }
 
 
@@ -83,6 +86,8 @@ def measure(out, source, profile="s3"):
         return measure_api(out,source)
     if profile == "s3_latency":
         return measure_s3_latency(out,source)
+    if profile == "api_load":
+        return measure_api_load(out,source)
     runtime.guard(source)
     receipt=json.loads((out/"prepare.json").read_text())
     runtime.check_render(out,source,receipt)
@@ -691,6 +696,149 @@ def verify_latency_archive(report):
             "S3 media latency or integrity not established")
 
 
+LOAD_WORKERS=12
+LOAD_RATE=60
+LOAD_SECONDS=90
+LOAD_MAX_REQUESTS=LOAD_RATE*LOAD_SECONDS
+
+
+def catalogue_load(stop,started,deadline,index):
+    """Fixed-rate, bounded, read-only catalogue traffic to the disposable loopback gateway."""
+    from novashop_redis_campaign import catalog_probe
+    count=good=0
+    interval=LOAD_WORKERS/LOAD_RATE
+    next_at=started+index/LOAD_RATE
+    while count<LOAD_MAX_REQUESTS//LOAD_WORKERS and next_at<deadline and not stop.is_set():
+        if stop.wait(max(0,next_at-time.monotonic())) or time.monotonic()>=deadline:
+            break
+        count+=1
+        try:
+            if catalog_probe()["status"]==200: good+=1
+        except (ValueError,OSError,KeyError):
+            pass
+        next_at=max(next_at+interval,time.monotonic())
+    return {"attempted":count,"succeeded":good}
+
+
+def load_state(triggered,expected,base,timeout=150):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        try:
+            verify_service(service("api"),expected["reference"],2,base,"api")
+            ids=api_task_ids(expected,2,base["ID"])
+            row=collect("NOVASHOP_HIGH_LOAD")
+            deps={scenario:collect(scenario) for scenario in LATENCY_DEPENDENCIES}
+            if ((row["triggered"] is triggered) and (triggered or row["value"]<=5)
+                and all(v["triggered"] is False and v["value"]==LATENCY_DEPENDENCIES[k][1] for k,v in deps.items())):
+                return row,deps,ids
+        except (ValueError,OSError,KeyError,subprocess.CalledProcessError):
+            pass
+        time.sleep(2)
+    raise RuntimeError("API request rate and independent health not observed")
+
+
+def measure_api_load(out,source):
+    runtime.guard(source)
+    receipt=json.loads((out/"prepare.json").read_text())
+    runtime.check_render(out,source,receipt)
+    start=json.loads((out/"runtime.json").read_text())
+    a.require(start["result"]=="PASS" and start["source_sha"]==source and start["active"]==receipt["active"],
+              "runtime receipt mismatch")
+    runtime.tasks(receipt["images"])
+    from novashop_redis_campaign import order,catalog_probe
+    from novashop_s3_campaign import wait_media
+    expected=receipt["images"]["api"]
+    ref=expected["reference"]
+    base=service("api")
+    verify_endpoint(base,base,ref,S3_DIRECT)
+    before,dep_before,ids_before=load_state(False,expected,base)
+    key1,key2=str(uuid4()),str(uuid4())
+    first=order(key1)["body"]
+    catalogue=catalog_probe()
+    media_before=wait_media(200)
+    stop=threading.Event()
+    started=time.monotonic()
+    started_wall=time.time()
+    deadline=started+LOAD_SECONDS
+    with ThreadPoolExecutor(max_workers=LOAD_WORKERS) as pool:
+        futures=[pool.submit(catalogue_load,stop,started,deadline,i) for i in range(LOAD_WORKERS)]
+        try:
+            load_state(True,expected,base,timeout=65)
+            a.require(time.monotonic()<deadline,"load window elapsed")
+            catalog_during=catalog_probe()
+            media_during=wait_media(200,timeout=10)
+            replay_during=order(key1,first)
+            created=order(key2)
+            observation,dep_during,ids_during=load_state(True,expected,base,timeout=15)
+            a.require(time.monotonic()<deadline,"business observations outside load window")
+            elapsed=round(time.monotonic()-started,3)
+            stopped_wall=time.time()
+        finally:
+            stop.set()
+        traffic=[f.result(timeout=10) for f in futures]
+    after,dep_after,ids_after=load_state(False,expected,base)
+    runtime.tasks(receipt["images"])
+    catalog_after=catalog_probe()
+    media_after=wait_media(200)
+    replay=order(key1,first)
+    again=order(key2,created["body"])
+    verify_endpoint(service("api"),base,ref,S3_DIRECT)
+    report={"source_sha":source,"active":receipt["active"],"before":before,"observation":observation,"after":after,
+        "upstreams":{"before":dep_before,"during":dep_during,"after":dep_after},
+        "task_ids":{"before":ids_before,"during":ids_during,"after":ids_after},
+        "traffic":{"workers":LOAD_WORKERS,"target_rps":LOAD_RATE,"max_seconds":LOAD_SECONDS,
+            "elapsed_seconds":elapsed,"started_at":started_wall,"stopped_at":stopped_wall,
+            "attempted":sum(x["attempted"] for x in traffic),"succeeded":sum(x["succeeded"] for x in traffic)},
+        "catalog_http":catalogue["status"],"catalog_during_http":catalog_during["status"],"catalog_after_http":catalog_after["status"],
+        "order_during_http":created["status"],"order_replay_during_http":replay_during["status"],
+        "order_after_http":replay["status"],"new_replay_after_http":again["status"],
+        "prior_order_id":first["id"],"restored_order_id":replay["body"]["id"],
+        "new_order_id":created["body"]["id"],"new_replay_id":again["body"]["id"],
+        "media_before":media_before,"media_during":media_during,"media_after":media_after,
+        "production_authorized":False,"action_owner":"DISPOSABLE_CI_FIXTURE","worker_executions":0}
+    archive_inputs(report,receipt,source,"api_load")
+    runtime.write(out/"api_load-observation.json",report)
+
+
+def verify_load_archive(report):
+    snapshots={"before":report["before"],"during":report["observation"],"after":report["after"]}
+    verify_gateway_upstreams(report["upstreams"],snapshots,LATENCY_DEPENDENCIES)
+    ids=report["task_ids"]
+    a.require(set(ids)==set(snapshots) and all(len(ids[stage])==len(set(ids[stage]))==2 and
+        all(isinstance(t,str) and re.fullmatch(r"[a-z0-9]{25}",t) for t in ids[stage]) for stage in ids)
+        and ids["before"]==ids["during"]==ids["after"],"API load changed task identity")
+    for stage,row in snapshots.items():
+        a.require(row["scenario_id"]=="NOVASHOP_HIGH_LOAD" and row["resource"]=="novashop-api"
+            and row["classification"]=="PROMETHEUS_LAB_OBSERVATION" and row["production_authorized"] is False
+            and row["triggered"] is (stage=="during") and row["unit"]=="requests/s" and row["comparison"]=="gt"
+            and row["threshold"]==40 and type(row["value"]) in (int,float) and 0<=row["value"]<=80
+            and (row["value"]>40 if stage=="during" else row["value"]<=5)
+            and type(row["observed_at"]) is int and 0<=row["observed_at"]-row["oldest_sample_at"]<=20,
+            "invalid API load phase")
+    traffic=report["traffic"]
+    a.require(traffic["workers"]==LOAD_WORKERS and traffic["target_rps"]==LOAD_RATE and traffic["max_seconds"]==LOAD_SECONDS
+        and type(traffic["attempted"]) is int and type(traffic["succeeded"]) is int
+        and 1500<=traffic["succeeded"]<=traffic["attempted"]<=LOAD_MAX_REQUESTS
+        and traffic["succeeded"]>=0.99*traffic["attempted"]
+        and 20<=traffic["elapsed_seconds"]<=LOAD_SECONDS
+        and traffic["succeeded"]/traffic["elapsed_seconds"]>=40
+        and traffic["attempted"]<=LOAD_RATE*traffic["elapsed_seconds"]+LOAD_WORKERS
+        and abs(traffic["stopped_at"]-traffic["started_at"]-traffic["elapsed_seconds"])<=2
+        and snapshots["before"]["observed_at"]<=traffic["started_at"]<=snapshots["during"]["observed_at"]+1
+        and snapshots["during"]["observed_at"]<=traffic["stopped_at"]<=snapshots["after"]["observed_at"]+1,
+        "incomplete or out-of-bounds API load evidence")
+    a.require(report["catalog_during_http"]==report["catalog_after_http"]==report["order_replay_during_http"]
+        ==report["order_after_http"]==report["new_replay_after_http"]==200 and report["order_during_http"]==201
+        and report["prior_order_id"]==report["restored_order_id"] and report["new_order_id"]==report["new_replay_id"]!=report["prior_order_id"]
+        and all(isinstance(x,str) and re.fullmatch(r"[a-f0-9-]{36}",x) for x in (report["prior_order_id"],report["new_order_id"])),
+        "incomplete API load business continuity")
+    media=[[(m["key"],m["sha256"]) for m in report[stage]] for stage in ("media_before","media_during","media_after")]
+    a.require(len(media[0])==3 and {k for k,_ in media[0]}=={p.removeprefix("/api/media/") for p in GATEWAY_PATHS[2:]}
+        and all(isinstance(d,str) and re.fullmatch(r"[a-f0-9]{64}",d) for _,d in media[0])
+        and media[0]==media[1]==media[2] and all(m["status"]==200 for stage in ("media_before","media_during","media_after") for m in report[stage]),
+        "API load media continuity mismatch")
+
+
 def archive_inputs(report, prepared, source, profile):
     a.require(report["source_sha"]==source and report["active"]==prepared["active"]
               and report["production_authorized"] is False and type(report["worker_executions"]) is int
@@ -762,9 +910,11 @@ def archive_inputs(report, prepared, source, profile):
             and all(isinstance(d,str) and re.fullmatch(r"[a-f0-9]{64}",d) for _,d in media[0])
             and media[0]==media[1]==media[2] and all(m["status"]==200 for stage in ("media_before","media_during","media_after") for m in report[stage]),
             "API media continuity mismatch")
-    else:
+    elif profile=="s3_latency":
         verify_latency_archive(report)
-    if profile not in ("s3","s3_latency"):
+    else:
+        verify_load_archive(report)
+    if profile not in ("s3","s3_latency","api_load"):
         for stage in ("before","after"):
             row=report[stage]
             a.require(row["scenario_id"]==PROFILES[profile]["scenario"] and row["resource"]=="novashop-"+profile
@@ -848,23 +998,26 @@ def browser(out,source,profile="s3"):
                 if profile=="s3_latency":
                     expect(panel).to_contain_text("seuil 0.5 seconds")
                     expect(page.locator("#gx-novashop-latency")).to_contain_text(str(int(report["observation"]["value"]*1000+0.5))+" ms · seuil 500 ms")
+                elif profile=="api_load":
+                    expect(panel).to_contain_text("seuil 40 requests/s")
+                    expect(page.locator("#gx-novashop-load")).to_contain_text("seuil 40 req/s")
                 else:
                     expect(panel).to_contain_text("Valeur 1 replicas" if profile=="api" else "Valeur 0 boolean")
-                expect(panel).to_contain_text("Périmètre potentiel : "+{"s3":"Images, Descriptions, Vidéos","redis":"Catalogue","postgres":"Catalogue, Commandes","nginx":"Catalogue, Commandes, Images, Descriptions, Vidéos","api":"Catalogue, Commandes, Images, Descriptions, Vidéos","s3_latency":"Images, Descriptions, Vidéos"}[profile])
+                expect(panel).to_contain_text("Périmètre potentiel : "+{"s3":"Images, Descriptions, Vidéos","redis":"Catalogue","postgres":"Catalogue, Commandes","nginx":"Catalogue, Commandes, Images, Descriptions, Vidéos","api":"Catalogue, Commandes, Images, Descriptions, Vidéos","s3_latency":"Images, Descriptions, Vidéos","api_load":"Catalogue, Commandes, Images, Descriptions, Vidéos"}[profile])
                 expect(panel).to_contain_text(report["evidence"][0]["evidence_id"])
                 if profile=="api":
                     capacity=page.locator("#gx-novashop-replicas")
                     expect(capacity).to_contain_text("1 / 2 réplicas disponibles lors de la mesure")
                     expect(capacity.locator('[data-replica="available"]')).to_have_count(1)
                     expect(capacity.locator('[data-replica="missing"]')).to_have_count(1)
-                if profile in ("postgres","nginx","api"):
+                if profile in ("postgres","nginx","api","api_load"):
                     expect(page.locator("#overview-impact")).to_contain_text("ORDERS")
                 else:
                     expect(page.locator("#overview-impact")).not_to_contain_text("ORDERS")
                 panel.scroll_into_view_if_needed()
                 dest=out/("gamma-"+profile+"-measured.png")
                 page.screenshot(path=str(dest),animations="disabled")
-                for other_profile in {"s3":(),"redis":("s3",),"postgres":("s3","redis"),"nginx":("s3","redis","postgres"),"api":("s3","redis","postgres","nginx"),"s3_latency":("s3","redis","postgres","nginx","api")}[profile]:
+                for other_profile in {"s3":(),"redis":("s3",),"postgres":("s3","redis"),"nginx":("s3","redis","postgres"),"api":("s3","redis","postgres","nginx"),"s3_latency":("s3","redis","postgres","nginx","api"),"api_load":("s3","redis","postgres","nginx","api","s3_latency")}[profile]:
                     other=json.loads((out/filename(other_profile,"readback")).read_text())
                     previous=other["run"]["run_id"]
                     a.require(previous!=rid and other["evidence"][0]["evidence_id"]!=report["evidence"][0]["evidence_id"],"duplicate incident identity")
@@ -876,6 +1029,7 @@ def browser(out,source,profile="s3"):
                     expect(page.locator("#gx-novashop-measurement")).not_to_contain_text(report["evidence"][0]["evidence_id"])
                     if profile=="api": expect(page.locator("#gx-novashop-replicas")).to_have_count(0)
                     if profile=="s3_latency": expect(page.locator("#gx-novashop-latency")).to_have_count(0)
+                    if profile=="api_load": expect(page.locator("#gx-novashop-load")).to_have_count(0)
                     page.locator("#overview-persisted").select_option(rid)
                     page.locator("#overview-persisted-open").click()
                     expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)

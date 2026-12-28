@@ -936,6 +936,16 @@ function validGuidedAISelection(active,chosen,items){
    const marker=document.createElement("span");marker.style.cssText="position:absolute;top:-3px;bottom:-3px;width:2px;background:#334155;left:"+(o.threshold/scale*100)+"%";
    track.append(fill,marker);latency.append(count,caption,track);panel.append(latency);
   }
+  if(o.scenario_id==="NOVASHOP_HIGH_LOAD"&&o.unit==="requests/s"&&o.comparison==="gt"&&o.threshold===40&&o.value>40&&o.value<=80){
+   const load=document.createElement("span");load.id="gx-novashop-load";
+   load.style.cssText="display:block;margin:10px 0;padding:10px;border:1px solid #d5dee9;border-radius:8px;background:#f8fafc";
+   const count=document.createElement("strong");count.style.display="block";count.textContent=o.value.toFixed(1)+" req/s · seuil 40 req/s";
+   const caption=document.createElement("small");caption.textContent="Débit API mesuré · moyenne sur une minute";
+   const track=document.createElement("span");track.style.cssText="display:block;position:relative;height:12px;background:#e2e8f0;border-radius:5px;margin-top:8px";track.setAttribute("aria-hidden","true");
+   const fill=document.createElement("span");fill.style.cssText="display:block;height:100%;border-radius:5px;background:#d97706;width:"+(o.value/80*100)+"%";
+   const marker=document.createElement("span");marker.style.cssText="position:absolute;top:-3px;bottom:-3px;width:2px;background:#334155;left:50%";
+   track.append(fill,marker);load.append(count,caption,track);panel.append(load);
+  }
   panel.append(timestamp,impact,evidence);root.append(panel);
  };
 })();
