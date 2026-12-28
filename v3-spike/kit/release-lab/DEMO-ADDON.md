@@ -148,3 +148,23 @@ Receipts preserve the source SHA, active index and rendered configuration hashes
 This CI test is not a deployment to a persistent environment. It does not qualify
 Enterprise service startup, physical hardware faults, Worker execution, or
 operational rollback. No remote Docker daemon or self-hosted runner is allowed.
+
+## Persisted measured incident and GAMMA
+
+The disposable runtime workflow additionally interrupts only the exact
+digest-bound S3 fixture by setting its replica count to zero. It checks the
+unchanged service identity/specification, the three HTTP 503 media responses,
+catalogue and order continuity, and restores the original replica count in a
+finally block. The recovered media are compared by SHA-256. No AIOps Worker
+is invoked, no production action is authorized, and the fixture is removed.
+
+The actual Prometheus observation is published using existing Core/Evidence
+ingestion with Policy DENY, then independently read after service restart.
+The NovaShop read-only context maps the exact event to the canonical four
+Twin nodes (S3 and three media capabilities, not orders), compares complete
+signal and Evidence hashes, and displays the actual metric in GAMMA. The
+read-only endpoint alone opts in to this mapping: existing simulation,
+execution and admission contracts are not widened. A real Chromium test
+asserts the measured value, threshold, Run and Evidence binding, potential
+scope, and absence of browser writes. This is a new pending qualification,
+not evidence of an actual datacenter hardware fault or production outage.

@@ -702,8 +702,8 @@ class Handler(BaseHTTPRequestHandler):
                     run_id=run_id.removesuffix("&decision=simulate")
                 port,token,_=self.server.core_config
                 twin,evidence,node,_=self.server.context_config
-                core,details=dynamic_context(port,token,run_id,twin,evidence,node,include_signals=True,multiasset=True)
-                scoped=any("enterprise" in row["signal"] for row in details.get("verified_signals",[]))
+                core,details=dynamic_context(port,token,run_id,twin,evidence,node,include_signals=True,multiasset=True,allow_novashop=not simulate)
+                scoped="novashop_observation" not in details and any("enterprise" in row["signal"] for row in details.get("verified_signals",[]))
                 enterprise=enterprise_projection(Graph(get(twin,"/api/twin/graph")),details,core["run"],self.server.enterprise_clock) if scoped else None
                 details.pop("verified_signals",None)
                 result={"core":core,"context":details,"copilot":answer(core,details),

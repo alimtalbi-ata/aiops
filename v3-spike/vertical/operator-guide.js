@@ -876,3 +876,29 @@ function validGuidedAISelection(active,chosen,items){
  new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
  paint();sync();
 })();
+
+// The persisted measured NovaShop event is displayed within the selected Run,
+// never as proof that all dependent applications failed or as action authority.
+(()=>{
+ const base=renderOverviewContextSummary;
+ renderOverviewContextSummary=function(c,a,k,root){
+  base(c,a,k,root);
+  const o=c.novashop_observation;
+  if(!o)return;
+  if(o.classification!=="PROMETHEUS_LAB_OBSERVATION"||o.production_authorized!==false||
+     o.action_authorized!==false||o.causality_established!==false||o.operational_decision!=="DENY"||
+     o.triggered!==true||!/^NOVASHOP_[A-Z0-9_]+$/.test(o.scenario_id)||
+     !Number.isFinite(o.value)||!Number.isFinite(o.threshold)||!["lt","gt"].includes(o.comparison)||
+     !(o.comparison==="lt"?o.value<o.threshold:o.value>o.threshold)||
+     !["boolean","seconds","replicas","requests/s","errors/s"].includes(o.unit)||
+     !Number.isInteger(o.observed_at)||!Number.isFinite(o.oldest_sample_at)||
+     o.observed_at-o.oldest_sample_at<0||o.observed_at-o.oldest_sample_at>20||
+     c.evidence.length!==1||!c.evidence.some(e=>e.evidence_id===o.evidence_id&&e.payload_hash===o.payload_hash))return;
+  const panel=document.createElement("span");
+  panel.id="gx-novashop-measurement";panel.style.display="block";panel.style.marginTop="0.75rem";
+  const title=document.createElement("strong");title.style.display="block";title.textContent="Mesure Prometheus · "+o.scenario_id;
+  const values=document.createElement("span");values.style.display="block";values.textContent="Valeur "+o.value+" "+o.unit+" · seuil "+o.threshold+" "+o.unit+" · "+new Date(o.observed_at*1000).toISOString();
+  const evidence=document.createElement("span");evidence.style.display="block";evidence.textContent="Preuve "+o.evidence_id+" · impact potentiel, causalité non établie · DENY";
+  panel.append(title,values,evidence);root.append(panel);
+ };
+})();
