@@ -104,7 +104,7 @@ jobs:
           python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" > e25-offline.json
           python v3-spike/vertical/gamma_advisory_score.py > advisory.json
           python v3-spike/vertical/gamma_rag_score.py > rag-offline.json
-          python v3-spike/vertical/gamma_dashboard.py --advisory advisory.json --rag rag-offline.json --e25 e25-offline.json > dashboard.json
+          python v3-spike/vertical/gamma_dashboard.py --advisory advisory.json --rag rag-offline.json --e25 e25-offline.json --extended extended/extended.json --differential differential/differential.json --uncertainty uncertainty/uncertainty.json > dashboard.json
       - uses: actions/upload-artifact@v4
         with:
           name: gamma-e25-${{ github.sha }}

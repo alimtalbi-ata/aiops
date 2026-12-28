@@ -4,6 +4,7 @@ import json
 import os
 
 from gamma_qualification import snapshot
+from gamma_rollup import SPECS, summary
 from gamma_rag_score import unique
 
 
@@ -37,8 +38,13 @@ def combine(data, advisory=None, rag=None, e25=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("advisory", "rag", "e25"):
+    for name in ("advisory", "rag", "e25", *SPECS):
         parser.add_argument("--"+name, type=argparse.FileType("r"))
     args = parser.parse_args()
     sources = {k: json.load(v, object_pairs_hook=unique) for k, v in vars(args).items() if v}
-    print(json.dumps(combine(snapshot(os.environ["GITHUB_SHA"]), **sources), ensure_ascii=False))
+    sha = os.environ["GITHUB_SHA"]
+    campaigns = {}
+    for name in SPECS:
+        if name in sources:
+            campaigns.update(summary(name, sources.pop(name), sha))
+    print(json.dumps(dict(combine(snapshot(sha), **sources), campaigns=campaigns), ensure_ascii=False))

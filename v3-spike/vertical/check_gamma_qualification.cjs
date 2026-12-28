@@ -33,9 +33,15 @@ const assert = require("node:assert/strict");
     await panel.getByText("Écart à examiner").waitFor();
     const keys = report.rows.filter(r=>r.expected_checks?.length).map(r=>r.input_sha256);
     const empty = () => Object.fromEntries(keys.map(k=>[k,{status:"NOT_RUN"}]));
+    report.campaigns = {
+      extended:{total:203,idle:203,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0},
+      differential:{total:60,idle:55,assessed:4,correct:3,chronology:2,abstained:1,incomplete:0}
+    };
     report.evaluations = {IA:empty(), RAG:empty()};
     await upload(report);
     await panel.getByText("Rapport absent").waitFor();
+    await panel.getByText("0/203",{exact:true}).waitFor();
+    await panel.getByText("3/4",{exact:true}).waitFor();
     report.evaluations.E25 = empty();
     report.evaluations.E25[keys[0]] = {status:"COMPLETE", chronology_match:false,
       ANALYST:{guide_match:true}, CRITIC:{guide_match:true}};

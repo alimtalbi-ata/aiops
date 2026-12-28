@@ -1275,7 +1275,7 @@ function validGuidedAISelection(active,chosen,items){
       ||!sql.every(r=>typeof r.match==="boolean"&&hash(r.input_sha256)&&typeof r.case==="string"&&typeof r.next_check==="string"))
      throw Error();
    const all=[...rows,...sql], errors=all.filter(bad);
-   status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s)";
+   status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s) de référence";
    const stats=add(body,"div","");stats.style.cssText="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0";
    for(const [name,list,key] of [["Détection",rows,"detection_match"],["CMDB",rows,"check_match"],["Guides et termes",rows,"guidance_match"],["SQL",sql,"match"]]){
      const scored=list.filter(r=>typeof r[key]==="boolean");
@@ -1283,6 +1283,33 @@ function validGuidedAISelection(active,chosen,items){
      card.style.cssText="padding:10px;background:#edf4fe;color:#153f72;border-radius:8px";
    }
    add(body,"p","Les ratios excluent les cas non évalués. Une piste ou un document ne confirme aucune cause.");
+   if(data.campaigns && Object.keys(data.campaigns).length){
+     const groups=[
+       ["extended","Scénarios et incidents",203],["differential","Diagnostics concurrents",60],
+       ["CONTROL","Témoins avec réponse",60],["MISSING","Mesure absente",30],
+       ["CONFLICT","Signaux contradictoires",30],["BOTH","Deux anomalies",30]];
+     add(body,"h3","Qualification globale · campagnes LAB");
+     const wrap=add(body,"div","");wrap.style.overflowX="auto";
+     const grid=add(wrap,"table","");grid.style.width="100%";
+     const header=add(grid,"tr","");
+     for(const label of ["Campagne","Évalués / prévus","Choix justes","Chronologie","Abstentions","Incomplets","Non exécutés"])
+       add(header,"th",label);
+     for(const [key,label,size] of groups){
+       const r=data.campaigns[key],tr=add(grid,"tr","");
+       add(tr,"th",label);
+       if(!r){add(tr,"td","Campagne absente").colSpan=6;continue;}
+       const paired=key==="extended"||key==="differential";
+       if(r.total!==size||!["idle","assessed","correct","chronology","abstained","incomplete"].every(
+          k=>Number.isInteger(r[k])&&r[k]>=0&&r[k]<=size-r.idle+(k==="idle"?r.idle:0))
+          ||r.correct>r.assessed||r.chronology>r.assessed||
+          (paired&&r.assessed+r.abstained+r.incomplete+r.idle!==size))throw Error();
+       const ratio=n=>r.assessed?n+"/"+r.assessed:"—";
+       for(const value of [r.assessed+"/"+size,ratio(r.correct),paired?ratio(r.chronology):"—",
+                            r.abstained,r.incomplete,r.idle])add(tr,"td",value);
+     }
+     add(body,"p","Deux premières lignes · les deux rôles doivent identifier le bon guide. La chronologie est évaluée séparément sur les paires complètes.");
+     add(body,"p","Quatre dernières lignes · décision de l’Analyst seul. Une abstention est attendue sauf sur les témoins. Une décision reste évaluée si le Critic échoue ensuite. — signifie sans mesure ou sans objet.");
+   }
    const targets=rows.filter(r=>r.expected_checks?.length);
    const channels=["IA","RAG","E25"], reports=data.evaluations||{};
    const categories=["Conformes","Écarts","Abstentions","Incomplets","Non exécutés"];
