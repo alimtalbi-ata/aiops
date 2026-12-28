@@ -55,6 +55,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        if self.path == "/api/v1/gamma/demo/catalog":
+            from gamma_qualification_http import catalog_dispatch
+            return catalog_dispatch(self)
         if self.path == "/api/v1/gamma/qualification":
             from gamma_qualification_http import dispatch
             return dispatch(self)
@@ -333,6 +336,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503,b'{"error":"REQUEST_UNVERIFIED","policy":"DENY"}')
 
     def do_GET(self):
+        if self.path == "/api/v1/gamma/demo/catalog":
+            from gamma_qualification_http import catalog_dispatch
+            return catalog_dispatch(self)
         if self.path == "/api/v1/gamma/qualification":
             from gamma_qualification_http import dispatch
             return dispatch(self)
