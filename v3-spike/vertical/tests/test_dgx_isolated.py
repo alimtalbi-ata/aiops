@@ -26,3 +26,32 @@ class Isolated(unittest.TestCase):
                             ((dict(selection, verdict="CHALLENGE_CANDIDATE"), {}), receipt)]
         self.assertTrue(probe.check(probe.lab_pair()))
         self.assertEqual(call.call_args.args[2]["analyst_selection"], selection)
+
+    def test_real_router_http_failure(self):
+        import json
+        import io
+        from urllib.error import HTTPError, URLError
+        from dgx_fallback_router import DGXFallbackRouter
+        attempts = []
+
+        def send(req, **kwargs):
+            payload = json.loads(req.data)
+            attempts.append(payload["model"])
+            if req.full_url == probe.DGX_ENDPOINT:
+                if len(attempts) == 1:
+                    raise HTTPError(req.full_url, 503, "busy", {}, None)
+                raise URLError(ConnectionRefusedError(111, "refused"))
+            verdict = "SELECT_CANDIDATE" if len(attempts) == 2 else "AGREE_CANDIDATE"
+            answer = dict(verdict=verdict, candidate_id="C001", evidence_ids=["E001","E002"],
+                          reference_reviews={})
+            choice = dict(finish_reason="stop", message=dict(content=json.dumps(answer)))
+            return io.BytesIO(json.dumps(dict(model=payload["model"], choices=[choice])).encode())
+
+        pair = probe.lab_pair()
+        router = DGXFallbackRouter(*pair)
+        with patch("urllib.request.OpenerDirector.open", side_effect=send), \
+                patch("rag_model_advisory.build_opener", probe.traced_opener):
+            self.assertTrue(probe.check(pair, router))
+        self.assertEqual(attempts, [probe.DGX_MODEL, pair[0]["model"],
+                                    probe.DGX_MODEL, pair[1]["model"]])
+        self.assertEqual(router.breaker.snapshot()["consecutive_failures"], 2)
