@@ -1,7 +1,7 @@
 name: E36.1 DGX advisory LAB
 on:
   push:
-    branches: ['lab/e36-1-dgx-advisory-0ceeb781']
+    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'fix/e36-auto-lab-identity-20261229']
 permissions:
   contents: read
 jobs:
