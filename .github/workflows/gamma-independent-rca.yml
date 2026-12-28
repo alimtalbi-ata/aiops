@@ -32,7 +32,7 @@ jobs:
           python -m unittest -v test_enterprise_service_differential test_enterprise_differential test_enterprise_rca_catalog_replay
       - name: Paired LAB comparison
         run: |
-          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance test_gamma_advisory_score test_gamma_rag_score test_gamma_compound
+          python -m unittest -v test_enterprise_comparison test_gamma_sql_guidance test_gamma_advisory_score test_gamma_rag_score test_gamma_compound test_gamma_dashboard
           python test_enterprise_comparison.py > comparison.csv
           python test_gamma_sql_guidance.py > sql-guidance.csv
           python test_gamma_compound.py > compound.json
@@ -99,10 +99,14 @@ jobs:
           python -I v3-spike/vertical/check_gamma_rag_bridge.py "$candidate" -v
           python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" --export > e25-contexts.json
           python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" > e25-offline.json
+          python v3-spike/vertical/gamma_advisory_score.py > advisory.json
+          python v3-spike/vertical/gamma_rag_score.py > rag-offline.json
+          python v3-spike/vertical/gamma_dashboard.py --advisory advisory.json --rag rag-offline.json --e25 e25-offline.json > dashboard.json
       - uses: actions/upload-artifact@v4
         with:
           name: gamma-e25-${{ github.sha }}
           path: |
             e25-contexts.json
             e25-offline.json
+            dashboard.json
           if-no-files-found: error

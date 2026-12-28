@@ -32,11 +32,13 @@ def fixtures():
         yield candidate, target
 
 
-def prepare(rag):
+def prepare(rag, bindings=None):
     raw = subprocess.check_output([sys.executable, "-I", __file__, "--fixtures"])
     for candidate, target in json.loads(raw):
         wire, maps, _ = rag.wire_projection(dict(candidates=[candidate]))
         key = rag.digest([candidate, wire])
+        if bindings is not None:
+            bindings[key] = candidate["candidate_id"]
         yield key, wire, maps["reference_ids"][target]
 
 
@@ -89,7 +91,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     sys.path.insert(0, str(Path(args.candidate).resolve()))
     import rag_model_advisory as rag
-    cases = list(prepare(rag))
+    bindings = {}
+    cases = list(prepare(rag, bindings))
     output = ({k: w for k, w, _ in cases} if args.export else
               report(rag, cases, rag.strict_json(args.answers.read()) if args.answers else {}))
+    if not args.export:
+        output["input_by_context"] = bindings
     print(json.dumps(output, sort_keys=True))

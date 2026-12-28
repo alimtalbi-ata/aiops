@@ -1242,8 +1242,8 @@ function validGuidedAISelection(active,chosen,items){
  panel.id="gamma-qualification";
  panel.style.cssText="margin:16px 0;padding:16px;border:1px solid #93aac5;border-radius:12px;background:white;color:#162d49;overflow-wrap:anywhere";
  panel.innerHTML=`<summary style="cursor:pointer;font-weight:700">Qualification RCA · Rejeu LAB</summary>
- <p>Rapport local · indépendant du run actif · IA et génération RAG non exécutées · PROD DENY</p>
- <label>Importer qualification.json depuis l’artefact gamma-comparison
+ <p>Rapport local · indépendant du run actif · aucun appel IA depuis cette vue · PROD DENY</p>
+ <label>Importer qualification.json ou dashboard.json
  <input type="file" accept=".json"></label> <button type="button">Effacer</button>
  <p role="status"></p><div data-results></div>`;
  document.getElementById("sql-lab").before(panel);
@@ -1283,23 +1283,75 @@ function validGuidedAISelection(active,chosen,items){
      card.style.cssText="padding:10px;background:#edf4fe;color:#153f72;border-radius:8px";
    }
    add(body,"p","Les ratios excluent les cas non évalués. Une piste ou un document ne confirme aucune cause.");
+   const targets=rows.filter(r=>r.expected_checks?.length);
+   const channels=["IA","RAG","E25"], reports=data.evaluations||{};
+   const categories=["Conformes","Écarts","Abstentions","Incomplets","Non exécutés"];
+   const groups=categories.map(()=>new Set());
+   function category(name,x){
+     if(!x||typeof x.status!=="string")throw Error();
+     if(x.status==="NOT_RUN")return 4;
+     if(["MODEL_ABSTAINED","ABSTAIN","ABSTAIN_ANALYST","ABSTAIN_CRITIC"].includes(x.status))return 2;
+     if(name==="E25"&&x.status==="COMPLETE"){
+       const flags=[x.chronology_match,x.ANALYST?.guide_match,x.CRITIC?.guide_match];
+       if(flags.some(v=>typeof v!=="boolean"))throw Error();
+       return flags.every(Boolean)?0:1;
+     }
+     if(name!=="E25"&&x.status==="ALIGNED")return 0;
+     if(["OTHER_ALERT","MODEL_CHALLENGE","REFERENCE_MISMATCH","CITATION_MISMATCH","SIGNAL_MISMATCH","UNSUPPORTED_CAUSE","WRONG_CHECK"].includes(x.status))return 1;
+     return 3;
+   }
+   if(data.evaluations){
+     if(targets.length!==24||Object.keys(reports).some(n=>!channels.includes(n)))throw Error();
+     add(body,"h3","IA et RAG · 24 variantes");
+     add(body,"p","IA · piste et signaux. RAG · vérification et citation. E25 · guides et chronologie, sans note de recommandation.");
+     const wrap=add(body,"div","");wrap.style.overflowX="auto";
+     const table=add(wrap,"table",""),head=add(table,"tr","");
+     for(const label of ["Parcours",...categories])add(head,"th",label);
+     for(const name of channels){
+       const tr=add(table,"tr","");add(tr,"th",name);
+       const source=reports[name];
+       if(!source){add(tr,"td","Rapport absent").colSpan=5;continue;}
+       if(Object.keys(source).length!==24)throw Error();
+       const counts=categories.map(()=>0);
+       for(const row of targets){
+         const i=category(name,source[row.input_sha256]);
+         groups[i].add(row);counts[i]++;
+       }
+       for(const n of counts)add(tr,"td",String(n));
+     }
+     add(body,"p","Les filtres regroupent les variantes concernées sur au moins un parcours. Une variante peut figurer dans plusieurs filtres.");
+   }
    const mode=add(body,"select",""), pick=add(body,"select",""), detail=add(body,"div","");
    mode.setAttribute("aria-label","Filtrer les résultats"); pick.setAttribute("aria-label","Scénario et variante");
    for(const s of [mode,pick])s.style.cssText="max-width:100%;margin:4px;padding:8px";
-   for(const title of ["Avec piste","Tous les scénarios","Diagnostic SQL","Écarts"])add(mode,"option",title);
+   for(const title of ["Avec piste","Tous les scénarios","Diagnostic SQL","Écarts",...(data.evaluations?categories.map(c=>"IA/RAG · "+c):[])])add(mode,"option",title);
    function filter(){
-     const list=[rows.filter(r=>r.checks.length),rows,sql,errors][mode.selectedIndex];
+     const list=[rows.filter(r=>r.checks.length),rows,sql,errors,...groups.map(g=>Array.from(g))][mode.selectedIndex];
      pick.replaceChildren();detail.replaceChildren();pick.disabled=!list.length;
      if(!list.length){add(detail,"p","Aucun résultat pour ce filtre.");return;}
      for(const r of list)add(pick,"option",r.case||r.scenario+" · "+labels[r.variant]);
      pick.onchange=()=>{
        const r=list[pick.selectedIndex];detail.replaceChildren();
        const line=(k,v)=>{const p=add(detail,"p","");add(p,"strong",k+" · ");add(p,"span",v);};
-       add(detail,"h3",bad(r)?"Écart à examiner":"Conforme aux contrôles évalués");
+       add(detail,"h3",bad(r)?"Écart à examiner":"Contrôles de référence conformes");
        if(r.case){
          line("Attendu",r.expected+" / "+(r.expected_asset||"—"));line("Hypothèse",r.actual+" / "+(r.actual_asset||"—"));
          line("Vérification",r.next_check);line("Événements",r.evidence_ids);
        }else{
+         if(data.evaluations&&r.expected_checks?.length){
+           for(const name of channels){
+             const x=reports[name]?.[r.input_sha256];
+             if(!x)continue;
+             line(name,categories[category(name,x)]+" · "+x.status);
+             if(x.status!=="NOT_RUN"){
+               const more=add(detail,"details","");
+               add(more,"summary","Détails du rapport "+name);
+               const raw=add(more,"pre",JSON.stringify(x,null,2));
+               raw.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto";
+             }
+           }
+           add(detail,"h4","Signaux et guides de référence LAB");
+         }
          line("Alertes attendues",pair(r.expected_alerts));line("Alertes obtenues",pair([...r.alerts,...r.legacy_alerts]));
          line("Pistes attendues",r.expected_checks===null?"Non évaluées":pair(r.expected_checks));
          if(!r.checks.length)line("Piste obtenue","Aucune");
