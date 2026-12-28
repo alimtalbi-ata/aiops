@@ -319,6 +319,29 @@ def bom_plan(old, new):
             "apply_authorized": False, **FENCES}
 
 
+def operator_catalog(layout):
+    """Project verified OCI metadata only; never expose scenario answers or execute."""
+    rows = validate(layout)
+    categories = {
+        "instrumented-scenario": "instrumented",
+        "guided-scenario": "guided",
+        "campaign-scenario": "historical",
+        "qualification": "qualification",
+        "coverage": "coverage",
+    }
+    entries = []
+    for name, row in sorted(rows.items()):
+        if row["kind"] not in categories:
+            continue
+        entries.append({"module": name, "digest": row["digest"],
+                        "category": categories[row["kind"]],
+                        "requires_modules": sorted(closure(name, rows)),
+                        "qualification_state": "NOT_ATTESTED",
+                        "execution_authorized": False})
+    return {"schema": "aiops.demo.operator-catalog.v1", "entries": entries,
+            "module_count": len(rows), **FENCES}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -336,9 +359,13 @@ def main():
     bp.add_argument("new", type=Path)
     v = sub.add_parser("verify")
     v.add_argument("layout", type=Path)
+    c = sub.add_parser("catalog")
+    c.add_argument("layout", type=Path)
     args = parser.parse_args()
     if args.command == "build":
         result = build(args.out.absolute())
+    elif args.command == "catalog":
+        result = operator_catalog(args.layout.absolute())
     elif args.command == "verify":
         result = validate(args.layout.absolute())
     elif args.command == "render-novashop":
