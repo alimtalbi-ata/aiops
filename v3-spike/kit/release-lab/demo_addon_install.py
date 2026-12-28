@@ -137,6 +137,14 @@ def render_active(root, lock, out, expected):
             return {"active": expected, **a.render_novashop(layout, lock, out)}
 
 
+def catalog_active(root, expected):
+    """Read the exact active LAB revision under the existing store lock."""
+    with locked(root) as state:
+        a.require(state["active"] == expected, "stale active digest")
+        with verified_layout(root, expected) as (layout, _):
+            return {"active": expected, **a.operator_catalog(layout)}
+
+
 def receipt(before, after, prior, active, copied):
     return {**a.plan(before, after), "previous": prior, "active": active,
             "new_cached_objects": copied, "configuration_active": True,
@@ -213,12 +221,17 @@ def main():
     render.add_argument("--expected", required=True)
     s = sub.add_parser("status")
     s.add_argument("store", type=Path)
+    catalog = sub.add_parser("catalog-active")
+    catalog.add_argument("store", type=Path)
+    catalog.add_argument("--expected", required=True)
     args = parser.parse_args()
     root = args.store.absolute()
     if args.command == "install":
         result = install(args.layout.absolute(), root, args.expected, args.environment)
     elif args.command == "rollback":
         result = rollback(root, args.target, args.expected, args.environment)
+    elif args.command == "catalog-active":
+        result = catalog_active(root, args.expected)
     elif args.command == "render-active":
         result = render_active(root, json.loads(args.lock.read_text()), args.out.absolute(), args.expected)
     else:
