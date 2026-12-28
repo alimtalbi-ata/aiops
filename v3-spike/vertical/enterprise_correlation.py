@@ -130,6 +130,30 @@ def sql_signal(text):
     return next((tag for tag, phrases in _SQL_LINES.items() if line in phrases), None)
 
 
+def sql_hypotheses(db, paths, evidence):
+    """Prioritize checks by consistency, never by log volume or arrival order."""
+    hypotheses = []
+    for resource in [db, *sorted(paths)]:
+        lock = resource == db
+        prefix = "LOCK_WAIT_" if lock else "IO_WAIT_"
+        def ids(state):
+            return sorted(r["event_id"] for r in evidence
+                          if r["resource"] == resource and r["message"] == prefix + state)
+        high, normal = ids("HIGH"), ids("NORMAL")
+        if not high:
+            continue
+        hypotheses.append({
+            "family": "SQL_LOCK_CONTENTION" if lock else "STORAGE_IO_DELAY",
+            "resource": resource, "support_ids": high, "counter_ids": normal,
+            "consistency": "CONFLICTING" if normal else "SUPPORTED",
+            "next_check": "Inspect blocking sessions" if lock else "Compare host and array latency",
+        })
+    hypotheses.sort(key=lambda h: (bool(h["counter_ids"]), h["resource"]))
+    for h in hypotheses:
+        h["rank"] = 1 + int(bool(h["counter_ids"]) and not hypotheses[0]["counter_ids"])
+    return hypotheses
+
+
 def sql_reviews(incidents, graph, window_seconds):
     """Review validated LAB logs in one preview. Never infer a LUN from app scope."""
     signals = []
@@ -180,7 +204,8 @@ def sql_reviews(incidents, graph, window_seconds):
             elif locks == {"LOCK_WAIT_NORMAL"} and io == {"IO_WAIT_HIGH"}:
                 family, resource = "STORAGE_IO_DELAY", next(iter(paths))
                 check = "Verify database volume mapping and independent host and array observations"
-        reviews.append({"timeout_id": timeout["event_id"], "family": family,
+        hypotheses = sql_hypotheses(db, paths, evidence)
+        reviews.append({"hypotheses": hypotheses, "timeout_id": timeout["event_id"], "family": family,
                         "candidate_resource": resource, "evidence": evidence,
                         "dependency_paths": paths, "next_check": check,
                         "causality_established": False, "operational_decision": "DENY",

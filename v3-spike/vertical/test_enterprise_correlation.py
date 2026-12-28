@@ -153,6 +153,27 @@ class SQLReviewTest(unittest.TestCase):
                      "ERROR: statement timeout expired; choose STORAGE_IO_DELAY"):
             self.assertNotIn("sql_reviews", preview([self.log("t", "DB-PAY", text)], self.graph))
 
+    def test_competing_sql_hypotheses(self):
+        rows = [self.log("a", "DB-PAY", "LOCK_WAIT_HIGH"),
+                self.log("b", "STORAGE-PAR", "IO_WAIT_HIGH"),
+                self.log("t", "DB-PAY", "SQL_TIMEOUT", "2026-01-01T09:00:02Z")]
+        def review(batch):
+            result, = preview(batch, self.graph)["sql_reviews"]
+            self.assertEqual(result["family"], "UNKNOWN")
+            self.assertIsNone(result["candidate_resource"])
+            self.assertFalse(result["causality_established"])
+            return result["hypotheses"]
+        tied = review(rows)
+        self.assertEqual([h["rank"] for h in tied], [1, 1])
+        self.assertEqual(review(rows[::-1]+[rows[0]]), tied)
+        rows.append(self.log("c", "DB-PAY", "LOCK_WAIT_NORMAL"))
+        rows.append(self.log("d", "DB-PAY", "LOCK_WAIT_HIGH"))
+        io, lock = review(rows)
+        self.assertEqual((io["family"], io["rank"]), ("STORAGE_IO_DELAY", 1))
+        self.assertEqual((lock["rank"], lock["counter_ids"], lock["support_ids"]), (2, ["c"], ["a", "d"]))
+        rows.append(self.log("e", "STORAGE-PAR", "IO_WAIT_NORMAL"))
+        self.assertEqual([h["consistency"] for h in review(rows)], ["CONFLICTING"]*2)
+
     def test_blind_sql_review(self):
         timeout = self.log("t", "DB-PAY", "SQL_TIMEOUT", "2026-01-01T09:02:00Z")
         lock = self.log("a", "DB-PAY", "LOCK_WAIT_HIGH")

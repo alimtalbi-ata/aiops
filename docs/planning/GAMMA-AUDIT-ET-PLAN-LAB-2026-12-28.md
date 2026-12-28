@@ -129,6 +129,14 @@ Dans « Cascades · Jumeau numérique », choisir « Perte secteur » et « Une 
 
 11 scénarios rejoués via Node, DOM simulé et serveur HTTP local. 17 tests ciblés réussis. Parcours Chromium intégré au workflow Datacenter avec vérification du changement de sélection et des preuves.
 
+[Validation Chromium des cascades au commit 27aa9435](https://github.com/alimtalbi-ata/aiops/actions/runs/52343196246).
+
+### Dixième contrôle — hypothèses SQL concurrentes
+
+Dans Diagnostic SQL, rejouer « Verrous et E/S élevés ». Les deux pistes ont la même priorité. Choisir ensuite « Logs de verrou contradictoires et E/S élevées ». Vérifier le stockage en premier, puis départager les observations de verrou. Les références support_ids et counter_ids renvoient aux événements du diagnostic. La fréquence des messages ne départage pas les pistes. Un signal normal et un signal élevé sur la même ressource dans la fenêtre peuvent aussi traduire une évolution de l’état. Le classement oriente les vérifications, sans établir de probabilité ni de cause certaine.
+
+39 tests locaux réussis dans test_enterprise_correlation, test_enterprise_historical_correlation, test_rca_preview et test_enterprise_datacenter_scenarios. Cinq parcours SQL rejoués avec Node et API HTTP locale. Le contrôle Chromium Datacenter couvre les deux nouvelles variantes.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.

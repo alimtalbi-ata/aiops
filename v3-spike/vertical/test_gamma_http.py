@@ -200,6 +200,8 @@ class GammaHttpTests(unittest.TestCase):
                         page.goto(base+"/")
                         for mode, label, count in (("storage", "Stockage lent", 3),
                                                    ("lock", "Contention SQL", 3),
+                                                   ("both", "Cause indéterminée", 3),
+                                                   ("conflict", "Cause indéterminée", 4),
                                                    ("missing", "Cause indéterminée", 1)):
                             page.locator("#sql-case").select_option(mode)
                             expect(page.locator("#sql-proof")).to_be_empty()
@@ -207,7 +209,12 @@ class GammaHttpTests(unittest.TestCase):
                             expect(page.locator("#sql-verdict")).to_contain_text(label)
                             evidence = page.locator("#sql-proof").inner_text()
                             self.assertEqual(evidence.count("SHA-256"), count)
-                            self.assertEqual("STORAGE-PAR" in evidence, count == 3)
+                            self.assertEqual("STORAGE-PAR" in evidence, count >= 3)
+                            if mode == "both":
+                                self.assertEqual(evidence.count("Priorité 1"), 2)
+                            if mode == "conflict":
+                                self.assertIn("Priorité 1 · Stockage", evidence)
+                                self.assertIn("Priorité 2 · Verrous SQL · signaux contradictoires", evidence)
                         page.locator("#storage-load").click()
                         storage = page.locator("#storage-case")
                         expect(storage.locator("option")).to_have_count(16)

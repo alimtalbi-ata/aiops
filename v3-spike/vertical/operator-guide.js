@@ -959,6 +959,8 @@ function validGuidedAISelection(active,chosen,items){
  <select id="sql-case">
  <option value="storage">Délai SQL et attente E/S élevée</option>
  <option value="lock">Délai SQL et attente de verrou élevée</option>
+ <option value="both">Verrous et E/S élevés</option>
+ <option value="conflict">Logs de verrou contradictoires et E/S élevées</option>
  <option value="missing">Délai SQL seul</option>
  </select>
  <button type="button" id="sql-review">Analyser les logs</button>
@@ -980,8 +982,9 @@ function validGuidedAISelection(active,chosen,items){
     enterprise:{asset_id:resource,message,occurred_at:"2026-01-01T09:00:0"+second+"Z"}});
   }
   if(mode!=="missing"){
-   log("sql-lock",db,mode==="lock"?"Attente de verrou supérieure au seuil":"Attente de verrou normale",0);
-   log("sql-io",disk,mode==="storage"?"Attente E/S supérieure au seuil":"Attente E/S normale",1);
+   log("sql-lock",db,mode!=="storage"?"Attente de verrou supérieure au seuil":"Attente de verrou normale",0);
+   log("sql-io",disk,mode!=="lock"?"Attente E/S supérieure au seuil":"Attente E/S normale",1);
+   if(mode==="conflict")log("sql-counter",db,"Attente de verrou normale",0);
   }
   log("sql-timeout",db,"ERROR: canceling statement due to statement timeout",2);
   try{
@@ -1007,12 +1010,19 @@ function validGuidedAISelection(active,chosen,items){
        g.signals.some(x=>x.event_id===r.id&&x.sha256===ref.sha256)))throw Error();
     return ref.occurred_at+" · "+r.resource+" · "+r.enterprise.message+"\nSHA-256 "+ref.sha256;
    });
-   if(resource){
+   if(mode!=="missing"){
     const path=review.dependency_paths[disk];
     if(path.length!==1||path[0].source_id!==db||path[0].target_id!==disk||path[0].relation_type!=="requires")throw Error();
     lines.unshift("CMDB · "+db+" → "+disk);
    }
-   proof.textContent=lines.join("\n\n");
+   const priorities=review.hypotheses.map(h=>{
+    const title=h.family==="SQL_LOCK_CONTENTION"?"Verrous SQL":h.family==="STORAGE_IO_DELAY"?"Stockage":null;
+    if(!title||![1,2].includes(h.rank)||!h.support_ids.length||
+       ![...h.support_ids,...h.counter_ids].every(id=>refs.some(r=>r.event_id===id&&r.resource===h.resource)))throw Error();
+    const reason=h.counter_ids.length?"signaux contradictoires":"signal élevé sans contradiction";
+    return "Priorité "+h.rank+" · "+title+" · "+reason;
+   });
+   proof.textContent=[...priorities,...lines].join("\n\n");
    verdict.textContent=label+" · Aucune cause confirmée · DENY";
   }catch{
    if(generation===current)verdict.textContent="Preuves indisponibles ou incohérentes · DENY";
