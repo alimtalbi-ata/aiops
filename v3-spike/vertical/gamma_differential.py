@@ -1,6 +1,7 @@
 """Matched LAB controls on the same asset. No target label crosses the wire."""
 from itertools import combinations
 import json
+import sys
 from blind_enterprise_lab import catalog, digest, observation
 from enterprise_context import ROOT
 from gamma_scenario_guides import GUIDES
@@ -24,5 +25,27 @@ def fixtures():
                            target=refs[order.index(active)]["citation_id"], active=active[0])
 
 
+def uncertainty():
+    by_name = {c[0]: c for c in catalog()}
+
+    def sample(c, fault):
+        return dict(observation(c, c[5] if fault else c[4]), baseline=c[4])
+
+    for item in fixtures():
+        yield dict(item, condition="CONTROL")
+        a, b = (by_name[k] for k in item["pair"])
+        if item["active"] != a[0]:
+            continue
+        for condition, samples in (
+            ("MISSING", [sample(a, False)]),
+            ("CONFLICT", [sample(a, True), sample(a, False), sample(b, False)]),
+            ("BOTH", [sample(a, True), sample(b, True)]),
+        ):
+            candidate = dict(item["candidate"], evidence_ids=[digest(s) for s in samples])
+            candidate["candidate_id"] = digest([samples, candidate["reference_context"]])
+            yield dict(candidate=candidate, samples=samples, pair=item["pair"],
+                       target=None, condition=condition)
+
+
 if __name__ == "__main__":
-    print(json.dumps(list(fixtures())))
+    print(json.dumps(list(uncertainty() if "--uncertainty" in sys.argv else fixtures())))

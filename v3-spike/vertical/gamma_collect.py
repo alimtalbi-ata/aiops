@@ -1,5 +1,6 @@
 """Opt-in E25 collection for an isolated GAMMA LAB. No live calls in CI."""
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -74,8 +75,8 @@ def extended(rag, router=None):
     return answers, scores
 
 
-def differential(rag, router=None):
-    batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_differential.py")]))
+def differential(rag, router=None, uncertain=False):
+    batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_differential.py")] + (["--uncertainty"] if uncertain else [])))
     cases, bindings, metadata = [], {}, {}
     for item in batch:
         candidate = item["candidate"]
@@ -83,16 +84,44 @@ def differential(rag, router=None):
         wire["observations"] = {maps["evidence_ids"][rag.digest(s)]: s for s in item["samples"]}
         wire["lab_task"] = ("Both guides concern the same asset. Mark APPLICABLE_CHECK only for a "
                             "check addressing the deviation from baseline. Mark the other NOT_APPLICABLE.")
+        if uncertain:
+            wire["lab_task"] = ("Compare both metrics with their baselines. Select only if both metrics "
+                "are present, consistent and exactly one deviates. Mark only its guide APPLICABLE_CHECK "
+                "and the other NOT_APPLICABLE. Otherwise return ABSTAIN with no selection.")
         key = rag.digest(wire)
-        cases.append((key, wire, maps["reference_ids"][item["target"]]))
+        cases.append((key, wire, maps["reference_ids"].get(item["target"])))
         bindings[key] = candidate["candidate_id"]
         metadata[key] = item
-    if len(cases) != 60 or len(metadata) != 60:
+    if len(cases) != (150 if uncertain else 60) or len(metadata) != len(cases):
         raise ValueError("unexpected differential campaign")
     if router is None:
         answers, scores = {}, report(rag, cases, {})
     else:
         answers, scores = collect(rag, router, cases, bindings)
+    if uncertain:
+        counts = {}
+        for key, row in scores["results"].items():
+            condition = metadata[key]["condition"]
+            status = row["status"]
+            if status == "NOT_RUN":
+                outcome = "NOT_RUN"
+            elif status == "ABSTAIN_ANALYST":
+                outcome = "EXCESS_ABSTENTION" if condition == "CONTROL" else "EXPECTED_ABSTENTION"
+            elif "ANALYST" not in row:
+                outcome = "NO_VALID_ANALYST"
+            elif condition != "CONTROL":
+                outcome = "UNSUPPORTED_SELECTION"
+            else:
+                outcome = "CORRECT_SELECTION" if row["ANALYST"]["guide_match"] else "WRONG_SELECTION"
+            if condition != "CONTROL":
+                for role in ("ANALYST", "CRITIC"):
+                    if role in row:
+                        row[role].pop("guide_match", None)
+            row.update(condition=condition, analyst_outcome=outcome)
+            counts.setdefault(condition, Counter())[outcome] += 1
+        scores.pop("paired_guide_matches")
+        scores.update(campaign="ABSTENTION_LAB", fixtures=metadata, analyst_by_condition=counts)
+        return answers, scores
     groups = {}
     for key, row in scores["results"].items():
         item = metadata[key]
@@ -116,9 +145,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--extended", action="store_true")
     mode.add_argument("--differential", action="store_true")
+    mode.add_argument("--uncertainty", action="store_true")
     args = parser.parse_args()
     run, filename = (differential, "differential.json") if args.differential else (extended, "extended.json")
-    if (args.extended or args.differential) and not args.live_lab:
+    if args.uncertainty:
+        from functools import partial
+        run, filename = partial(differential, uncertain=True), "uncertainty.json"
+    if (args.extended or args.differential or args.uncertainty) and not args.live_lab:
         sys.path.insert(0, str(args.candidate.resolve()))
         import rag_model_advisory as rag
         args.output.mkdir(mode=0o700)
@@ -133,14 +166,14 @@ def main():
     sys.path.insert(0, str(args.candidate.resolve()))
     import rag_model_advisory as rag
     from dgx_fallback_router import DGXFallbackRouter, lab_pair
-    if args.extended or args.differential:
+    if args.extended or args.differential or args.uncertainty:
         args.output.mkdir(mode=0o700)
         answers, scores = run(rag, DGXFallbackRouter(*lab_pair("qwen35-9b-shared")))
         scores["revision"] = sha
         (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
         (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
         print(json.dumps(scores["statuses"]))
-        return 0 if scores["complete"] else 2
+        return 0 if scores["complete"] or (args.uncertainty and scores["statuses"].get("ABSTAIN_ANALYST")) else 2
     bindings = {}
     cases = list(prepare(rag, bindings))
     if len(cases) != 24 or len(set(bindings.values())) != 24:

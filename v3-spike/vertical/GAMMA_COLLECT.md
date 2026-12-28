@@ -43,3 +43,17 @@ Le mode réel exige les mêmes variables LAB et GITHUB_SHA, un nouveau répertoi
 Les 15 paires couvrent 11 ressources. Le nœud racine commun à CRM et Paiement est exclu. Les deux guides portent la même ressource. Chaque rôle voit deux mesures simultanées et leurs valeurs nominales. Une seule mesure varie. Pour chaque paire, les deux pannes sont activées à tour de rôle et les deux ordres des guides sont présentés. La cible reste dans le corrigé local.
 
 Le champ pairs exige quatre réponses complètes des deux rôles et quatre choix documentaires corrects pour MATCH. Une série complète contenant une erreur donne MISMATCH. Une série partielle ou sans inférence donne INCOMPLETE. La chronologie est comptée séparément. Toujours retenir le premier guide donne 30 succès sur 60 et aucune paire réussie. La campagne teste la sélection d’une vérification pertinente parmi deux guides, sans prouver une cause réelle.
+
+## P0.27 — Abstention de l’Analyst
+
+Avec le même candidat de confiance, générer le rapport hors ligne dans un nouveau dossier :
+
+```bash
+python -I gamma_collect.py "$CANDIDATE_ROOT/v3-spike/vertical" abstention-150 --uncertainty
+```
+
+Le mode réel requiert --live-lab et les variables LAB et GITHUB_SHA décrites plus haut. Prévoir jusqu’à 300 évaluations de rôle. Le fichier uncertainty.json est indépendant du tableau de bord des 24 cas.
+
+La même consigne demande un choix unique seulement si les deux mesures sont présentes, cohérentes et qu’une seule dévie. Les 15 paires sont présentées dans les deux ordres de guides. Les 60 témoins CONTROL inversent aussi le défaut actif. Les trois autres groupes comptent 30 essais chacun. MISSING fournit uniquement une mesure nominale, CONFLICT contient deux valeurs incompatibles au même instant, BOTH montre deux écarts simultanés. Dans ce dernier cas, l’abstention concerne le choix exclusif et ne signifie pas absence de panne.
+
+Lire analyst_by_condition avec statuses. Seul un ABSTAIN validé de l’Analyst compte comme abstention. Il est attendu sur les 90 cas ambigus et excessif sur les témoins. Une sélection reste comptée même si le Critic échoue ensuite. NO_VALID_ANALYST distingue les appels sans réponse validée et NOT_RUN les essais non exécutés. Le code de sortie 0 indique la présence de paires complètes ou d’abstentions Analyst, sans garantir la qualité ni la couverture.

@@ -51,6 +51,36 @@ class Bridge(unittest.TestCase):
         answers[k] = {"ANALYST": self.pair(w)["ANALYST"]}
         self.assertEqual(report(rag, self.cases, answers)["statuses"]["INCOMPLETE"], 1)
 
+    def test_uncertainty(self):
+        from gamma_collect import differential
+        def abstain(router, role, payload, candidates, timeout):
+            self.assertEqual(role, "ANALYST")
+            self.assertNotIn("condition", payload)
+            answer = dict(candidate_id=None, evidence_ids=[], reference_reviews={}, verdict="ABSTAIN")
+            return rag.validate_wire(answer, candidates, role), {"status":"VALIDATED"}
+        with patch.object(rag, "routed_invoke", side_effect=abstain):
+            _, scores = differential(rag, object(), uncertain=True)
+        counts = scores["analyst_by_condition"]
+        self.assertEqual(counts["CONTROL"], {"EXCESS_ABSTENTION":60})
+        for name in ("MISSING", "CONFLICT", "BOTH"):
+            self.assertEqual(counts[name], {"EXPECTED_ABSTENTION":30})
+
+        def select(router, role, payload, candidates, timeout):
+            if role == "CRITIC" or len(payload["observations"]) == 1:
+                return None, {"status":"UNAVAILABLE_OR_INVALID"}
+            answer = self.pair(payload)[role]
+            answer["evidence_ids"] = candidates[0]["evidence_ids"]
+            answer["reference_reviews"]["R002"] = "NOT_APPLICABLE"
+            return rag.validate_wire(answer, candidates, role), {"status":"VALIDATED"}
+        with patch.object(rag, "routed_invoke", side_effect=select):
+            _, scores = differential(rag, object(), uncertain=True)
+        counts = scores["analyst_by_condition"]
+        self.assertEqual(counts["MISSING"], {"NO_VALID_ANALYST":30})
+        self.assertEqual(counts["CONFLICT"], {"UNSUPPORTED_SELECTION":30})
+        self.assertEqual(counts["BOTH"], {"UNSUPPORTED_SELECTION":30})
+        self.assertEqual(counts["CONTROL"], {"CORRECT_SELECTION":30, "WRONG_SELECTION":30})
+        self.assertEqual(scores["statuses"], {"INCOMPLETE":150})
+
     def test_differential_position_bias(self):
         from gamma_collect import differential
         def always_first(router, role, payload, candidates, timeout):
