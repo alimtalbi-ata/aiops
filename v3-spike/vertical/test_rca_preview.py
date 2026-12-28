@@ -254,7 +254,7 @@ class MeasuredAdmissionTest(unittest.TestCase):
 
 
 class MeasuredRCATest(unittest.TestCase):
-    def fixture(self,after=None,baseline=None):
+    def fixture(self,after=None,baseline=None,incident_ms=105):
         import json
         from ingestion_demo import ingest
         from enterprise_context import digest
@@ -264,7 +264,7 @@ class MeasuredRCATest(unittest.TestCase):
         base=dict(connect_refused=0,connect_ms=.1,slot_wait_ms=.1,work_ms=10,http_503=0)
         rows=[]
         for phase,value,at,values in (("baseline",11,"2026-01-01T09:00:00Z",base|(baseline or {})),
-                                      ("incident",105,"2026-01-01T09:00:02Z",base|(after or {}))):
+                                      ("incident",incident_ms,"2026-01-01T09:00:02Z",base|(after or {}))):
             rows.append(dict(common,id=phase,kind="metric",enterprise=dict(scope,occurred_at=at,
                  measurement=dict(classification="MEASURED_SYNTHETIC_LAB",method="HTTP_MONOTONIC_MEDIAN_5",samples_ms=[value]*5)),
                  observation=dict(metric="latency_ms",phase=phase,value=value)))
@@ -320,3 +320,60 @@ class MeasuredRCATest(unittest.TestCase):
         for rows in variants:
             self.assertEqual(assess(rows,diagnosis)["candidates"],[])
         self.assertEqual(assess(source,{"hypothesis":"UNKNOWN"})["candidates"],[])
+
+
+class BlindHTTPQualityTest(unittest.TestCase):
+    """Only observations reach the two stages. Labels stay with the scorer."""
+
+    def test_connection_change_relative_to_baseline(self):
+        from measured_rca import assess
+        for connect, expected in ((20.9, ["HTTP_DELAY"]), (21, [])):
+            rows = MeasuredRCATest().fixture({"connect_ms": connect, "work_ms": 70},
+                                             baseline={"connect_ms": 1}, incident_ms=92)
+            result = assess(rows, {"hypothesis": "LATENCY_REGRESSION_OBSERVED"})
+            self.assertEqual([c["family"] for c in result["candidates"]], expected)
+
+    def test_blind_diagnoses(self):
+        from measured_rca import assess
+        from rca_preview import preview
+
+        # Probe changes, measured median, expected family, remove incident log.
+        cases = [
+            ({"work_ms": 88}, 90, "HTTP_DELAY", False),
+            ({"slot_wait_ms": 75}, 87, "RESOURCE_CONTENTION", False),
+            ({"connect_refused": 4, "http_503": 4}, 95, "DEPENDENCY_UNAVAILABLE", False),
+            ({"work_ms": 88}, 90, None, True),
+            ({"slot_wait_ms": 75}, 87, None, True),
+            ({"connect_refused": 4, "http_503": 4}, 95, None, True),
+            ({"work_ms": 65, "connect_ms": 35}, 101, None, False),
+            ({"slot_wait_ms": 55, "connect_ms": 35}, 101, None, False),
+            ({"work_ms": 60, "slot_wait_ms": 40}, 101, None, False),
+            ({"connect_refused": 5, "http_503": 1}, 95, None, False),
+            ({"connect_ms": 80}, 92, None, False),
+            ({}, 11, None, False),
+        ]
+        for index, (changes, median, expected, omit) in enumerate(cases):
+            rows = MeasuredRCATest().fixture(changes, incident_ms=median)
+            if omit:
+                rows = [r for r in rows if r["signal"]["event_id"] != "probe-incident"]
+                self.assertEqual(len(rows), 3)
+            for batch in (rows, rows[::-1]):
+                with self.subTest(case=index, first=batch[0]["evidence_id"]):
+                    metrics = [dict(r["signal"]["observation"], synthetic=True,
+                                    evidence_id=r["evidence_id"])
+                               for r in batch if "observation" in r["signal"]]
+                    diagnosis = preview(metrics)
+                    self.assertEqual(diagnosis["hypothesis"],
+                                     "UNKNOWN" if median == 11 else "LATENCY_REGRESSION_OBSERVED")
+                    result = assess(batch, diagnosis)
+                    self.assertEqual(result["operational_decision"], "DENY")
+                    self.assertFalse(result["production_authorized"])
+                    self.assertFalse(result["causality_established"])
+                    self.assertEqual([c["family"] for c in result["candidates"]],
+                                     [expected] if expected else [])
+                    if expected:
+                        refs = result["candidates"][0]["evidence"]
+                        self.assertCountEqual([(r["evidence_id"], r["payload_hash"]) for r in refs],
+                                              [(r["evidence_id"], r["payload_hash"]) for r in batch])
+                    else:
+                        self.assertEqual(result["state"], "UNKNOWN")

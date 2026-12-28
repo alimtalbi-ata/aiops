@@ -113,6 +113,10 @@ def assess(rows,diagnosis):
         if sum((resource,application,network))!=1:
             return result
         # Reject secondary substantial changes rather than overfit a single label.
+        # Connection setup can also explain part of the regression. Use the
+        # same secondary-change floor as wait/work, relative to baseline.
+        if (resource or application) and a["connect_ms"]-b["connect_ms"]>=20:
+            return result
         if network and (wait>=20 or work>=20):
             return result
         if resource and work>=20 or application and wait>=20:

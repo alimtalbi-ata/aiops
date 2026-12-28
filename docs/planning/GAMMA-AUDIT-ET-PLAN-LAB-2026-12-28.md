@@ -65,7 +65,9 @@ Les **78 types de découverte**, les **59 scénarios Enterprise** et les **10 d�
 
 ## 4. Évaluer les réponses aux logs, erreurs et incidents
 
-**État initial — justesse non mesurée.** Les 86 tests réussis sur 87 concernent le fonctionnement logiciel. Il reste à comparer les réponses à des diagnostics de référence indépendants.
+**Premier contrôle local — HTTP synthétique uniquement.** À partir de `9f4d472a`, le test [BlindHTTPQualityTest](../../v3-spike/vertical/test_rca_preview.py) compare les familles proposées par preview puis assess à des attentes conservées par le test. 12 cas, chacun lu dans les deux sens. Avant correction, 10/12 conformes. Après correction, 12/12 sur ce même jeu de régression. Les trois hypothèses simples restent reconnues. Le moteur s’abstient dans les neuf autres cas, dont trois retraits de log et un témoin nominal. Deux cas auparavant attribués au traitement ou à la contention présentaient également une hausse du temps de connexion. À partir de 20 ms de hausse, le moteur applique désormais la même prudence que pour une seconde contribution significative du traitement ou de l’attente. Seuil LAB à recalibrer sur données indépendantes.
+
+Reproduction depuis v3-spike/vertical avec `python -m unittest test_rca_preview test_ingestion_demo test_evidence_integrity`. Le test vérifie les références de preuve et le maintien de DENY. Ce contrôle de règles ne mesure ni la justesse générale de l’IA, ni la performance sur des incidents réels. La campagne multitechnique ci-dessous reste à réaliser.
 
 ### Réponse attendue dans GAMMA
 
