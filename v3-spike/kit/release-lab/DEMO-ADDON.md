@@ -178,8 +178,30 @@ available, a new order must commit, an existing order must replay, and the
 new order must replay after Redis restoration. A failed measurement restores
 the exact service in the finally block without issuing an incident receipt.
 The observation is published using an independent Run and Evidence record.
-Redis exposes only the catalogue as a potential capability; PostgreSQL's
-catalogue and order exposure is tested separately in the topology contract,
-not claimed as a physical database outage. Chromium switches between the S3
-and Redis dossiers and rejects cross-Run evidence contamination. No Worker
-or production action is authorized.
+Redis exposes only the catalogue as a potential capability. Chromium switches
+between the S3 and Redis dossiers and rejects cross-Run evidence contamination.
+No Worker or production action is authorized.
+
+### PostgreSQL outage and business recovery
+
+The runtime workflow adds a separate PostgreSQL campaign. It checks the
+digest-bound service ID, entire service specification and exact persistent
+database volume before changing only the replica count. The campaign requires
+fresh Prometheus observations before, during and after the interruption.
+Redis and S3 must remain healthy. A warm catalogue may continue to respond
+until its cache expires; the campaign waits for the database-specific
+HTTP 503 from the catalogue and requires the order endpoint to reject creation
+and replay with its database-specific HTTP 503. Gateway-only errors do not
+count as business evidence. Three S3 media must remain available and retain
+the same byte hashes throughout.
+
+Restoration preserves the volume. The original order must replay with the
+same identity, the rejected order must commit exactly once after recovery,
+and its subsequent replay must retain that identity. Failure restores the
+exact service without issuing a successful observation receipt. The database
+observation has its own Run, Evidence and Twin context (database, catalogue
+and orders). Chromium switches to both other incidents and back to the
+database context without writing or mixing evidence. Runtime and Chromium
+qualification must pass on the disposable hosted runner before claiming
+this scenario is qualified; this is not a production or physical datacenter
+qualification. No Worker is invoked and Policy remains DENY.
