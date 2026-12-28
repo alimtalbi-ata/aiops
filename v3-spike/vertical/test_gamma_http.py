@@ -198,6 +198,16 @@ class GammaHttpTests(unittest.TestCase):
                         data=response.json()
                         self.assertEqual(len(data["items"]),78)
                         page.goto(base+"/")
+                        for mode, label, count in (("storage", "Stockage lent", 3),
+                                                   ("lock", "Contention SQL", 3),
+                                                   ("missing", "Cause indéterminée", 1)):
+                            page.locator("#sql-case").select_option(mode)
+                            expect(page.locator("#sql-proof")).to_be_empty()
+                            page.locator("#sql-review").click()
+                            expect(page.locator("#sql-verdict")).to_contain_text(label)
+                            evidence = page.locator("#sql-proof").inner_text()
+                            self.assertEqual(evidence.count("SHA-256"), count)
+                            self.assertEqual("STORAGE-PAR" in evidence, count == 3)
                         page.locator("#discovery-load").click()
                         expect(page.locator("#discovery-status")).to_contain_text("78 reference types")
                         expect(page.locator("#discovery-coverage")).to_contain_text("43/43 modeled scenario links")

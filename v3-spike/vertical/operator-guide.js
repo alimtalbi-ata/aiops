@@ -949,3 +949,73 @@ function validGuidedAISelection(active,chosen,items){
   panel.append(timestamp,impact,evidence);root.append(panel);
  };
 })();
+
+;(() => {
+ const panel=document.createElement("section");
+ panel.id="sql-lab";
+ panel.innerHTML=`<h2>Diagnostic SQL · LAB</h2>
+ <p>Rejeu synthétique Payments · Lecture seule · PROD DENY</p>
+ <label for="sql-case">Observations</label>
+ <select id="sql-case">
+ <option value="storage">Délai SQL et attente E/S élevée</option>
+ <option value="lock">Délai SQL et attente de verrou élevée</option>
+ <option value="missing">Délai SQL seul</option>
+ </select>
+ <button type="button" id="sql-review">Analyser les logs</button>
+ <p role="status" id="sql-verdict"></p><pre id="sql-proof" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
+ document.getElementById("dynamic-ingestion").before(panel);
+ const pick=panel.querySelector("select"), verdict=panel.querySelector("p[role]"), proof=panel.querySelector("pre");
+ const db="NODE-CI-ENT-DB-PAY", disk="NODE-CI-ENT-STORAGE-PAR";
+ let generation=0;
+ function clear(){generation++;proof.textContent="";verdict.textContent="En attente d’analyse";}
+ pick.onchange=clear;
+ clear();
+ panel.querySelector("button").onclick=async()=>{
+  clear();
+  const current=generation, mode=pick.value;
+  verdict.textContent="Vérification des preuves…";
+  const records=[];
+  function log(id,resource,message,second){
+   records.push({id,resource,kind:"log",source:"lab-monitor",tenant:"synthetic-demo",synthetic:true,severity:"warning",
+    enterprise:{asset_id:resource,message,occurred_at:"2026-01-01T09:00:0"+second+"Z"}});
+  }
+  if(mode!=="missing"){
+   log("sql-lock",db,mode==="lock"?"Attente de verrou supérieure au seuil":"Attente de verrou normale",0);
+   log("sql-io",disk,mode==="storage"?"Attente E/S supérieure au seuil":"Attente E/S normale",1);
+  }
+  log("sql-timeout",db,"ERROR: canceling statement due to statement timeout",2);
+  try{
+   const response=await fetch("/api/v1/enterprise-correlation/preview",{method:"POST",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({records,window_seconds:120})});
+   if(!response.ok)throw Error();
+   const data=await response.json();
+   if(generation!==current)return;
+   const safe=x=>x.operational_decision==="DENY"&&x.production_authorized===false&&x.causality_established===false;
+   if(!safe(data)||data.classification!=="SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW"||
+      data.incidents_created!==false||data.sql_reviews.length!==1)throw Error();
+   const review=data.sql_reviews[0], refs=review.evidence;
+   const labels=new Map([["UNKNOWN",[null,"Cause indéterminée · Comparer les verrous et les E/S."]],
+    ["SQL_LOCK_CONTENTION",[db,"Hypothèse · Contention SQL. Vérifier les sessions bloquantes."]],
+    ["STORAGE_IO_DELAY",[disk,"Hypothèse · Stockage lent. Vérifier le volume et les mesures de la baie."]]]);
+   const [resource,label]=labels.get(review.family);
+   if(!safe(review)||review.timeout_id!=="sql-timeout"||resource!==review.candidate_resource||
+      !Array.isArray(refs)||refs.length!==records.length||(resource && refs.length!==3))throw Error();
+   const lines=records.map(r=>{
+    const ref=refs.find(x=>x.event_id===r.id);
+    if(!ref||ref.resource!==r.resource||ref.occurred_at!==r.enterprise.occurred_at||
+       !/^[a-f0-9]{64}$/.test(ref.sha256)||!data.groups.some(g=>g.resource===r.resource&&
+       g.signals.some(x=>x.event_id===r.id&&x.sha256===ref.sha256)))throw Error();
+    return ref.occurred_at+" · "+r.resource+" · "+r.enterprise.message+"\nSHA-256 "+ref.sha256;
+   });
+   if(resource){
+    const path=review.dependency_paths[disk];
+    if(path.length!==1||path[0].source_id!==db||path[0].target_id!==disk||path[0].relation_type!=="requires")throw Error();
+    lines.unshift("CMDB · "+db+" → "+disk);
+   }
+   proof.textContent=lines.join("\n\n");
+   verdict.textContent=label+" · Aucune cause confirmée · DENY";
+  }catch{
+   if(generation===current)verdict.textContent="Preuves indisponibles ou incohérentes · DENY";
+  }
+ };
+})();

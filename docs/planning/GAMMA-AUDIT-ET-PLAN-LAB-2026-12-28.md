@@ -109,6 +109,12 @@ Dans /api/v1/enterprise-correlation/ai-review, comparison rapproche les candidat
 
 73 tests locaux réussis avec les huit suites précédentes et test_ai_runtime, test_rag_model_advisory, test_historical_analyst_critic. Le test HTTP de comparaison utilise deux fournisseurs simulés. Aucune configuration ai-runtime.json trouvée dans la copie LAB. Restent à mesurer sur un jeu indépendant annoté les gains et régressions de deux modèles réels par rapport aux règles seules.
 
+### Septième contrôle — démonstration SQL en lecture seule
+
+Dans GAMMA, ouvrir « Diagnostic SQL · LAB » avant la section d’ingestion dynamique. Choisir le délai associé aux E/S élevées puis cliquer sur « Analyser les logs ». Vérifier le chemin DB-PAY → STORAGE-PAR, les trois horodatages et empreintes. Rejouer avec un verrou élevé, puis avec le délai seul. Dans ce dernier cas, seule la preuve du délai doit rester visible avec la mention « Cause indéterminée ». Le changement de sélection doit supprimer les preuves précédentes. Aucun appel IA ni création d’incident.
+
+Validation locale sur API HTTP avec graphe de test et gestionnaire JavaScript exécuté dans Node avec éléments DOM simulés : trois réponses HTTP 200, respectivement 3, 3 et 1 preuves. Contrat source et 13 tests ciblés réussis. Parcours Chromium ajouté à test_enterprise_discovery_versioned_scenario_links du workflow Datacenter. Exécution navigateur à confirmer séparément.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.
