@@ -135,6 +135,10 @@ def inspect_episode(page, verification, output):
                 page.screenshot(path=output / f"negative-{label}-1920x1080.png")
 
 
+def checkpoint(label):
+    print(f"E28_HD {label}", flush=True)
+
+
 def inspect_late_replies(page, original, comparison, verify_status):
     """Hold genuine HTTP responses across an A→B→A selection."""
     targets = {
@@ -153,10 +157,13 @@ def inspect_late_replies(page, original, comparison, verify_status):
         parsed = urlsplit(route.request.url)
         path = f"{parsed.path}?{parsed.query}"
         assert path not in held and route.request.method == "GET"
+        checkpoint(f"hold start {parsed.path}")
         response = route.fetch(max_redirects=0)
         assert response.status == targets[path]
         held[path] = (route, response)
+        checkpoint(f"hold ready {parsed.path} HTTP {response.status}")
 
+    checkpoint(f"late replies start Verify HTTP {verify_status}")
     open_episode(page, original)
     page.route(is_target, hold)
     try:
@@ -166,19 +173,23 @@ def inspect_late_replies(page, original, comparison, verify_status):
             with page.expect_event("request", lambda request: f"/api/v1/{route}?run_id={original}" in request.url):
                 page.locator(button).click()
 
+        checkpoint("late replies select B")
         open_episode(page, comparison)
+        checkpoint("late replies return to A")
         open_episode(page, original)
-        assert set(held) == set(targets)
+        assert set(held) == set(targets), "both responses must be held before release"
         state = ("#overview-autonomy-state", "#overview-memory-state")
         before = [page.locator(selector).text_content() for selector in state]
         for path, (route, response) in held.items():
             with page.expect_event("requestfinished", lambda request: request.url.endswith(path)):
                 route.fulfill(response=response)
+            checkpoint(f"released {path.split('?', 1)[0]}")
         page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         assert [page.locator(selector).text_content() for selector in state] == before
         for selector in ("#overview-autonomy-cards", "#overview-memory-cases"):
             expect(page.locator(selector)).to_be_hidden()
             expect(page.locator(f"{selector} > *")).to_have_count(0)
+        checkpoint("late replies complete")
     finally:
         page.unroute(is_target, hold)
 
@@ -190,7 +201,9 @@ def inspect_standard_case(page, verification, captures):
 
 
 def inspect_partial_case(page, verification, captures):
+    checkpoint("partial restore: checking fresh refusal")
     inspect_partial(page, verification["original_run_id"], captures)
+    checkpoint("partial restore: fresh refusal verified")
     inspect_late_replies(page, verification["original_run_id"], verification["comparison_run_id"], 503)
 
 
@@ -224,12 +237,18 @@ def main():
         browser = playwright.chromium.launch(executable_path=args.chromium_executable)
         try:
             for origin, verification in ((args.positive_origin, positive), (args.negative_origin, negative)):
+                label = verification["status"]
+                checkpoint(f"{label} start")
                 check_origin(browser, origin, lambda page: inspect_standard_case(page, verification, args.captures))
+                checkpoint(f"{label} complete")
             check_origin(browser, args.partial_origin, lambda page: inspect_partial_case(
                 page, negative, args.captures))
+            checkpoint("partial restore complete")
             for number, origin in enumerate(args.conflicting_origin, start=1):
+                checkpoint(f"conflict {number} start")
                 check_origin(browser, origin, lambda page: inspect_conflict(
                     page, positive["original_run_id"], args.captures, number))
+                checkpoint(f"conflict {number} complete")
         finally:
             browser.close()
 
