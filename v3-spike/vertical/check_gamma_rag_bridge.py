@@ -1,0 +1,79 @@
+"""Simulated replies pass through the pinned router, HTTP decoder and E25 validator."""
+from pathlib import Path
+import io
+import json
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gamma_rag_bridge import prepare, report
+sys.path.insert(0, str(Path(sys.argv.pop(1)).resolve()))
+import rag_model_advisory as rag
+from dgx_fallback_router import DGXFallbackRouter, lab_pair, DGX_MODEL
+
+
+class Bridge(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = list(prepare(rag))
+
+    def pair(self, wire):
+        candidate, = wire["candidates"]
+        reviews = {r["citation_id"]: ("APPLICABLE_CHECK" if r["resource"] == candidate["dependency_resource"]
+                                      else "NOT_APPLICABLE") for r in candidate["reference_context"]}
+        return {role: dict(candidate_id="C001", evidence_ids=["E001", "E002"],
+                           reference_reviews=reviews.copy(), verdict=verdict)
+                for role, verdict in [("ANALYST", "SELECT_CANDIDATE"), ("CRITIC", "CHALLENGE_CANDIDATE")]}
+
+    def test_batch(self):
+        answers = {k: self.pair(w) for k, w, _ in self.cases}
+        self.assertEqual(len(answers), 24)
+        scores = report(rag, self.cases, answers)
+        self.assertEqual(scores["paired_guide_matches"], 24)
+        self.assertEqual(scores["chronology_matches"], 24)
+        k, w, target = self.cases[0]
+        pair = answers[k]
+        pair["CRITIC"]["verdict"] = "AGREE_CANDIDATE"
+        pair["ANALYST"]["reference_reviews"][target] = "UNCERTAIN"
+        scores = report(rag, self.cases, answers)
+        self.assertEqual(scores["paired_guide_matches"], 23)
+        self.assertEqual(scores["chronology_matches"], 23)
+        pair["CRITIC"]["evidence_ids"] = ["E001"]
+        self.assertEqual(report(rag, self.cases, answers)["statuses"]["INVALID_CRITIC"], 1)
+        with self.assertRaises(ValueError):
+            report(rag, self.cases, {"stale": pair})
+
+    def test_missing_and_abstention(self):
+        k, w, _ = self.cases[0]
+        answers = {k: {"ANALYST": dict(candidate_id=None, evidence_ids=[], reference_reviews={}, verdict="ABSTAIN")}}
+        self.assertEqual(report(rag, self.cases, answers)["statuses"], {"NOT_RUN": 23, "ABSTAIN_ANALYST": 1})
+        answers[k] = {"ANALYST": self.pair(w)["ANALYST"]}
+        self.assertEqual(report(rag, self.cases, answers)["statuses"]["INCOMPLETE"], 1)
+
+    def test_primary_and_local(self):
+        k, wire, _ = self.cases[0]
+        router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
+        pair = self.pair(wire)
+        payload = wire
+        for role, expected in (("ANALYST", DGX_MODEL), ("CRITIC", "qwen3.5:9b")):
+            def respond(req, timeout):
+                model = json.loads(req.data)["model"]
+                if model != expected:
+                    raise OSError("simulated outage")
+                msg = dict(content=json.dumps(pair[role]))
+                return io.BytesIO(json.dumps(dict(model=model, choices=[dict(message=msg, finish_reason="stop")])).encode())
+            with patch.object(rag, "build_opener") as opener:
+                opener.return_value.open.side_effect = respond
+                result, receipt = rag.routed_invoke(router, role, payload, wire["candidates"], 120)
+            self.assertEqual((receipt["model"], receipt["status"]), (expected, "VALIDATED"))
+            self.assertEqual(result, rag.validate_wire(pair[role], wire["candidates"], role))
+            if role == "ANALYST":
+                payload = dict(wire, analyst_selection={key: result[0][key] for key in
+                               ("candidate_id", "evidence_ids", "reference_ids")}, review_task=rag.critic_task())
+            else:
+                self.assertEqual(receipt["dgx_attempt"]["status"], "UNAVAILABLE_OR_INVALID")
+
+
+if __name__ == "__main__":
+    unittest.main()

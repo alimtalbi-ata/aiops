@@ -93,3 +93,16 @@ jobs:
           sparse-checkout: v3-spike/vertical
       - name: Simulate DGX failure and recovery on pinned LAB router
         run: python -I v3-spike/vertical/check_gamma_dgx_contract.py candidate/v3-spike/vertical Routed -v
+      - name: Validate E25 aliases and paired reviews offline
+        run: |
+          candidate=candidate/v3-spike/vertical
+          python -I v3-spike/vertical/check_gamma_rag_bridge.py "$candidate" -v
+          python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" --export > e25-contexts.json
+          python -I v3-spike/vertical/gamma_rag_bridge.py "$candidate" > e25-offline.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamma-e25-${{ github.sha }}
+          path: |
+            e25-contexts.json
+            e25-offline.json
+          if-no-files-found: error
