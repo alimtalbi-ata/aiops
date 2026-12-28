@@ -1,0 +1,136 @@
+"""LAB only. Run python test_enterprise_comparison.py > comparison.csv.
+Optional --providers FILE contains analyst and critic loopback configs.
+Retrieval is evaluated separately from the numerical advisory.
+"""
+import argparse
+import csv
+import json
+import sys
+import unittest
+from unittest.mock import patch
+
+from blind_enterprise_lab import catalog, observation
+from enterprise_context import P, ROOT, digest
+from enterprise_corpus import initial_rows
+from enterprise_hybrid import retrieve
+from enterprise_legacy_observation_review import differential_checks, review_legacy
+from enterprise_observation_correlation import correlate_observations, review_modeled_projection
+from test_enterprise_datacenter_scenarios import graph
+
+# Private expectations for service relevance only.
+TARGETS = dict(WAN="NETWORK", IDENTITY="IDENTITY", **{
+    "DNS-PAR":"DNS", "TLS-PAY":"TLS", "CACHE-PAY":"APP_DEPENDENCY",
+    "SANVOL-PAR":"STORAGE"})
+METRICS = {"packet_loss", "auth_failure_rate", "dns_failure_rate",
+           "remaining_validity_days", "connection_failure_rate", "io_latency_ms"}
+
+
+def compare(rows, twin, docs, providers=None):
+    projection = correlate_observations(rows, twin, through_tick=2)
+    legacy = review_legacy(rows, twin, through_tick=2)
+    reports = differential_checks(legacy, projection, twin)
+    report, = [r for r in reports if r["sample_sha256"] == [digest(rows[0])]]
+    if (report["root_cause"] != "UNKNOWN" or report["causality_established"]
+            or report["production_authorized"] or report["action_authorized"]
+            or report["operational_decision"] != "DENY"):
+        raise ValueError("invalid LAB report")
+    alerts = sorted((a["resource"], a["metric"]) for a in
+                    projection["detection_review"]["assessments"]
+                    if a["disposition"] == "UNCORROBORATED_ALERT")
+    checks = report["checks"]
+    hits = []
+    for c in checks:
+        result = retrieve([d for d in docs if c["resource"] in d["scope"]], {c["resource"]}, c["family"]+" "+c["metric"].replace("_", " "), 2)
+        hits.extend((c["resource"], d["id"], d["version"], d["sha256"]) for d in result["citations"])
+    advisory = None
+    if providers is not None:
+        advisory = review_modeled_projection(projection, providers["analyst"], providers["critic"])
+        if (advisory["projection_sha256"] != projection["projection_sha256"]
+                or advisory["operational_decision"] != "DENY"
+                or advisory["action_authorized"] or advisory["production_authorized"]
+                or advisory["causality_established"] or advisory["root_cause"] != "UNKNOWN"):
+            raise ValueError("invalid advisory")
+    return dict(input_sha256=digest(rows), projection_sha256=projection["projection_sha256"],
+                legacy_alerts=[(a["resource"],a["metric"]) for a in legacy["assessments"]
+                               if a["disposition"]=="UNCORROBORATED_MODELED_ALERT"],
+                alerts=alerts, checks=checks, citations=hits,
+                ai_reason=advisory["reason"] if advisory else "NOT_CONFIGURED",
+                advisory=advisory, rag_generation="NOT_RUN", root_cause=report["root_cause"])
+
+
+def campaign(providers=None):
+    twin = graph()
+    topology = digest([twin.nodes, sorted(twin.edges)])
+    cases = sorted(catalog())
+    timeout, = [c for c in cases if c[1:3] == (ROOT, "request_timeout_rate")]
+    symptom = observation(timeout, timeout[5])
+    noise, = [c for c in cases if c[1:3] == (P+"NET-LYO", "packet_loss")]
+    remote = observation(noise, noise[5])
+    docs = initial_rows(1)
+    for c in cases:
+        fault, normal = observation(c,c[5]), observation(c,c[4])
+        family = TARGETS.get(c[1][len(P):]) if c[2] in METRICS else None
+        variants = [("fault",[fault]), ("normal",[normal]), ("conflict",[normal,fault]),
+                    ("stale",[observation(c,c[5],1)]), ("duplicate",[fault,fault])]
+        if family:
+            variants.append(("offsite_noise",[remote,fault]))
+        for variant, context in variants:
+            # Keep the service symptom constant, including for its own series
+            # by substituting the other application metric in that case.
+            anchor = symptom
+            if c == timeout:
+                anchor = dict(symptom, metric="http_error_rate", value=41)
+            out = compare([anchor,*context], twin, docs, providers)
+            wanted = variant in ("fault","duplicate","offsite_noise")
+            actual = [(x["resource"],x["metric"],x["family"]) for x in out["checks"]]
+            expected = [(c[1],c[2],family)] if wanted and family else []
+            scored = bool(family or c == noise)
+            detected = set(out["alerts"] + out["legacy_alerts"])
+            expected_alerts = {(anchor["resource"],anchor["metric"])}
+            if wanted:
+                expected_alerts.add(c[1:3])
+            if variant == "offsite_noise":
+                expected_alerts.add(noise[1:3])
+            yield dict(expected_alerts=sorted(expected_alerts), detection_match=detected==expected_alerts,
+                       scenario=c[0],variant=variant,topology_sha256=topology,
+                       expected_checks=expected if scored else None,
+                       check_match=actual == expected if scored else None, **out)
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_paired(self):
+        rows = list(campaign())
+        self.assertTrue(all(r["detection_match"] for r in rows))
+        self.assertEqual(len({r["scenario"] for r in rows}),59)
+        self.assertEqual(sum(bool(r["expected_checks"]) for r in rows),18)
+        self.assertFalse([r["scenario"] for r in rows if r["check_match"] is False])
+        self.assertTrue(all(r["advisory"] is None for r in rows))
+        for r in rows:
+            if r["variant"] == "offsite_noise":
+                self.assertEqual((len(r["alerts"]),len(r["checks"])),(2,1))
+        self.assertTrue(any(r["citations"] for r in rows))
+
+    def test_provider_failure_is_not_abstention(self):
+        providers = {role: dict(model=role, endpoint=f"http://127.0.0.1:{port}/v1/chat/completions")
+                     for role,port in (("analyst",8101),("critic",8102))}
+        with patch("dual_model_advisory.build_opener", side_effect=OSError):
+            result = next(campaign(providers))
+        self.assertEqual(result["ai_reason"], "MODEL_REVIEW_INCOMPLETE")
+        self.assertEqual(result["advisory"]["invocations"][0]["status"], "UNAVAILABLE_OR_INVALID")
+
+    def test_future_document(self):
+        self.assertFalse(retrieve([dict(tenant="synthetic-demo",scope=["x"],
+                                       valid_from_tick=3)],{"x"},"dns",2)["citations"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--providers", type=argparse.FileType("r"))
+    config = parser.parse_args().providers
+    results = list(campaign(json.load(config) if config else None))
+    writer = csv.DictWriter(sys.stdout, fieldnames=list(results[0]))
+    writer.writeheader()
+    for result in results:
+        writer.writerow({k:json.dumps(v,sort_keys=True) if isinstance(v,(dict,list)) else v
+                         for k,v in result.items()})
+    sys.exit(int(any(not r["detection_match"] or r["check_match"] is False for r in results)))

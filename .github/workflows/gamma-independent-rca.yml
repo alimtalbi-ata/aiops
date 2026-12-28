@@ -30,3 +30,12 @@ jobs:
       - name: Existing differential regression
         run: |
           python -m unittest -v test_enterprise_service_differential test_enterprise_differential test_enterprise_rca_catalog_replay
+      - name: Paired LAB comparison
+        run: |
+          python -m unittest -v test_enterprise_comparison
+          python test_enterprise_comparison.py > comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamma-comparison-${{ github.sha }}
+          path: v3-spike/vertical/comparison.csv
+          if-no-files-found: error
