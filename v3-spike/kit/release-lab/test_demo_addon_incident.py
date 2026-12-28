@@ -1,14 +1,14 @@
 from copy import deepcopy
 import json
 from io import BytesIO
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable
+from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS
 from novashop_lab import collect
 
 REF="redis@sha256:"+"a"*64
@@ -51,6 +51,25 @@ def postgres_report():
         order_during=order_error,replay_during=order_error,new_order_after_http=201,new_replay_after_http=200,
         prior_order_id=old,restored_order_id=old,new_order_id=new,new_replay_id=new,
         media_before=deepcopy(media),media_during=deepcopy(media),media_after=deepcopy(media))
+    return row
+
+def gateway_fixture(count=2):
+    row=fixture(count)
+    row["Spec"]["Name"]="novashop_nginx"
+    return row
+
+def gateway_report():
+    row=postgres_report()
+    phases={}
+    for stage,slot in (("before","before"),("during","observation"),("after","after")):
+        stamp=row[slot]["observed_at"]
+        value=row[slot]["value"]
+        row[slot]=collect("NOVASHOP_GATEWAY_DOWN",reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else value,clock=lambda:stamp)
+        phases[stage]={scenario:collect(scenario,reader=lambda p,e,t:stamp-1 if e.startswith("min(timestamp") else expected,clock=lambda:stamp)
+                       for scenario,(_,expected,_) in GATEWAY_UPSTREAMS.items()}
+    for stage in ("media_before","media_after"):
+        for item,path in zip(row[stage],GATEWAY_PATHS[2:]): item["key"]=path.removeprefix("/api/media/")
+    row.update(upstreams=phases,gateway_down={path:{"status":None,"transport":"CONNECTION"} for path in GATEWAY_PATHS})
     return row
 
 class IncidentProfileTests(unittest.TestCase):
@@ -123,6 +142,56 @@ class IncidentProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"redis")
                 self.assertEqual([x.args[-1] for x in docker.call_args_list],[SID+"=0",SID+"=1"])
                 self.assertFalse((path/"redis-observation.json").exists())
+
+    def test_gateway_requires_two_replicas_and_all_independent_evidence(self):
+        base=gateway_fixture()
+        verify_service(base,REF,2,profile="nginx")
+        verify_service(gateway_fixture(0),REF,0,base,"nginx")
+        with self.assertRaises(ValueError): verify_service(gateway_fixture(1),REF,1,base,"nginx")
+        row=gateway_report()
+        self.assertEqual(archive_inputs(row,{"active":ACTIVE},SOURCE,"nginx")[0]["resource"],"novashop-nginx")
+        for stage,scenario in (("during","NOVASHOP_API_LOSS"),("before","NOVASHOP_POSTGRES_DOWN"),("after","NOVASHOP_S3_DOWN")):
+            bad=deepcopy(row);bad["upstreams"][stage][scenario]["triggered"]=True
+            with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"nginx")
+        bad=deepcopy(row);bad["gateway_down"]["/api/catalog"]={"status":200,"transport":None}
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"nginx")
+        bad=deepcopy(row);del bad["gateway_down"][GATEWAY_PATHS[-1]]
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"nginx")
+        bad=deepcopy(row);bad["upstreams"]["during"]["NOVASHOP_API_LOSS"]["observed_at"]+=100
+        with self.assertRaises(ValueError): archive_inputs(bad,{"active":ACTIVE},SOURCE,"nginx")
+
+    def test_gateway_distinguishes_transport_from_application(self):
+        opener=Mock()
+        opener.open.side_effect=URLError(ConnectionRefusedError())
+        with patch("demo_addon_incident.build_opener",return_value=opener):
+            self.assertEqual(gateway_probe("/api/catalog"),{"status":None,"transport":"CONNECTION"})
+        opener.open.side_effect=HTTPError("http://127.0.0.1:8080",503,"error",{"X-Instance":"api"},BytesIO(b""))
+        with patch("demo_addon_incident.build_opener",return_value=opener):
+            with self.assertRaisesRegex(ValueError,"application response"): gateway_probe("/api/catalog")
+        opener.open.side_effect=HTTPError("http://127.0.0.1:8080",503,"error",{"Content-Type":"application/json"},BytesIO(b"{}"))
+        with patch("demo_addon_incident.build_opener",return_value=opener):
+            with self.assertRaisesRegex(ValueError,"application response"): gateway_probe(GATEWAY_PATHS[2])
+        opener.open.side_effect=HTTPError("http://127.0.0.1:8080",502,"error",{"Content-Type":"text/html"},BytesIO(b""))
+        with patch("demo_addon_incident.build_opener",return_value=opener):
+            self.assertEqual(gateway_probe("/api/orders","fixture-key"),{"status":502,"transport":None})
+        with self.assertRaises(ValueError): gateway_probe("/foreign")
+
+    def test_gateway_restores_two_replicas_after_failed_probe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            (path/"prepare.json").write_text(json.dumps({"active":ACTIVE,"images":{"nginx":{"reference":REF}}}))
+            (path/"runtime.json").write_text(json.dumps({"source_sha":SOURCE,"active":ACTIVE,"result":"PASS"}))
+            redis=SimpleNamespace(order=Mock(return_value={"body":{"id":"fixture"}}),catalog_probe=Mock())
+            media=SimpleNamespace(wait_media=Mock())
+            row=gateway_report()
+            with patch.dict("sys.modules",{"novashop_redis_campaign":redis,"novashop_s3_campaign":media}), \
+                 patch("demo_addon_incident.runtime.guard"),patch("demo_addon_incident.runtime.check_render"), \
+                 patch("demo_addon_incident.runtime.tasks"),patch("demo_addon_incident.runtime.docker") as docker, \
+                 patch("demo_addon_incident.gateway_state",side_effect=[(row["before"],row["upstreams"]["before"]),RuntimeError("measurement failed")]), \
+                 patch("demo_addon_incident.service",side_effect=[gateway_fixture(),gateway_fixture(),gateway_fixture(0),gateway_fixture(0)]):
+                with self.assertRaisesRegex(RuntimeError,"measurement failed"): measure(path,SOURCE,"nginx")
+                self.assertEqual([x.args[-1] for x in docker.call_args_list],[SID+"=0",SID+"=2"])
+                self.assertFalse((path/"nginx-observation.json").exists())
 
     def test_postgres_restores_after_failed_probe(self):
         with tempfile.TemporaryDirectory() as temp:

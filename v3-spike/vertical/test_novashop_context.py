@@ -23,7 +23,8 @@ def fixture(scenario="NOVASHOP_S3_DOWN", rid=RID):
     graph=topology()
     root, targets = {"NOVASHOP_S3_DOWN":("S3",["IMAGES","TEXTS","VIDEOS"]),
                      "NOVASHOP_REDIS_DOWN":("REDIS",["CATALOG"]),
-                     "NOVASHOP_POSTGRES_DOWN":("POSTGRES",["CATALOG","ORDERS"])}[scenario]
+                     "NOVASHOP_POSTGRES_DOWN":("POSTGRES",["CATALOG","ORDERS"]),
+                     "NOVASHOP_GATEWAY_DOWN":("NGINX",["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"])}[scenario]
     impact={"root":"NODE-CI-NOVASHOP-"+root,"affected":[{"node_id":"NODE-CI-NOVASHOP-"+n,"depth":0 if n==root else 1} for n in [root,*targets]]}
     return item,graph,impact
 
@@ -57,6 +58,16 @@ class NovaContextTests(unittest.TestCase):
         with self.assertRaises(ValueError): verify_impact(r,pg_impact["affected"])
         foreign=copy.deepcopy(redis);foreign["payload"]["incident_id"]=pg["payload"]["incident_id"]
         with self.assertRaises(ValueError): bind([foreign],graph)
+
+    def test_gateway_has_five_capabilities_and_no_backend_fault_inference(self):
+        item,graph,impact=fixture("NOVASHOP_GATEWAY_DOWN")
+        link,observation=bind([item],graph)
+        self.assertEqual(observation["resource"],"novashop-nginx")
+        self.assertEqual(len(link["potential_capabilities"]),5)
+        self.assertFalse(link["causality_established"])
+        verify_impact(link,impact["affected"])
+        with self.assertRaises(ValueError):
+            verify_impact(link,impact["affected"]+[{"node_id":"NODE-CI-NOVASHOP-POSTGRES","depth":1}])
 
     def test_only_read_route_can_opt_in_and_hash_is_verified(self):
         item,graph,impact=fixture()

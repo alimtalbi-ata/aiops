@@ -1,4 +1,4 @@
-"""Real, reversible S3, Redis and PostgreSQL outages on the disposable active OCI fixture.
+"""Real, reversible S3, Redis, PostgreSQL and gateway outages on the disposable active OCI fixture.
 
 No AIOps Worker action, no host/production execution. The CI test owner changes
 only the replica count of an exact digest-bound test service and restores it
@@ -17,7 +17,8 @@ import subprocess
 import threading
 import time
 from uuid import uuid4
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+from http.client import RemoteDisconnected
 from urllib.request import build_opener, ProxyHandler, Request
 
 import demo_addon as a
@@ -39,6 +40,8 @@ PROFILES = {
               "targets":["CATALOG"]},
     "postgres": {"scenario":"NOVASHOP_POSTGRES_DOWN","name":"novashop_postgres","root":"NODE-CI-NOVASHOP-POSTGRES","nodes":3,
                  "targets":["CATALOG","ORDERS"]},
+    "nginx": {"scenario":"NOVASHOP_GATEWAY_DOWN","name":"novashop_nginx","root":"NODE-CI-NOVASHOP-NGINX","nodes":6,
+              "targets":["CATALOG","ORDERS","IMAGES","TEXTS","VIDEOS"]},
 }
 
 
@@ -51,10 +54,10 @@ def verify_service(row, ref, count, baseline=None, profile="s3"):
     spec = row["Spec"]
     cs = spec["TaskTemplate"]["ContainerSpec"]
     a.require(isinstance(row["ID"],str) and re.fullmatch(r"[a-z0-9]{25}",row["ID"])
-              and type(count) is int and count in (0,1) and type(spec["Mode"]["Replicated"]["Replicas"]) is int
+              and type(count) is int and count in (0,2 if profile=="nginx" else 1) and type(spec["Mode"]["Replicated"]["Replicas"]) is int
               and spec["Name"] == PROFILES[profile]["name"] and spec["Labels"]["com.docker.stack.namespace"] == "novashop"
               and cs["Image"] == ref and spec["Mode"]["Replicated"]["Replicas"] == count
-              and (profile == "redis" or any(m["Type"] == "volume" and (m["Source"],m["Target"]) ==
+              and (profile in ("redis","nginx") or any(m["Type"] == "volume" and (m["Source"],m["Target"]) ==
                    {"s3":("novashop_s3data","/data"),"postgres":("novashop_pgdata","/var/lib/postgresql/data")}[profile]
                    for m in cs.get("Mounts",[]))),
               "foreign incident fixture")
@@ -70,6 +73,8 @@ def measure(out, source, profile="s3"):
         return measure_redis(out, source)
     if profile == "postgres":
         return measure_postgres(out, source)
+    if profile == "nginx":
+        return measure_gateway(out, source)
     runtime.guard(source)
     receipt=json.loads((out/"prepare.json").read_text())
     runtime.check_render(out,source,receipt)
@@ -286,6 +291,137 @@ def measure_postgres(out, source):
     runtime.write(out/"postgres-observation.json",report)
 
 
+GATEWAY_PATHS=("/api/catalog","/api/orders","/api/media/products/1/image.png",
+               "/api/media/products/1/description.txt","/api/media/products/1/demo.mp4")
+GATEWAY_UPSTREAMS={"NOVASHOP_API_LOSS":("api",2,"replicas"),
+    "NOVASHOP_POSTGRES_DOWN":("postgres",1,"boolean"),"NOVASHOP_REDIS_DOWN":("redis",1,"boolean"),
+    "NOVASHOP_S3_DOWN":("s3",1,"boolean")}
+TRANSPORT_ERRORS=(ConnectionError,TimeoutError,RemoteDisconnected)
+
+
+def gateway_state(triggered, timeout=150):
+    """Observe gateway separately from the independently scraped API/dependencies."""
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        try:
+            row=collect("NOVASHOP_GATEWAY_DOWN")
+            upstreams={scenario:collect(scenario) for scenario in GATEWAY_UPSTREAMS}
+            if row["triggered"] is triggered and all(
+                    v["triggered"] is False and v["value"]==GATEWAY_UPSTREAMS[k][1]
+                    for k,v in upstreams.items()):
+                return row,upstreams
+        except (ValueError,OSError,KeyError):
+            pass
+        time.sleep(2)
+    raise RuntimeError("gateway state with healthy upstreams not observed")
+
+
+def gateway_probe(path, key=None):
+    """Bounded loopback probe; never count a backend application error as gateway loss."""
+    a.require(path in GATEWAY_PATHS and (key is not None)==(path=="/api/orders"),"foreign gateway probe")
+    req=Request("http://127.0.0.1:8080"+path,
+                data=None if key is None else b'{"items":[{"id":1,"qty":1}]}',
+                headers={"Content-Type":"application/json",**({"Idempotency-Key":key} if key else {})})
+    try:
+        with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=5) as response:
+            a.require(response.status==200,"unexpected gateway success status")
+            return {"status":200,"transport":None}
+    except HTTPError as error:
+        with error:
+            a.require(error.code in (502,503,504) and not error.headers.get("X-Instance")
+                      and error.headers.get("Content-Type","").lower().startswith("text/html"),
+                      "unexpected application response during gateway outage")
+            return {"status":error.code,"transport":None}
+    except URLError as error:
+        if not isinstance(error.reason,TRANSPORT_ERRORS): raise
+        return {"status":None,"transport":"TIMEOUT" if isinstance(error.reason,TimeoutError) else "CONNECTION"}
+    except TRANSPORT_ERRORS as error:
+        return {"status":None,"transport":"TIMEOUT" if isinstance(error,TimeoutError) else "CONNECTION"}
+
+
+def gateway_unavailable(key,timeout=90):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        results={path:gateway_probe(path,key if path=="/api/orders" else None) for path in GATEWAY_PATHS}
+        if all(r["status"]!=200 for r in results.values()):
+            return results
+        time.sleep(2)
+    raise RuntimeError("public endpoints still reachable during gateway outage")
+
+
+def verify_gateway_upstreams(phases, snapshots):
+    a.require(set(phases)=={"before","during","after"},"incomplete gateway upstream phases")
+    for stage,rows in phases.items():
+        a.require(set(rows)==set(GATEWAY_UPSTREAMS),"incomplete gateway upstream evidence")
+        for scenario,row in rows.items():
+            resource,value,unit=GATEWAY_UPSTREAMS[scenario]
+            a.require(row["scenario_id"]==scenario and row["resource"]=="novashop-"+resource
+                and row["classification"]=="PROMETHEUS_LAB_OBSERVATION" and row["production_authorized"] is False
+                and row["triggered"] is False and type(row["value"]) in (int,float) and row["value"]==row["threshold"]==value
+                and row["unit"]==unit and row["comparison"]=="lt"
+                and type(row["observed_at"]) is int and 0<=row["observed_at"]-row["oldest_sample_at"]<=20
+                and abs(row["observed_at"]-snapshots[stage]["observed_at"])<=20,"invalid gateway upstream observation")
+
+
+def measure_gateway(out,source):
+    runtime.guard(source)
+    receipt=json.loads((out/"prepare.json").read_text())
+    runtime.check_render(out,source,receipt)
+    start=json.loads((out/"runtime.json").read_text())
+    a.require(start["result"]=="PASS" and start["source_sha"]==source and start["active"]==receipt["active"],
+              "runtime receipt mismatch")
+    runtime.tasks(receipt["images"])
+    from novashop_redis_campaign import order,catalog_probe
+    from novashop_s3_campaign import wait_media
+    ref=receipt["images"]["nginx"]["reference"]
+    base=service("nginx")
+    verify_service(base,ref,2,profile="nginx")
+    before,up_before=gateway_state(False)
+    key1,key2=str(uuid4()),str(uuid4())
+    first=order(key1)["body"]
+    catalogue=catalog_probe()
+    media_before=wait_media(200)
+    verify_service(service("nginx"),ref,2,base,"nginx")
+    try:
+        runtime.docker("service","scale","--detach=true",base["ID"]+"=0")
+        verify_service(service("nginx"),ref,0,base,"nginx")
+        gateway_state(True)
+        down=gateway_unavailable(key1)
+        observation,up_during=gateway_state(True)
+        verify_service(service("nginx"),ref,0,base,"nginx")
+    finally:
+        current=service("nginx")
+        count=current["Spec"]["Mode"]["Replicated"]["Replicas"]
+        verify_service(current,ref,count,base,"nginx")
+        if count==0:
+            runtime.docker("service","scale","--detach=true",base["ID"]+"=2")
+    after,up_after=gateway_state(False)
+    deadline=time.monotonic()+120
+    while True:
+        try:
+            runtime.tasks(receipt["images"])
+            catalog_after=catalog_probe()
+            break
+        except (ValueError,KeyError,OSError,subprocess.CalledProcessError):
+            if time.monotonic()>=deadline: raise
+            time.sleep(2)
+    replay=order(key1,first)
+    created=order(key2)
+    again=order(key2,created["body"])
+    media_after=wait_media(200)
+    verify_service(service("nginx"),ref,2,base,"nginx")
+    report={"source_sha":source,"active":receipt["active"],"before":before,"observation":observation,"after":after,
+        "upstreams":{"before":up_before,"during":up_during,"after":up_after},"gateway_down":down,
+        "catalog_http":catalogue["status"],"catalog_after_http":catalog_after["status"],
+        "order_after_http":replay["status"],"new_order_after_http":created["status"],"new_replay_after_http":again["status"],
+        "prior_order_id":first["id"],"restored_order_id":replay["body"]["id"],
+        "new_order_id":created["body"]["id"],"new_replay_id":again["body"]["id"],
+        "media_before":media_before,"media_after":media_after,
+        "production_authorized":False,"action_owner":"DISPOSABLE_CI_FIXTURE","worker_executions":0}
+    archive_inputs(report,receipt,source,"nginx")
+    runtime.write(out/"nginx-observation.json",report)
+
+
 def archive_inputs(report, prepared, source, profile):
     a.require(report["source_sha"]==source and report["active"]==prepared["active"]
               and report["production_authorized"] is False and type(report["worker_executions"]) is int
@@ -302,7 +438,7 @@ def archive_inputs(report, prepared, source, profile):
         a.require(report["catalog_after_http"]==200 and report["order_during_http"]==201
                   and report["order_replay_http"]==report["order_after_http"]==200,
                   "incomplete Redis business continuity")
-    else:
+    elif profile=="postgres":
         expected_order={"status":503,"detail":"Commande temporairement indisponible; réessayez avec la même clé"}
         a.require(report["catalog_during"]=={"status":503,"detail":"Catalogue indisponible"}
                   and report["order_during"]==report["replay_during"]==expected_order
@@ -319,6 +455,23 @@ def archive_inputs(report, prepared, source, profile):
                   and fingerprints[0]==fingerprints[1]==fingerprints[2]
                   and all(m["status"]==200 for stage in ("media_before","media_during","media_after") for m in report[stage]),
                   "media continuity mismatch")
+    else:
+        verify_gateway_upstreams(report["upstreams"],{"before":report["before"],"during":report["observation"],"after":report["after"]})
+        down=report["gateway_down"]
+        a.require(set(down)==set(GATEWAY_PATHS) and all(
+            set(row)=={"status","transport"} and ((row["status"] in (502,503,504) and row["transport"] is None)
+                or (row["status"] is None and row["transport"] in ("CONNECTION","TIMEOUT")))
+            for row in down.values()),"incomplete public outage evidence")
+        a.require(report["catalog_after_http"]==report["order_after_http"]==report["new_replay_after_http"]==200
+            and report["new_order_after_http"]==201 and report["prior_order_id"]==report["restored_order_id"]
+            and report["new_order_id"]==report["new_replay_id"]!=report["prior_order_id"],"incomplete gateway business recovery")
+        ids=[report["prior_order_id"],report["new_order_id"]]
+        a.require(all(isinstance(x,str) and re.fullmatch(r"[a-f0-9-]{36}",x) for x in ids),"invalid order identity")
+        media=[[(m["key"],m["sha256"]) for m in report[stage]] for stage in ("media_before","media_after")]
+        a.require(len(media[0])==3 and {k for k,_ in media[0]}=={p.removeprefix("/api/media/") for p in GATEWAY_PATHS[2:]}
+            and all(isinstance(d,str) and re.fullmatch(r"[a-f0-9]{64}",d) for _,d in media[0]) and media[0]==media[1]
+            and all(m["status"]==200 for stage in ("media_before","media_after") for m in report[stage]),
+            "gateway media recovery mismatch")
     if profile!="s3":
         for stage in ("before","after"):
             row=report[stage]
@@ -401,16 +554,16 @@ def browser(out,source,profile="s3"):
                 panel=page.locator("#gx-novashop-measurement")
                 expect(panel).to_contain_text(PROFILES[profile]["scenario"])
                 expect(panel).to_contain_text("Valeur 0 boolean")
-                expect(panel).to_contain_text("Périmètre potentiel : "+{"s3":"Images, Descriptions, Vidéos","redis":"Catalogue","postgres":"Catalogue, Commandes"}[profile])
+                expect(panel).to_contain_text("Périmètre potentiel : "+{"s3":"Images, Descriptions, Vidéos","redis":"Catalogue","postgres":"Catalogue, Commandes","nginx":"Catalogue, Commandes, Images, Descriptions, Vidéos"}[profile])
                 expect(panel).to_contain_text(report["evidence"][0]["evidence_id"])
-                if profile=="postgres":
+                if profile in ("postgres","nginx"):
                     expect(page.locator("#overview-impact")).to_contain_text("ORDERS")
                 else:
                     expect(page.locator("#overview-impact")).not_to_contain_text("ORDERS")
                 panel.scroll_into_view_if_needed()
                 dest=out/("gamma-"+profile+"-measured.png")
                 page.screenshot(path=str(dest),animations="disabled")
-                for other_profile in {"s3":(),"redis":("s3",),"postgres":("s3","redis")}[profile]:
+                for other_profile in {"s3":(),"redis":("s3",),"postgres":("s3","redis"),"nginx":("s3","redis","postgres")}[profile]:
                     other=json.loads((out/filename(other_profile,"readback")).read_text())
                     previous=other["run"]["run_id"]
                     a.require(previous!=rid and other["evidence"][0]["evidence_id"]!=report["evidence"][0]["evidence_id"],"duplicate incident identity")

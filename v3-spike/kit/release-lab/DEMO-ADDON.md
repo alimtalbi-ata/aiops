@@ -205,3 +205,20 @@ database context without writing or mixing evidence. Runtime and Chromium
 qualification must pass on the disposable hosted runner before claiming
 this scenario is qualified; this is not a production or physical datacenter
 qualification. No Worker is invoked and Policy remains DENY.
+
+### Gateway availability and isolation
+
+A fourth runtime campaign changes only the exact disposable Nginx service
+from two replicas to zero and restores both in a finally block. The gateway
+Prometheus blackbox probe must fail while independent API replica probes
+and PostgreSQL, Redis and S3 observations remain healthy. All five external
+business routes (catalogue, order replay, image, text and video) must be
+unreachable or return a gateway-only HTTP 502/503/504. Application-originated
+errors do not qualify. Transport failures are recorded without inventing an
+HTTP status. After restoration the prior order must retain its identity, a
+new order must commit and replay, and the media bytes must match. The
+gateway event is bound to an independent persisted Run and Evidence record;
+the Twin exposes five potential capabilities, not a backend outage. Chromium
+switches between all four dossiers without mixing evidence or making writes.
+Qualification remains pending until the disposable CI passes; no production
+or physical network fault is established by this campaign.
