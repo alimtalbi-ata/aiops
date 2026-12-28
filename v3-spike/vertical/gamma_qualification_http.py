@@ -50,6 +50,31 @@ class Jobs:
                 self.state.update(status="failed")
 
 
+def catalog_dispatch(handler):
+    """Read-only catalog for the explicitly enabled loopback LAB."""
+    server = handler.server
+    origin = "http://127.0.0.1:%d" % server.server_port
+    if not (handler.command == "GET" and server.server_address[0] == "127.0.0.1"
+            and handler.headers.get("Host") == origin[7:]
+            and handler.headers.get("Origin", origin) == origin
+            and hasattr(server, "qualification_jobs")):
+        return handler.reply(403, b'{"status":"disabled"}')
+    try:
+        args = [sys.executable, "-E", "-s", str(RUNNER.with_name("demo_addon_install.py")),
+                "catalog-active", os.environ["GAMMA_OCI_STORE"],
+                "--expected", os.environ["GAMMA_OCI_ACTIVE"]]
+        result = subprocess.run(args, capture_output=True, check=True, timeout=30)
+        value = json.loads(result.stdout)
+        if (value["active"] != os.environ["GAMMA_OCI_ACTIVE"]
+                or value["schema"] != "aiops.demo.operator-catalog.v1"
+                or value["production_authorized"] is not False
+                or value["action_authorized"] is not False):
+            raise ValueError("unverified catalog")
+        return handler.reply(200, json.dumps(value).encode())
+    except Exception:
+        return handler.reply(503, b'{"status":"catalog_unavailable","policy":"DENY"}')
+
+
 def dispatch(handler):
     server = handler.server
     origin = "http://127.0.0.1:%d" % server.server_port
