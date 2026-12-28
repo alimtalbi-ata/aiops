@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from enterprise_context import P,Graph
 from enterprise_catalog_v2 import SCENARIOS as V2
-from enterprise_datacenter_scenarios import SCENARIOS as DC
+from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as DC
 from enterprise_partition_capacity import PROFILES,measure
 from test_enterprise_datacenter_scenarios import graph
 from enterprise_observation_correlation import correlate_observations
@@ -13,7 +13,7 @@ from enterprise_observation_correlation import correlate_observations
 def partition_rows(index):
     # Real catalogue values, no private scenario metadata in consumer input.
     rows=[]
-    for n,row in enumerate(V2+DC):
+    for n,row in enumerate(V2+list(DC)):
         asset,metric,unit,normal,alert=row[1],row[3],row[4],row[5],row[6]
         # Independent partitions deliberately share some identical local event IDs.
         # Rotate nominal, alert, conflicting and stale observations.
@@ -28,7 +28,7 @@ def partition_rows(index):
     return rows
 
 def partitions(count):
-    base=graph()
+    base=graph(include_facilities=False)
     raw={"nodes":list(base.nodes.values()),"edges":[{"source_id":a,"target_id":b,"relation_type":r} for a,b,r in base.edges]}
     for i in range(count):
         yield "PART-%04d"%i,Graph(raw),partition_rows(i)

@@ -24,7 +24,7 @@ class DemoAddonTest(unittest.TestCase):
         self.assertEqual({r["incident_type"] for r in discovery},
                          {r["incident_type"] for r in catalog_projection()["items"]})
         guided = [m for m in self.rows.values() if m["kind"] == "guided-scenario"]
-        self.assertEqual(len(guided), 24)
+        self.assertEqual(len(guided), 30)
         self.assertEqual(len([m for m in self.rows.values() if m["kind"] == "campaign-scenario"]),
                          len(CATALOG))
         self.assertEqual(len([m for m in self.rows.values() if m["kind"] == "instrumented-scenario"]),
@@ -32,8 +32,12 @@ class DemoAddonTest(unittest.TestCase):
         self.assertTrue({"scenario-san-multipath-degraded", "scenario-nas-quota-exhaustion",
                          "scenario-novashop-s3-down", "scenario-esxi-host-down"} <= self.rows.keys())
         power = self.rows["facilities-power"]["data"]
-        self.assertEqual({r["incident_type"] for r in power}, set(a.POWER))
-        self.assertTrue(all(r["state"] == "MISSING_RUNTIME_SCENARIO" for r in power))
+        from enterprise_datacenter_scenarios import FACILITIES_SCENARIOS
+        self.assertEqual({r["incident_type"] for r in power}, {r[0] for r in FACILITIES_SCENARIOS})
+        self.assertTrue(all(r["state"] == "GUIDED_MODEL_AVAILABLE" for r in power))
+        for row in power:
+            self.assertIn(row["scenario_module"], self.rows)
+            self.assertEqual(self.rows[row["scenario_module"]]["requires_modules"], ["seed-datacenter"])
         for row in self.rows.values():
             self.assertIs(row["production_authorized"], False)
             self.assertIs(row["runtime_qualification_attested"], False)
@@ -67,6 +71,20 @@ class DemoAddonTest(unittest.TestCase):
         self.assertIn("scenario-novashop-s3-down", diff["unchanged"])
         self.assertFalse(diff["enterprise_restart"])
         self.assertFalse(diff["apply_authorized"])
+
+    def test_facilities_update_is_granular_and_seed_chain_is_ordered(self):
+        old = a.build(self.root / "old")
+        rows = copy.deepcopy(self.rows)
+        self.assertEqual(rows["seed-datacenter"]["requires_modules"], ["seed-expanded"])
+        target = "scenario-ups-battery-degraded"
+        rows[target]["data"]["messages"]["log"] += " (reference context)"
+        with patch.object(a, "modules", return_value=rows):
+            new = a.build(self.root / "new")
+        diff = a.plan(old,new)
+        self.assertEqual(diff["changed"], [target])
+        self.assertEqual(diff["requalify"], ["facilities-power", target])
+        self.assertFalse(diff["enterprise_restart"])
+        self.assertIn("scenario-nas-quota-exhaustion",diff["unchanged"])
 
     def test_refuse_tampering_and_missing_dependency(self):
         out = self.root / "layout"

@@ -30,14 +30,6 @@ NOVA_CONFIGS = {
     "blackbox": ("blackbox.yml",),
     "grafana": ("grafana/dashboard.json", "grafana/datasource.yml", "grafana/provider.yml"),
 }
-POWER = {
-    "UPS_BATTERY_DEGRADED": "battery_health",
-    "UPS_ON_BATTERY": "input_power_available",
-    "PDU_OUTLET_FAILURE": "outlet_power_watts",
-    "PSU_REDUNDANCY_LOSS": "healthy_power_supplies",
-    "SITE_POWER_LOSS": "site_power_available",
-    "COOLING_FAILURE": "rack_temperature_celsius",
-}
 BASE_SERVICES = ["core", "twin", "evidence", "policy", "worker", "gamma", "postgres", "temporal", "temporal-postgres"]
 
 
@@ -90,21 +82,28 @@ def modules(root=ROOT):
             {**r, "guided_scenario_link": r["incident_type"] in linked} for r in rows])
     add("storage-vendors", "coverage", p["storage_reference"],
         dependencies=("discovery-storage",))
-    add("facilities-power", "coverage-gap", [
-        {"incident_type": ident, "signal": signal, "state": "MISSING_RUNTIME_SCENARIO"}
-        for ident, signal in sorted(POWER.items())])
+    add("facilities-power", "coverage", [
+        {"incident_type": row[0], "signal": row[3], "state": "GUIDED_MODEL_AVAILABLE",
+         "scenario_module": "scenario-" + row[0].lower().replace("_", "-")}
+        for row in sorted(v3.FACILITIES_SCENARIOS)],
+        dependencies=tuple("scenario-" + row[0].lower().replace("_", "-")
+                           for row in v3.FACILITIES_SCENARIOS))
     add("seed-base", "configuration", {"application": "empty disposable LAB database"},
         ("v3-spike/kit/poc-seed.sql",))
     for library, suffix in ((v2, "expanded"), (v3, "datacenter")):
         seed = "seed-" + suffix
         add(seed, "configuration", {"application": "existing LAB seed flow"},
-            (f"v3-spike/kit/poc-seed-{suffix}.sql",), ("seed-base",))
+            (f"v3-spike/kit/poc-seed-{suffix}.sql",),
+            ("seed-expanded",) if suffix == "datacenter" else ("seed-base",))
         by_id = {r["scenario_id"]: r for r in links[library.VERSION]}
         for scenario_id, definition in sorted(library.BY_ID.items()):
             row = by_id[scenario_id]
+            data = {"campaign": library.VERSION, "definition": definition, "link": row,
+                    "submission": "/api/v1/ingest/create"}
+            if library is v3 and scenario_id in v3.FACILITIES_MESSAGES:
+                data["messages"] = dict(zip(("log","event"), v3.FACILITIES_MESSAGES[scenario_id]))
             add("scenario-" + scenario_id.lower().replace("_", "-"), "guided-scenario",
-                {"campaign": library.VERSION, "definition": definition, "link": row,
-                 "submission": "/api/v1/ingest/create"}, dependencies=(seed,))
+                data, dependencies=(seed,))
     for row in legacy.describe():
         add("legacy-" + row["scenario_id"].lower().replace("_", "-"), "campaign-scenario",
             {"campaign": legacy.VERSION, "definition": row}, dependencies=("seed-base",))

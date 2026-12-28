@@ -9,23 +9,28 @@ from enterprise_catalog_contract import catalog_projection
 from ingestion_demo import ingest
 from test_enterprise_catalog_v2 import expanded_graph
 
-def graph():
+def graph(*,include_facilities=True):
     base=expanded_graph()
     sql=(Path(__file__).resolve().parent.parent/"kit"/"poc-seed-datacenter.sql").read_text()
     nodes=[{"node_id":i,"type":k,"name":n,"site":s} for i,k,n,s in re.findall(r"\('([^']+)','([^']+)','([^']+)','([^']+)'\)",sql)]
     edges=[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in re.findall(r"\('EDGE-CI-DC-\d+','([^']+)','([^']+)','([^']+)',1\)",sql)]
+    if not include_facilities:
+        from enterprise_datacenter_scenarios import FACILITIES_ASSETS
+        facility_ids={P+row[0] for row in FACILITIES_ASSETS}
+        nodes=[n for n in nodes if n["node_id"] not in facility_ids]
+        edges=[e for e in edges if e["source_id"] not in facility_ids and e["target_id"] not in facility_ids]
     return Graph({"nodes":list(base.nodes.values())+nodes,"edges":[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in base.edges]+edges})
 
 class DatacenterTests(unittest.TestCase):
     def test_inventory_and_catalog(self):
         g=graph()
-        self.assertEqual(len(g.nodes),52)
-        self.assertEqual(len(g.edges),90)
+        self.assertEqual(len(g.nodes),57)
+        self.assertEqual(len(g.edges),100)
         self.assertEqual(len(describe_v2(g)["scenarios"]),16)
         result=describe(g)
-        self.assertEqual(len(result["items"]),8)
+        self.assertEqual(len(result["items"]),14)
         self.assertEqual(catalog_projection()["datacenter_scenarios"],definitions())
-        self.assertEqual({r["domain"] for r in result["items"]},{"virtualization","cloud","storage","loadbalancing","security"})
+        self.assertEqual({r["domain"] for r in result["items"]},{"virtualization","cloud","storage","loadbalancing","security","facilities"})
         for r in result["items"]:
             self.assertTrue(r["potential_applications"])
             self.assertFalse(r["measurement_performed"])
@@ -58,6 +63,31 @@ class DatacenterTests(unittest.TestCase):
                 bad=deepcopy(records[0]);bad["enterprise"]["scenario"]["value"]=True
                 with self.assertRaises(ValueError):normalize(bad["enterprise"],"metric")
                 with self.assertRaises(ValueError):g.validate_signal(P+"DB-PAY",records[0]["enterprise"])
+    def test_facilities_chain_and_conservative_exposure(self):
+        from enterprise_datacenter_scenarios import FACILITIES_ASSETS,FACILITIES_EDGES,FACILITIES_SCENARIOS
+        from incident_adapter_contract import INCIDENT_TYPES,KNOWN_LAB_CANDIDATES
+        g=graph()
+        legacy=graph(include_facilities=False)
+        self.assertEqual((len(legacy.nodes),len(legacy.edges)),(52,90))
+        chain=["APP-PAY","ESXI-PAR","PSU-PAR","PDU-PAR","UPS-PAR","SITEPOWER-PAR"]
+        for a,b in zip(chain,chain[1:]):
+            self.assertIn((P+a,P+b,"requires"),g.edges)
+        for root,_,_,_ in FACILITIES_ASSETS:
+            scope=g.scope(P+root)
+            self.assertEqual(scope["applications"],{P+"APP-PAY"})
+            self.assertNotIn(P+"APP-HR",scope["applications"])
+            exposure=g.synthetic_exposure(P+root)
+            self.assertFalse(exposure["observed_outage_established"])
+            self.assertFalse(exposure["causality_established"])
+        for row in FACILITIES_SCENARIOS:
+            self.assertIn(row[0],INCIDENT_TYPES)
+            self.assertNotIn(row[0],KNOWN_LAB_CANDIDATES)
+        nodes=list(g.nodes.values())
+        edges=[{"source_id":a,"target_id":b,"relation_type":rel} for a,b,rel in g.edges
+               if (a,b,rel)!=(P+"UPS-PAR",P+"SITEPOWER-PAR","requires")]
+        with self.assertRaises(ValueError):describe(Graph({"nodes":nodes,"edges":edges}))
+        edges.append({"source_id":P+"APP-HR","target_id":P+"UPS-PAR","relation_type":"requires"})
+        with self.assertRaises(ValueError):Graph({"nodes":nodes,"edges":edges})
     def test_modeled_only_new_roots(self):
         g=graph()
         for root,_,_,_ in ASSETS:

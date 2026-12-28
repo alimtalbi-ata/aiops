@@ -311,9 +311,17 @@ class ParametricTest(unittest.TestCase):
         self.assertEqual(result["projection_sha256"],digest({k:v for k,v in result.items() if k!="projection_sha256"}))
         self.assertEqual(review["operational_decision"],"DENY")
 
+    def test_legacy_profile_hashes_unchanged_after_facilities_extension(self):
+        from enterprise_context import digest
+        from enterprise_parametric import DATACENTER_PROFILE,EXPANDED_PROFILE
+        expected={DATACENTER_PROFILE:"9455a44361b3bd06f4e564a3fdd0c6f03f19d666f84e403a8453a27be88e1d51",
+                  EXPANDED_PROFILE:"0e65d59a72873146395671d8c34dd92699a6806d9e792764a86ba01c6b64a96e"}
+        for profile,want in expected.items():
+            self.assertEqual(digest(plan(dict(CFG,horizon=120,catalog_profile=profile))),want)
+
     def test_datacenter_profile_directional_alerts_and_persistence(self):
         from enterprise_parametric import DATACENTER_PROFILE,PUBLIC_OBSERVATION_FIELDS
-        from enterprise_datacenter_scenarios import SCENARIOS
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as SCENARIOS
         from test_enterprise_datacenter_scenarios import graph as dc_graph
         from enterprise_observation_correlation import correlate_observations
         from enterprise_context import P,normalize
@@ -378,7 +386,7 @@ class ParametricTest(unittest.TestCase):
         from enterprise_context import P,digest
         from test_dual_model_advisory import provider,change
         from test_enterprise_datacenter_scenarios import graph as dc_graph
-        from enterprise_datacenter_scenarios import SCENARIOS
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as SCENARIOS
         g=dc_graph()
         def obs(s,value):
             return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
@@ -564,7 +572,7 @@ class ParametricTest(unittest.TestCase):
     def test_expanded_profile_all_sixteen_catalog_observations(self):
         from enterprise_parametric import EXPANDED_PROFILE,DATACENTER_PROFILE
         from enterprise_catalog_v2 import SCENARIOS
-        from enterprise_datacenter_scenarios import SCENARIOS as DC
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as DC
         from enterprise_observation_correlation import correlate_observations
         from test_enterprise_datacenter_scenarios import graph as dc_graph
         from enterprise_context import P,normalize
@@ -579,7 +587,7 @@ class ParametricTest(unittest.TestCase):
             ids.update(r["scenario_id"] for r in rows)
             self.assertTrue(all(not r["modeled_exposed_user_ids"] and r["application_id"] is None
                 for r in rows if r["scenario_id"] in {s[0] for s in SCENARIOS}))
-        self.assertTrue({r[0] for r in SCENARIOS+DC}<=ids)
+        self.assertTrue({r[0] for r in SCENARIOS+list(DC)}<=ids)
         def obs(s,value):
             return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
                     "occurred_at":"2026-01-01T09:01:00Z","value":value,

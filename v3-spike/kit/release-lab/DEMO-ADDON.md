@@ -9,10 +9,10 @@ established by this contract.
 
 ## Coverage as audited
 
-* The discovery projection has 72 incident types, including 16 storage-vendor
+* The discovery projection has 78 incident types, including 16 storage-vendor
   reference incident mappings. Discovery is not equivalent to an executable fault.
 * E10 has 16 model-generated scenarios (compute, device, application, database,
-  identity, network and storage); V2 has 16 guided scenarios; V3 Datacenter has 8
+  identity, network and storage); V2 has 16 guided scenarios; V3 Datacenter has 14
   guided scenarios. The V3 SAN multipath, NAS quota, and object capacity cases are
   modeled. Other SAN paths/controllers/fabric, NAS/node/snapshot and object
   replication/auth cases are in the discovery catalog and not all linked to guided
@@ -21,11 +21,17 @@ established by this contract.
   PostgreSQL, Redis and S3 down/latency/missing media. Its existing separate
   qualification workflows remain the authority for observed evidence; this
   package alone does not establish a successful run.
-* Facility power/cooling was missing: UPS battery and input power, PDU outlet,
-  PSU redundancy, site power and cooling are recorded explicitly as missing
-  runtime scenarios. No fabricated observation or action mapping is created.
-  Follow-up requires Twin assets/edges, scoped fault producers, independent
-  observations and GAMMA/Chromium evidence for each.
+* Facility power/cooling now has six guided scenarios: UPS battery and input power,
+  PDU outlet, PSU redundancy, site supply and cooling. The seed contains five
+  assets, ten relationships, and the explicit dependency path from Payments via
+  ESXi, PSU, PDU and UPS to site supply; cooling is a separate dependency.
+  All six use the existing four-signal guided ingestion and readback contract.
+  They describe potential exposure only: upstream loss or loss of one redundant
+  PSU is not proof of a service outage. Physical acquisition and recovery remain
+  unqualified. E14 deterministic profile rosters and historical plan hashes stay
+  intact. The facilities coverage artifact depends on the six individually hashed
+  scenario modules. Since the shared datacenter seed changed, its dependents need
+  requalification, not an Enterprise restart.
 * Existing source catalogs are projected, with classification intact. This is
   not a new runtime scenario catalog or a claim that every type is executable.
 
@@ -81,7 +87,7 @@ offline OCI byte transport, installer gates and production controls stay unchang
 
 A real clean Enterprise installation, configured add-on runtime startup via
 resolved upstream registries, per-module update/rollback with persistent state,
-all missing fault producers (especially hardware/power), and end-to-end
+all missing physical fault producers (including hardware/power), and end-to-end
 Core/Twin/Evidence/Policy/Worker/GAMMA/Chromium read-back are not qualified by
 this static contract. Treat them as explicit follow-up gates; never publish
 a PASS for those based on the layout tests.

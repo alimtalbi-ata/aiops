@@ -406,6 +406,7 @@ function twinShortestPath(graph,root,target,depth){
   const layerFor=type=>{
    const t=type.toLowerCase();
    if(/^(application|service)$/.test(t))return "Applications";
+   if(/^(site_power|ups|pdu|power_supply|cooling)$/.test(t))return "Énergie & refroidissement";
    if(/^(compute|esxi_host|nova_compute|container_platform|container)$/.test(t))return "Compute";
    if(/^(network|virtual_network|load_balancer|firewall|vpn|dns)$/.test(t))return "Network & sécurité";
    if(/^(database|storage|cache|message_broker|backup|object_storage|san_path|nas_share|object_pool)$/.test(t))return "Données & stockage";

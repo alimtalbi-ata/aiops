@@ -196,12 +196,12 @@ class GammaHttpTests(unittest.TestCase):
                         response=page.request.get(base+"/api/v1/enterprise-discovery")
                         self.assertEqual(response.status,200)
                         data=response.json()
-                        self.assertEqual(len(data["items"]),72)
+                        self.assertEqual(len(data["items"]),78)
                         page.goto(base+"/")
                         page.locator("#discovery-load").click()
-                        expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
-                        expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
-                        expect(page.locator("#discovery-rows tr")).to_have_count(72)
+                        expect(page.locator("#discovery-status")).to_contain_text("78 reference types")
+                        expect(page.locator("#discovery-coverage")).to_contain_text("30/30 modeled scenario links")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(78)
                         expect(page.locator("#novashop-rows tr")).to_have_count(10)
                         page.locator("#novashop-resource").select_option("novashop-s3")
                         expect(page.locator("#novashop-rows tr")).to_have_count(3)
@@ -211,10 +211,10 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#discovery-mapped-only").check()
                         mapped_rows=page.locator("#discovery-rows tr")
                         expect(mapped_rows.first).to_be_visible()
-                        self.assertLess(mapped_rows.count(),72)
+                        self.assertLess(mapped_rows.count(),78)
                         self.assertEqual(mapped_rows.filter(has_text="No mapped scenario").count(),0)
                         page.locator("#discovery-mapped-only").uncheck()
-                        expect(mapped_rows).to_have_count(72)
+                        expect(mapped_rows).to_have_count(78)
                         page.locator("#discovery-domain").select_option("cache")
                         expect(page.locator("#discovery-rows tr")).to_have_count(2)
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
@@ -228,17 +228,24 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
                         expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
                         expect(page.locator("#inventory-impact")).to_be_enabled()
+                        page.locator("#discovery-domain").select_option("facilities")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(6)
+                        page.get_by_role("button",name="Open modeled Twin asset NODE-CI-ENT-PDU-PAR",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-PDU-PAR")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris rack UPS")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi power supply pair")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
                         from enterprise_datacenter_scenarios import batch
                         from enterprise_clock import model
                         from ingestion_demo import ingest
                         rid="RUN-"+"A"*16
                         iid="INC-CI-INGEST-"+"a"*32
-                        records=batch("ESXI_HOST_DOWN",7,model(7)["simulated_at"])
+                        records=batch("PDU_OUTLET_FAILURE",7,model(7)["simulated_at"])
                         core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,"policy":"DENY","rca":"UNKNOWN","run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
                         refs=[{"evidence_id":"EVD-"+format(i,"016X"),"payload_hash":"a"*64} for i in range(1,5)]
                         with patch("http_demo.create_and_persist",return_value={"core":core,"stored_evidence":refs,"correlation":ingest(records),"production_authorized":False}) as publish:
                             page.locator("#discovery-tick").fill("7")
-                            page.get_by_role("button",name="Create modeled incident ESXI_HOST_DOWN",exact=True).click()
+                            page.get_by_role("button",name="Create modeled incident PDU_OUTLET_FAILURE",exact=True).click()
                             expect(page.locator("#dynamic-result")).to_contain_text(rid)
                             expect(page.locator("#dynamic-result")).to_contain_text("MODEL_GENERATED")
                             expect(page.locator("#load-enterprise")).to_be_enabled()

@@ -41,13 +41,13 @@ def plan(value):
     seed=cfg["seed"]
     catalog=CATALOG
     if cfg.get("catalog_profile") in (DATACENTER_PROFILE,EXPANDED_PROFILE):
-        from enterprise_datacenter_scenarios import SCENARIOS,ASSET_TYPES
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS,ASSET_TYPES
         # Generation only: private fixture definitions never enter the consumer.
         paris={"ESXI-PAR","SAN-PAR","LB-PAR","FW-PAR"}
         catalog=tuple(CATALOG)+tuple(
             (ident,ASSET_TYPES[P+asset],asset,"APP-PAY" if asset in paris else "APP-HR",None,None,
              metric,unit,nominal,abnormal,"","")
-            for ident,asset,_,metric,unit,nominal,abnormal,_,_,_ in SCENARIOS)
+            for ident,asset,_,metric,unit,nominal,abnormal,_,_,_ in LEGACY_SCENARIOS)
     expanded_ids=set()
     if cfg.get("catalog_profile")==EXPANDED_PROFILE:
         from enterprise_catalog_v2 import SCENARIOS as EXPANDED,ASSET_TYPES as EXPANDED_TYPES

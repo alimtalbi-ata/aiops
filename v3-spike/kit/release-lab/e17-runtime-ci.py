@@ -214,7 +214,7 @@ def main():
                     require(len(raw)<=65536,"oversize Datacenter catalogue")
                 d=json.loads(raw)
                 require(d["version"]=="ENTERPRISE_DATACENTER_V3" and d["inventory_authority"] is False
-                        and len(d["items"])==8 and len({x["scenario_id"] for x in d["items"]})==8
+                        and len(d["items"])==14 and len({x["scenario_id"] for x in d["items"]})==14
                         and all(x["measurement_performed"] is False and x["action_authorized"] is False
                                 and x["production_authorized"] is False and x["operational_decision"]=="DENY"
                                 and x["worker_submission"] is None for x in d["items"]),"invalid modeled catalogue")
@@ -228,9 +228,9 @@ def main():
             require(catalogue()==first and datacenter_counts()==before_counts,"Datacenter readback changed")
             graph=run("exec","-T","postgres","psql","-v","ON_ERROR_STOP=1","-U","aiops","-d","aiops","-Atc",
                       "select (select count(*) from aiops.twin_nodes),(select count(*) from aiops.twin_edges)").decode().strip()
-            require(graph=="52|90","unexpected modeled topology")
+            require(graph=="57|100","unexpected modeled topology")
             receipt={"classification":"V3_OCI_DATACENTER_CATALOGUE_READBACK","source_sha":os.environ["GITHUB_SHA"],
-                     "result":"PASS","seed_sha256":hashes,"nodes":52,"edges":90,"modeled_scenarios":8,
+                     "result":"PASS","seed_sha256":hashes,"nodes":57,"edges":100,"modeled_scenarios":14,
                      "catalogue":first,"readback_equal":True,"idempotent_seed":True,"business_counts_unchanged":True,
                      "incident_publication":"NOT_RUN","real_ai":"NOT_RUN","production_authorized":False}
             with (ROOT/"datacenter-oci-catalogue.json").open("x") as out:

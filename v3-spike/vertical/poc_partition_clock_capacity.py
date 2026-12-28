@@ -26,7 +26,7 @@ def configuration(i):
 def prepare(root,count):
     require(type(count) is int and 1<=count<=max(PROFILES.values()),"invalid partition count")
     root.mkdir(mode=0o700)
-    g=graph()
+    g=graph(include_facilities=False)
     calls=0
     def fixture(rows):
         nonlocal calls
@@ -43,7 +43,7 @@ def prepare(root,count):
             "materialization_seconds":time.perf_counter()-start}
 
 def measure_worlds(root,count):
-    g=graph()
+    g=graph(include_facilities=False)
     require(root.is_dir() and {p.name for p in root.iterdir()}=={namespace(i) for i in range(count)},"world inventory mismatch")
     receipts=[]
     for tick in WINDOWS:

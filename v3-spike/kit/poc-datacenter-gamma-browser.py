@@ -17,13 +17,13 @@ def run(report,out,dns=None):
         or os.environ.get("V3_ROOT")!="/tmp/aiops-v3-ci"):
         raise ValueError("disposable CI required")
     sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-    if (report["source_sha"]!=sha or report["result"]!="PASS" or report["distinct_runs"]!=8
-        or report["distinct_evidence"]!=32 or report["worker_executions"]!=0
+    if (report["source_sha"]!=sha or report["result"]!="PASS" or report["distinct_runs"]!=len(BY_ID)
+        or report["distinct_evidence"]!=4*len(BY_ID) or report["worker_executions"]!=0
         or report["production_authorized"] is not False):
         raise ValueError("foreign persistence report")
     rows=report["scenarios"]
-    if (len(rows)!=8 or {x["scenario_id"] for x in rows}!=set(BY_ID)
-        or len({x["run_id"] for x in rows})!=8):
+    if (len(rows)!=len(BY_ID) or {x["scenario_id"] for x in rows}!=set(BY_ID)
+        or len({x["run_id"] for x in rows})!=len(BY_ID)):
         raise ValueError("incomplete scenario roster")
     out.mkdir(mode=0o700,parents=False,exist_ok=False)
     cp,tp,ep=port("core",810),port("twin",811),port("evidence",812)
@@ -92,14 +92,14 @@ def run(report,out,dns=None):
                                       "evidence_ids":sorted(e["evidence_id"] for e in saved["evidence"]),
                                       "overview":captures[-2]["file"],"timeline":captures[-1]["file"]})
                     page.locator("#inventory-load").click()
-                    expect(page.locator("#inventory-result")).to_contain_text("52 nodes · 90 typed relationships",timeout=15000)
+                    expect(page.locator("#inventory-result")).to_contain_text("57 nodes · 100 typed relationships",timeout=15000)
                     for saved in rows:
                         root=saved["asset_id"]
                         page.locator("#inventory-root").select_option(root)
                         expect(page.locator("#inventory-graph-state")).to_contain_text(root)
                         expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
                     page.locator("#inventory-graph").scroll_into_view_if_needed()
-                    capture("09-twin-inventory")
+                    capture("15-twin-inventory")
                     if dns is not None:
                         assert dns["source_sha"]==sha and dns["result"]=="PASS" and dns["rejected_pairs"]==6
                         for index,d in enumerate(dns["comparisons"],1):

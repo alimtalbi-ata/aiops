@@ -81,6 +81,14 @@ assert.equal(shortestTwin(pathGraph,'A','X',3),null);
 assert.equal(shortestTwin(pathGraph,'A','A',1).length,0);
 for(const args of [['A','Z',2],['Z','B',2],['A','B',0],['A','B',4]])assert.throws(()=>shortestTwin(pathGraph,...args));
 console.log('TWIN_SHORTEST_PATH_PASS · 10 cases');
+const facilitiesPath={nodes:new Map(['PDU','PSU','ESXI','PAY','UPS'].map(n=>[n,{}])),
+ edges:[pathEdge('PSU','PDU','requires'),pathEdge('ESXI','PSU','requires'),pathEdge('PAY','ESXI','requires'),pathEdge('PDU','UPS','requires')]};
+const affectedPath=shortestTwin(facilitiesPath,'PDU','PAY',3);
+assert.deepEqual(JSON.parse(JSON.stringify(affectedPath.map(s=>[s.source,s.target,s.relation]))),
+ [['PSU','PDU','requires'],['ESXI','PSU','requires'],['PAY','ESXI','requires']]);
+assert.equal(shortestTwin(facilitiesPath,'PDU','PAY',2),null);
+console.log('FACILITIES_DEPENDENCY_DIRECTION_PASS · 2 cases');
+
 if(process.argv.includes('--unit-only'))process.exit(0);
 
 const run_id = 'RUN-ABCDEF0123456789';
@@ -106,14 +114,14 @@ function context(evidence) {
 }
 function discovery() {
   const safety = {action_authorized:false,production_authorized:false,operational_decision:'DENY'};
-  const items = Array.from({length:24},(_,i)=>({...safety,incident_type:'FAULT_'+i,
+  const items = Array.from({length:30},(_,i)=>({...safety,incident_type:'FAULT_'+i,
     domain:'Storage',asset_type:'NAS',signal:'latency',maturity:'LAB',candidate:null}));
   const links = items.map(({incident_type},i)=>({...safety,incident_type,scenario_id:'NAS_'+i,
     classification:'MODEL_GENERATED',relationship:'RELATED_NOT_EQUIVALENT'}));
   return {schema:'enterprise-discovery/v1',inventory_authority:false,items,
-    scenario_links_by_campaign:{ENTERPRISE_DATACENTER_V3:links.slice(0,8),ENTERPRISE_EXPANDED_V2:links.slice(8)},
+    scenario_links_by_campaign:{ENTERPRISE_DATACENTER_V3:links.slice(0,14),ENTERPRISE_EXPANDED_V2:links.slice(14)},
     datacenter_scenarios:{version:'ENTERPRISE_DATACENTER_V3',inventory_authority:false,
-      items:links.slice(0,8).map((l,i)=>({...l,asset_type:'nas',metric:'latency',asset_id:'NODE-CI-NAS-'+i,
+      items:links.slice(0,14).map((l,i)=>({...l,asset_type:'nas',metric:'latency',asset_id:'NODE-CI-NAS-'+i,
         related_incident_type:l.incident_type,measurement_performed:false,worker_submission:null}))}};
 }
 async function check(page,width) {
