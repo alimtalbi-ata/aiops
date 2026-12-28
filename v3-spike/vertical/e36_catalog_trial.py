@@ -1,4 +1,4 @@
-"""Disposable E36 catalog trial with an explicitly provisioned LAB identity."""
+"""Disposable E36 catalog trial using the existing local LAB identity."""
 import os
 import re
 import subprocess
@@ -23,6 +23,23 @@ def create(image, token):
             "--entrypoint", "python", image, "-B", "/lab/gamma-container.py"]
     return subprocess.check_output(args, text=True, timeout=30,
                                    env=dict(os.environ, AIOPS_INTERNAL_TOKEN=token)).strip()
+
+
+def credential(value):
+    value = value.strip()
+    if not value:
+        raise SystemExit("E36_TOKEN_EMPTY: no credential supplied")
+    if "\n" in value or "\r" in value:
+        raise SystemExit("E36_TOKEN_MULTILINE: expected one credential")
+    for prefix in ("AIOPS_INTERNAL_TOKEN=", "E36_LAB_TOKEN=", "Bearer "):
+        if value.startswith(prefix):
+            value = value[len(prefix):].strip()
+            break
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1]
+    if not re.fullmatch("[0-9a-f]{64}", value):
+        raise SystemExit("E36_TOKEN_FORMAT: expected 64 lowercase hex characters")
+    return value
 
 
 def trial(token):
@@ -60,4 +77,24 @@ def trial(token):
 
 
 if __name__ == "__main__":
-    trial(os.environ.pop("E36_LAB_TOKEN", ""))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--token-file", type=Path)
+    args = parser.parse_args()
+    supplied = os.environ.pop("E36_LAB_TOKEN", "")
+    if args.token_file:
+        if supplied:
+            parser.error("Choose either E36_LAB_TOKEN or --token-file")
+        try:
+            supplied = args.token_file.read_text(encoding="ascii")
+        except (OSError, UnicodeError):
+            raise SystemExit("E36_TOKEN_FILE_UNREADABLE") from None
+    if supplied or args.token_file:
+        trial(credential(supplied))
+    else:
+        from e36_lab_identity import provision
+        try:
+            token = provision()
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
+            raise SystemExit("E36_LAB_PROVISION_FAILED: " + type(exc).__name__) from None
+        trial(token)

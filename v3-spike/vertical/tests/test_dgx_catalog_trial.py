@@ -33,3 +33,18 @@ class Trial(unittest.TestCase):
             lab.trial("")
         docker.assert_not_called()
         create.assert_not_called()
+
+class Credential(unittest.TestCase):
+    def test_formats(self):
+        token = "ab"*32
+        for value in (token, "Bearer "+token, "AIOPS_INTERNAL_TOKEN='"+token+"'\n",
+                      'E36_LAB_TOKEN="'+token+'"'):
+            self.assertEqual(lab.credential(value), token)
+
+    def test_no_secret_in_error(self):
+        for value in ("", "A"*64, "x"*63, "a"*64+"\nOTHER=1"):
+            with self.assertRaises(SystemExit) as exc:
+                lab.credential(value)
+            if value:
+                self.assertNotIn(value, str(exc.exception))
+
