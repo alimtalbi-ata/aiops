@@ -288,16 +288,22 @@ def cascade_reviews(pairs, graph, window_seconds):
         if effect["indicator"] == "UNKNOWN":
             continue
         for cause in reviews:
-            if (cause["indicator"] in {"UNKNOWN", "BATTERY_RESERVE_DEGRADED", "FEWER_HEALTHY_SUPPLIES"} or cause["tick"] != effect["tick"]
+            if (cause["indicator"] in {"UNKNOWN", "BATTERY_RESERVE_DEGRADED", "FEWER_HEALTHY_SUPPLIES"}
+                    or cause["source"] != effect["source"]
                     or cause["resource"] == effect["resource"]):
                 continue
             earlier, later = cause["evidence"][-1], effect["evidence"][-1]
             gap = (timestamp(later["occurred_at"]) - timestamp(earlier["occurred_at"])).total_seconds()
             if not 0 < gap <= window_seconds:
                 continue
+            # A request represents one modeled run. Only consecutive clock
+            # ticks on the exact one-minute cadence can extend a chain.
+            steps = effect["tick"] - cause["tick"]
+            if steps != 0 and (steps != 1 or gap != 60):
+                continue
             path = dependency_path(graph, effect["resource"], cause["resource"])
             if path:
                 effect["upstream_candidates"].append({"resource": cause["resource"],
                     "evidence_id": earlier["event_id"], "sha256": earlier["sha256"],
-                    "gap_seconds": int(gap), "dependency_path": path})
+                    "tick_delta": steps, "gap_seconds": int(gap), "dependency_path": path})
     return reviews

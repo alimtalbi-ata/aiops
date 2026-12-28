@@ -249,8 +249,8 @@ class CascadeReviewTest(unittest.TestCase):
     def test_cascade_direction(self):
         from test_enterprise_datacenter_scenarios import graph, batch
         twin = graph()
-        def upstream(case, when, tick=1):
-            rows = batch(case, tick, T) + batch("ESXI_HOST_DOWN", 1, when)
+        def upstream(case, when, tick=1, host_tick=1):
+            rows = batch(case, tick, T) + batch("ESXI_HOST_DOWN", host_tick, when)
             result = preview(rows[::-1]+rows[:1], twin)["cascade_reviews"]
             host, = [r for r in result if r["resource"] == P+"ESXI-PAR"]
             self.assertFalse(host["causality_established"])
@@ -266,6 +266,18 @@ class CascadeReviewTest(unittest.TestCase):
         for when in (T, "2026-01-01T08:59:59Z", "2026-01-01T09:02:01Z"):
             self.assertEqual(upstream("SITE_POWER_LOSS", when), [])
         self.assertEqual(upstream("SITE_POWER_LOSS", later, 2), [])
+        next_tick = "2026-01-01T09:01:00Z"
+        link, = upstream("SITE_POWER_LOSS", next_tick, host_tick=2)
+        self.assertEqual((link["tick_delta"], link["gap_seconds"]), (1, 60))
+        self.assertEqual(upstream("SITE_POWER_LOSS", next_tick, host_tick=3), [])
+        self.assertEqual(upstream("SITE_POWER_LOSS", "2026-01-01T09:01:01Z", host_tick=2), [])
+        rows = batch("SITE_POWER_LOSS", 1, T) + batch("ESXI_HOST_DOWN", 2, next_tick)
+        for review in preview(rows, twin, 59)["cascade_reviews"]:
+            self.assertFalse(review["upstream_candidates"])
+        for entry in rows[4:]:
+            entry["source"] = "other-lab"
+        for review in preview(rows, twin)["cascade_reviews"]:
+            self.assertFalse(review["upstream_candidates"])
 
 
 if __name__ == "__main__":

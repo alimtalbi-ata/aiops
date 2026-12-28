@@ -95,6 +95,12 @@ cascade_reviews expose 11 indicateurs supplémentaires avec preuves et chemins a
 
 Un seul run par requête. Dépendance orientée, même tick et antériorité stricte dans la fenêtre exigés. Les huit suites du contrôle précédent donnent 53 tests locaux réussis. Cas négatifs sur ordre inversé, simultanéité, autre site, fenêtre dépassée et référence absente. Chromium, pannes physiques et corrélation entre ticks restent à qualifier.
 
+### Cinquième contrôle local — cycles successifs et isolation des diagnostics
+
+La règle précédente est étendue à deux ticks consécutifs de la même source lorsque les mesures de dégradation sont espacées exactement de 60 secondes selon l’horloge LAB, dans la fenêtre demandée. Le chemin orienté reste obligatoire. La sortie indique tick_delta et gap_seconds. Une perte secteur suivie au tick suivant d’une alerte ESXi constitue une piste à vérifier. Les cycles sautés, décalages de cadence et sources distinctes sont exclus.
+
+La prévisualisation directe exige toujours un seul run par requête sans pouvoir vérifier cette provenance. Dans l’historique, les comparaisons topologiques globales restent disponibles, mais les diagnostics SQL, stockage et infrastructure utilisent chacun les preuves de leur propre run vérifié. Deux demi-paires séparées restent indéterminées et deux exécutions complètes indépendantes ne forment pas une cascade. 55 tests ciblés réussis en local sur les huit suites précédentes. Pas de validation Chromium ni de démonstration de causalité réelle.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.
