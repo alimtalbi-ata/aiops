@@ -6,6 +6,8 @@ on:
       - 'v3-spike/kit/release-lab/test_demo_addon.py'
       - 'v3-spike/kit/release-lab/demo_addon_install.py'
       - 'v3-spike/kit/release-lab/test_demo_addon_install.py'
+      - 'v3-spike/kit/release-lab/demo_addon_runtime.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon_runtime.py'
       - 'v3-spike/kit/poc-seed*.sql'
       - 'v3-spike/vertical/**'
       - 'v3-spike/qa/novashop/**'
@@ -27,7 +29,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           set -eu
-          python3 -m unittest -v test_demo_addon test_demo_addon_install
+          python3 -m unittest -v test_demo_addon test_demo_addon_install test_demo_addon_runtime
           python3 demo_addon.py build "$RUNNER_TEMP/aiops-demo-addon" > "$RUNNER_TEMP/addon-modules.json"
           python3 demo_addon.py verify "$RUNNER_TEMP/aiops-demo-addon" > /dev/null
           python3 demo_addon_install.py install "$RUNNER_TEMP/aiops-demo-addon" "$RUNNER_TEMP/aiops-addon-store" --expected NONE --environment LAB > "$RUNNER_TEMP/addon-install.json"

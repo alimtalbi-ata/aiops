@@ -25,6 +25,7 @@ NOVA_IMAGES = {
     "s3": "chrislusf/seaweedfs:4.54", "grafana": "grafana/grafana:12.1.1",
     "api": "novashop-api:lab",
 }
+NOVA_LAB_API_REPOSITORY = "127.0.0.1:15080/aiops-v3/nova-api"
 NOVA_CONFIGS = {
     "nginx": ("nginx/default.conf",), "prometheus": ("prometheus.yml",),
     "blackbox": ("blackbox.yml",),
@@ -258,7 +259,10 @@ def render_novashop(layout, lock, out):
         row = payloads["novashop-service-" + component]
         # An upstream digest lock must refer to the declared repository, not a substitute.
         expected = row["data"]["image"].rsplit(":", 1)[0]
-        require(ref.split("@", 1)[0] == expected, "image repository mismatch")
+        allowed = {expected}
+        if component == "api" and expected == "novashop-api":
+            allowed.add(NOVA_LAB_API_REPOSITORY)
+        require(ref.split("@", 1)[0] in allowed, "image repository mismatch")
         token = "@IMAGE_" + component + "@"
         require(stack.count(token) == (2 if component == "api" else 1), "unexpected stack marker")
         stack = stack.replace(token, ref)

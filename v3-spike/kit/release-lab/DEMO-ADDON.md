@@ -128,3 +128,23 @@ This does not prove installation of external services or application-level
 recovery. Retained objects and history are preserved deliberately; automatic
 garbage collection is not implemented. The store is intended for a private,
 local filesystem supporting atomic rename, fsync and advisory locks.
+
+## Disposable runtime qualification from the active add-on
+
+The new `v3-demo-addon-runtime.yml` workflow uses the same source NovaShop
+stack and actual probes, not a second application. On a fresh GitHub-hosted
+runner with a local Docker socket it builds the add-on, activates its index,
+pulls the seven standard images directly from their configured repositories,
+resolves each exact repository digest and verifies its engine identity. Only
+the owned API is built from checked-out source and pushed to an ephemeral
+loopback registry; this narrowly allowlisted repository is accepted for API
+configuration. No upstream image layers are exported or bundled in the add-on.
+
+The disposable fixture starts from the rendered active configuration. Verification
+requires all nine services and eleven running tasks with the expected image
+identities, healthy Redis and PostgreSQL, S3 media and an idempotent committed
+order. The existing Chromium/Grafana capture requires real positive traffic.
+Receipts preserve the source SHA, active index and rendered configuration hashes.
+This CI test is not a deployment to a persistent environment. It does not qualify
+Enterprise service startup, physical hardware faults, Worker execution, or
+operational rollback. No remote Docker daemon or self-hosted runner is allowed.

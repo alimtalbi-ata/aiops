@@ -1,0 +1,68 @@
+name: V3 thin OCI add-on NovaShop runtime
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/kit/release-lab/demo_addon*.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon*.py'
+      - 'v3-spike/qa/novashop/**'
+      - '.github/workflows/v3-demo-addon-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disposable-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate direct registry resolution and active configuration fences
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -m unittest -v test_demo_addon test_demo_addon_install test_demo_addon_runtime
+      - name: Prepare active configuration and pull exact upstream images on disposable runner
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/release-lab/demo_addon_runtime.py prepare "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Start only the disposable local Swarm test fixture
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "${DOCKER_HOST-}${DOCKER_CONTEXT-}"
+          python3 v3-spike/kit/release-lab/demo_addon_runtime.py check "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          cd "$RUNNER_TEMP/nova-addon/config"
+          docker stack config -c stack.yml > /dev/null
+          docker stack deploy --resolve-image never -c stack.yml novashop
+      - name: Verify actual image identity, services, transactions and S3 media
+        run: python3 v3-spike/kit/release-lab/demo_addon_runtime.py verify "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Capture actual application and Grafana traffic
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 v3-spike/qa/novashop/capture_live.py "$RUNNER_TEMP/nova-addon/browser"
+      - name: Retain exact configuration and runtime receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: novashop-addon-runtime-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nova-addon/prepare.json
+            ${{ runner.temp }}/nova-addon/runtime.json
+            ${{ runner.temp }}/nova-addon/browser/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove disposable test fixture
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/nova-addon" ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] && [ -z "${DOCKER_HOST-}${DOCKER_CONTEXT-}" ]; then
+            if [ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock ]; then
+              docker --context default stack rm novashop || true
+              docker --context default rm -f novashop-addon-ci-registry || true
+            fi
+          fi
