@@ -47,6 +47,22 @@ Deux sorties CSV locales identiques et 103 tests réussis, y compris le rejet d�
 
 [Validation Chromium du sélecteur V2 sur 6513d437](https://github.com/alimtalbi-ata/aiops/actions/runs/52349920901).
 
+## Diagnostic différentiel — symptômes identiques
+
+[32 variantes et empreintes des symptômes](../benchmarks/GAMMA-DIFFERENTIAL-LAB.csv) · [Test reproductible](../../v3-spike/vertical/test_enterprise_differential.py)
+
+Trois symptômes fixes, sept mécanismes simulés. Le test modifie ou retire les indices de contexte. Les cas HTTP incluent un rejeu en ordre inverse. Les données ESXi proviennent du catalogue guidé, avec métadonnées de scénario nécessaires à la validation. Ce test de régression ne mesure pas l’exactitude d’une IA ni la fréquence des pannes réelles.
+
+| Symptôme invariant | Pistes à départager | Variantes conformes après correction |
+|---|---|---|
+| Délai SQL | Verrous ou E/S du stockage lié par la CMDB | 12/12 |
+| Médiane HTTP de 11 à 114 ms | Traitement, attente de ressource ou refus répétés de connexion | 12/12 |
+| Santé ESXi dégradée | Perte de secteur ou hausse de température antérieure sur un chemin requis | 8/8 |
+
+Sur `12b4673a`, 30/32 réponses attendues. Deux erreurs SQL provenaient de la perte des contre-indices simultanés. Un signal opposé horodaté à la seconde du délai suspend désormais la décision. Les identifiants sont disponibles dans simultaneous_counter_ids. Une observation simultanée ne remplace jamais un contrôle antérieur manquant.
+
+Après correction, 12 orientations attendues et 20 abstentions attendues. Les orientations sont des hypothèses ou des liens candidats, sans preuve de causalité. Les 32 variantes réutilisent des fixtures et ne constituent pas 32 incidents indépendants. Exécution locale depuis v3-spike/vertical avec `python3 test_enterprise_differential.py` puis `python3 -m unittest discover -p 'test_enterprise*.py'` (105 réussites).
+
 ## 1. Périmètre et état des preuves
 
 Inventaire et recherche transversale dans les 930 fichiers de la branche, dont 598 sous `v3-spike/`, 81 sous `app/`, 83 sous `docs/` et 73 workflows. Comparaison par empreintes avec l'arbre main `af660332c6e5909ab178efed67da65dc06989623` (914 fichiers communs, 25 de contenu différent et 16 supplémentaires sur la branche). Lecture ciblée des contrats, générateurs, consommateurs, tests et campagnes. Les branches historiques, services externes et matériels constructeurs ne sont pas qualifiés par cette revue.

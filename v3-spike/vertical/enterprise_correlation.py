@@ -131,7 +131,7 @@ def sql_signal(text):
     return next((tag for tag, phrases in _SQL_LINES.items() if line in phrases), None)
 
 
-def sql_hypotheses(db, paths, evidence):
+def sql_hypotheses(db, paths, evidence, conflicts):
     """Prioritize checks by consistency, never by log volume or arrival order."""
     hypotheses = []
     for resource in [db, *sorted(paths)]:
@@ -141,6 +141,8 @@ def sql_hypotheses(db, paths, evidence):
             return sorted(r["event_id"] for r in evidence
                           if r["resource"] == resource and r["message"] == prefix + state)
         high, normal = ids("HIGH"), ids("NORMAL")
+        normal.extend(ref["event_id"] for ref in conflicts if ref["resource"] == resource
+                      and ref["message"] == prefix + "NORMAL")
         if not high:
             continue
         hypotheses.append({
@@ -179,16 +181,23 @@ def sql_reviews(incidents, graph, window_seconds):
             continue
         evidence = [timeout]
         locks, io = set(), set()
+        simultaneous = []
         paths = {}
         for when, root, scope, ref in signals:
-            if not 0 < (at - when).total_seconds() <= window_seconds or not compatible(context, scope):
+            if not 0 <= (at - when).total_seconds() <= window_seconds or not compatible(context, scope):
                 continue
             message = ref["message"]
             if root == db and message.startswith("LOCK_WAIT_"):
+                if when == at:
+                    simultaneous.append(ref)
+                    continue
                 locks.add(message)
             elif message.startswith("IO_WAIT_") and graph.nodes[root]["type"] == "storage":
                 path = dependency_path(graph, db, root)
                 if not path:
+                    continue
+                if when == at:
+                    simultaneous.append(ref)
                     continue
                 paths[root] = path
                 io.add(message)
@@ -205,8 +214,19 @@ def sql_reviews(incidents, graph, window_seconds):
             elif locks == {"LOCK_WAIT_NORMAL"} and io == {"IO_WAIT_HIGH"}:
                 family, resource = "STORAGE_IO_DELAY", next(iter(paths))
                 check = "Verify database volume mapping and independent host and array observations"
-        hypotheses = sql_hypotheses(db, paths, evidence)
+        # A simultaneous contradiction can veto a choice but cannot
+        # supply a missing control or establish temporal precedence.
+        conflicts = [ref for ref in simultaneous
+                     if any(old["resource"] == ref["resource"]
+                            and old["message"] != ref["message"] for old in evidence[1:])
+                     or (ref["message"] == "IO_WAIT_HIGH" and ref["resource"] not in paths)]
+        if conflicts:
+            family, resource = "UNKNOWN", None
+            check = "Resolve simultaneous observations using finer timestamps and independent probes"
+        hypotheses = sql_hypotheses(db, paths, evidence, conflicts)
+        evidence.extend(conflicts)
         reviews.append({"hypotheses": hypotheses, "timeout_id": timeout["event_id"], "family": family,
+                        "simultaneous_counter_ids": [ref["event_id"] for ref in conflicts],
                         "candidate_resource": resource, "evidence": evidence,
                         "dependency_paths": paths, "next_check": check,
                         "causality_established": False, "operational_decision": "DENY",
