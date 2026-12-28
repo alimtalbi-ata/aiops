@@ -29,3 +29,17 @@ La grille contrôle la lecture de l’ordre fourni et la distinction entre un gu
 ## P0.25 — Guides par scénario
 
 Les 59 textes de gamma_scenario_guides.py proposent des vérifications en lecture seule. Le champ guide de chaque entrée de fixtures identifie le scénario source, y compris pour les pistes complexes. Le modèle reçoit uniquement les extraits et les alias E25. Le nom de la ressource peut suffire à reconnaître le témoin. Le score ne démontre donc pas une compréhension du texte. Les tests de simulation vérifient le câblage et non la qualité opérationnelle des réponses.
+
+## P0.26 — Diagnostics concurrents sur une même ressource
+
+Depuis le même répertoire et avec la révision candidate de confiance indiquée plus haut, générer differential.json hors ligne :
+
+```bash
+python -I gamma_collect.py "$CANDIDATE_ROOT/v3-spike/vertical" comparaison-60 --differential
+```
+
+Le mode réel exige les mêmes variables LAB et GITHUB_SHA, un nouveau répertoire et --live-lab. Prévoir jusqu’à 120 évaluations de rôle avec secours possible. Ce rapport reste distinct du tableau de bord des 24 variantes.
+
+Les 15 paires couvrent 11 ressources. Le nœud racine commun à CRM et Paiement est exclu. Les deux guides portent la même ressource. Chaque rôle voit deux mesures simultanées et leurs valeurs nominales. Une seule mesure varie. Pour chaque paire, les deux pannes sont activées à tour de rôle et les deux ordres des guides sont présentés. La cible reste dans le corrigé local.
+
+Le champ pairs exige quatre réponses complètes des deux rôles et quatre choix documentaires corrects pour MATCH. Une série complète contenant une erreur donne MISMATCH. Une série partielle ou sans inférence donne INCOMPLETE. La chronologie est comptée séparément. Toujours retenir le premier guide donne 30 succès sur 60 et aucune paire réussie. La campagne teste la sélection d’une vérification pertinente parmi deux guides, sans prouver une cause réelle.

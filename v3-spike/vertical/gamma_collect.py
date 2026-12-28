@@ -74,19 +74,56 @@ def extended(rag, router=None):
     return answers, scores
 
 
+def differential(rag, router=None):
+    batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_differential.py")]))
+    cases, bindings, metadata = [], {}, {}
+    for item in batch:
+        candidate = item["candidate"]
+        wire, maps, _ = rag.wire_projection(dict(candidates=[candidate]))
+        wire["observations"] = {maps["evidence_ids"][rag.digest(s)]: s for s in item["samples"]}
+        wire["lab_task"] = ("Both guides concern the same asset. Mark APPLICABLE_CHECK only for a "
+                            "check addressing the deviation from baseline. Mark the other NOT_APPLICABLE.")
+        key = rag.digest(wire)
+        cases.append((key, wire, maps["reference_ids"][item["target"]]))
+        bindings[key] = candidate["candidate_id"]
+        metadata[key] = item
+    if len(cases) != 60 or len(metadata) != 60:
+        raise ValueError("unexpected differential campaign")
+    if router is None:
+        answers, scores = {}, report(rag, cases, {})
+    else:
+        answers, scores = collect(rag, router, cases, bindings)
+    groups = {}
+    for key, row in scores["results"].items():
+        item = metadata[key]
+        group = groups.setdefault("/".join(item["pair"]), [])
+        group.append(row)
+    if len(groups) != 15 or any(len(rows) != 4 for rows in groups.values()):
+        raise ValueError("unbalanced comparisons")
+    scores["pairs"] = {
+        name: ("INCOMPLETE" if any(r["status"] != "COMPLETE" for r in rows) else
+               "MATCH" if all(r[role]["guide_match"] for r in rows for role in ("ANALYST", "CRITIC"))
+               else "MISMATCH") for name, rows in groups.items()}
+    scores.update(campaign="DIFFERENTIAL_LAB", fixtures=metadata)
+    return answers, scores
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--live-lab", action="store_true")
-    parser.add_argument("--extended", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--extended", action="store_true")
+    mode.add_argument("--differential", action="store_true")
     args = parser.parse_args()
-    if args.extended and not args.live_lab:
+    run, filename = (differential, "differential.json") if args.differential else (extended, "extended.json")
+    if (args.extended or args.differential) and not args.live_lab:
         sys.path.insert(0, str(args.candidate.resolve()))
         import rag_model_advisory as rag
         args.output.mkdir(mode=0o700)
-        _, scores = extended(rag)
-        (args.output / "extended.json").write_text(json.dumps(scores, sort_keys=True))
+        _, scores = run(rag)
+        (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
         return 0
     if not args.live_lab or not enabled(os.environ):
         parser.error("explicit LAB mode and shared Qwen profile required")
@@ -96,11 +133,11 @@ def main():
     sys.path.insert(0, str(args.candidate.resolve()))
     import rag_model_advisory as rag
     from dgx_fallback_router import DGXFallbackRouter, lab_pair
-    if args.extended:
+    if args.extended or args.differential:
         args.output.mkdir(mode=0o700)
-        answers, scores = extended(rag, DGXFallbackRouter(*lab_pair("qwen35-9b-shared")))
+        answers, scores = run(rag, DGXFallbackRouter(*lab_pair("qwen35-9b-shared")))
         scores["revision"] = sha
-        (args.output / "extended.json").write_text(json.dumps(scores, sort_keys=True))
+        (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
         (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
         print(json.dumps(scores["statuses"]))
         return 0 if scores["complete"] else 2

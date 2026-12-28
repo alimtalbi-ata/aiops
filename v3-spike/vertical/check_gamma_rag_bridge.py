@@ -51,6 +51,24 @@ class Bridge(unittest.TestCase):
         answers[k] = {"ANALYST": self.pair(w)["ANALYST"]}
         self.assertEqual(report(rag, self.cases, answers)["statuses"]["INCOMPLETE"], 1)
 
+    def test_differential_position_bias(self):
+        from gamma_collect import differential
+        def always_first(router, role, payload, candidates, timeout):
+            refs = candidates[0]["reference_context"]
+            self.assertEqual(refs[0]["resource"], refs[1]["resource"])
+            samples = payload["observations"]
+            self.assertEqual(set(samples), set(candidates[0]["evidence_ids"]))
+            self.assertEqual(sum(s["value"] != s["baseline"] for s in samples.values()), 1)
+            self.assertNotIn("target", payload)
+            answer = self.pair(payload)[role]
+            answer["reference_reviews"][refs[1]["citation_id"]] = "NOT_APPLICABLE"
+            return rag.validate_wire(answer, candidates, role), {"status": "VALIDATED"}
+        with patch.object(rag, "routed_invoke", side_effect=always_first):
+            _, scores = differential(rag, object())
+        self.assertEqual(scores["complete"], 60)
+        self.assertEqual(scores["paired_guide_matches"], 30)
+        self.assertEqual(list(scores["pairs"].values()), ["MISMATCH"] * 15)
+
     def test_extended(self):
         from gamma_collect import extended
         def simulated(router, role, payload, candidates, timeout):
