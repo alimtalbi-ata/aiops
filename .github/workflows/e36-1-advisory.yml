@@ -16,3 +16,22 @@ jobs:
         run: |
           python3 -B -m unittest discover -s tests -p 'test_dgx_*.py' -v
           python3 -B -m unittest test_dependency_ai_review test_dependency_ai_ledger test_ai_runtime test_e35_sre_rag test_e36_ledger test_e36_model_integration
+
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m pip install playwright==1.58.0
+          python3 -m playwright install chromium --only-shell
+      - working-directory: v3-spike/vertical
+        run: PYTHONPATH=tests python3 -B -m unittest -v test_e35_gamma_browser gamma_advisory_hd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gamma-e36-hd
+          path: v3-spike/vertical/gamma-e36-hd.png
+          retention-days: 7
+          if-no-files-found: error

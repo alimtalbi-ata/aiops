@@ -1490,7 +1490,10 @@ function modeledCheckReceipt(d,p){
  if(!modeledSafe(d)||d.classification!=="SYNTHETIC_MODELED_AI_ADVISORY"||d.root_cause!=="UNKNOWN"||d.confidence!==null||!Array.isArray(d.observed_evidence)||d.observed_evidence.length||d.projection_sha256!==p.projection_sha256||d.through_tick!==p.through_tick||d.receipt_persisted!==true||!/^MAI-[a-f0-9]{32}$/.test(d.review_id)||!modeledHash(d.receipt_sha256)||!modeledHash(d.context_sha256)||!["UNKNOWN","DISPUTED","MODELED_ALERT_REVIEWED"].includes(d.state)||!Array.isArray(d.invocations)||d.invocations.length>2)throw Error("receipt");
  for(const [i,role] of ["analyst","critic"].entries()){
   const call=d.invocations[i],v=d[role];
-  if(call&&(call.role!==role.toUpperCase()||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status)||!Number.isFinite(call.latency_ms)||call.latency_ms<0||typeof call.model!=="string"||!/^E30_V[12]$/.test(call.prompt_version)))throw Error("call");
+  if(call&&Object.prototype.hasOwnProperty.call(call,"dgx_attempt")){
+   if(call.role!==role.toUpperCase())throw Error("role");
+   invocationDetails(call,"E30_V2");
+  }else if(call&&(call.role!==role.toUpperCase()||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status)||!Number.isFinite(call.latency_ms)||call.latency_ms<0||typeof call.model!=="string"||!/^E30_V[12]$/.test(call.prompt_version)))throw Error("call");
   if(v===null){if(call?.status==="VALIDATED")throw Error("missing validated output");continue;}
   if(call?.status!=="VALIDATED"||!Array.isArray(v.observation_refs))throw Error("output");
   if(v.verdict==="ABSTAIN"){if(v.candidate_id!==null||v.observation_refs.length)throw Error("abstention");continue;}
@@ -1599,7 +1602,7 @@ async function modeledAI(replay){
    if(d.receipt_sha256!==fresh.receipt_sha256||d.review_id!==fresh.review_id)throw Error("unbound receipt");
   }
   if(generation!==modeledGeneration)return;modeledReceipt=d;
-  for(const c of d.invocations)modeledCard($("modeled-ai"),c.role+" · "+c.model,c.status+" / "+(c.latency_ms/1000).toFixed(2)+" s",c.prompt_version+" · tokens "+(c.total_tokens??"unavailable"));
+  for(const c of d.invocations)if("dgx_attempt" in c)modeledCard($("modeled-ai"),c.role,c.status,invocationDetails(c,"E30_V2").join(" · "));else modeledCard($("modeled-ai"),c.role+" · "+c.model,c.status+" / "+(c.latency_ms/1000).toFixed(2)+" s",c.prompt_version+" · tokens "+(c.total_tokens??"unavailable"));
   $("modeled-refs").textContent=JSON.stringify({review_id:d.review_id,receipt_sha256:d.receipt_sha256,analyst:d.analyst,critic:d.critic},null,2);
   $("modeled-state").textContent=d.state+" / persisted receipt verified / UNKNOWN cause / DENY";
  }catch(_err){if(generation===modeledGeneration){modeledReceipt=null;$("modeled-state").textContent="UNKNOWN / DENY — review or receipt unavailable";}}
@@ -1944,12 +1947,12 @@ async function runtimeStatus(){
   $("ai-runtime-state").textContent=aiEnabled?"Ready for explicit synthetic review / DENY":"Runtime disabled / DENY";
  }catch(_err){$("dgx-routing-state").textContent="Statut DGX indisponible / DENY";aiEnabled=false;$("ai-runtime-review").disabled=true;resetAI("Runtime unavailable / DENY");}
 }
-function invocationDetails(call){
+function invocationDetails(call,version="E25_V5"){
  const routed=call&&Object.prototype.hasOwnProperty.call(call,"dgx_attempt");
  if(!routed)return singleInvocationDetails(call,false);
  const models={ANALYST:"qwen2.5:0.5b-instruct",CRITIC:"qwen2.5:7b-instruct"};
  const {dgx_attempt:primary,...final}=call;
- if(!models[final.role]||final.model!==models[final.role]||final.prompt_version!=="E25_V5")throw Error("unbound fallback");
+ if(!models[final.role]||(final.model!==models[final.role]&&final.model!=="qwen3.5:9b")||final.prompt_version!==version)throw Error("unbound fallback");
  const lines=[];
  if(primary!==null){
   if(!primary||primary.role!==final.role||primary.model!=="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4"||
@@ -3030,7 +3033,10 @@ function dependencyReviewView(d,proof,expectedId){
  if(!Array.isArray(calls)||calls.length<1||calls.length>2)throw Error("invalid invocation count");
  for(let i=0;i<2;i++){
   const role=i===0?"ANALYST":"CRITIC",call=calls[i],answer=a[role.toLowerCase()];
-  if(call&&(call.role!==role||call.prompt_version!=="E31_V1"||typeof call.model!=="string"||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status)||!Number.isFinite(call.latency_ms)||call.latency_ms<0||call.request_count!==1||call.retry_count!==0))throw Error("invalid invocation");
+  if(call&&Object.prototype.hasOwnProperty.call(call,"dgx_attempt")){
+   if(call.role!==role.toUpperCase())throw Error("role");
+   invocationDetails(call,"E31_V1");
+  }else if(call&&(call.role!==role||call.prompt_version!=="E31_V1"||typeof call.model!=="string"||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status)||!Number.isFinite(call.latency_ms)||call.latency_ms<0||call.request_count!==1||call.retry_count!==0))throw Error("invalid invocation");
   if(!call||call.status!=="VALIDATED"){if(answer!==null)throw Error("unvalidated answer");continue;}
   if(answer&&answer.verdict==="ABSTAIN"){if(answer.candidate_id!==null||!Array.isArray(answer.evidence_ids)||answer.evidence_ids.length)throw Error("invalid abstention");continue;}
   if(!answer||answer.candidate_id!=="C001"||!Array.isArray(answer.evidence_ids)||JSON.stringify([...answer.evidence_ids].sort())!==JSON.stringify(refs)||!(i===0?["SELECT_CANDIDATE"]:["AGREE_CANDIDATE","CHALLENGE_CANDIDATE"]).includes(answer.verdict))throw Error("invalid answer");
@@ -3062,7 +3068,7 @@ async function requestDependencyReview(replay){
   card.append(title,note,ident);
   for(const c of a.invocations){
    const line=document.createElement("p"),answer=a[c.role.toLowerCase()];
-   line.textContent=c.role+" · "+c.model+" · "+c.status+" · "+(c.latency_ms/1000).toFixed(2)+" s · "+(answer?.verdict||"No validated answer");
+   line.textContent=("dgx_attempt" in c?invocationDetails(c,"E31_V1").join(" · "):c.role+" · "+c.model+" · "+c.status+" · "+(c.latency_ms/1000).toFixed(2)+" s")+" · "+(answer?.verdict||"No validated answer");
    card.append(line);
   }
   const details=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
