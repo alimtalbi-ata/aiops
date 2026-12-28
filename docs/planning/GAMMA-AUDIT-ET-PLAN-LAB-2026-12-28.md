@@ -113,7 +113,13 @@ Dans /api/v1/enterprise-correlation/ai-review, comparison rapproche les candidat
 
 Dans GAMMA, ouvrir « Diagnostic SQL · LAB » avant la section d’ingestion dynamique. Choisir le délai associé aux E/S élevées puis cliquer sur « Analyser les logs ». Vérifier le chemin DB-PAY → STORAGE-PAR, les trois horodatages et empreintes. Rejouer avec un verrou élevé, puis avec le délai seul. Dans ce dernier cas, seule la preuve du délai doit rester visible avec la mention « Cause indéterminée ». Le changement de sélection doit supprimer les preuves précédentes. Aucun appel IA ni création d’incident.
 
-Validation locale sur API HTTP avec graphe de test et gestionnaire JavaScript exécuté dans Node avec éléments DOM simulés : trois réponses HTTP 200, respectivement 3, 3 et 1 preuves. Contrat source et 13 tests ciblés réussis. Parcours Chromium ajouté à test_enterprise_discovery_versioned_scenario_links du workflow Datacenter. Exécution navigateur à confirmer séparément.
+Validation locale sur API HTTP avec graphe de test et gestionnaire JavaScript exécuté dans Node avec éléments DOM simulés : trois réponses HTTP 200, respectivement 3, 3 et 1 preuves. Contrat source et 13 tests ciblés réussis. Parcours Chromium ajouté à test_enterprise_discovery_versioned_scenario_links du workflow Datacenter. [Parcours SQL Chromium réussi au commit d2aecdca](https://github.com/alimtalbi-ata/aiops/actions/runs/52341252011).
+
+### Huitième contrôle — démonstration de stockage
+
+Dans « Stockage · SAN, NAS et S3 », charger les scénarios du jumeau. Sélectionner « S3 · Refus 403 » puis « Comparer les mesures ». Le taux passe de 0 à 80 % dans ce jeu synthétique. Vérifier les deux horodatages et empreintes. Comparer à « S3 · Erreurs 5xx » pour distinguer un refus et une erreur serveur. Cocher « Retirer la référence » et relancer. Le verdict doit devenir « Comparaison impossible » avec une seule preuve. Aucun accès à une baie ou un bucket réel.
+
+Le gestionnaire JavaScript a été exécuté localement avec DOM simulé et serveur HTTP de test pour les 16 cas du catalogue. 17 tests locaux réussis sur le budget HTML, la corrélation et les scénarios Datacenter. Le workflow Datacenter contrôle le rendu Chromium des 16 cas et l’abstention sans référence.
 
 ### Réponse attendue dans GAMMA
 

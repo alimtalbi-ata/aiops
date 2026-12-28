@@ -1019,3 +1019,97 @@ function validGuidedAISelection(active,chosen,items){
   }
  };
 })();
+
+;(() => {
+ const panel=document.createElement("section");
+ panel.id="storage-lab";
+ panel.innerHTML=`<h2>Stockage · SAN, NAS et S3</h2>
+ <p>Simulation LAB · Mesures modélisées · Lecture seule · PROD DENY</p>
+ <button type="button" id="storage-load">Charger les scénarios du jumeau</button>
+ <label for="storage-case">Scénario</label> <select id="storage-case" disabled></select>
+ <label><input id="storage-omit" type="checkbox"> Retirer la référence</label>
+ <button type="button" id="storage-run" disabled>Comparer les mesures</button>
+ <p id="storage-state" role="status"></p><pre id="storage-proof" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
+ document.getElementById("sql-lab").after(panel);
+ const get=id=>panel.querySelector("#storage-"+id);
+ const pick=get("case"), omit=get("omit"), run=get("run"), state=get("state"), proof=get("proof");
+ const cases=new Map(Object.entries({
+  SAN_MULTIPATH_DEGRADED:["SAN · Chemins actifs","Contrôler les chemins hôtes et les ports de la fabric."],
+  SAN_CAPACITY:["SAN · Capacité","Contrôler l’espace alloué et les erreurs d’écriture."],
+  SAN_LATENCY:["SAN · Latence","Comparer les files hôtes et la latence de la baie."],
+  SAN_CONTROLLER_DOWN:["SAN · Contrôleur","Vérifier le contrôleur pair et le basculement."],
+  SAN_REPLICATION_LAG:["SAN · Réplication","Comparer la file de réplication et le débit du lien."],
+  SAN_FABRIC_FAULT:["SAN · Fabric","Comparer les compteurs aux deux extrémités du lien FC."],
+  NAS_QUOTA_EXHAUSTION:["NAS · Quota","Distinguer le quota du partage et la capacité du pool."],
+  NAS_PROTOCOL_UNAVAILABLE:["NAS · Protocole","Tester depuis un autre client et vérifier le réseau."],
+  NAS_NODE_FAILURE:["NAS · Nœud","Vérifier les autres nœuds du cluster."],
+  NAS_LATENCY:["NAS · Latence","Comparer le délai réseau et le traitement serveur."],
+  NAS_SNAPSHOT_FAILURE:["NAS · Instantané","Contrôler le dernier point de restauration valide."],
+  OBJECT_CAPACITY:["S3 · Capacité","Vérifier la capacité du pool et une écriture témoin."],
+  OBJECT_API_ERRORS:["S3 · Erreurs 5xx","Comparer les journaux du service et des intermédiaires."],
+  OBJECT_AUTH_FAILURE:["S3 · Refus 403","Comparer la lecture du même objet avec une identité témoin autorisée."],
+  OBJECT_REDUNDANCY_LOSS:["S3 · Redondance","Vérifier les répliques et la lisibilité des objets."],
+  OBJECT_REPLICATION_LAG:["S3 · Réplication","Inspecter la file de réplication du bucket."]
+ }));
+ const labels=new Map(Object.entries({
+  REDUCED_PATH_REDUNDANCY:"Redondance des chemins réduite",EXHAUSTED:"Capacité ou quota épuisé",
+  HEALTH_CHECK_FAILED:"Contrôle de santé en échec",INCREASE_OBSERVED:"Hausse observée",
+  ACCESS_REFUSALS_INCREASED:"Hausse des refus d’accès",SERVER_ERRORS_INCREASED:"Hausse des erreurs serveur",
+  UNKNOWN:"Comparaison impossible"
+ }));
+ let generation=0, catalog=new Map();
+ function reset(){proof.textContent="";state.textContent="";return ++generation;}
+ pick.onchange=omit.onchange=reset;
+ const safe=x=>x.operational_decision==="DENY"&&x.production_authorized===false;
+ get("load").onclick=async()=>{
+  const id=reset();
+  pick.replaceChildren();pick.disabled=run.disabled=true;
+  state.textContent="Lecture du jumeau…";
+  try{
+   const res=await fetch("/api/v1/enterprise-datacenter-catalog");
+   const data=await res.json();
+   if(id!==generation)return;
+   if(!res.ok||data.version!=="ENTERPRISE_DATACENTER_V3"||data.inventory_authority!==false)throw Error();
+   const rows=data.items.filter(x=>cases.has(x.scenario_id));
+   catalog=new Map(rows.map(x=>[x.scenario_id,x]));
+   if(rows.length!==cases.size||catalog.size!==cases.size||rows.some(x=>!safe(x)||
+      x.classification!=="MODEL_GENERATED"||x.action_authorized!==false||x.measurement_performed!==false))throw Error();
+   for(const [key,[title]] of cases)pick.add(new Option(title,key));
+   run.disabled=pick.disabled=false;
+   state.textContent=catalog.size+" scénarios disponibles";
+  }catch{if(id===generation)state.textContent="Catalogue non vérifié · DENY";}
+ };
+ run.onclick=async()=>{
+  const id=reset(), row=catalog.get(pick.value), partial=omit.checked;
+  state.textContent="Analyse en cours…";
+  try{
+   const records=(partial?["incident"]:["baseline","incident"]).map(phase=>({
+    id:"lab-"+phase,resource:row.asset_id,tenant:"synthetic-demo",synthetic:true,severity:"critical",
+    kind:"metric",source:"datacenter-enterprise-v3",enterprise:{asset_id:row.asset_id,
+     occurred_at:phase==="baseline"?"2026-01-01T09:00:00Z":"2026-01-01T09:00:30Z",
+     scenario:{classification:"MODEL_GENERATED",campaign:"ENTERPRISE_DATACENTER_V3",scenario_id:row.scenario_id,
+      tick:1,metric:row.metric,unit:row.unit,phase,value:row[phase]}}}));
+   const res=await fetch("/api/v1/enterprise-correlation/preview",{method:"POST",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({records,window_seconds:120})});
+   const data=await res.json();
+   if(id!==generation)return;
+   if(!res.ok||!safe(data)||data.classification!=="SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW"||
+      data.incidents_created!==false||data.causality_established!==false||data.storage_reviews.length!==1)throw Error();
+   const review=data.storage_reviews[0];
+   if(!safe(review)||review.classification!=="MODELED_STORAGE_REVIEW"||review.causality_established!==false||
+      review.resource!==row.asset_id||review.metric!==row.metric||review.unit!==row.unit||review.tick!==1||
+      !labels.has(review.indicator)||review.evidence.length!==records.length||
+      (partial&&review.indicator!=="UNKNOWN"))throw Error();
+   const lines=records.map((r,i)=>{
+    const e=review.evidence[i];
+    if(e.event_id!==r.id||e.value!==r.enterprise.scenario.value||e.occurred_at!==r.enterprise.occurred_at||
+       !/^[a-f0-9]{64}$/.test(e.sha256)||!data.groups.some(g=>g.resource===row.asset_id&&
+       g.signals.some(x=>x.event_id===r.id&&x.sha256===e.sha256)))throw Error();
+    return (r.id==="lab-baseline"?"Référence":"Incident")+" · "+e.value+" "+row.unit+" · "+e.occurred_at+"\nSHA-256 "+e.sha256;
+   });
+   const check=review.indicator==="UNKNOWN"?"Vérifier la mesure de référence.":cases.get(row.scenario_id)[1];
+   proof.textContent=[row.asset_id+" · "+row.metric,...lines,check].join("\n\n");
+   state.textContent=labels.get(review.indicator)+" · Cause non confirmée · DENY";
+  }catch{if(id===generation)state.textContent="Preuves indisponibles ou incohérentes · DENY";}
+ };
+})();
