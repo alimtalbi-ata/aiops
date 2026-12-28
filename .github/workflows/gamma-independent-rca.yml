@@ -28,7 +28,7 @@ jobs:
           python-version: '3.12'
       - name: Scoring and public observation adapter
         run: |
-          python -m unittest -v independent_rca_score test_independent_rca_cases test_independent_rca_adapter
+          python -m unittest -v independent_rca_score test_independent_rca_cases test_independent_rca_adapter test_gamma_qualification_http
       - name: Existing differential regression
         run: |
           python -m unittest -v test_enterprise_service_differential test_enterprise_differential test_enterprise_rca_catalog_replay

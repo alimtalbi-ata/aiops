@@ -1394,47 +1394,70 @@ function validGuidedAISelection(active,chosen,items){
    }
    mode.onchange=filter;filter();
  }
- const launch=add(panel,"button","Lancer les 3 campagnes hors ligne");
- launch.type="button";launch.hidden=true;
- const progress=add(panel,"progress","");progress.max=3;progress.hidden=true;
- const note=add(panel,"p","");note.setAttribute("aria-live","polite");
- for(const el of [launch,progress,note])panel.insertBefore(el,status);
- const url="/api/v1/gamma/qualification";
- let watching=false;
- async function follow(start){
-   if(watching)return;
-   watching=true;launch.disabled=true;
-   const id=epoch;
-   try{
-     let response=await fetch(url,start?{method:"POST",headers:{"X-Gamma-Lab":"offline"}}:{});
-     if(!start&&!response.ok)return;
-     launch.hidden=false;
-     let job;
-     while(id===epoch){
-       if(!response.ok&&response.status!==409)throw Error();
-       const state=await response.json();
-       if(id!==epoch)return;
-       if(state.status==="idle")return;
-       if(!state.job||(job&&job!==state.job))throw Error();
-       job=state.job;
-       if(state.status==="complete"){
-         body.replaceChildren();render(state.report);
-         note.textContent="3 campagnes terminées · 413 essais préparés sans inférence.";
-         return;
-       }
-       if(state.status!=="running")throw Error();
-       progress.hidden=false;progress.value=state.done;
-       note.textContent=state.done===3?"Consolidation du rapport…":state.done+" / 3 campagnes préparées";
-       await new Promise(resolve=>setTimeout(resolve,750));
-       if(id!==epoch)return;
-       response=await fetch(url);
-     }
-   }catch{
-     if(id===epoch){body.replaceChildren();status.textContent="";note.textContent="Qualification indisponible. Vérifier la configuration OCI et les journaux du serveur.";}
-   }finally{progress.hidden=true;launch.disabled=false;watching=false;}
- }
- launch.onclick=()=>{clear();input.value="";follow(true);};
- panel.addEventListener("toggle",()=>{if(panel.open&&launch.hidden&&!input.files.length)follow(false);});
+  const campaignSizes={extended:203,differential:60,uncertainty:150};
+  const campaignLabels={extended:"Scénarios et incidents",differential:"Diagnostics concurrents",uncertainty:"Abstentions et ambiguïtés"};
+  const scopes=Object.keys(campaignSizes);
+  const controls=add(panel,"div","");controls.hidden=true;
+  const launch=add(controls,"button","Lancer les 3 campagnes hors ligne");
+  const buttons=[launch];
+  for(const name of scopes){
+    const button=add(controls,"button",campaignLabels[name]+" · "+campaignSizes[name]+" essais");
+    button.onclick=()=>begin(name);
+    buttons.push(button);
+  }
+  for(const button of buttons){button.type="button";button.style.margin="4px";}
+  const progress=add(panel,"progress","");progress.max=3;progress.hidden=true;
+  const note=add(panel,"p","");note.setAttribute("aria-live","polite");
+  for(const el of [controls,progress,note])panel.insertBefore(el,status);
+  const url="/api/v1/gamma/qualification";
+  let watching=false;
+  async function follow(selection){
+    if(watching)return;
+    const start=selection!==undefined;
+    watching=true;buttons.forEach(b=>b.disabled=true);
+    const id=epoch;
+    try{
+      let response=await fetch(url,start?{method:"POST",headers:{"X-Gamma-Lab":"offline","X-Gamma-Campaign":selection}}:{});
+      if(!start&&!response.ok)return;
+      if(id!==epoch)return;
+      controls.hidden=false;
+      let job,names;
+      while(id===epoch){
+        if(!response.ok&&response.status!==409)throw Error();
+        const state=await response.json();
+        if(id!==epoch)return;
+        if(state.status==="idle"&&!start&&!job)return;
+        const selected=state.campaigns;
+        if(typeof state.job!=="string"||!state.job||(job&&job!==state.job)
+          ||!Array.isArray(selected)||!(selected.length===1&&scopes.includes(selected[0])
+            ||JSON.stringify(selected)===JSON.stringify(scopes))
+          ||state.total!==selected.length||!Number.isInteger(state.done)||state.done<0||state.done>state.total
+          ||(names&&JSON.stringify(names)!==JSON.stringify(selected)))throw Error();
+        if(start&&!job&&response.status===202&&JSON.stringify(selected)!==JSON.stringify(selection==="all"?scopes:[selection]))throw Error();
+        job=state.job;names=selected;
+        const count=names.reduce((sum,n)=>sum+campaignSizes[n],0);
+        const label=names.length===3?"3 campagnes":campaignLabels[names[0]];
+        if(state.status==="complete"){
+          if(state.done!==state.total||state.report?.addon?.live_requested!==false
+            ||JSON.stringify(state.report.addon.campaigns)!==JSON.stringify(names))throw Error();
+          body.replaceChildren();render(state.report);
+          note.textContent=label+" · "+count+" essais préparés sans inférence.";
+          return;
+        }
+        if(state.status!=="running")throw Error();
+        progress.hidden=false;progress.max=state.total;progress.value=state.done;
+        note.textContent=label+" · "+(state.done===state.total?"Consolidation du rapport…":state.done+" / "+state.total+" campagnes préparées");
+        await new Promise(resolve=>setTimeout(resolve,750));
+        if(id!==epoch)return;
+        response=await fetch(url);
+      }
+    }catch{
+      if(id===epoch){body.replaceChildren();status.textContent="";note.textContent="Qualification indisponible. Vérifier la configuration OCI et les journaux du serveur.";}
+    }finally{progress.hidden=true;buttons.forEach(b=>b.disabled=false);watching=false;}
+  }
+  function begin(selection){if(watching)return;clear();input.value="";follow(selection);}
+  launch.onclick=()=>begin("all");
+  panel.addEventListener("toggle",()=>{if(panel.open&&controls.hidden&&!input.files.length)follow();});
  input.onchange=async()=>{
    clear();const id=epoch,file=input.files[0];if(!file)return;
    try{if(file.size>2000000)throw Error();const data=JSON.parse(await file.text());if(epoch===id)render(data);}
