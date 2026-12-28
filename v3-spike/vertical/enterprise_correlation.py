@@ -1,4 +1,5 @@
 """Read-only bounded temporal/topological candidate projection, not incident publication."""
+import re
 from datetime import datetime
 from collections import defaultdict,deque
 from enterprise_context import digest, normalize
@@ -110,6 +111,25 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
     return result
 
 
+# Full lines only. Never copy arbitrary input into a diagnostic.
+_SQL_LINES = {
+    "SQL_TIMEOUT": ("canceling statement due to statement timeout", "statement timeout expired",
+                    "délai d'exécution de la requête dépassé"),
+    "LOCK_WAIT_HIGH": ("database lock wait above threshold", "attente de verrou supérieure au seuil"),
+    "LOCK_WAIT_NORMAL": ("database lock wait within normal range", "attente de verrou normale"),
+    "IO_WAIT_HIGH": ("storage i/o wait above threshold", "attente e/s supérieure au seuil"),
+    "IO_WAIT_NORMAL": ("storage i/o wait within normal range", "attente e/s normale"),
+}
+
+
+def sql_signal(text):
+    if text in _SQL_LINES:
+        return text
+    line = " ".join(text.split()).casefold().replace("’", "'").removesuffix(".")
+    line = re.sub(r"^(error|warning|info|erreur|avertissement): *", "", line)
+    return next((tag for tag, phrases in _SQL_LINES.items() if line in phrases), None)
+
+
 def sql_reviews(incidents, graph, window_seconds):
     """Review validated LAB logs in one preview. Never infer a LUN from app scope."""
     signals = []
@@ -120,9 +140,8 @@ def sql_reviews(incidents, graph, window_seconds):
             if (not event["source"].startswith("log:") or scope.get("asset_id") != root
                     or "scenario" in scope):
                 continue
-            message = scope.get("message", "")
-            if message not in {"SQL_TIMEOUT", "LOCK_WAIT_HIGH", "LOCK_WAIT_NORMAL",
-                               "IO_WAIT_HIGH", "IO_WAIT_NORMAL"}:
+            message = sql_signal(scope.get("message", ""))
+            if message is None:
                 continue
             ref = {k: event[k] for k in ("event_id", "sha256", "source")}
             ref.update(resource=root, occurred_at=scope["occurred_at"], message=message)

@@ -62,6 +62,11 @@ class RuntimeTest(unittest.TestCase):
                     self.assertEqual(ar,[])
                     result=self.request(http,payload)
                     self.assertEqual(result["assessment"]["state"],"CANDIDATE_ONLY")
+                    comparison = result["comparison"]
+                    self.assertIn(comparison["analyst_selection"], comparison["rule_candidates"])
+                    self.assertEqual(comparison["critic_verdict"], "AGREE_CANDIDATE")
+                    self.assertFalse(comparison["correctness_measured"])
+                    self.assertEqual(comparison["invocation_count"], 2)
                     self.assertEqual(result["operational_decision"],"DENY")
                     self.assertEqual(result["run_ids"],sorted(self.history["run_ids"]))
                     self.assertEqual((len(ar),len(cr)),(1,1))

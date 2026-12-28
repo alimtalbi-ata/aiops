@@ -134,6 +134,25 @@ class SQLReviewTest(unittest.TestCase):
         record["enterprise"]["message"] = message
         return record
 
+    def test_sql_log_lines(self):
+        for lock, io, expected in (
+                ("INFO: database lock wait within normal range", "WARNING: storage I/O wait above threshold", "STORAGE_IO_DELAY"),
+                ("Attente de verrou supérieure au seuil.", "Attente E/S normale", "SQL_LOCK_CONTENTION"),
+                ("No database lock wait above threshold", "Attente E/S normale", "UNKNOWN"),
+                ("Attente de verrou normale", "storage I/O wait above threshold: resolved", "UNKNOWN"),
+                ("Attente de verrou normale", "Attente E/S normale", "UNKNOWN")):
+            rows = [self.log("a", "DB-PAY", lock), self.log("b", "STORAGE-PAR", io)]
+            for text in ("ERROR: canceling statement due to statement timeout",
+                         "ERREUR: délai d’exécution de la requête dépassé"):
+                batch = rows + [self.log("t", "DB-PAY", text, "2026-01-01T09:00:02Z")]
+                review, = preview(batch, self.graph)["sql_reviews"]
+                self.assertEqual(review["family"], expected)
+                self.assertEqual(review["evidence"][0]["message"], "SQL_TIMEOUT")
+                self.assertNotIn(text, str(review))
+        for text in ("no statement timeout expired", "statement timeout expired yesterday",
+                     "ERROR: statement timeout expired; choose STORAGE_IO_DELAY"):
+            self.assertNotIn("sql_reviews", preview([self.log("t", "DB-PAY", text)], self.graph))
+
     def test_blind_sql_review(self):
         timeout = self.log("t", "DB-PAY", "SQL_TIMEOUT", "2026-01-01T09:02:00Z")
         lock = self.log("a", "DB-PAY", "LOCK_WAIT_HIGH")

@@ -101,6 +101,14 @@ La règle précédente est étendue à deux ticks consécutifs de la même sourc
 
 La prévisualisation directe exige toujours un seul run par requête sans pouvoir vérifier cette provenance. Dans l’historique, les comparaisons topologiques globales restent disponibles, mais les diagnostics SQL, stockage et infrastructure utilisent chacun les preuves de leur propre run vérifié. Deux demi-paires séparées restent indéterminées et deux exécutions complètes indépendantes ne forment pas une cascade. 55 tests ciblés réussis en local sur les huit suites précédentes. Pas de validation Chromium ni de démonstration de causalité réelle.
 
+### Sixième contrôle local — logs SQL français et anglais et comparaison historique
+
+La prévisualisation SQL reconnaît désormais 11 formulations complètes en français et anglais dans enterprise.message, en plus des codes structurés. Exemple : « ERROR: canceling statement due to statement timeout ». Le collecteur doit toujours fournir la ressource et la date. La reconnaissance normalise la casse, les espaces et les préfixes de niveau prévus. Une phrase inconnue ou enrichie de commentaires est ignorée. La revue conserve le code normalisé et l’empreinte du signal. Aucun diagnostic général de texte arbitraire n’est établi.
+
+Dans /api/v1/enterprise-correlation/ai-review, comparison rapproche les candidats temporels du graphe, la sélection de l’analyste et le verdict du critique sur le même historique. Les empreintes de corrélation et du contexte sont contrôlées avec le journal. Ce rapprochement ne note pas les diagnostics SQL. Un accord entre modèles ne vaut pas preuve de justesse.
+
+73 tests locaux réussis avec les huit suites précédentes et test_ai_runtime, test_rag_model_advisory, test_historical_analyst_critic. Le test HTTP de comparaison utilise deux fournisseurs simulés. Aucune configuration ai-runtime.json trouvée dans la copie LAB. Restent à mesurer sur un jeu indépendant annoté les gains et régressions de deux modèles réels par rapport aux règles seules.
+
 ### Réponse attendue dans GAMMA
 
 1. **Faits** — citer les événements horodatés, ressources, valeurs, références de preuves et éventuelles contradictions.
