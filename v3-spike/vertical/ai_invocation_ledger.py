@@ -69,11 +69,13 @@ def validate_routed_receipt(r, allowed_versions):
                 or item["retry_count"]!=0 or any(item[k] is not None for k in
                 (*TOKENS,"request_count","request_bytes","latency_ms","cost","ttft_ms"))):
             raise ValueError("invalid deadline receipt")
-    # Preserve historical 0.5B Analyst receipts and allow the exact new
-    # shared Qwen 3.5 9B model for either role. Receipts never attest endpoint identity.
-    allowed = {c["model"], lab_pair("qwen35-9b-shared")[0]["model"]}
-    if final.get("role")=="ANALYST":
-        allowed.add(a["model"])
+    # Bind legacy receipts to their own role; only the exact shared Qwen
+    # 3.5 profile is valid for both. Receipts never attest endpoint identity.
+    role=final.get("role")
+    if role not in ("ANALYST","CRITIC"):
+        raise ValueError("unbound routing receipt")
+    legacy=a if role=="ANALYST" else c
+    allowed = {legacy["model"], lab_pair("qwen35-9b-shared")[0]["model"]}
     if final.get("model") not in allowed:
         raise ValueError("unbound routing receipt")
     check(final,final["model"])
