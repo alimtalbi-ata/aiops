@@ -99,6 +99,24 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 AdvisoryRuntime(self.clock, self.providers)
 
+    def test_persisted_fallback_roles_and_profile_cannot_be_substituted(self):
+        from copy import deepcopy
+        row = self.review("offline", "SELECT_CANDIDATE", "offline", "CHALLENGE_CANDIDATE")
+        self.assertEqual(validate_record(row), row)
+        a, c = lab_pair()
+        shared = lab_pair("qwen35-9b-shared")[0]["model"]
+        for index, wrong_model in ((0, c["model"]), (1, a["model"]),
+                                   (0, shared), (1, shared)):
+            with self.subTest(index=index, wrong_model=wrong_model):
+                tampered = deepcopy(row)
+                tampered["invocations"][index]["model"] = wrong_model
+                with self.assertRaises(ValueError):
+                    validate_record(tampered)
+        both_shared = deepcopy(row)
+        for receipt in both_shared["invocations"]:
+            receipt["model"] = shared
+        self.assertEqual(validate_record(both_shared), both_shared)
+
     def test_routing_status_http(self):
         from threading import Thread
         from urllib.request import urlopen
@@ -254,3 +272,22 @@ class RuntimeTests(unittest.TestCase):
                 release.set()
             self.assertTrue(finished.wait(1))
             self.assertEqual(self.runtime.ledger.read(self.review_id)["record"], row)
+
+    def test_shared_qwen_only_replaces_the_unavailable_role(self):
+        with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "qwen35-9b-shared"}):
+            self.runtime = AdvisoryRuntime(self.clock, self.providers)
+            for failed in (0, 1):
+                with self.subTest(failed=failed):
+                    self.calls.clear()
+                    answers = ["SELECT_CANDIDATE", "CHALLENGE_CANDIDATE"]
+                    answers.insert(failed, "offline")
+                    row = self.review(*answers)
+                    self.assertEqual(row["state"], "DISPUTED")
+                    expected = [DGX_MODEL, DGX_MODEL]
+                    expected[failed] = "qwen3.5:9b"
+                    self.assertEqual([x["model"] for x in row["invocations"]], expected)
+                    self.assertEqual(["dgx_attempt" in x for x in row["invocations"]],
+                                     [failed == 0, failed == 1])
+                    calls = [(DGX_MODEL, 60)] * 2
+                    calls.insert(failed + 1, ("qwen3.5:9b", 120))
+                    self.assertEqual(self.calls, calls)
