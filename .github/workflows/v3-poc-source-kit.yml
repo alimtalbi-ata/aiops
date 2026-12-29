@@ -73,6 +73,7 @@ jobs:
       - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_admission_audit.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_resolution_memory.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_dispatch.py -v
+      - run: PYTHONPATH=v3-spike/vertical python3 -B v3-spike/qa/test_e28_hd_report_channel.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_periodic_incident_detector.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_v2.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_lab_dns_fixture.py -v
@@ -1669,6 +1670,8 @@ jobs:
             python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16; assert all(json.loads((p/("episode-%d"%i)/"desktop/manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/desktop/*.png")))==32' "$RUNNER_TEMP/e28/chromium-live"
           fi
       - run: python3 -m pip install playwright==1.51.0
+      - name: Verify bounded E28 refusal transport before Chromium readback
+        run: python3 -B v3-spike/qa/test_e28_hd_refusal_transport.py -v
       - run: python3 -m playwright install --with-deps chromium
       - name: Actual model experiment with bounded process deadline
         run: |

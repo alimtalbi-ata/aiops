@@ -129,7 +129,8 @@ def main():
         browser_env = {name: os.environ[name] for name in
                        ("HOME", "PATH", "PLAYWRIGHT_BROWSERS_PATH", "PYTHONDONTWRITEBYTECODE")
                        if name in os.environ}
-        subprocess.run(cmd, check=True, timeout=165, env=browser_env)
+        # Keep browser checkpoints in the job log and reserve stdout for the JSON receipt.
+        subprocess.run(cmd, check=True, timeout=165, env=browser_env, stdout=sys.stderr)
         assert [path.read_bytes() for path in journal_paths] == before
     print(json.dumps({"result":"PASS","source_sha":os.environ["E28_SOURCE_SHA"],"viewport":[1920,1080],
                       "cases":6,"distinct_conflicts":3,"operational_decision":"DENY",
