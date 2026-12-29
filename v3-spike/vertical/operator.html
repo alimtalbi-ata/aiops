@@ -1998,11 +1998,16 @@ function verifyAIReview(d,runIds){
   !assessmentHash(a.context_sha256)||!assessmentHash(a.rag_sha256)||!["UNKNOWN","CANDIDATE_ONLY","DISPUTED"].includes(a.state)||
   !Array.isArray(a.invocations)||a.invocations.length>2||!a.reference_reviews||typeof a.reference_reviews!=="object"||Array.isArray(a.reference_reviews)||
   Object.keys(a.reference_reviews).some(k=>!roles.includes(k)))throw Error("unverified review");
+ // All calls in an advisory review use one of the source-supported RAG
+ // prompt versions. Keep legacy E25 and E36 metadata/technical distinct.
+ const reviewVersion=a.invocations[0]?.prompt_version;
+ if(a.invocations.length&&(!["E25_V5","E36_V1","E36_V2"].includes(reviewVersion)||
+   a.invocations.some(call=>call?.prompt_version!==reviewVersion)))throw Error("unbound review prompt version");
  const lines=[d.review_id,"Runs: "+d.run_ids.join(", "),"Receipt SHA256 "+d.receipt_sha256,"Context SHA256 "+a.context_sha256,"RAG context SHA256 "+a.rag_sha256,"State: "+a.state+" | RCA UNKNOWN | Confidence unavailable | Policy DENY","RAG references are not observed Evidence; causality and model independence not attested."];if(a.invocations.length===0)lines.push("No model invocation recorded; no model diagnosis.");
  for(let i=0;i<a.invocations.length;i++){
   const call=a.invocations[i],role=roles[i],result=a[role.toLowerCase()];
   if(call.role!==role||!["VALIDATED","REJECTED","UNAVAILABLE_OR_INVALID"].includes(call.status))throw Error("invocation");
-  lines.push(...invocationDetails(call));
+  lines.push(...invocationDetails(call,reviewVersion));
   if(result!==null){
    const decisions=a.reference_reviews[role];
    if(call.status!=="VALIDATED"||!decisions||Array.isArray(decisions)||typeof decisions!=="object"||
