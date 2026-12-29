@@ -62,6 +62,8 @@ def traced_opener(*args):
 
 
 def check(pair, router=None):
+    if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+        return False
     c = dict(candidate_id="C001", evidence_ids=["E001", "E002"],
              reference_context=[], temporal_order="DEPENDENCY_OBSERVED_FIRST",
              dependency_resource="lab-db", dependent_resource="lab-app")

@@ -43,6 +43,22 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(load(self,record["case_id"]),record)
         self.assertIs(record["observed_evidence"],False)
         self.assertIs(record["causality_established"],False)
+    def test_reject_rehashed_embedded_id_on_repeat(self):
+        import json
+        from autonomous_resolution_memory import catalog_for_run
+        record = self.save()
+        original = record["case_id"]
+        record["case_id"] = "LEARN-" + "f"*64
+        with self.connect() as db:
+            db.execute("UPDATE measured_resolution_memory SET payload=?,payload_hash=? WHERE case_id=?",
+                       (json.dumps(record), digest(record), original))
+        with self.assertRaises(ValueError):
+            self.save()
+        with self.assertRaises(ValueError):
+            load(self, original)
+        with self.assertRaises(ValueError):
+            catalog_for_run(self, record["source_run_id"])
+
     def test_reject_hitl(self):
         self.report["hitl_receipts"]=1
         with self.assertRaises(ValueError):self.save()

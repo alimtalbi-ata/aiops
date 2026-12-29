@@ -69,7 +69,9 @@ def _remember_reference(clock,content):
         saved=db.execute("SELECT case_id,payload,payload_hash FROM measured_resolution_memory WHERE source_run_id=?",(run,)).fetchone()
         if saved:
             expected=json.loads(saved[1])
-            if saved[0]!=ident or digest(expected)!=saved[2] or {k:v for k,v in expected.items() if k not in ("case_id","learned_at")}!=content:
+            if (saved[0] != ident or not isinstance(expected, dict)
+                    or expected.get("case_id") != ident or digest(expected) != saved[2]
+                    or {k:v for k,v in expected.items() if k not in ("case_id","learned_at")} != content):
                 raise ValueError("conflicting learned outcome")
             return expected
         if db.execute("SELECT COUNT(*) FROM measured_resolution_memory").fetchone()[0]>=10000:
