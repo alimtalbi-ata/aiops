@@ -281,22 +281,62 @@ def check_origin(browser, origin, inspect):
         page.close()
 
 
+def read_refusal(page, route_name, run, button, error):
+    """Fetch once through the browser route, verify upstream bytes, deliver them unchanged.
+
+    Response.json() on a browser Response can wait for the renderer's body
+    even when the application intentionally ignores a non-2xx response.
+    Route.fetch is bounded and returns the complete response from the actual
+    restored GAMMA HTTP server; never synthesize an error or retry a GET.
+    """
+    origin = urlsplit(page.url)
+    def target(url):
+        parsed = urlsplit(url)
+        return ((parsed.scheme, parsed.netloc) == (origin.scheme, origin.netloc)
+                and parsed.path == f"/api/v1/{route_name}"
+                and parse_qs(parsed.query) == {"run_id": [run]})
+
+    received = []
+    def capture(route):
+        if route.request.method != "GET":
+            route.abort()
+            raise AssertionError("refusal read must be GET")
+        assert not received, "unexpected repeated refusal read"
+        checkpoint(f"{route_name} refusal upstream start")
+        upstream = route.fetch(max_redirects=0, timeout=10000)
+        try:
+            raw = upstream.body()
+            checkpoint(f"{route_name} refusal upstream HTTP {upstream.status}")
+            received.append((upstream.status, json.loads(raw)))
+            route.fulfill(response=upstream, body=raw)
+            checkpoint(f"{route_name} refusal delivered")
+        finally:
+            upstream.dispose()
+
+    page.route(target, capture)
+    try:
+        with page.expect_response(lambda r: target(r.url) and response_for(r, route_name, run),
+                                  timeout=15000) as pending:
+            page.locator(button).click()
+        assert pending.value.status == 503
+        expected = {"error": error, "operational_decision": "DENY", "production_authorized": False}
+        assert received == [(503, expected)]
+        checkpoint(f"{route_name} refusal HTTP/body verified")
+    finally:
+        page.unroute(target, capture)
+
+
 def assert_verify_refusal(page, original):
     open_episode(page, original)
-    with page.expect_response(lambda r: response_for(r, "autonomous-progress", original)) as pending:
-        page.locator("#overview-autonomy-read").click()
-    response = pending.value
-    assert response.status == 503
-    assert response.json() == {
-        "error": "DISPATCH_UNVERIFIED",
-        "operational_decision": "DENY",
-        "production_authorized": False,
-    }
+    checkpoint("refusal selection ready")
+    read_refusal(page, "autonomous-progress", original,
+                 "#overview-autonomy-read", "DISPATCH_UNVERIFIED")
     expect(page.locator("#overview-autonomy-state")).to_have_text(
         "Autonomous progress unavailable / DENY"
     )
     expect(page.locator("#overview-autonomy-cards")).to_be_hidden()
     expect(page.locator("#overview-autonomy-cards > div")).to_have_count(0)
+    checkpoint("Verify refusal DOM verified")
 
 def inspect_partial(page, original, captures):
     assert_verify_refusal(page, original)
@@ -309,18 +349,12 @@ def inspect_conflict(page, original, captures, number):
     if captures:
         page.screenshot(path=captures / f"conflicting-restore-{number}-verify-1920x1080.png")
     page.locator('.gamma-journey [data-ux="4"]').click()
-    with page.expect_response(lambda r: response_for(r, "resolution-memory", original)) as pending:
-        page.locator("#overview-memory-read").click()
-    response = pending.value
-    assert response.status == 503
-    assert response.json() == {
-        "error": "MEMORY_UNVERIFIED",
-        "operational_decision": "DENY",
-        "production_authorized": False,
-    }
+    read_refusal(page, "resolution-memory", original,
+                 "#overview-memory-read", "MEMORY_UNVERIFIED")
     expect(page.locator("#overview-memory-state")).to_have_text("Memory unavailable / DENY")
     expect(page.locator("#overview-memory-cases")).to_be_hidden()
     expect(page.locator("#overview-memory-cases > article")).to_have_count(0)
+    checkpoint("Learn refusal DOM verified")
     if captures:
         page.screenshot(path=captures / f"conflicting-restore-{number}-learn-1920x1080.png")
 
