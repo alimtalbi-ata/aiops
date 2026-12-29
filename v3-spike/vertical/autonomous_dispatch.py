@@ -13,6 +13,7 @@ from statistics import median
 from enterprise_context import digest
 from evidence_retrieval import index_references
 from hitl_demo import DurableApprovalGate
+from rca_preview import measured_recovery_comparison
 
 # Read-only projection contract; GAMMA need not import product Worker.
 CAPACITY_HISTORY_SCOPES={
@@ -144,6 +145,18 @@ class Dispatch:
 
 def check_verification(run_id, record, receipt):
     measurements=receipt["measurements"]
+    require(isinstance(measurements,dict))
+    expected=measured_recovery_comparison(measurements.get("baseline_ms"),
+        measurements.get("incident_ms"),measurements.get("recovery_ms"))
+    # The receipt is versioned, but its hash is not a proof of arithmetic.
+    # Reuse the producer's comparator rather than trusting its stored boolean.
+    require(type(measurements.get("observed_reduction_ms")) in (int,float)
+        and type(measurements.get("baseline_tolerance_multiplier")) in (int,float)
+        and measurements.get("causality_established") is False
+        and measurements.get("production_authorized") is False
+        and measurements==expected
+        and measurements["baseline_ms"]==record["trigger"]["measurement"]["baseline_ms"]
+        and measurements["incident_ms"]==record["trigger"]["measurement"]["incident_ms"])
     require(receipt["classification"]=="SYNTHETIC_LAB_VERIFY"
         and receipt["original_run_id"]==run_id
         and re.fullmatch(r"RUN-[A-F0-9]{16}",receipt["comparison_run_id"])

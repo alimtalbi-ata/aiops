@@ -2,6 +2,18 @@
 import math
 from datetime import datetime
 
+def measured_recovery_comparison(baseline, incident, recovery):
+    """Canonical arithmetic for a measured LAB latency receipt (not causality)."""
+    if not all(type(v) in (int,float) and math.isfinite(v) and v>0
+               for v in (baseline,incident,recovery)):
+        raise ValueError("invalid latency measurement")
+    return {"classification":"MEASURED_LAB_RECOVERY_COMPARISON",
+            "baseline_ms":baseline,"incident_ms":incident,"recovery_ms":recovery,
+            "observed_reduction_ms":round(incident-recovery,3),
+            "within_baseline_tolerance":incident>=2*baseline and recovery<=1.5*baseline and recovery<incident,
+            "baseline_tolerance_multiplier":1.5,"causality_established":False,
+            "operational_decision":"DENY","production_authorized":False}
+
 def preview(observations):
     if not isinstance(observations,list) or len(observations)>20:
         raise ValueError("invalid observations")
@@ -50,10 +62,5 @@ def preview(observations):
                 and parsed[0]<parsed[1]<parsed[2]):
             raise ValueError("recovery measurement chronology invalid")
         result["evidence_ids"].append(rid)
-        result["recovery"]={"classification":"MEASURED_LAB_RECOVERY_COMPARISON",
-                            "baseline_ms":baseline,"incident_ms":incident,"recovery_ms":recovery,
-                            "observed_reduction_ms":round(incident-recovery,3),
-                            "within_baseline_tolerance":incident>=2*baseline and recovery<=1.5*baseline and recovery<incident,
-                            "baseline_tolerance_multiplier":1.5,"causality_established":False,
-                            "operational_decision":"DENY","production_authorized":False}
+        result["recovery"]=measured_recovery_comparison(baseline,incident,recovery)
     return result
