@@ -382,6 +382,21 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(sorted(e["evidence_id"] for e in decision["observed_evidence"]), ids)
             self.assertEqual(decision["sre_references"][0]["citation_id"], cid)
             self.assertFalse(decision["sre_references"][0]["observed_evidence"])
+            # Restore into a separate database and reject a reference relabelled
+            # as observed evidence even when its outer payload hash is updated.
+            with tempfile.TemporaryDirectory() as restored:
+                backup = InvocationLedger(restored)
+                with closing(clock.connect()) as src, closing(backup.clock.connect()) as dst:
+                    src.backup(dst)
+                copied = backup.read_decision(key)["decision"]
+                self.assertEqual(copied, decision)
+                copied["sre_references"][0]["observed_evidence"] = True
+                with closing(backup.clock.connect()) as db, db:
+                    db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                               (json.dumps(copied), digest(copied), key))
+                with self.assertRaises(ValueError):
+                    backup.read_decision(key)
+            self.assertEqual(reopened.read_decision(key)["decision"], decision)
             with closing(clock.connect()) as db, db:
                 db.execute("DELETE FROM scenarios WHERE tick=3")
             with self.assertRaises(ValueError):
