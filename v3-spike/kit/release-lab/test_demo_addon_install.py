@@ -52,6 +52,28 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(back["production_authorized"])
         self.assertEqual(back["l4"], "HOLD")
 
+    def test_datacenter_activation_rejects_drift_and_stale_receipt(self):
+        first = self.first()["active"]
+        initial = i.datacenter_active(self.store, first)
+        self.assertEqual(len(initial["cases"]), 27)
+        self.assertEqual(len(initial["seeds"]), 3)
+        self.assertEqual(initial["cases"]["OBJECT_AUTH_FAILURE"]["module"], self.target)
+        second = i.install(self.new, self.store, first, "LAB")["active"]
+        with self.assertRaisesRegex(ValueError, "stale active digest"):
+            i.datacenter_active(self.store, first)
+        with self.assertRaisesRegex(ValueError, self.target):
+            i.datacenter_active(self.store, second)
+        i.rollback(self.store, first, second, "LAB")
+        self.assertEqual(i.datacenter_active(self.store, first), initial)
+        rows = a.modules()
+        rows["seed-expanded"]["configuration"].clear()
+        layout = self.root / "missing-seed"
+        with patch.object(a, "modules", return_value=rows):
+            a.build(layout)
+        third = i.install(layout, self.store, first, "LAB")["active"]
+        with self.assertRaisesRegex(ValueError, "seed-expanded"):
+            i.datacenter_active(self.store, third)
+
     def test_sre_scope_update_drift_and_rollback(self):
         first = self.first()["active"]
         initial = i.sre_active(self.store, first, a.ROOT)

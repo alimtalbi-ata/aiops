@@ -44,6 +44,22 @@ jobs:
           set -euo pipefail
           mkdir -p "$V3_ROOT/data/postgres" "$RUNNER_TEMP/datacenter"
           docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300
+      - name: Activate thin OCI in a disposable store and bind the Datacenter modules
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          python3 demo_addon.py build "$RUNNER_TEMP/dc-layout" > /dev/null
+          python3 demo_addon_install.py install "$RUNNER_TEMP/dc-layout" "$RUNNER_TEMP/dc-store" --expected NONE --environment LAB > "$RUNNER_TEMP/datacenter/install.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from demo_addon_install import datacenter_active
+          root = Path(os.environ["RUNNER_TEMP"])
+          out = root / "datacenter"
+          active = json.loads((out / "install.json").read_text())["active"]
+          bound = datacenter_active(root / "dc-store", active)
+          (out / "oci-before.json").write_text(json.dumps(bound, sort_keys=True))
+          PY
       - name: Seed, publish and read back twenty-seven modeled incident Runs
         run: |
           set -euo pipefail
@@ -96,6 +112,43 @@ jobs:
           assert p["source_sha"]==os.environ["GITHUB_SHA"] and p["result"]=="PASS"
           assert len(p["cases"])==27 and len(p["captures"])==58 and len(p["dns_cases"])==2 and {d["state"] for d in p["dns_cases"]}=={"RECOVERED","NOT_RECOVERED"} and p["mutating_requests"]==0
           assert p["worker_executions"]==0 and p["production_authorized"] is False
+          PY
+      - name: Bind Chromium cases to active OCI, persisted Runs and Evidence after restart
+        working-directory: v3-spike/kit/release-lab
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from demo_addon_install import datacenter_active
+          root = Path(os.environ["RUNNER_TEMP"])
+          out = root / "datacenter"
+          def load(name):
+              return json.loads((out / name).read_text())
+          active = load("install.json")["active"]
+          bound = datacenter_active(root / "dc-store", active)
+          assert bound == load("oci-before.json")
+          saved, ui = load("readback.json"), load("browser.json")
+          assert saved["source_sha"] == ui["source_sha"] == os.environ["GITHUB_SHA"]
+          def index(rows):
+              by_id = {row["scenario_id"]: row for row in rows}
+              assert len(rows) == len(by_id) == 27 and by_id.keys() == bound["cases"].keys()
+              return by_id
+          runs, cases = index(saved["scenarios"]), index(ui["cases"])
+          evidence = set()
+          for ident, module in bound["cases"].items():
+              row, case = runs[ident], cases[ident]
+              for key in ("run_id", "incident_id", "binding_sha256"):
+                  assert row[key] == case[key]
+              ids = sorted(e["evidence_id"] for e in row["evidence"])
+              assert len(ids) == 4 and ids == case["evidence_ids"]
+              evidence.update(ids)
+              module.update(case, asset_id=row["asset_id"], evidence=row["evidence"])
+          assert len(evidence) == 108
+          bound.update(source_sha=saved["source_sha"], real_ai="NOT_RUN",
+                       qualification="MODELED_PERSISTENCE_AND_BROWSER", actual_recovery="NOT_MEASURED")
+          (out / "oci-gamma.json").write_text(json.dumps(bound, sort_keys=True, indent=2))
+          print("27 OCI scenarios matched to 108 persisted evidence IDs and Chromium timelines")
           PY
       - name: Preserve exact receipts
         if: always()

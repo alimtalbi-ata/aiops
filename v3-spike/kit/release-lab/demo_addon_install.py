@@ -173,6 +173,29 @@ def sre_active(root, expected, enterprise):
                     "execution_authorized": False, **a.FENCES}
 
 
+def datacenter_active(root, expected):
+    """Match the active OCI definitions and seed chain to the trusted LAB sources."""
+    trusted = a.modules()
+    from enterprise_datacenter_scenarios import SCENARIOS
+    with locked(root) as state:
+        a.require(state["active"] == expected != NONE, "stale active digest")
+        with verified_layout(root, expected) as (layout, _):
+            payloads = {}
+            rows = a.validate(layout, payloads=payloads)
+            cases = {}
+            for ident, *_ in SCENARIOS:
+                name = "scenario-" + ident.lower().replace("_", "-")
+                a.require(a.encode(payloads.get(name)) == a.encode(trusted[name]),
+                          "incompatible Datacenter module: " + name)
+                cases[ident] = {"module": name, "digest": rows[name]["digest"]}
+            seeds = {}
+            for name in ("seed-base", "seed-expanded", "seed-datacenter"):
+                a.require(a.encode(payloads.get(name)) == a.encode(trusted[name]),
+                          "incompatible Datacenter seed: " + name)
+                seeds[name] = rows[name]["digest"]
+            return {"active": expected, "seeds": seeds, "cases": cases, **a.FENCES}
+
+
 def receipt(before, after, prior, active, copied):
     return {**a.plan(before, after), "previous": prior, "active": active,
             "new_cached_objects": copied, "configuration_active": True,
