@@ -128,6 +128,117 @@ class DispatchTest(unittest.TestCase):
             finally:
                 http.shutdown();thread.join(5)
 
+
+    def test_restored_latency_arithmetic_http(self):
+        import json,threading
+        from contextlib import closing
+        from urllib.error import HTTPError
+        from urllib.request import urlopen
+        from unittest.mock import patch
+        from autonomous_resolution_memory import _remember_reference
+        from http_demo import server
+
+        comparison="RUN-"+"C"*16
+        source_db=self.db
+        positive={"classification":"MEASURED_LAB_RECOVERY_COMPARISON",
+            "baseline_ms":10,"incident_ms":120,"recovery_ms":10.25,
+            "observed_reduction_ms":109.75,"within_baseline_tolerance":True,
+            "baseline_tolerance_multiplier":1.5,"causality_established":False,
+            "operational_decision":"DENY","production_authorized":False}
+        negative=dict(positive,recovery_ms=120.137,observed_reduction_ms=-0.137,
+            within_baseline_tolerance=False)
+        cases=[
+            ("recovered control",positive,{},(200,200,200)),
+            ("negative worsening control",negative,{},(200,200,200)),
+            ("false recovered",positive,{"recovery_ms":120,"observed_reduction_ms":0},(503,503,503)),
+            ("false not recovered",negative,{"recovery_ms":10,"observed_reduction_ms":110},(503,200,200)),
+            ("false reduction",positive,{"observed_reduction_ms":0},(503,503,503)),
+            ("false multiplier",positive,{"baseline_tolerance_multiplier":100},(503,503,503)),
+            ("nonfinite",positive,{"recovery_ms":float("inf")},(503,503,503)),
+            ("boolean latency",positive,{"recovery_ms":True},(503,503,503)),
+            ("zero latency",positive,{"recovery_ms":0},(503,503,503)),
+            ("rewritten baseline",positive,{"baseline_ms":11},(503,503,503)),
+        ]
+        for number,(label,measure,mutation,expected_statuses) in enumerate(cases):
+            with self.subTest(case=label):
+                self.db=source_db.with_name("source-%d"%number)
+                initial=self.claim()
+                review=self.review(initial,"PROPOSED")
+                self.d.reviewed(A,review);self.d.submitting(A)
+                receipt={"classification":"SYNTHETIC_LAB_AUTONOMOUS_ACTION_RECEIPT",
+                    "status":"SIMULATED","production_authorized":False,"executed_on_host":False,
+                    "receipt_id":"ACT-"+"a"*32,
+                    "binding":{"run_id":A,"review_id":review["review_id"],
+                        "plan_sha256":review["plan_sha256"],"lab_action":initial["trigger"]["target"],
+                        "context_sha256":initial["trigger"]["context_sha256"]}}
+                status="RECOVERED" if measure["within_baseline_tolerance"] else "NOT_RECOVERED"
+                verify={"classification":"SYNTHETIC_LAB_VERIFY","original_run_id":A,
+                    "comparison_run_id":comparison,"action_receipt_sha256":digest(receipt),
+                    "action_receipt_id":receipt["receipt_id"],"status":status,
+                    "production_authorized":False,"causality_established":False,
+                    "operational_decision":"DENY","measurements":deepcopy(measure)}
+                record=self.d.verified(A,receipt,verify)
+                content=None
+                if status=="RECOVERED":
+                    content={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE",
+                        "source_run_id":A,"comparison_run_id":comparison,
+                        "incident_id":initial["trigger"]["incident_id"],"review_id":record["review_id"],
+                        "plan_sha256":record["plan_sha256"],"action_receipt_sha256":digest(receipt),
+                        "verification_sha256":digest(verify),"outcome":status,
+                        "action":"RESET_LAB_HTTP_DELAY","measurements":deepcopy(measure),
+                        "observed_evidence":False,"action_authorized":False,"production_authorized":False,
+                        "causality_established":False,"operational_decision":"DENY"}
+                    _remember_reference(self,content)
+                original=self.db
+                restored=source_db.with_name("restored-%d"%number)
+                with closing(self.connect()) as src,closing(sqlite3.connect(restored)) as dst:
+                    src.backup(dst)
+                original_bytes=original.read_bytes()
+                self.db=restored
+                if mutation:
+                    # Re-hash all copies, so only semantic validation can reject.
+                    verify["measurements"].update(mutation)
+                    record["verification_sha256"]=digest(verify)
+                    with closing(self.connect()) as db,db:
+                        db.execute("UPDATE autonomous_verification SET payload=?",(json.dumps(verify),))
+                        db.execute("UPDATE autonomous_dispatch SET payload=?,payload_hash=?",
+                            (json.dumps(record),digest(record)))
+                        if content is not None:
+                            db.execute("DELETE FROM measured_resolution_memory")
+                    if content is not None:
+                        content.update(measurements=deepcopy(verify["measurements"]),
+                            verification_sha256=digest(verify))
+                        _remember_reference(self,content)
+                before=restored.read_bytes()
+                def core(port,token,rid):
+                    return {"run":{"run_id":rid,"mode":"DEMO"},"production_authorized":False}
+                with server(core_config=(18110,"a"*64,A),enterprise_clock=self) as http,patch("http_demo.read_run",side_effect=core):
+                    thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+                    try:
+                        origin="http://127.0.0.1:%d"%http.server_port
+                        for path,expected in zip(("/autonomous-progress?run_id="+A,
+                                "/resolution-memory?run_id="+A,"/resolution-memory?run_id="+comparison),
+                                expected_statuses):
+                            try:
+                                response=urlopen(origin+"/api/v1"+path,timeout=5)
+                            except HTTPError as exc:
+                                response=exc
+                            with response:
+                                data=json.load(response)
+                                self.assertEqual(response.status,expected)
+                            self.assertIs(data["production_authorized"],False)
+                            self.assertEqual(data["operational_decision"],"DENY")
+                            if expected==200 and path.startswith("/resolution-memory"):
+                                self.assertEqual(len(data["cases"]),int(status=="RECOVERED"))
+                                if status=="RECOVERED":
+                                    self.assertEqual(data["cases"][0]["case"]["measurements"],measure)
+                            if expected==200 and path.startswith("/autonomous-progress"):
+                                self.assertEqual(data["verification"]["measurements"],measure)
+                    finally:
+                        http.shutdown();thread.join(5)
+                self.assertEqual(restored.read_bytes(),before)
+                self.assertEqual(original.read_bytes(),original_bytes)
+
 class CapacityDispatchTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)

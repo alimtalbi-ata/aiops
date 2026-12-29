@@ -98,7 +98,8 @@ class AdvisoryRuntime:
                 "model":DGX_MODEL
             }
 
-            a,c=lab_pair()
+            profile=os.getenv("AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE","legacy")
+            a,c=lab_pair(profile)
 
             ports={
                 urlsplit(p["endpoint"]).port
@@ -108,12 +109,14 @@ class AdvisoryRuntime:
             if ports & set(forbidden_ports):
                 raise ValueError("forbidden DGX provider port")
 
-            self.router=DGXFallbackRouter(
-                *provider_pair(
-                    {"analyst":a,"critic":c},
-                    forbidden_ports
+            # Only the opt-in routed RAG path accepts the exact shared LAB pair.
+            # Keep provider_pair and the non-RAG Enterprise paths unchanged.
+            if profile=="qwen35-9b-shared":
+                self.router=DGXFallbackRouter(a,c)
+            else:
+                self.router=DGXFallbackRouter(
+                    *provider_pair({"analyst":a,"critic":c},forbidden_ports)
                 )
-            )
 
             self.rag_providers=(dict(primary),dict(primary))
 

@@ -9,6 +9,10 @@ import threading
 import time
 
 
+class InferenceBusy(TimeoutError):
+    """No worker started because an earlier call still owns the slot."""
+
+
 class InferenceDeadline:
     def __init__(self):
         self._slot = threading.Lock()
@@ -18,7 +22,7 @@ class InferenceDeadline:
             raise ValueError("invalid inference deadline")
         start = time.monotonic()
         if not self._slot.acquire(blocking=False):
-            raise TimeoutError("previous inference still running")
+            raise InferenceBusy("previous inference still running")
         result = queue.Queue(maxsize=1)
 
         def worker():

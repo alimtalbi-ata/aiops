@@ -16,7 +16,8 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {
             "AIOPS_V3_GAMMA_CONTAINER_LAB": "1", "AIOPS_V3_GAMMA_DGX_LAB": "1",
-            "AIOPS_V3_GAMMA_DGX_FALLBACK_LAB": "1"}))
+            "AIOPS_V3_GAMMA_DGX_FALLBACK_LAB": "1",
+            "AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "legacy"}))
         self.clock = EnterpriseClock(self.enterContext(tempfile.TemporaryDirectory()))
         self.providers = {
             "analyst": {
@@ -78,6 +79,43 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(row["state"], "UNKNOWN")
         self.assertIsNone(row["invocations"][1]["dgx_attempt"])
         self.assertEqual(self.runtime.router.breaker.snapshot()["state"], "OPEN")
+
+    def test_shared_qwen_fallback_and_persisted_critic_challenge(self):
+        with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "qwen35-9b-shared"}):
+            self.runtime = AdvisoryRuntime(self.clock, self.providers)
+            row = self.review("offline", "SELECT_CANDIDATE", "offline", "CHALLENGE_CANDIDATE")
+            self.assertEqual(row["state"], "DISPUTED")
+            self.assertEqual([x["role"] for x in row["invocations"]], ["ANALYST", "CRITIC"])
+            self.assertEqual([x["model"] for x in row["invocations"]], ["qwen3.5:9b"]*2)
+            self.assertEqual(self.calls, [(DGX_MODEL, 60), ("qwen3.5:9b", 120),
+                                          (DGX_MODEL, 60), ("qwen3.5:9b", 120)])
+            self.assertEqual(self.runtime.ledger.summary([self.review_id])["invocations"], 4)
+            with self.assertRaises(ValueError):
+                AdvisoryRuntime(self.clock, self.providers, [11434])
+        # Read historical routing receipt after switching back to legacy.
+        self.runtime = AdvisoryRuntime(self.clock, self.providers)
+        self.assertEqual(self.runtime.ledger.read(self.review_id)["record"], row)
+        with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "arbitrary"}):
+            with self.assertRaises(ValueError):
+                AdvisoryRuntime(self.clock, self.providers)
+
+    def test_persisted_fallback_roles_and_profile_cannot_be_substituted(self):
+        from copy import deepcopy
+        row = self.review("offline", "SELECT_CANDIDATE", "offline", "CHALLENGE_CANDIDATE")
+        self.assertEqual(validate_record(row), row)
+        a, c = lab_pair()
+        shared = lab_pair("qwen35-9b-shared")[0]["model"]
+        for index, wrong_model in ((0, c["model"]), (1, a["model"]),
+                                   (0, shared), (1, shared)):
+            with self.subTest(index=index, wrong_model=wrong_model):
+                tampered = deepcopy(row)
+                tampered["invocations"][index]["model"] = wrong_model
+                with self.assertRaises(ValueError):
+                    validate_record(tampered)
+        both_shared = deepcopy(row)
+        for receipt in both_shared["invocations"]:
+            receipt["model"] = shared
+        self.assertEqual(validate_record(both_shared), both_shared)
 
     def test_routing_status_http(self):
         from threading import Thread
@@ -163,6 +201,44 @@ class RuntimeTests(unittest.TestCase):
         self.runtime = AdvisoryRuntime(self.clock, self.providers)
         self.assertNotIn("dgx_attempt", self.review("offline")["invocations"][0])
         self.assertEqual(self.calls, [("enterprise-analyst", 120)])
+
+    def test_one_timeout_and_two_busy_slots_count_once(self):
+        from threading import Event
+        from dgx_deadline import InferenceDeadline
+        release, finished = Event(), Event()
+        primary = []
+
+        def delayed(request, timeout):
+            if request.full_url == DGX_ENDPOINT:
+                primary.append(timeout)
+                release.wait(5)
+                finished.set()
+                raise TimeoutError()
+            return self.respond(request, timeout)
+
+        deadline = InferenceDeadline()
+        with patch("rag_model_advisory.build_opener") as opener, patch.object(
+                self.runtime.router.deadline, "run",
+                side_effect=lambda op, seconds: deadline.run(op, .2)):
+            opener.return_value.open.side_effect = delayed
+            try:
+                row = self.review("SELECT_CANDIDATE", "CHALLENGE_CANDIDATE")
+                first_id = self.review_id
+                self.assertEqual(row["state"], "DISPUTED")
+                analyst, critic = row["invocations"]
+                self.assertEqual(analyst["dgx_attempt"]["status"], "UNAVAILABLE_OR_INVALID")
+                self.assertIsNone(critic["dgx_attempt"])
+                second = self.review("ABSTAIN")
+                self.assertEqual(second["state"], "UNKNOWN")
+                self.assertIsNone(second["invocations"][0]["dgx_attempt"])
+                self.assertEqual(primary, [60])
+                self.assertFalse(finished.is_set())
+                self.assertEqual(self.runtime.router.breaker.snapshot(), {
+                    "state": "CLOSED", "consecutive_failures": 1, "in_flight": False})
+            finally:
+                release.set()
+            self.assertTrue(finished.wait(1))
+            self.assertEqual(self.runtime.ledger.read(first_id)["record"], row)
 
     def test_slow_read_cannot_replace_backup(self):
         from threading import Event

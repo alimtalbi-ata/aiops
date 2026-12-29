@@ -29,6 +29,19 @@ class StoredSreTests(unittest.TestCase):
         validate_sre_projection(self.decision)
         self.assertEqual(self.decision, before)
 
+    def test_non_citing_candidate_requires_explicit_review(self):
+        for verdict in ('UNCERTAIN', 'NOT_APPLICABLE'):
+            with self.subTest(verdict=verdict):
+                self.ref['model_reviews']['CRITIC'] = verdict
+                validate_sre_projection(self.decision)
+                del self.ref['model_reviews']['CRITIC']
+                with self.assertRaises(ValueError):
+                    validate_sre_projection(self.decision)
+        self.decision['critic']['candidate_id'] = None
+        validate_sre_projection(self.decision)
+        self.decision['critic'] = None
+        validate_sre_projection(self.decision)
+
     def test_invalid_claims(self):
         for key, value in [('observed_evidence', True), ('action_authorized', True),
                            ('run_id', 'RUN-0000000000000000'), ('version', True),
@@ -90,3 +103,325 @@ class StoredSreTests(unittest.TestCase):
                 db.commit()
                 with self.assertRaises(ValueError):
                     decision_snapshot(clock, key, ids)
+
+    def test_restored_no_sre_requires_original_scenario_owners(self):
+        import json
+        import tempfile
+        import threading
+        from contextlib import closing
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from ai_invocation_ledger import InvocationLedger
+        from http_demo import server
+        from test_historical_analyst_critic import HistoricalAnalystCriticTest
+        from test_dual_model_advisory import provider
+
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as restored:
+            source = InvocationLedger(root)
+            history = HistoricalAnalystCriticTest().history()
+            ids = history["run_ids"]
+            with closing(source.clock.connect()) as src:
+                seed_scope(src, ids)
+            with provider("fixture-a", "ANALYST") as (a, _), provider("fixture-c", "CRITIC") as (c, _):
+                result = source.execute(history, a, c)
+            key = result["review_id"]
+            valid = source.read_decision(key)["decision"]
+            self.assertFalse(valid.get("sre_references"))
+            self.assertEqual(valid["receipt_sha256"], result["receipt_sha256"])
+            ledger = InvocationLedger(restored)
+            with closing(source.clock.connect()) as src, closing(ledger.clock.connect()) as db, \
+                    server(enterprise_clock=ledger.clock) as http:
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                base = "http://127.0.0.1:%d" % http.server_port
+                req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
+                              data=json.dumps(dict(review_id=key, run_ids=ids)).encode())
+                try:
+                    for case in ("valid", "partial", "deleted", "null", "table", "both_rehashed"):
+                        with self.subTest(case=case):
+                            src.backup(db)
+                            batches, owners = map(json.loads, db.execute("SELECT batches,receipt FROM scenarios").fetchone())
+                            if case == "partial":
+                                batches.pop()
+                                owners.pop()
+                            if case == "both_rehashed":
+                                d = deepcopy(valid)
+                                d["observed_evidence"][0]["payload_hash"] = "f"*64
+                                owners[0]["evidence"][0]["payload_hash"] = "f"*64
+                                db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=?",
+                                           (json.dumps(d), digest(d)))
+                            if case in ("partial", "both_rehashed"):
+                                db.execute("UPDATE scenarios SET batches=?,batch_hash=?,receipt=?",
+                                           (json.dumps(batches), digest(batches), json.dumps(owners)))
+                            if case == "deleted": db.execute("DELETE FROM scenarios")
+                            if case == "null": db.execute("UPDATE scenarios SET receipt=NULL")
+                            if case == "table": db.execute("DROP TABLE scenarios")
+                            db.commit()
+                            before = list(db.iterdump())
+                            if case == "valid":
+                                self.assertEqual(ledger.read_decision(key)["decision"], valid)
+                                with urlopen(req, timeout=5) as response:
+                                    self.assertEqual(json.load(response)["decision"], valid)
+                            else:
+                                with self.assertRaises(HTTPError) as error: urlopen(req, timeout=5)
+                                self.assertEqual(error.exception.code, 503)
+                                self.assertEqual(json.load(error.exception)["policy"], "DENY")
+                                with self.assertRaises(ValueError): ledger.read_decision(key)
+                            self.assertEqual(list(db.iterdump()), before)
+                finally:
+                    http.shutdown()
+                    thread.join(5)
+
+    def test_restored_analyst_abstention_keeps_owner_checks(self):
+        import json
+        import tempfile
+        import threading
+        from contextlib import closing
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from ai_invocation_ledger import InvocationLedger
+        from http_demo import server
+        from test_dual_model_advisory import change, provider
+        from test_historical_analyst_critic import HistoricalAnalystCriticTest
+
+        def abstain(payload, result):
+            change(payload, result, verdict="ABSTAIN", candidate_id=None, evidence_ids=[])
+
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as restored:
+            writer, reader = InvocationLedger(source), InvocationLedger(restored)
+            history = HistoricalAnalystCriticTest().history()
+            ids = history["run_ids"]
+            with closing(writer.clock.connect()) as src:
+                seed_scope(src, ids)
+            with provider("fixture-a", "ANALYST", abstain) as (a, _), provider("fixture-c", "CRITIC") as (c, calls):
+                review_id = writer.execute(history, a, c)["review_id"]
+                self.assertEqual(len(calls), 0)
+            with closing(writer.clock.connect()) as src, closing(reader.clock.connect()) as db, \
+                    server(enterprise_clock=reader.clock) as http:
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                base = "http://127.0.0.1:%d" % http.server_port
+                req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
+                              data=json.dumps(dict(review_id=review_id, run_ids=ids)).encode())
+                try:
+                    for case in ("valid", "missing_owner", "observed_evidence"):
+                        with self.subTest(case=case):
+                            src.backup(db)
+                            if case == "missing_owner":
+                                db.execute("UPDATE scenarios SET receipt=NULL")
+                            elif case == "observed_evidence":
+                                decision = json.loads(db.execute(
+                                    "SELECT payload FROM ai_decision_handoffs WHERE review_id=?", (review_id,)
+                                ).fetchone()[0])
+                                decision["observed_evidence"] = [dict(
+                                    evidence_id="E1", payload_hash="a"*64, run_id=ids[0],
+                                    incident_id="INC-CI-INGEST-" + ids[0][-1].lower()*32)]
+                                db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                                           (json.dumps(decision), digest(decision), review_id))
+                            db.commit()
+                            before = list(db.iterdump())
+                            if case == "valid":
+                                valid = reader.read_decision(review_id)["decision"]
+                                self.assertEqual(valid["state"], "UNKNOWN")
+                                self.assertEqual(valid["analyst"]["verdict"], "ABSTAIN")
+                                self.assertIsNone(valid["critic"])
+                                self.assertEqual(valid["observed_evidence"], [])
+                                with urlopen(req, timeout=5) as response:
+                                    self.assertEqual(response.status, 200)
+                                    out = json.load(response)
+                                self.assertEqual(out["decision"], valid)
+                                self.assertFalse(out["action_authorized"])
+                                self.assertFalse(out["inference_performed"])
+                                self.assertEqual(out["operational_decision"], "DENY")
+                            else:
+                                with self.assertRaises(ValueError):
+                                    reader.read_decision(review_id)
+                                with self.assertRaises(HTTPError) as error:
+                                    urlopen(req, timeout=5)
+                                self.assertEqual(error.exception.code, 503)
+                                self.assertEqual(json.load(error.exception)["policy"], "DENY")
+                            self.assertEqual(list(db.iterdump()), before)
+                finally:
+                    http.shutdown()
+                    thread.join(5)
+
+    def test_http_and_ledger_owner_binding(self):
+        self._check_owner_binding(disputed=False)
+
+    def test_restored_disputed_owner_binding(self):
+        self._check_owner_binding(disputed=True)
+
+    def _check_owner_binding(self, disputed):
+        import json, tempfile, threading
+        from contextlib import closing
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from ai_invocation_ledger import InvocationLedger
+        from http_demo import server
+        from test_historical_analyst_critic import HistoricalAnalystCriticTest
+        from test_dual_model_advisory import provider
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as restored:
+            source = InvocationLedger(root)
+            if not disputed:
+                from test_gamma_ai_telemetry import fixture
+                ids, review = fixture(source)
+            else:
+                history = HistoricalAnalystCriticTest().history(dep_at="2026-01-01T09:00:02Z")
+                ids = history["run_ids"]
+                # AGREE remains legitimately DISPUTED when the dependency is late.
+                first = next(signal for group in history["groups"] for signal in group["signals"]
+                             if signal["evidence_refs"][0]["run_id"] == ids[0])
+                first["evidence_refs"].append(dict(first["evidence_refs"][0], evidence_id="E3", payload_hash="b"*64))
+                with provider("fixture-a","ANALYST") as (a,_), provider("fixture-c","CRITIC") as (c,_):
+                    review = source.execute(history, a, c)["review_id"]
+            ledger = InvocationLedger(restored)
+            valid = source.read_decision(review)["decision"]
+            if disputed:
+                self.assertEqual(valid["state"], "DISPUTED")
+                self.assertEqual(valid["critic"]["verdict"], "AGREE_CANDIDATE")
+                self.ref["model_reviews"]["CRITIC"] = "NOT_APPLICABLE"
+            valid["sre_references"] = [self.ref]
+            def bind(d, run):
+                ref = d["sre_references"][0]
+                ref["run_id"] = run
+                ref["citation_id"] = "REF-" + digest({k:ref[k] for k in ("run_id","reference_id","sha256")})
+                d["analyst"]["reference_ids"] = [ref["citation_id"]]
+            bind(valid, ids[0])
+            with closing(source.clock.connect()) as src, closing(ledger.clock.connect()) as dst:
+                seed_scope(src, ids, extra=disputed)
+                src.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                            (json.dumps(valid), digest(valid), review))
+                src.commit()
+                src.backup(dst)
+            self.assertEqual(ledger.read_decision(review)["decision"], valid)
+            with closing(ledger.clock.connect()) as db, server(enterprise_clock=ledger.clock) as http:
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                base = "http://127.0.0.1:%d" % http.server_port
+                req = Request(base+"/api/v1/ai-decision", headers={"Origin":base,"Content-Type":"application/json"},
+                              data=json.dumps(dict(review_id=review, run_ids=ids)).encode())
+                try:
+                    cases = ["valid", "opaque_legacy", "missing_sre", "missing_sre_hash",
+                             "empty_sre_hash", "partial_sre", "critic_only", "candidate", "evidence", "duplicate", "swap"]
+                    if disputed:
+                        cases.extend(["absent", "abstain", "hash", "incident", "run_swap",
+                                      "hash_swap", "omit_both"])
+                    cases.extend([
+                        "no_sre_valid", "no_sre_hash",
+                        "no_sre_incident", "no_sre_run_swap",
+                        "no_sre_omit", "opaque_bad_hash",
+                        "empty_sre_no_citation_hash"
+                    ])
+                    if disputed:
+                        cases.append("no_sre_hash_swap")
+                    for case in cases + ["owner_missing"]:
+                        with self.subTest(case=case):
+                            d = deepcopy(valid)
+                            evidence = d["observed_evidence"]
+                            if case == "opaque_legacy":
+                                del d["sre_references"]
+                                d["analyst"]["reference_ids"] = ["REF-" + "a"*64]
+                            if case in ("missing_sre", "missing_sre_hash", "critic_only"):
+                                del d["sre_references"]
+                            if case == "critic_only":
+                                d["critic"]["reference_ids"] = d["analyst"]["reference_ids"]
+                                d["analyst"]["reference_ids"] = []
+                            if case == "partial_sre":
+                                skill = candidate("NODE-CI-ENT-POD-PAY")
+                                citation = "REF-" + digest(dict(run_id=ids[1], reference_id=skill["id"],
+                                                                sha256=skill["sha256"]))
+                                d["analyst"]["reference_ids"].append(citation)
+                            if case == "empty_sre_hash":
+                                d["sre_references"] = []
+                            if case in ("empty_sre_hash", "missing_sre_hash"):
+                                evidence[0]["payload_hash"] = "0"*64
+                            if case in ("absent", "abstain"):
+                                del d["sre_references"][0]["model_reviews"]["CRITIC"]
+                                d["critic"] = None if case == "absent" else dict(
+                                    candidate_id=None, verdict="ABSTAIN", evidence_ids=[], reference_ids=[])
+                            if case == "hash":
+                                evidence[0]["payload_hash"] = "0"*64
+                            if case == "incident":
+                                evidence[0]["incident_id"] = evidence[-1]["incident_id"]
+                            if case == "run_swap":
+                                left, right = evidence[0], evidence[-1]
+                                left["run_id"], right["run_id"] = right["run_id"], left["run_id"]
+                                evidence.sort(key=lambda e: (e["run_id"], e["evidence_id"]))
+                            if case == "hash_swap":
+                                left, right = evidence[:2]
+                                self.assertEqual(left["run_id"], right["run_id"])
+                                self.assertNotEqual(left["payload_hash"], right["payload_hash"])
+                                left["payload_hash"], right["payload_hash"] = right["payload_hash"], left["payload_hash"]
+                            if case == "omit_both":
+                                missing = evidence.pop(0)["evidence_id"]
+                                for role in ("analyst", "critic"):
+                                    d[role]["evidence_ids"].remove(missing)
+                            if case.startswith("no_sre_") or case in (
+                                    "opaque_bad_hash", "empty_sre_no_citation_hash"):
+                                d.pop("sre_references", None)
+                                for role in ("analyst", "critic"):
+                                    d[role]["reference_ids"] = []
+                                if case == "opaque_bad_hash":
+                                    d["analyst"]["reference_ids"] = ["REF-" + "a"*64]
+                                if case == "empty_sre_no_citation_hash":
+                                    d["sre_references"] = []
+                                if case in ("no_sre_hash", "opaque_bad_hash",
+                                            "empty_sre_no_citation_hash"):
+                                    evidence[0]["payload_hash"] = "0"*64
+                                if case == "no_sre_incident":
+                                    evidence[0]["incident_id"] = evidence[-1]["incident_id"]
+                                if case == "no_sre_run_swap":
+                                    left, right = evidence[0], evidence[-1]
+                                    left["run_id"], right["run_id"] = right["run_id"], left["run_id"]
+                                    evidence.sort(key=lambda e: (e["run_id"], e["evidence_id"]))
+                                if case == "no_sre_omit":
+                                    missing = evidence.pop(0)["evidence_id"]
+                                    for role in ("analyst", "critic"):
+                                        d[role]["evidence_ids"].remove(missing)
+                                if case == "no_sre_hash_swap":
+                                    left, right = evidence[:2]
+                                    self.assertEqual(left["run_id"], right["run_id"])
+                                    self.assertNotEqual(left["payload_hash"], right["payload_hash"])
+                                    left["payload_hash"], right["payload_hash"] = right["payload_hash"], left["payload_hash"]
+                            if case == "candidate": d["critic"]["candidate_id"] = "HC-" + "f"*24
+                            if case == "evidence": d["critic"]["evidence_ids"].pop()
+                            if case == "duplicate": d["analyst"]["reference_ids"] *= 2
+                            if case == "swap": bind(d, ids[1])
+                            if case == "owner_missing": db.execute("DELETE FROM scenarios")
+                            db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                                       (json.dumps(d),digest(d),review))
+                            db.commit()
+                            before = db.execute("PRAGMA data_version").fetchone()
+                            if case in ("valid", "opaque_legacy", "no_sre_valid"):
+                                self.assertEqual(ledger.read_decision(review)["decision"], d)
+                                with urlopen(req, timeout=5) as response:
+                                    out = json.load(response)
+                                self.assertEqual(out["decision"], d)
+                                self.assertFalse(out["action_authorized"])
+                                self.assertFalse(out["inference_performed"])
+                                self.assertEqual(out["operational_decision"], "DENY")
+                            else:
+                                with self.assertRaises(HTTPError) as error: urlopen(req, timeout=5)
+                                self.assertEqual(error.exception.code, 503)
+                                with self.assertRaises(ValueError): ledger.read_decision(review)
+                            self.assertEqual(db.execute("PRAGMA data_version").fetchone(), before)
+                finally:
+                    http.shutdown()
+                    thread.join(5)
+
+
+def seed_scope(db, ids, *, extra=False):
+    import json
+    from enterprise_clock import model
+    step = model(1)
+    db.execute("INSERT INTO journal(tick,step,step_hash) VALUES(1,?,?)", (json.dumps(step),digest(step)))
+    owners = [dict(run_id=rid,resource="NODE-CI-ENT-"+name,scenario_id=scenario)
+              for rid,name,scenario in zip(ids,("K8S-PAR","POD-PAY"),("K8S_CAPACITY","POD_CRASH_LOOP"))]
+    for index, owner in enumerate(owners, 1):
+        owner["incident_id"] = "INC-CI-INGEST-" + owner["run_id"][-1].lower()*32
+        owner["evidence"] = [dict(evidence_id=f"E{index}", payload_hash="a"*64)]
+    if extra:
+        owners[0]["evidence"].append(dict(evidence_id="E3", payload_hash="b"*64))
+    batches = [[dict(resource=x["resource"])] for x in owners]
+    db.execute("INSERT INTO scenarios VALUES(1,?,?,?)", (json.dumps(batches),digest(batches),json.dumps(owners)))
+    db.commit()

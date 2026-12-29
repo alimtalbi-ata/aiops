@@ -122,6 +122,34 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('lab_service_dependency_fixtures', result.stderr)
 
+    def test_e35_dependencies_must_resolve_inside_staged_support(self):
+        vertical = self.src / 'vertical'
+        chains = {
+            'dgx_fallback_router': ('dgx_circuit_breaker', 'dgx_deadline'),
+            'sre_catalog_activation': ('sre_skill_candidate',),
+        }
+        for module, dependencies in chains.items():
+            self.assertIn(module, stage.VERTICAL)
+            for dependency in dependencies:
+                self.assertIn(dependency, stage.VERTICAL)
+            (vertical / (module + '.py')).write_text(
+                ''.join(f'import {name}\n' for name in dependencies))
+        self.build()
+        result = self.probe(*chains)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for module, dependencies in chains.items():
+            for dependency in dependencies:
+                with self.subTest(dependency=dependency):
+                    path = self.out / 'vertical' / (dependency + '.py')
+                    content = path.read_bytes()
+                    path.unlink()
+                    try:
+                        result = self.probe(module)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(f"No module named '{dependency}'", result.stderr)
+                    finally:
+                        path.write_bytes(content)
+
     def test_e32_ledger_transitive_imports_are_staged(self):
         names = ('dependency_preaction', 'dependency_preaction_review',
                  'dependency_preaction_review_binding', 'dependency_preaction_evidence')

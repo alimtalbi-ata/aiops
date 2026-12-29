@@ -104,7 +104,9 @@ def validate_sre_projection(decision):
             if role in reviews:
                 require(output is not None and output["candidate_id"] is not None and reviews[role] in VERDICTS
                         and applicable==(reviews[role]=="APPLICABLE_CHECK"))
-            else:require(not applicable)
+            else:
+                # A non-citing candidate still owes an explicit review.
+                require(not applicable and (output is None or output["candidate_id"] is None))
 
 def project_sre_references(record,assessment,context,decision):
     # Reuse the complete reference-review validation before projecting SRE.

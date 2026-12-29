@@ -75,6 +75,17 @@ def seed(origin):
     if len(actual)!=8 or actual!=expected or history["verified_evidence_count"]!=8:raise ValueError("Evidence mismatch")
     return payload,history
 
+def open_catalogue_run(page, run_id):
+    page.locator('.gamma-journey [data-ux="0"]').click()
+    page.locator("#overview-persisted").select_option(run_id)
+    page.locator("#overview-persisted-open").click()
+
+
+def open_explicit_review(page):
+    page.locator('.gamma-review-panel a[href="#ai-runtime"]').click()
+    expect(page.locator("#ai-runtime-review")).to_be_visible(timeout=30000)
+
+
 def measured_abstention(origin,root,captures):
     # Reuse the actual isolated HTTP measurement harness, not modeled scenarios.
     # This pair has explicitly distinct application scopes: no causal candidate.
@@ -108,7 +119,7 @@ def measured_abstention(origin,root,captures):
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         try:
-            page=browser.new_page(viewport={"width":390,"height":800})
+            page=browser.new_page(viewport={"width":1920,"height":1080})
             requests=[]
             page.on("request",lambda req:requests.append(req.url)
                     if req.url==origin+"/api/v1/enterprise-correlation/ai-review" else None)
@@ -118,8 +129,7 @@ def measured_abstention(origin,root,captures):
             expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
             for rid in ids:
                 incident=next(i for i in incidents if i["run_id"]==rid)
-                page.locator("#overview-persisted").select_option(rid)
-                page.locator("#overview-persisted-open").click()
+                open_catalogue_run(page,rid)
                 expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
                 expect(page.locator("#overview-identity")).to_contain_text(incident["incident_id"])
                 for eid,sha in incident["evidence_sha256"].items():
@@ -127,6 +137,7 @@ def measured_abstention(origin,root,captures):
                 page.locator("#overview-ai-add").click()
             assert page.locator("#assessment-runs").input_value().split()==ids
             assert not requests
+            open_explicit_review(page)
             page.locator("#assessment-window").fill("240")
             with page.expect_response(lambda r:r.url==origin+"/api/v1/enterprise-correlation/ai-review",timeout=30000) as event:
                 page.locator("#ai-runtime-review").click()
@@ -193,7 +204,7 @@ def linked_worker_review(origin,root,campaign,captures):
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         try:
-            page=browser.new_page(viewport={"width":390,"height":800})
+            page=browser.new_page(viewport={"width":1920,"height":1080})
             reviews=[]
             page.on("request",lambda req:reviews.append(req.url)
                     if req.url==origin+"/api/v1/enterprise-correlation/ai-review" else None)
@@ -204,8 +215,7 @@ def linked_worker_review(origin,root,campaign,captures):
             for rid in ids:
                 ep=next(e for e in episodes if e["workflow_id"]==rid)
                 v=ep["verification"]
-                page.locator("#overview-persisted").select_option(rid)
-                page.locator("#overview-persisted-open").click()
+                open_catalogue_run(page,rid)
                 expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
                 expect(page.locator("#overview-identity")).to_contain_text(ep["action_receipt"]["binding"]["incident_id"])
                 for e in v["original_evidence"]:
@@ -234,6 +244,7 @@ def linked_worker_review(origin,root,campaign,captures):
                 captures.capture(page,prefix+"-03-verify","#e17-recovery",run_id=rid,verdict=v["status"])
                 views[path]=view
             assert page.locator("#assessment-runs").input_value().split()==ids and not reviews
+            open_explicit_review(page)
             page.locator("#assessment-window").fill("240")
             with page.expect_response(lambda r:r.url==origin+"/api/v1/enterprise-correlation/ai-review",timeout=30000) as event:
                 page.locator("#ai-runtime-review").click()
@@ -301,7 +312,7 @@ def main():
             with sync_playwright() as p:
                 browser=p.chromium.launch(headless=True)
                 try:
-                    page=browser.new_page(viewport={"width":390,"height":800})
+                    page=browser.new_page(viewport={"width":1920,"height":1080})
                     review_requests=[]
                     page.on("request", lambda req: review_requests.append(req.url)
                             if req.url==origin+"/api/v1/enterprise-correlation/ai-review" else None)
@@ -311,8 +322,7 @@ def main():
                     expect(page.locator("#overview-persisted-status")).to_contain_text("persisted DEMO runs")
                     captures.capture(page,"ai-01-catalogue","#operator-overview")
                     for index,rid in enumerate(ids,1):
-                        page.locator("#overview-persisted").select_option(rid)
-                        page.locator("#overview-persisted-open").click()
+                        open_catalogue_run(page,rid)
                         expect(page.locator("#overview-content")).to_be_visible(timeout=30000)
                         expect(page.locator("#overview-identity")).to_contain_text(rid)
                         captures.capture(page,"ai-02-context-%d"%index,"#overview-content",run_id=rid)
@@ -323,6 +333,7 @@ def main():
                     assert not review_requests, "catalogue selection triggered implicit inference"
                     assert call(origin,"/api/v1/ai-telemetry",{"run_ids":ids})["state"]=="NO_RECEIPTS"
                     report["catalogue_selection_without_typed_ids"]=True
+                    open_explicit_review(page)
                     page.locator("#assessment-window").fill("240")
                     with page.expect_response(lambda r:r.url==origin+"/api/v1/enterprise-correlation/ai-review",timeout=280000) as event:
                         page.locator("#ai-runtime-review").click()

@@ -83,26 +83,26 @@ class SreRagIntegrationTests(unittest.TestCase):
     def test_sre_sqlite_readback(self):
         import tempfile,json
         from contextlib import closing
-        from datetime import datetime,timezone
+        from test_e35_sre_readback import seed_scope
+        from test_gamma_ai_telemetry import fixture
         from ai_invocation_ledger import InvocationLedger
         with tempfile.TemporaryDirectory() as root,tempfile.TemporaryDirectory() as restored:
             ledger=InvocationLedger(root)
-            rid="RUN-"+"A"*16
-            review_id="AI-"+"a"*32
-            record={"classification":"SYNTHETIC_AI_INVOCATION_LEDGER_E23","review_id":review_id,
-                    "recorded_at":datetime.now(timezone.utc).isoformat(),"run_ids":[rid,"RUN-"+"B"*16],
-                    "correlation_sha256":"a"*64,"context_sha256":"b"*64,"state":"UNKNOWN",
-                    "invocations":[],"production_authorized":False,"operational_decision":"DENY"}
+            # Start from validated synthetic HTTP calls, retaining only the Analyst.
+            ids, original = fixture(ledger)
+            rid = ids[0]
+            review_id = "AI-"+"a"*32
+            record = ledger.read(original)["record"]
+            record.update(review_id=review_id, state="UNKNOWN", invocations=record["invocations"][:1])
+            decision = ledger.read_decision(original)["decision"]
+            with closing(ledger.clock.connect()) as db:
+                seed_scope(db, ids)
             doc=candidate("NODE-CI-ENT-K8S-PAR")
             cid="REF-"+digest({"run_id":rid,"reference_id":doc["id"],"sha256":doc["sha256"]})
             ref={"citation_id":cid,"reference_id":doc["id"],"run_id":rid,"resource":"NODE-CI-ENT-K8S-PAR",
                  "sha256":doc["sha256"],"version":1,"observed_evidence":False,"model_reviews":{"ANALYST":"UNCERTAIN"}}
-            # Storage fixture only: no claim of actual validated model invocation.
-            decision={"classification":"SYNTHETIC_AI_DECISION_HANDOFF","review_id":review_id,
-                      "receipt_sha256":digest(record),"run_ids":record["run_ids"],"context_sha256":record["context_sha256"],
-                      "state":"UNKNOWN","analyst":{"candidate_id":"C1","reference_ids":[]},"critic":None,
-                      "observed_evidence":[],"action_authorized":False,"production_authorized":False,
-                      "operational_decision":"DENY","sre_references":[ref]}
+            decision.update(review_id=review_id, receipt_sha256=digest(record),
+                            state="UNKNOWN", critic=None, sre_references=[ref])
             ledger._store(record,decision)
             reopened=InvocationLedger(root)
             expected=reopened.read_decision(review_id)
