@@ -30,6 +30,13 @@ class DGXCircuitBreaker:
             self._active = object()
             return self._active
 
+    def release_unused(self, token):
+        """Return a reservation without reporting a transport outcome."""
+        with self._lock:
+            if token is None or token is not self._active:
+                raise ValueError("invalid or completed attempt")
+            self._active = None
+
     def complete(self, token, *, success):
         if type(success) is not bool:
             raise ValueError("boolean outcome required")

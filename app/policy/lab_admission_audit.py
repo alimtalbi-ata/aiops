@@ -8,6 +8,13 @@ from .lab_admission_journal import AdmissionJournal,TTL_SECONDS
 from .lab_autonomy import digest
 
 def verify_persisted_admission(db, report, *, expected_ids=None):
+    return _verify_persisted_admission(db, report, "RECOVERED", expected_ids)
+
+
+def _verify_persisted_admission(db, report, expected_status, expected_ids):
+    verification=report["verification"]
+    if expected_status=="NOT_RECOVERED" and verification["measurements"]["within_baseline_tolerance"] is not False:
+        raise ValueError("negative episode requires a measurement outside tolerance")
     if (report["classification"]!="V3_E17_AUTONOMOUS_CAMPAIGN" or report["result"]!="PASS"
             or report["worker_submissions"]!=1 or report["hitl_receipts"]!=0
             or report["production_authorized"] is not False or report["operational_decision"]!="DENY"):
@@ -34,7 +41,7 @@ def verify_persisted_admission(db, report, *, expected_ids=None):
             or b["lab_action"]!=plan["lab_action"] or b["incident_id"]!=plan["incident_id"]
             or report["verification"]["original_run_id"]!=b["run_id"]
             or report["verification"]["action_receipt_sha256"]!=report["action_receipt_sha256"]
-            or report["verification"]["status"]!="RECOVERED"):
+            or verification["status"]!=expected_status):
         raise ValueError("persisted admission differs from execution")
     age=(datetime.fromisoformat(saved["consumed_at"])-datetime.fromisoformat(grant["issued_at"])).total_seconds()
     if not 0<=age<=TTL_SECONDS:raise ValueError("expired admission consumed")
@@ -46,7 +53,18 @@ def verify_persisted_admission(db, report, *, expected_ids=None):
 
 def verify_pair(db,reports):
     """Two complete, distinct LAB episodes in the same Policy journal."""
-    if type(reports) is not list or len(reports)!=2:raise ValueError("two episodes required")
+    return _verify_episodes(db,reports,("RECOVERED","RECOVERED"),"V3_LAB_AUTONOMOUS_PAIR_READBACK")
+
+
+def verify_triplet(db,reports):
+    """Two recovered episodes and a measured negative in the same journal."""
+    return _verify_episodes(db,reports,("RECOVERED","RECOVERED","NOT_RECOVERED"),
+                            "V3_LAB_AUTONOMOUS_TRIPLET_READBACK")
+
+
+def _verify_episodes(db,reports,expected_statuses,classification):
+    count=len(expected_statuses)
+    if type(reports) is not list or len(reports)!=count:raise ValueError(f"{count} episodes required")
     runs=[];evidence=[];admissions=[];targets=[];reviews=[];receipts=[];incidents=[]
     for r in reports:
         v=r["verification"];p=r["review"];action=r["action_receipt"]
@@ -57,13 +75,21 @@ def verify_pair(db,reports):
         if r["application_probe"]["service_run_id"]!=r["workflow_id"]:raise ValueError("foreign probe")
     for identities in (runs,evidence,admissions,targets,reviews,receipts,incidents):
         if len(identities)!=len(set(identities)):raise ValueError("cross-episode identity reused")
-    if len(runs)!=6 or len(evidence)!=22:raise ValueError("incomplete episode identities")
-    results=[verify_persisted_admission(db,r,expected_ids=admissions) for r in reports]
-    return {"classification":"V3_LAB_AUTONOMOUS_PAIR_READBACK","result":"PASS","episodes":results,
-            "distinct_runs":6,"distinct_evidence":22,"admission_count":2,"production_authorized":False,"operational_decision":"DENY"}
+    if len(runs)!=3*count or len(evidence)!=11*count:raise ValueError("incomplete episode identities")
+    results=[_verify_persisted_admission(db,r,status,admissions)
+             for r,status in zip(reports,expected_statuses,strict=True)]
+    return {"classification":classification,"result":"PASS","episodes":results,
+            "distinct_runs":len(runs),"distinct_evidence":len(evidence),"admission_count":count,
+            "production_authorized":False,"operational_decision":"DENY"}
 
 if __name__=="__main__":
+    if sys.argv[1:] not in ([],["--verify-triplet"]):
+        raise SystemExit("unsupported audit mode")
     with closing(sqlite3.connect("file:/var/lib/aiops-lab-policy/admissions.sqlite3?mode=ro",uri=True)) as db:
         db.execute("PRAGMA query_only=ON")
         value=json.load(sys.stdin)
-        print(json.dumps(verify_pair(db,value) if type(value) is list else verify_persisted_admission(db,value),sort_keys=True))
+        if sys.argv[1:]:
+            result=verify_triplet(db,value)
+        else:
+            result=verify_pair(db,value) if type(value) is list else verify_persisted_admission(db,value)
+        print(json.dumps(result,sort_keys=True))

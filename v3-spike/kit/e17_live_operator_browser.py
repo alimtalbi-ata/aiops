@@ -60,7 +60,10 @@ class LiveOperatorBrowser:
         p.locator('#overview-timeline-open').click()
         expect(p.locator('#timeline-state')).to_contain_text(self.run_id,timeout=30000)
         self._capture(p,'03-timeline','#timeline-signals',run_id=self.run_id)
-        p.locator('#overview-policy-request').click()
+        p.locator('.gamma-journey [data-ux="2"]').click()
+        policy=p.locator('#overview-policy-request')
+        expect(policy).to_be_visible(timeout=30000)
+        policy.click()
         expect(p.locator('#overview-policy')).to_contain_text('SIMULATE',timeout=30000)
         self._capture(p,'04-policy','#overview-content',run_id=self.run_id)
         assert not self.posts, 'implicit operator mutation'

@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime,timezone
 import json
 import math
+import sqlite3
 import re
 import uuid
 from enterprise_clock import EnterpriseClock
@@ -62,7 +63,13 @@ def validate_rag_receipt(r):
                 or item["retry_count"]!=0 or any(item[k] is not None for k in
                 (*TOKENS,"request_count","request_bytes","latency_ms","cost","ttft_ms"))):
             raise ValueError("invalid deadline receipt")
-    check(final,(a if final.get("role")=="ANALYST" else c)["model"])
+    # Preserve historical 0.5B Analyst receipts and allow the exact new
+    # shared Qwen 3.5 9B model for either role. Receipts never attest endpoint identity.
+    allowed = {(a if final.get("role")=="ANALYST" else c)["model"],
+               lab_pair("qwen35-9b-shared")[0]["model"]}
+    if final.get("model") not in allowed:
+        raise ValueError("unbound routing receipt")
+    check(final,final["model"])
     if primary is not None:
         check(primary,DGX_MODEL)
         if primary["status"]!="UNAVAILABLE_OR_INVALID":
@@ -70,7 +77,7 @@ def validate_rag_receipt(r):
     return r
 
 def validate_record(r):
-    if not isinstance(r,dict) or set(r)!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
+    if not isinstance(r,dict) or set(r)-{"evidence_provenance"}!={"classification","review_id","recorded_at","run_ids","correlation_sha256","context_sha256","state","invocations","production_authorized","operational_decision"}:
         raise ValueError("invalid record")
     if (r["classification"]!="SYNTHETIC_AI_INVOCATION_LEDGER_E23" or r["production_authorized"] is not False or r["operational_decision"]!="DENY"
         or not re.fullmatch(r"AI-[a-f0-9]{32}",r["review_id"]) or r["state"] not in ("UNKNOWN","DISPUTED","CANDIDATE_ONLY")
@@ -79,10 +86,28 @@ def validate_record(r):
         or any(not isinstance(x,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in r["run_ids"])
         or sorted(set(r["run_ids"]))!=r["run_ids"] or not isinstance(r["invocations"],list) or len(r["invocations"])>2):
         raise ValueError("invalid record binding")
+    # E23 archives carry no assertion about missing scenario receipts.
+    if "evidence_provenance" in r:
+        pin = r["evidence_provenance"]
+        if (type(pin) is not dict or set(pin) != {"version", "owner_runs", "observed_sha256"}
+                or type(pin["version"]) is not int or pin["version"] != 1
+                or type(pin["owner_runs"]) is not list
+                or pin["owner_runs"] != [run for run in r["run_ids"] if run in pin["owner_runs"]]
+                or not isinstance(pin["observed_sha256"], str)
+                or not re.fullmatch("[a-f0-9]{64}", pin["observed_sha256"])):
+            raise ValueError("invalid evidence provenance")
     if datetime.fromisoformat(r["recorded_at"]).utcoffset()!=timezone.utc.utcoffset(None):raise ValueError("invalid recorded time")
     calls=[validate_rag_receipt(x) for x in r["invocations"]]
     if [x["role"] for x in calls] not in ([],["ANALYST"],["ANALYST","CRITIC"]):raise ValueError("invalid role sequence")
     if len(calls)==2 and calls[0]["status"]!="VALIDATED":raise ValueError("critic after rejected analyst")
+    # When both roles used local routing, a single runtime profile must explain
+    # their receipts. A successful primary DGX call needs no local-model match.
+    fallbacks = [x for x in calls if "dgx_attempt" in x]
+    if len(fallbacks)==2:
+        from dgx_fallback_router import lab_pair
+        shared_model = lab_pair("qwen35-9b-shared")[0]["model"]
+        if sum(x["model"]==shared_model for x in fallbacks)==1:
+            raise ValueError("mixed fallback routing profiles")
     if r["state"]!="UNKNOWN" and (len(calls)!=2 or any(x["status"]!="VALIDATED" for x in calls)):
         raise ValueError("invalid final state")
     return r
@@ -100,6 +125,13 @@ def decision_projection(record, assessment, hypotheses):
             "receipt_sha256":digest(record),"run_ids":record["run_ids"],"context_sha256":record["context_sha256"],
             "state":record["state"],"analyst":None,"critic":None,"observed_evidence":[],
             "action_authorized":False,"production_authorized":False,"operational_decision":"DENY"}
+    if hypotheses is None:
+        raise ValueError("missing writer hypotheses")
+    _project_roles(record, assessment, result, hypotheses)
+    return result
+
+
+def _project_roles(record, assessment, result, hypotheses):
     refs={}
     for role in ("analyst","critic"):
         output=assessment.get(role)
@@ -119,10 +151,15 @@ def decision_projection(record, assessment, hypotheses):
             if cid is not None or ids or rag:raise ValueError("invalid abstention")
         else:
             allowed=("SELECT_CANDIDATE",) if role=="analyst" else ("AGREE_CANDIDATE","CHALLENGE_CANDIDATE")
-            h=[h for h in hypotheses if h["hypothesis_id"]==cid]
-            if verdict not in allowed or len(h)!=1:raise ValueError("unbound candidate")
+            if verdict not in allowed or not isinstance(cid, str) or not cid:
+                raise ValueError("unbound candidate")
             if role=="critic" and (result["analyst"] is None or cid!=result["analyst"]["candidate_id"]):raise ValueError("critic candidate mismatch")
-            observed=h[0]["dependent_evidence"]+h[0]["dependency_evidence"]
+            if hypotheses is None:
+                observed = assessment["observed_evidence"]
+            else:
+                h=[h for h in hypotheses if h["hypothesis_id"]==cid]
+                if len(h)!=1:raise ValueError("unbound candidate")
+                observed=h[0]["dependent_evidence"]+h[0]["dependency_evidence"]
             if sorted(ids)!=sorted(x["evidence_id"] for x in observed):raise ValueError("unbound evidence")
             for x in observed:
                 item={k:x[k] for k in ("evidence_id","payload_hash","run_id","incident_id")}
@@ -134,7 +171,97 @@ def decision_projection(record, assessment, hypotheses):
     if record["state"]=="CANDIDATE_ONLY" and (result["analyst"] is None or result["critic"] is None or result["analyst"]["verdict"]!="SELECT_CANDIDATE" or result["critic"]["verdict"]!="AGREE_CANDIDATE"):
         raise ValueError("inconsistent candidate decision")
     result["observed_evidence"]=sorted(refs.values(),key=lambda x:(x["run_id"],x["evidence_id"]))
-    return result
+
+
+def _scenario_evidence(db, run_ids):
+    owners, expected = {}, []
+    wanted = set(run_ids)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scenarios'").fetchone():
+        return owners, expected
+    for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
+        incidents = EnterpriseClock.decode_capture(row)["incidents"]
+        batches = json.loads(row[0])
+        for incident, batch in zip(incidents, batches, strict=True):
+            run = incident["run_id"]
+            if run not in wanted:
+                continue
+            resource = incident["resource"]
+            if run in owners or not batch or any(signal["resource"] != resource for signal in batch):
+                raise ValueError("ambiguous SRE run owner")
+            owners[run] = resource
+            if not incident["evidence"]:
+                raise ValueError("missing scenario evidence")
+            for evidence in incident["evidence"]:
+                expected.append(dict(run_id=run, incident_id=incident["incident_id"],
+                                     evidence_id=evidence["evidence_id"],
+                                     payload_hash=evidence["payload_hash"]))
+    return owners, expected
+
+
+def validate_stored_advisory(db, record, decision):
+    """Replay writer invariants against the persisted evidence, without inference."""
+    try:
+        observed = decision.get("observed_evidence", [])
+        if type(observed) is not list:
+            raise ValueError("invalid observed evidence")
+        # No hypothesis reconstruction or causal claim on read. Both role outputs
+        # must account for the exact same stored evidence and candidate.
+        projected = {"analyst": None, "critic": None}
+        _project_roles(record, decision, projected, None)
+        # Temporal ordering can dispute even an AGREE, but neither a missing
+        # model nor an abstention can produce a disputed candidate.
+        if record["state"] == "DISPUTED" and any(
+                not projected[role] or projected[role]["verdict"] == "ABSTAIN"
+                for role in ("analyst", "critic")):
+            raise ValueError("incomplete disputed decision")
+        if projected["observed_evidence"] != observed:
+            raise ValueError("unbound stored evidence")
+        validate_learned_projection(decision)
+        validate_sre_projection(decision)
+        refs = decision.get("sre_references", [])
+        # Derive identifiable citations from the ledger's Runs, never from
+        # the potentially truncated projection. Generic RAG IDs stay opaque.
+        uncovered = {cid for role in ("analyst", "critic") if projected[role]
+                     for cid in projected[role]["reference_ids"]}
+        uncovered.difference_update(ref["citation_id"] for ref in refs)
+        if uncovered:
+            from sre_skill_candidate import SCOPES, candidate
+            for resource in SCOPES:
+                skill = candidate(resource)
+                for run in record["run_ids"]:
+                    cid = "REF-" + digest(dict(run_id=run, reference_id=skill["id"],
+                                               sha256=skill["sha256"]))
+                    if cid in uncovered:
+                        raise ValueError("missing cited SRE projection")
+        if refs and len({item["run_id"] for item in observed}) < 2:
+            raise ValueError("missing candidate run")
+        owners, expected = _scenario_evidence(db, record["run_ids"])
+        pin = record.get("evidence_provenance")
+        if pin is not None and (not set(pin["owner_runs"]).issubset(owners)
+                                or digest(observed) != pin["observed_sha256"]):
+            raise ValueError("missing scenario owner or altered evidence")
+        # Analyst abstention stops before Critic and cites no evidence, even
+        # when both Runs have verified scenario owners. Require the persisted
+        # empty projection and owner checks above before accepting that state.
+        analyst = projected["analyst"]
+        if (pin is not None and record["state"] == "UNKNOWN"
+                and analyst is not None and analyst["verdict"] == "ABSTAIN"
+                and projected["critic"] is None and len(record["invocations"]) == 1
+                and not observed and not refs and not decision.get("learned_references")):
+            return
+
+        # Both model lists can agree on the same incomplete or relabelled set.
+        # Verify scenario-owned Runs even without SRE citations.
+        # Preserve historical Runs without a scenario receipt.
+        scoped = observed if refs else [
+            item for item in observed if item["run_id"] in owners
+        ]
+        if sorted(expected, key=lambda e: (e["run_id"], e["evidence_id"])) != scoped:
+            raise ValueError("scenario evidence mismatch")
+        if any(owners.get(ref["run_id"]) != ref["resource"] for ref in refs):
+            raise ValueError("unbound SRE run owner")
+    except (TypeError, KeyError, AttributeError, sqlite3.OperationalError) as exc:
+        raise ValueError("invalid stored advisory") from exc
 
 
 def validate_modeled_record(record,projection):
@@ -926,13 +1053,22 @@ class InvocationLedger:
         if row is None: raise KeyError("NovaShop review unavailable")
         return self._novashop_row(row,read_case,run_id,providers)
 
-    def _store(self,record,decision=None):
+    def _store(self,record,decision=None,*,bind_evidence=False):
         validate_record(record)
-        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
         with closing(self.clock.connect()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT COUNT(*) FROM ai_invocation_reviews").fetchone()[0]>=MAX_RECORDS:
                 raise ValueError("ledger capacity reached")
+            if bind_evidence:
+                # The invocation receipt is the trust boundary, not a signature
+                # against replacement of the entire SQLite database.
+                owners, _ = _scenario_evidence(db, record["run_ids"])
+                record["evidence_provenance"] = dict(
+                    version=1, owner_runs=sorted(owners),
+                    observed_sha256=digest(decision["observed_evidence"]))
+                validate_record(record)
+                decision["receipt_sha256"] = digest(record)
+            raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
             db.execute("INSERT INTO ai_invocation_reviews(review_id,payload,payload_hash) VALUES(?,?,?)",
                        (record["review_id"],raw,digest(record)))
             if decision is not None:
@@ -965,12 +1101,16 @@ class InvocationLedger:
             decision['learned_references']=project_learned_references(record,out,rag_context[0],decision)
             sre=project_sre_references(record,out,rag_context[0],decision)
             if sre:decision['sre_references']=sre
-        self._store(record,decision)
+        self._store(record,decision,bind_evidence=True)
         return {"review_id":record["review_id"],"receipt_sha256":digest(record),"assessment":out}
     def read(self,review_id):
-        if not isinstance(review_id,str) or not re.fullmatch(r"AI-[a-f0-9]{32}",review_id):raise ValueError("invalid review id")
         with closing(self.clock.connect()) as db:
-            row=db.execute("SELECT payload,payload_hash FROM ai_invocation_reviews WHERE review_id=?",(review_id,)).fetchone()
+            return self._read_receipt(db, review_id)
+
+    @staticmethod
+    def _read_receipt(db, review_id):
+        if not isinstance(review_id,str) or not re.fullmatch(r"AI-[a-f0-9]{32}",review_id):raise ValueError("invalid review id")
+        row=db.execute("SELECT payload,payload_hash FROM ai_invocation_reviews WHERE review_id=?",(review_id,)).fetchone()
         if row is None:raise KeyError("review unavailable")
         record=json.loads(row[0])
         if record["review_id"]!=review_id or digest(record)!=row[1]:raise ValueError("corrupt invocation receipt")
@@ -978,20 +1118,20 @@ class InvocationLedger:
         return {"record":record,"receipt_sha256":row[1]}
     def read_decision(self,review_id):
         """Read only; older reviews without a handoff fail closed. No inferred approval."""
-        receipt=self.read(review_id)
         with closing(self.clock.connect()) as db:
+            db.execute("BEGIN")
+            receipt=self._read_receipt(db, review_id)
             row=db.execute("SELECT payload,payload_hash FROM ai_decision_handoffs WHERE review_id=?",(review_id,)).fetchone()
-        if row is None:raise KeyError("decision handoff unavailable")
-        decision=json.loads(row[0])
-        record=receipt["record"]
-        if (digest(decision)!=row[1] or decision.get("classification")!="SYNTHETIC_AI_DECISION_HANDOFF"
-                or decision.get("review_id")!=review_id or decision.get("receipt_sha256")!=receipt["receipt_sha256"]
-                or decision.get("run_ids")!=record["run_ids"] or decision.get("context_sha256")!=record["context_sha256"]
-                or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
-                or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
-            raise ValueError("corrupt decision handoff")
-        validate_learned_projection(decision)
-        validate_sre_projection(decision)
+            if row is None:raise KeyError("decision handoff unavailable")
+            decision=json.loads(row[0])
+            record=receipt["record"]
+            if (digest(decision)!=row[1] or decision.get("classification")!="SYNTHETIC_AI_DECISION_HANDOFF"
+                    or decision.get("review_id")!=review_id or decision.get("receipt_sha256")!=receipt["receipt_sha256"]
+                    or decision.get("run_ids")!=record["run_ids"] or decision.get("context_sha256")!=record["context_sha256"]
+                    or decision.get("state")!=record["state"] or decision.get("action_authorized") is not False
+                    or decision.get("production_authorized") is not False or decision.get("operational_decision")!="DENY"):
+                raise ValueError("corrupt decision handoff")
+            validate_stored_advisory(db, record, decision)
         return {"decision":decision,"decision_sha256":row[1]}
 
 

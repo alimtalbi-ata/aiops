@@ -66,10 +66,20 @@ async def history_receipt(client,rid):
     return result,len(history.events)
 
 
+def disturb_after_action(target, receipt):
+    # The fixture adds delay after the successful action, without a new Worker call.
+    with target._action_lock:
+        assert target._state=="SIMULATED" and target.delay==.01
+        target.delay=fixture["CONFIGS"][0][-1]
+    assert target.read_action_result(receipt["receipt_id"])==receipt
+
+
 async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,gate_root=None,guarded=None,post_action_disturbance=False,operator_post=None,operator_browser=False,application_probe=False,autonomous_submit=None):
+    autonomous_negative_root=Path("/audit/autonomous-negative")
     if autonomous_submit is not None and (not callable(autonomous_submit) or not application_probe
             or operator_browser or operator_post is not None or product_submit is not None or guarded is not None
-            or gate_root not in (Path('/audit/autonomous'),Path('/audit/autonomous-2')) or os.getuid()!=1000
+            or gate_root not in (Path('/audit/autonomous'),Path('/audit/autonomous-2'),autonomous_negative_root)
+            or (gate_root==autonomous_negative_root) is not post_action_disturbance or os.getuid()!=1000
             or os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('AIOPS_LAB_AUTONOMY_PROFILE')!='E17_DISPOSABLE_LAB_V1'
             or root!=Path('/tmp/aiops-v3-e17-target-ci') or temporal!='temporal:7233'
             or (core,twin,evidence,policy)!=(18110,18111,18112,18113)):
@@ -97,9 +107,11 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                          and root==Path("/tmp/aiops-v3-e17-target-ci")
                          and temporal=="temporal:7233" and (core,twin,evidence,policy)==(18110,18111,18112,18113)
                          and gate_root==Path("/audit/linked-campaign/episode-1"))
+        autonomous_profile=(autonomous_submit is not None and gate_root==autonomous_negative_root
+                            and os.environ.get("AIOPS_V3_E17_TARGET")=="http://e17-target:816")
         if (guarded is not None or os.environ.get("GITHUB_ACTIONS")!="true" or os.getuid()==0
                 or root.resolve()!=root or root.stat().st_uid!=os.getuid()
-                or not (sdk_profile or product_profile)):
+                or not (sdk_profile or product_profile or autonomous_profile)):
             raise ValueError("disposable negative experiment only")
     # Optional guarded mode is a server-owned disposable product Worker recipe.
     # The historic unguarded E17 proof retains its exact original behavior.
@@ -276,6 +288,8 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                 await asyncio.sleep(1.1)
                 action=event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
                 await asyncio.sleep(1.1)
+                if post_action_disturbance:
+                    disturb_after_action(target, receipt)
                 recovery=metric("recovery",measure(target))
                 assert len(target.records)==measured_requests+10
                 comparison,comparison_refs=publish(rows+[action,recovery])
@@ -288,7 +302,12 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
                     action_receipt_id=receipt["receipt_id"],action_receipt_sha256=receipt_hash,autonomous=True)
                 dispatch_record=dispatch.verified(rid,receipt,result)
                 assert dispatch.read(rid)==dispatch_record
-                assert result["status"]=="RECOVERED"
+                assert result["status"]==("NOT_RECOVERED" if post_action_disturbance else "RECOVERED")
+                assert result["measurements"]["within_baseline_tolerance"] is (not post_action_disturbance)
+                if post_action_disturbance:
+                    from autonomous_resolution_memory import catalog_for_run
+                    for observed_run in (rid, comparison["run_id"]):
+                        assert catalog_for_run(gate.clock, observed_run)["state"]=="NO_LOCAL_REFERENCE"
                 from contextlib import closing
                 with closing(gate.clock.connect()) as db:
                     assert db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='hitl_decision_receipts'").fetchone()[0]==0
@@ -420,13 +439,7 @@ async def execute(root,temporal,core,twin,evidence,policy,*,product_submit=None,
             action=event("action","Temporal lab action receipt "+receipt_hash+"; original run "+rid)
             await asyncio.sleep(1.1)
             if post_action_disturbance:
-                # A separately imposed test delay AFTER a successful action;
-                # no second Worker call, approval, or change to the receipt/fence.
-                # This is not a claim that the original action caused the outcome.
-                with target._action_lock:
-                    assert target._state=="SIMULATED" and target.delay==.01
-                    target.delay=fixture["CONFIGS"][0][-1]
-                assert target.read_action_result(persisted["receipt_id"])==persisted
+                disturb_after_action(target, persisted)
             recovery=metric("recovery",measure(target))
             assert len(target.records)==(20 if application_probe else 15)
             comparison,comparison_refs=publish(rows+[action,recovery])

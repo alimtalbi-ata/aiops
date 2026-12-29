@@ -48,11 +48,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY' | node --check
+          import re
           from pathlib import Path
-          html=Path("v3-spike/vertical/operator.html").read_text()
-          assert html.count("<script>")==1 and html.count("</script>")==1
-          print(html.split("<script>",1)[1].split("</script>",1)[0])
+          html = Path("v3-spike/vertical/operator.html").read_text()
+          assert re.findall(r"<script\b[^>]*>", html, flags=re.IGNORECASE) == [
+              "<script>", '<script src="/operator-guide.js">'
+          ], "unexpected GAMMA scripts"
+          assert html.count("</script>") == 2, "unbalanced GAMMA scripts"
+          print(html.split("<script>", 1)[1].split("</script>", 1)[0])
           PY
+          node --check v3-spike/vertical/operator-guide.js
       - name: Validate GAMMA storage simulator receipt codec
         run: node v3-spike/kit/san-sim/test-gamma-storage-reader.mjs
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_hitl_demo.py -v
@@ -68,6 +73,7 @@ jobs:
       - run: PYTHONPATH=app python3 -m unittest discover -s app/policy -p test_lab_admission_audit.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_resolution_memory.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_autonomous_dispatch.py -v
+      - run: PYTHONPATH=v3-spike/vertical python3 -B v3-spike/qa/test_e28_hd_report_channel.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_periodic_incident_detector.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_catalog_v2.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_lab_dns_fixture.py -v
@@ -1523,7 +1529,7 @@ jobs:
           fi
   e28-real-model:
     name: E28 actual Core Evidence LLM GAMMA experiment
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/v3-spike/po-dns-live-integration-20261201' || github.ref == 'refs/heads/v3-spike/po-multiowner-20261201' || github.ref == 'refs/heads/v3-spike/po-studio-queue-first-20261202')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130'))
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/v3-spike/po-dns-live-integration-20261201' || github.ref == 'refs/heads/v3-spike/po-multiowner-20261201' || github.ref == 'refs/heads/v3-spike/po-studio-queue-first-20261202')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.number == 1191 && github.event.pull_request.head.ref == 'integration/v3-e35-gamma-final') || github.event.pull_request.head.ref == 'v3-spike/full-ai-gamma-qualification-d-20261126' || github.event.pull_request.head.ref == 'v3-spike/prep-837-e28-convergence-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-business-e28-20261128' || github.event.pull_request.head.ref == 'v3-spike/qa-l4-gamma-measured-browser-20261128' || github.event.pull_request.head.ref == 'v3-spike/prep-l4-verified-synthetic-changes-20261128' || github.event.pull_request.head.ref == 'v3-spike/gamma-catalog-overview-convergence-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-gamma-catalog-fix-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-gamma-submission-20261129' || github.event.pull_request.head.ref == 'v3-spike/prep-e17-chromium-journey-20261129' || github.event.pull_request.head.ref == 'v3-spike/po-twin-index-20261130'))
     permissions:
       contents: read
     concurrency:
@@ -1534,6 +1540,7 @@ jobs:
     env:
       V3_ROOT: /tmp/aiops-v3-e28-ci
       E28_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      E28_VERIFY_LEARN_TRIPLET: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 1191 }}
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1552,6 +1559,18 @@ jobs:
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/e28"
           git rev-parse HEAD > "$RUNNER_TEMP/e28/source-sha.txt"
+      - name: Verify all restored 845 fixture contracts before runtime
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: timeout 75s python3 -B v3-spike/qa/test_e28_hd_fixture_set.py -v
+      - name: Install pinned Playwright for early restored 845 Chromium check
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: python3 -m pip install playwright==1.51.0
+      - name: Install Chromium for early restored 845 Chromium check
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: python3 -m playwright install --with-deps chromium
+      - name: Verify restored 845 late replies in Chromium HD before runtime
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: timeout 75s python3 -B v3-spike/qa/test_e28_hd_late_replies.py -v
       - name: Start isolated rootless daemon
         run: |
           set -euo pipefail
@@ -1663,7 +1682,11 @@ jobs:
             python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16; assert all(json.loads((p/("episode-%d"%i)/"desktop/manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/desktop/*.png")))==32' "$RUNNER_TEMP/e28/chromium-live"
           fi
       - run: python3 -m pip install playwright==1.51.0
+        if: env.E28_VERIFY_LEARN_TRIPLET != 'true'
+      - name: Verify bounded E28 refusal transport before Chromium readback
+        run: python3 -B v3-spike/qa/test_e28_hd_refusal_transport.py -v
       - run: python3 -m playwright install --with-deps chromium
+        if: env.E28_VERIFY_LEARN_TRIPLET != 'true'
       - name: Actual model experiment with bounded process deadline
         run: |
           set -euo pipefail
@@ -1752,6 +1775,20 @@ jobs:
           "${auto[@]}" exec -T policy python -m policy.lab_admission_audit < "$RUNNER_TEMP/e28/autonomous-pair.json" > "$RUNNER_TEMP/e28/autonomous-pair-readback.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["admission_count"]==2 and d["distinct_runs"]==6 and d["distinct_evidence"]==22; assert d["episodes"][0]==json.load(open(sys.argv[2])); print(json.dumps({"report":json.load(open(sys.argv[3])),"policy":d["episodes"][1]}))' "$RUNNER_TEMP/e28/autonomous-pair-readback.json" "$RUNNER_TEMP/e28/autonomous-policy-readback.json" "$RUNNER_TEMP/e28/autonomous-campaign-2.json" | timeout --kill-after=10s 120s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-learn-2 > "$RUNNER_TEMP/e28/autonomous-learn-2.json"
           python3 -c 'import json,sys; a,b=[json.load(open(p)) for p in sys.argv[1:]]; assert a["result"]==b["result"]=="PASS" and a["case"]["case_id"]!=b["case"]["case_id"] and a["case"]["source_run_id"]!=b["case"]["source_run_id"] and b["case"]["outcome"]=="RECOVERED" and b["case"]["observed_evidence"] is False and b["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-learn.json" "$RUNNER_TEMP/e28/autonomous-learn-2.json"
+          if [[ "$E28_VERIFY_LEARN_TRIPLET" == true ]]; then
+            timeout --kill-after=10s 420s "${auto[@]}" run --rm --no-deps --use-aliases -T e17-target autonomous-not-recovered > "$RUNNER_TEMP/e28/autonomous-not-recovered.json"
+            python3 -c 'import json,sys; p,n=[json.load(open(path)) for path in sys.argv[1:]]; assert n["verification"]["status"]=="NOT_RECOVERED" and n["verification"]["measurements"]["within_baseline_tolerance"] is False; assert n["activity_executor"]=="V3_PRODUCT_WORKER"; print(json.dumps(p+[n]))' "$RUNNER_TEMP/e28/autonomous-pair.json" "$RUNNER_TEMP/e28/autonomous-not-recovered.json" > "$RUNNER_TEMP/e28/autonomous-triplet.json"
+            old_policy=$("${auto[@]}" ps -q policy)
+            test -n "$old_policy"
+            bash .github/scripts/retry-rootless-compose-port.sh "$V3_ROOT" policy --recreate "${auto[@]}"
+            test "$old_policy" != "$("${auto[@]}" ps -q policy)"
+            "${auto[@]}" exec -T policy python -m policy.lab_admission_audit --verify-triplet < "$RUNNER_TEMP/e28/autonomous-triplet.json" > "$RUNNER_TEMP/e28/autonomous-triplet-readback.json"
+            python3 -c 'import json,sys; t,p=[json.load(open(path)) for path in sys.argv[1:]]; assert t["classification"]=="V3_LAB_AUTONOMOUS_TRIPLET_READBACK" and t["result"]=="PASS" and t["admission_count"]==3 and t["distinct_runs"]==9 and t["distinct_evidence"]==33; assert t["episodes"][:2]==p["episodes"]; assert t["production_authorized"] is False and t["operational_decision"]=="DENY"' "$RUNNER_TEMP/e28/autonomous-triplet-readback.json" "$RUNNER_TEMP/e28/autonomous-pair-readback.json"
+            browser=("${auto[@]}" -f v3-spike/kit/compose.e17-browser-ci.yml)
+            python3 -c 'import json,sys; print(json.dumps([json.load(open(path)) for path in sys.argv[1:]]))' "$RUNNER_TEMP/e28/autonomous-campaign.json" "$RUNNER_TEMP/e28/autonomous-not-recovered.json" |
+              timeout --kill-after=10s 190s "${browser[@]}" run --rm --no-deps -T --volume "$V3_AUTONOMOUS_AUDIT_VOLUME:/verify-audit:ro" --env PYTHONPATH=/lab/vertical --entrypoint python e17-target /lab/kit/check-e28-restored-hd.py > "$RUNNER_TEMP/e28/autonomous-verify-learn-hd.json"
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["source_sha"]==sys.argv[2] and d["viewport"]==[1920,1080] and d["cases"]==6 and d["distinct_conflicts"]==3 and d["operational_decision"]=="DENY" and d["production_authorized"] is False' "$RUNNER_TEMP/e28/autonomous-verify-learn-hd.json" "$E28_SOURCE_SHA"
+          fi
       - name: Review measured DNS incident with actual Analyst and Critic
         run: |
           set -euo pipefail

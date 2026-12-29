@@ -11,16 +11,22 @@ class CapacityLearnNavigationTest(unittest.TestCase):
         from playwright.sync_api import expect, sync_playwright
 
         html = Path(__file__).resolve().parents[1] / "vertical" / "operator.html"
+        guide = html.with_name("operator-guide.js")
         fixture = "http://127.0.0.1:18080/"
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
             page = browser.new_page(viewport={"width": 1920, "height": 1080})
             page.set_default_timeout(3000)
             unexpected = []
+            guide_requests = 0
 
             def route(request):
+                nonlocal guide_requests
                 if request.request.url == fixture and request.request.method == "GET":
                     request.fulfill(path=html, content_type="text/html; charset=utf-8")
+                elif request.request.url == fixture + "operator-guide.js" and request.request.method == "GET":
+                    guide_requests += 1
+                    request.fulfill(path=guide, content_type="text/javascript; charset=utf-8")
                 elif request.request.url == fixture + "api/v1/ai-runtime/status" and request.request.method == "GET":
                     request.fulfill(status=503)
                 else:
@@ -49,6 +55,7 @@ class CapacityLearnNavigationTest(unittest.TestCase):
             open_telemetry(page)  # Idempotent; an open disclosure stays open.
             expect(page.locator("#ai-telemetry-read")).to_be_visible()
             expect(page.locator('#ux-run')).to_have_text("RUN-0123456789ABCDEF")
+            self.assertEqual(guide_requests, 1)
             assert unexpected == [], unexpected
             browser.close()
 
