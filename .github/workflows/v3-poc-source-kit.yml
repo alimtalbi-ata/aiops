@@ -1562,6 +1562,15 @@ jobs:
       - name: Verify all restored 845 fixture contracts before runtime
         if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
         run: timeout 75s python3 -B v3-spike/qa/test_e28_hd_fixture_set.py -v
+      - name: Install pinned Playwright for early restored 845 Chromium check
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: python3 -m pip install playwright==1.51.0
+      - name: Install Chromium for early restored 845 Chromium check
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: python3 -m playwright install --with-deps chromium
+      - name: Verify restored 845 late replies in Chromium HD before runtime
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: timeout 75s python3 -B v3-spike/qa/test_e28_hd_late_replies.py -v
       - name: Start isolated rootless daemon
         run: |
           set -euo pipefail
@@ -1673,9 +1682,11 @@ jobs:
             python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); assert all(json.loads((p/("episode-%d"%i)/"manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/*.png")))==16; assert all(json.loads((p/("episode-%d"%i)/"desktop/manifest.json").read_text())["result"]=="PASS" for i in range(2)); assert len(list(p.glob("episode-*/desktop/*.png")))==32' "$RUNNER_TEMP/e28/chromium-live"
           fi
       - run: python3 -m pip install playwright==1.51.0
+        if: env.E28_VERIFY_LEARN_TRIPLET != 'true'
       - name: Verify bounded E28 refusal transport before Chromium readback
         run: python3 -B v3-spike/qa/test_e28_hd_refusal_transport.py -v
       - run: python3 -m playwright install --with-deps chromium
+        if: env.E28_VERIFY_LEARN_TRIPLET != 'true'
       - name: Actual model experiment with bounded process deadline
         run: |
           set -euo pipefail

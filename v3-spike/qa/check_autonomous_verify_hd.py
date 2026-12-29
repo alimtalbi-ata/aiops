@@ -160,11 +160,30 @@ def inspect_late_replies(page, original, comparison, verify_status):
         checkpoint(f"hold start {parsed.path}")
         response = route.fetch(max_redirects=0)
         assert response.status == targets[path]
-        held[path] = (route, response)
+        raw = response.body()
+        held[path] = (route, response, raw)
         checkpoint(f"hold ready {parsed.path} HTTP {response.status}")
 
     checkpoint(f"late replies start Verify HTTP {verify_status}")
     open_episode(page, original)
+    # Chromium does not necessarily drain a non-OK Fetch response when the
+    # application deliberately rejects it before reading its body. Observe a
+    # clone independently; return the original unchanged to the real listener.
+    # This proves body delivery without changing the product or its generation fence.
+    page.evaluate("""paths => {
+        const original = window.fetch;
+        const bodies = [];
+        window.__e28ReplayObserver = {original, bodies};
+        window.fetch = async function(input, init) {
+            const response = await original.call(this, input, init);
+            if (typeof input === "string" && paths.includes(input)) {
+                response.clone().text().then(
+                    text => bodies.push({path: input, status: response.status, text}),
+                    error => bodies.push({path: input, error: String(error)}));
+            }
+            return response;
+        };
+    }""", list(targets))
     page.route(is_target, hold)
     try:
         for route, tab, button in (("autonomous-progress", "3", "#overview-autonomy-read"),
@@ -180,10 +199,15 @@ def inspect_late_replies(page, original, comparison, verify_status):
         assert set(held) == set(targets), "both responses must be held before release"
         state = ("#overview-autonomy-state", "#overview-memory-state")
         before = [page.locator(selector).text_content() for selector in state]
-        for path, (route, response) in held.items():
+        for path, (route, response, raw) in held.items():
             with page.expect_event("requestfinished", lambda request: request.url.endswith(path)):
-                route.fulfill(response=response)
+                route.fulfill(response=response, body=raw)
             checkpoint(f"released {path.split('?', 1)[0]}")
+        page.wait_for_function("window.__e28ReplayObserver.bodies.length === 2")
+        bodies = page.evaluate("window.__e28ReplayObserver.bodies")
+        expected = [{"path": path, "status": response.status, "text": raw.decode("utf-8")}
+                    for path, (_, response, raw) in held.items()]
+        assert sorted(bodies, key=lambda x: x["path"]) == sorted(expected, key=lambda x: x["path"])
         page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         assert [page.locator(selector).text_content() for selector in state] == before
         for selector in ("#overview-autonomy-cards", "#overview-memory-cases"):
@@ -192,6 +216,12 @@ def inspect_late_replies(page, original, comparison, verify_status):
         checkpoint("late replies complete")
     finally:
         page.unroute(is_target, hold)
+        page.evaluate("""() => {
+            window.fetch = window.__e28ReplayObserver.original;
+            delete window.__e28ReplayObserver;
+        }""")
+        for _, response, _ in held.values():
+            response.dispose()
 
 
 def inspect_standard_case(page, verification, captures):
