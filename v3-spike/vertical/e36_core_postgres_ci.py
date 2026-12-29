@@ -33,11 +33,43 @@ def status(port, token=None):
         connection.close()
 
 
+def gamma_hd(port, token, expected):
+    from http_demo import server
+    from playwright.sync_api import sync_playwright, expect
+
+    with server(core_config=(port, token, "RUN-CI-CONTEXT")) as http:
+        worker = threading.Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                page = browser.new_page(viewport={"width": 1920, "height": 1080})
+                base = f"http://127.0.0.1:{http.server_port}"
+                page.goto(base + "/")
+                with page.expect_response(base + "/api/v1/incident-catalog") as received:
+                    page.locator("#overview-persisted-refresh").click(timeout=8000)
+                require(received.value.status == 200 and received.value.json() == expected,
+                        "E36_GAMMA_CATALOG_MISMATCH")
+                item = expected["items"][0]
+                choice = page.locator("#overview-persisted")
+                expect(choice.locator("option")).to_have_count(2)
+                expect(choice.locator("option").last).to_contain_text(item["incident_id"])
+                choice.select_option(item["run_id"], timeout=5000)
+                expect(page.locator("#overview-persisted-open")).to_be_enabled()
+                browser.close()
+        finally:
+            http.shutdown()
+            worker.join(5)
+            require(not worker.is_alive(), "E36_GAMMA_STOP_FAILED")
+    print("E36_GAMMA_CORE_POSTGRES_HD_PASS")
+
+
 def main():
     require(os.getenv("GITHUB_ACTIONS") == "true"
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.getenv("GITHUB_REPOSITORY") == "alimtalbi-ata/aiops"
-            and os.getenv("GITHUB_REF_NAME") == "lab/e36-isolated-auto-provision-20261229"
+            and os.getenv("GITHUB_REF_NAME") in ("lab/e36-isolated-auto-provision-20261229",
+                                                  "lab/e36-core-gamma-hd-36b5d440")
             and os.getenv("DATABASE_URL") == DB_URL, "E36_DISPOSABLE_CI_ONLY")
     # New independent credentials for this process; never emit them.
     token, denied_token = secrets.token_hex(32), secrets.token_hex(32)
@@ -79,6 +111,7 @@ def main():
                     "E36_CATALOG_IDENTITY_MISMATCH")
             require(data["production_authorized"] is False
                     and data["operational_decision"] == "DENY", "E36_POLICY_CHANGED")
+            gamma_hd(port, token, data)
         finally:
             server.should_exit = True
             thread.join(10)

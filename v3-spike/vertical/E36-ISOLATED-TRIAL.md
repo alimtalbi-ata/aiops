@@ -38,3 +38,7 @@ Pour supprimer définitivement les trois conteneurs, leurs volumes anonymes et l
 Aucun port publié. Les sources sont montées depuis le checkout. Les secrets générés sont visibles aux administrateurs Docker. Pas de redémarrage automatique ni de conservation de l’audit tmpfs après arrêt. Cette installation sert à la recette synthétique, sans accès au catalogue Enterprise. L4 HOLD / PROD DENY.
 
 Tests locaux avec transports simulés : `python3 -B -m unittest -v test_e36_isolated_trial` (13 tests). Qualification Docker réelle en attente.
+
+## E36.3 — Parcours Chromium HD sur sources
+
+Sur la branche lab/e36-core-gamma-hd-36b5d440, le job core-postgres-source démarre Core et GAMMA en boucle locale. Il vérifie les refus HTTP, compare le catalogue lu par Chromium à celui de Core puis sélectionne le Run synthétique en 1920 × 1080. Le marqueur E36_GAMMA_CORE_POSTGRES_HD_PASS couvre la sélection, sans ouverture du dossier, inférence ni action Worker. La recette des conteneurs installés reste distincte.
