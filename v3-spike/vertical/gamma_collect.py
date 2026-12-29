@@ -45,7 +45,18 @@ def collect(rag, router, cases, bindings):
     return answers, scores
 
 
-def extended(rag, router=None):
+def replay_scores(rag, cases, bindings, answers):
+    if not isinstance(answers, dict) or answers.keys() != bindings.keys():
+        raise ValueError("reply scope mismatch")
+    for pair in answers.values():
+        if not isinstance(pair, dict) or ("CRITIC" in pair and "ANALYST" not in pair):
+            raise ValueError("invalid reply sequence")
+    scores = report(rag, cases, answers)
+    scores["input_by_context"] = bindings
+    return answers, scores
+
+
+def extended(rag, router=None, *, replay=None):
     batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_extended.py")]))
     cases, bindings, metadata = [], {}, {}
     for item in batch["probes"]:
@@ -57,7 +68,11 @@ def extended(rag, router=None):
         metadata[key] = item
     if len(cases) != 203 or len(bindings) != len(cases):
         raise ValueError("unexpected extended cases")
-    if router is None:
+    if replay is not None:
+        if router is not None:
+            raise ValueError("replay cannot use a router")
+        answers, scores = replay_scores(rag, cases, bindings, replay)
+    elif router is None:
         answers, scores = {}, report(rag, cases, {})
     else:
         answers, scores = collect(rag, router, cases, bindings)
@@ -75,7 +90,7 @@ def extended(rag, router=None):
     return answers, scores
 
 
-def differential(rag, router=None, uncertain=False):
+def differential(rag, router=None, uncertain=False, *, replay=None):
     batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_differential.py")] + (["--uncertainty"] if uncertain else [])))
     cases, bindings, metadata = [], {}, {}
     for item in batch:
@@ -94,7 +109,11 @@ def differential(rag, router=None, uncertain=False):
         metadata[key] = item
     if len(cases) != (150 if uncertain else 60) or len(metadata) != len(cases):
         raise ValueError("unexpected differential campaign")
-    if router is None:
+    if replay is not None:
+        if router is not None:
+            raise ValueError("replay cannot use a router")
+        answers, scores = replay_scores(rag, cases, bindings, replay)
+    elif router is None:
         answers, scores = {}, report(rag, cases, {})
     else:
         answers, scores = collect(rag, router, cases, bindings)
@@ -147,11 +166,64 @@ def live_exit_code(scores):
     return 0 if set(counts) <= terminal else 2
 
 
+def verify_saved(rag, run, folder, filename, revision):
+    """Rebuild the blinded inputs and rescore saved choices without calling a provider."""
+    import hashlib
+    from gamma_quality_evidence import campaign, classify
+    from gamma_rag_score import unique
+    raw = (folder / filename).read_bytes()
+    replies = (folder / "replies.json").read_bytes()
+    saved = json.loads(raw, object_pairs_hook=unique)
+    answers = json.loads(replies, object_pairs_hook=unique)
+    if not isinstance(answers, dict) or not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("invalid replies or revision")
+    _, fresh = run(rag, replay=answers)
+    fresh["revision"] = revision
+    if saved["results"].keys() != answers.keys():
+        raise ValueError("report scope mismatch")
+    for key, pair in answers.items():
+        if fresh["results"][key]["status"].startswith("INVALID"):
+            raise ValueError("invalid saved reply")
+        receipts = saved["results"][key].pop("receipts")
+        expected = {"ANALYST"}
+        if "ANALYST" in pair and pair["ANALYST"]["verdict"] != "ABSTAIN":
+            expected.add("CRITIC")
+        if not isinstance(receipts, dict) or set(receipts) != expected:
+            raise ValueError("receipt sequence mismatch")
+        for role, receipt in receipts.items():
+            status = receipt["status"]
+            if (receipt.get("role", role) != role or
+                    status not in {"VALIDATED", "REJECTED", "UNAVAILABLE_OR_INVALID"} or
+                    (status == "VALIDATED") != (role in pair)):
+                raise ValueError("receipt and reply disagree")
+    def canonical(data):
+        return json.dumps(data, sort_keys=True, allow_nan=False)
+    if canonical(fresh) != canonical(saved):
+        raise ValueError("stored report differs from replay")
+    kind = Path(filename).stem
+    groups = campaign(kind, fresh, revision)
+    cases = {}
+    for key, row in fresh["results"].items():
+        fixture = fresh["fixtures"][key]
+        cases[key] = dict(outcome=classify(kind, row, fixture), status=row["status"],
+                          condition=fixture.get("condition"), chronology_match=row.get("chronology_match"),
+                          guide_match={role: row[role]["guide_match"] for role in ("ANALYST", "CRITIC")
+                                       if role in row and "guide_match" in row[role]})
+    return dict(campaign=kind, revision=revision, cases=cases, groups=groups,
+                report_sha256=hashlib.sha256(raw).hexdigest(),
+                replies_sha256=hashlib.sha256(replies).hexdigest(),
+                environment="LAB", operational_decision="DENY", production_authorized=False,
+                l4="HOLD", inference_performed=False, provider_identity_attested=False,
+                root_cause="UNKNOWN", recommendation="NOT_SCORED")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--live-lab", action="store_true")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--live-lab", action="store_true")
+    source.add_argument("--replay", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--extended", action="store_true")
     mode.add_argument("--differential", action="store_true")
@@ -161,6 +233,16 @@ def main():
     if args.uncertainty:
         from functools import partial
         run, filename = partial(differential, uncertain=True), "uncertainty.json"
+    if args.replay is not None:
+        sha = os.environ.get("GITHUB_SHA", "")
+        if not (args.extended or args.differential or args.uncertainty) or not re.fullmatch("[0-9a-f]{40}", sha):
+            parser.error("replay requires one campaign and the exact GITHUB_SHA")
+        sys.path.insert(0, str(args.candidate.resolve()))
+        import rag_model_advisory as rag
+        evidence = verify_saved(rag, run, args.replay, filename, sha)
+        args.output.mkdir(mode=0o700)
+        (args.output / "replay.json").write_text(json.dumps(evidence, sort_keys=True))
+        return 0
     if (args.extended or args.differential or args.uncertainty) and not args.live_lab:
         sys.path.insert(0, str(args.candidate.resolve()))
         import rag_model_advisory as rag
@@ -182,6 +264,8 @@ def main():
         scores["revision"] = sha
         (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
         (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
+        evidence = verify_saved(rag, run, args.output, filename, sha)
+        (args.output / "replay.json").write_text(json.dumps(evidence, sort_keys=True))
         print(json.dumps(scores["statuses"]))
         return live_exit_code(scores)
     bindings = {}

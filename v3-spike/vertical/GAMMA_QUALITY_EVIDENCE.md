@@ -38,3 +38,28 @@ La CI exécute les tests de calcul et produit le rapport sur les trois campagnes
 Limites : ce rapport vérifie la cohérence des champs de résultat déclarés, pas l'authenticité des réponses ni l'exactitude des clés de correction. Il ne valide pas les explications libres, la causalité réelle, l'indépendance des fournisseurs ou les recommandations. Avant toute affirmation de qualité, conserver les rapports et reçus Analyst/Critic, vérifier la révision et les empreintes des modèles, puis examiner les écarts et les cas non évalués sur des incidents LAB réellement instrumentés. La vue Chromium existante reste inchangée ; l'artefact JSON est complémentaire.
 
 LAB uniquement. PROD DENY. L4 HOLD. CENTRAL inchangée. Aucun merge, déploiement ou appel de modèle effectué par ce programme.
+
+## Recalcul à partir des réponses archivées
+
+Pour les campagnes extended, differential et uncertainty, la collecte LAB écrit
+d’abord le rapport et replies.json, puis produit replay.json après relecture.
+Le rejeu reconstruit les cas, valide les choix et les citations avec le validateur
+E25 et recalcule les résultats. Un écart de périmètre, de statut de reçu ou de
+score interrompt le contrôle. Les données originales restent disponibles.
+
+Depuis v3-spike/vertical de la révision ayant servi à la collecte, avec la même
+copie de confiance du candidat et un nouveau répertoire de sortie, exécuter
+par exemple la commande suivante. ARCHIVE désigne le dossier d’une campagne
+contenant differential.json et replies.json.
+
+```bash
+GITHUB_SHA=$(git rev-parse HEAD) python3 -I gamma_collect.py "$CANDIDATE_ROOT/v3-spike/vertical" audit-differential --differential --replay "$ARCHIVE"
+```
+
+Le rejeu ne demande aucun modèle et refuse --live-lab. Son code 0 confirme
+la cohérence des données, même pour une collecte partielle ou incorrecte.
+Consulter groups pour la couverture, puis cases pour retrouver les écarts
+par identifiant de contexte, rôle et chronologie. Les empreintes SHA-256
+relient le résultat aux deux fichiers fournis. Elles ne prouvent ni l’origine
+des réponses ni l’identité du modèle. La cause reste UNKNOWN et les
+recommandations libres restent NOT_SCORED.

@@ -96,10 +96,42 @@ class Bridge(unittest.TestCase):
             answer["reference_reviews"][refs[1]["citation_id"]] = "NOT_APPLICABLE"
             return rag.validate_wire(answer, candidates, role), {"status": "VALIDATED"}
         with patch.object(rag, "routed_invoke", side_effect=always_first):
-            _, scores = differential(rag, object())
+            answers, scores = differential(rag, object())
         self.assertEqual(scores["complete"], 60)
         self.assertEqual(scores["paired_guide_matches"], 30)
         self.assertEqual(list(scores["pairs"].values()), ["MISMATCH"] * 15)
+
+        from gamma_collect import verify_saved
+        with tempfile.TemporaryDirectory() as td, patch.object(rag, "routed_invoke",
+                side_effect=AssertionError("unexpected inference")):
+            folder = Path(td)
+            revision = "a" * 40
+            scores["revision"] = revision
+            report_path = folder / "differential.json"
+            reply_path = folder / "replies.json"
+            reply_path.write_text(json.dumps(answers))
+            report_path.write_text(json.dumps(scores))
+            def replay():
+                return verify_saved(rag, differential, folder, report_path.name, revision)
+            result = replay()
+            self.assertEqual(result["groups"]["differential"]["demonstrated_correct"], 30)
+            self.assertEqual(result["groups"]["differential_pairs"]["demonstrated_correct"], 0)
+            self.assertEqual(len(result["cases"]), 60)
+            key = next(iter(answers))
+            row = scores["results"][key]
+            row["chronology_match"] = not row["chronology_match"]
+            report_path.write_text(json.dumps(scores))
+            with self.assertRaisesRegex(ValueError, "differs from replay"):
+                replay()
+            row["chronology_match"] = not row["chronology_match"]
+            row["receipts"]["ANALYST"]["status"] = "REJECTED"
+            report_path.write_text(json.dumps(scores))
+            with self.assertRaisesRegex(ValueError, "receipt and reply"):
+                replay()
+            del answers[key]
+            reply_path.write_text(json.dumps(answers))
+            with self.assertRaisesRegex(ValueError, "scope mismatch"):
+                replay()
 
     def test_extended(self):
         from gamma_collect import extended
@@ -184,6 +216,19 @@ class Bridge(unittest.TestCase):
                     self.assertEqual(data["operational_decision"], "DENY")
                     self.assertFalse(data["provider_identity_attested"])
                     self.assertEqual(data["complete"], 0)
+                    replay = json.loads((out / "replay.json").read_text())
+                    self.assertEqual(len(replay["cases"]), total)
+                    self.assertFalse(replay["inference_performed"])
+                    if campaign == "uncertainty" and not partial:
+                        self.assertEqual(replay["groups"]["CONTROL"]["outcomes"], {"EXCESS_ABSTENTION": 60})
+                        self.assertEqual(replay["groups"]["MISSING"]["outcomes"], {"EXPECTED_ABSTENTION": 30})
+                    if campaign == "extended" and partial:
+                        with patch.dict(os.environ, {"GITHUB_SHA": "a"*40}), \
+                                patch.object(sys, "argv", ["gamma_collect.py", str(candidate),
+                                    str(out.parent / "offline"), "--replay", str(out), "--extended"]), \
+                                patch.object(rag, "routed_invoke", side_effect=AssertionError("live call")):
+                            self.assertEqual(main(), 0)
+                        self.assertEqual(json.loads((out.parent / "offline/replay.json").read_text()), replay)
 
     def test_collection(self):
         from gamma_collect import collect, enabled
