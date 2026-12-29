@@ -382,6 +382,19 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(sorted(e["evidence_id"] for e in decision["observed_evidence"]), ids)
             self.assertEqual(decision["sre_references"][0]["citation_id"], cid)
             self.assertFalse(decision["sre_references"][0]["observed_evidence"])
+            from gamma_ai_telemetry import latest_for_incident
+            catalogue = {"items": [dict(mode="DEMO", run_id=i["run_id"], incident_id=i["incident_id"])
+                                    for i in incidents]}
+            def stored(i):
+                return latest_for_incident(clock, catalogue, runs[i], incidents[i]["incident_id"])["review"]
+            selected = stored(0)
+            self.assertEqual(selected["sre_reference"]["citation_id"], cid)
+            self.assertEqual(selected["incident_evidence_ids"], sorted(e["evidence_id"] for e in groups[0]))
+            other = stored(1)
+            self.assertNotIn("sre_reference", other)
+            self.assertNotIn("incident_evidence_ids", other)
+            with self.assertRaises(ValueError):
+                latest_for_incident(clock, catalogue, runs[0], incidents[1]["incident_id"])
             # Restore into a separate database and reject a reference relabelled
             # as observed evidence even when its outer payload hash is updated.
             with tempfile.TemporaryDirectory() as restored:
@@ -401,3 +414,5 @@ class RuntimeTests(unittest.TestCase):
                 db.execute("DELETE FROM scenarios WHERE tick=3")
             with self.assertRaises(ValueError):
                 reopened.read_decision(key)
+            with self.assertRaises(ValueError):
+                stored(0)
