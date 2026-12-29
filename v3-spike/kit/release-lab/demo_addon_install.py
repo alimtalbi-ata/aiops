@@ -215,7 +215,7 @@ def switch(root, state, target, before, after, copied):
     return receipt(before, after, prior, target, copied)
 
 
-def install(layout, root, expected, environment):
+def install(layout, root, expected, environment, *, release_check=False):
     a.require(environment == "LAB", "LAB only")
     a.require(root != layout and root not in layout.parents and layout not in root.parents,
               "layout and store must be separate")
@@ -235,7 +235,30 @@ def install(layout, root, expected, environment):
         put(root / "indexes", index)
         after = snapshot(root, target)
         a.require(after == desired, "source changed during transfer")
-        return switch(root, state, target, before, after, copied)
+        if not release_check:
+            return switch(root, state, target, before, after, copied)
+        # Compare against this checkout, never execute anything from the candidate.
+        trusted = a.modules()
+        with verified_layout(root, target) as (verified, _):
+            payloads = {}
+            a.validate(verified, payloads=payloads)
+            a.require(set(payloads) == set(trusted), "release module set mismatch")
+            for name in sorted(trusted):
+                a.require(a.encode(payloads[name]) == a.encode(trusted[name]),
+                          "release module mismatch: " + name)
+        previous = read(root / "state.json")
+        try:
+            result = switch(root, state, target, before, after, copied)
+            active = json.loads(read(root / "state.json"))
+            a.require(active["active"] == target and target in active["history"]
+                      and snapshot(root, target) == after, "activation readback failed")
+        except BaseException:
+            # Keep the exclusive lock until both pointer and history are restored.
+            atomic_write(root / "state.json", previous)
+            a.require(read(root / "state.json") == previous and snapshot(root, expected) == before,
+                      "LAB rollback verification failed")
+            raise
+        return {**result, "release_modules_verified": len(trusted), "readback": "PASS"}
 
 
 def rollback(root, target, expected, environment):
@@ -282,7 +305,7 @@ def main():
     args = parser.parse_args()
     root = args.store.absolute()
     if args.command == "install":
-        result = install(args.layout.absolute(), root, args.expected, args.environment)
+        result = install(args.layout.absolute(), root, args.expected, args.environment, release_check=True)
     elif args.command == "rollback":
         result = rollback(root, args.target, args.expected, args.environment)
     elif args.command == "sre-active":

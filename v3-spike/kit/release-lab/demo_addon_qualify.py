@@ -59,7 +59,7 @@ def installation_evidence(root, revision):
         manifests.add(row["manifest_sha256"])
         containers.update(ids.values())
         volumes.update(row["volumes"])
-        addon.require(slot == 3 or "restore" not in row, "unexpected restore slot")
+        addon.require(slot == 3 or not ({"restore", "update"} & row.keys()), "unexpected restore slot")
         hashes.append(addon.digest(raw))
     addon.require(len(manifests) == 1 and len(containers) == 27 and len(volumes) == 9
                   and len(runs) == 6, "inconsistent kit or reused LAB resources")
@@ -76,6 +76,21 @@ def installation_evidence(root, revision):
                       and recovery["production_authorized"] is False
                       and recovery["result"] == "PASS", "invalid LAB restore")
         result["restore"] = recovery
+    if "update" in row:
+        update = row["update"]
+        prefix = r"127\.0\.0\.1:15080/aiops-v3/gamma"
+        digest = r"@sha256:[0-9a-f]{64}"
+        addon.require("restore" in result and update["service"] == "gamma"
+                      and re.fullmatch(prefix + digest, update["previous"])
+                      and re.fullmatch(prefix + "-update" + digest, update["candidate"])
+                      and update["previous"].split("@")[1] != update["candidate"].split("@")[1]
+                      and update["unchanged_services"] == len(addon.BASE_SERVICES) - 1
+                      and update["gamma_run"] == gamma["run_id"]
+                      and update["temporal_run"] == boundary["run_id"]
+                      and update["forward"] == update["rollback"] == "PASS"
+                      and update["metadata_only"] is True and update["production_authorized"] is False,
+                      "invalid LAB update")
+        result["update"] = update
     proof = root / "cold-install.json"
     if proof.exists() or proof.is_symlink():
         cold = json.loads(store.read(proof))

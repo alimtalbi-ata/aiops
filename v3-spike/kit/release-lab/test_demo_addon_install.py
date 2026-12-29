@@ -52,6 +52,26 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(back["production_authorized"])
         self.assertEqual(back["l4"], "HOLD")
 
+    def test_release_update_rejects_drift_and_recovers_after_commit(self):
+        old = i.install(self.new, self.store, i.NONE, "LAB")["active"]
+        initial = i.status(self.store)
+        with self.assertRaisesRegex(ValueError, self.target):
+            i.install(self.new, self.store, old, "LAB", release_check=True)
+        switch = i.switch
+        def fail(*args):
+            switch(*args)
+            self.assertNotEqual(json.loads((self.store / "state.json").read_bytes())["active"], old)
+            raise OSError("post-switch fault")
+        with patch.object(i, "switch", side_effect=fail), self.assertRaisesRegex(OSError, "post-switch"):
+            i.install(self.old, self.store, old, "LAB", release_check=True)
+        self.assertEqual(i.status(self.store), initial)
+        result = i.install(self.old, self.store, old, "LAB", release_check=True)
+        self.assertEqual(result["changed"], [self.target])
+        self.assertEqual(result["new_cached_objects"], 0)
+        self.assertEqual(result["readback"], "PASS")
+        self.assertEqual(result["release_modules_verified"], len(a.modules()))
+        self.assertFalse(result["enterprise_restart"])
+
     def test_datacenter_activation_rejects_drift_and_stale_receipt(self):
         first = self.first()["active"]
         initial = i.datacenter_active(self.store, first)
@@ -117,6 +137,18 @@ class InstallTest(unittest.TestCase):
                        production_authorized=False)
         path.write_bytes(a.encode(dict(row, restore=restore)))
         self.assertEqual(q.installation_evidence(self.root, revision)["restore"], restore)
+        prefix = "127.0.0.1:15080/aiops-v3/gamma"
+        update = dict(service="gamma", previous=prefix+"@sha256:"+"a"*64,
+                      candidate=prefix+"-update@sha256:"+"b"*64, unchanged_services=8,
+                      forward="PASS", rollback="PASS", metadata_only=True, production_authorized=False,
+                      gamma_run=restore["gamma_run"], temporal_run=restore["temporal_run"])
+        path.write_bytes(a.encode(dict(row, restore=restore, update=update)))
+        self.assertEqual(q.installation_evidence(self.root, revision)["update"], update)
+        for override in (dict(rollback="FAIL"), dict(unchanged_services=7), dict(gamma_run=""),
+                         dict(candidate=prefix+"-update@sha256:"+"a"*64), dict(metadata_only=False)):
+            path.write_bytes(a.encode(dict(row, restore=restore, update=dict(update, **override))))
+            with self.assertRaisesRegex(ValueError, "invalid LAB update"):
+                q.installation_evidence(self.root, revision)
         for override in (dict(gamma_run=restore["temporal_run"]), dict(temporal_run=""),
                          dict(verified_entries={"postgres-data": 20}), dict(project=project),
                          dict(verified_entries={**entries, "gamma-audit": True}),

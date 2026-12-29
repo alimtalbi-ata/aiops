@@ -14,8 +14,14 @@ A passing report is evidence for one fresh application/storage installation. The
 
 Slot 3 also stops the stack and copies postgres-data, temporal-data and gamma-audit through private temporary archives into a separate Compose project. The installer checks file hashes, owners and modes before startup, then compares database counts and replays the original GAMMA incident and Temporal workflow. The operator report requires this restore receipt in CI. Older receipts without it provide no recovery evidence. Both projects use the same host, image digests and credentials. The archives are discarded during the test. No retained backup, new host or version change is tested.
 
-The kit does not yet include the E17 target, a distinct HITL image, a running distributed collector, real LLM/tenant ACL qualification, off-host recovery or upgrade/rollback. The product Compose contract is unchanged. File hashes detect inconsistency, not malicious replacement of the bundle or registry trust.
+The kit does not yet include the E17 target, a distinct HITL image, a running distributed collector, real LLM/tenant ACL qualification, off-host recovery or application/schema upgrades. The product Compose contract is unchanged. File hashes detect inconsistency, not malicious replacement of the bundle or registry trust.
 
 ## Optional Datacenter inventory
 
 The verified runtime-support tree and assembled bundle now include the two optional modeled CMDB seeds (`poc-seed-expanded.sql` and `poc-seed-datacenter.sql`). The standard installer still loads only the original seed. The isolated cold-runner gate explicitly loads both extensions after the existing E17 checks, checks the GAMMA catalogue, repeats the seeds, restarts services and verifies equality and unchanged business row counts. This qualifies inventory and catalogue portability only, not actual incident publication, AI remediation, customer installation or production authority.
+
+## Scoped LAB update and rollback
+
+Before the cold restore, slot 3 replaces GAMMA alone with a second registry digest built from the same layers and a changed image label. It checks all eight peer container identities, database counts and the original GAMMA and Temporal results, injects a rejection, then checks them again after automatic rollback. This tests the Compose replacement mechanism on a disposable host. It does not qualify a new application version, unattended crash recovery or a database migration.
+
+For a DEMO update, run the target release's demo_addon_install.py install LAYOUT STORE --expected CURRENT_DIGEST --environment LAB. The CLI compares all module payloads to the local release before switching. It verifies the active index under the store lock and restores the previous pointer and history on a caught activation error. Cached immutable objects remain available for retry. The low-level Python install API requires release_check=True for this mode. Keep the prior digest for explicit rollback after later external checks. SRE and offline qualification run separately.

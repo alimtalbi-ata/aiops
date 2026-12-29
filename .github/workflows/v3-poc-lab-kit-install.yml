@@ -85,6 +85,13 @@ jobs:
           docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
           docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
           python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
+          # Distinct immutable manifest, same executable layers. No product release claim.
+          candidate=127.0.0.1:15080/aiops-v3/gamma-update
+          printf 'FROM 127.0.0.1:15080/aiops-v3/gamma:ci\nLABEL aiops.lab.revision=update\n' | docker build --network=none --provenance=false -t "$candidate:ci" -
+          docker push "$candidate:ci"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$candidate:ci")
+          [[ "$ref" =~ ^127\.0\.0\.1:15080/aiops-v3/gamma-update@sha256:[0-9a-f]{64}$ ]]
+          echo "V3_GAMMA_UPDATE=$ref" >> "$GITHUB_ENV"
           python3 v3-spike/kit/release-lab/assemble.py "$out/image-bom.json" "$V3_ROOT/bundle"
           tar -C "$V3_ROOT" -czf "$V3_ROOT/lab-kit.tar.gz" bundle
       - name: Switch disposable rootless Docker to an empty data root
@@ -167,7 +174,7 @@ jobs:
           report={"classification":"V3_THREE_PREPARED_CLEAN_INSTALLS","result":"PASS","installations":3,
                   "elapsed_seconds":[r["elapsed_seconds"] for r in rows],"manifest_sha256":rows[0]["manifest_sha256"],
                   "fresh_containers":27,"fresh_volumes":9,"production_authorized":False,
-                  "limitations":["One prepared rootless runner and registry","Only slot 2 starts with empty Docker storage, registry required","Same-host cold restore only, no E17 target or upgrade"]}
+                  "limitations":["One prepared rootless runner and registry","Only slot 2 starts with empty Docker storage, registry required","Same-host cold restore only, GAMMA metadata-only update, no E17 target or schema change"]}
           (root/"three-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
           PY
@@ -195,6 +202,7 @@ jobs:
           root=pathlib.Path(sys.argv[1])
           report=json.loads((root/"operator.json").read_bytes())
           assert report["status"]=="OFFLINE_ONLY" and report["live_requested"] is False
+          assert report["kit"]["update"]["rollback"]=="PASS"
           assert report["kit"]["restore"]["result"]=="PASS"
           assert report["kit"]["cold_install"]["slot"]==2
           assert report["kit"]["installations"]==3 and report["datacenter_modules"]==27

@@ -36,6 +36,55 @@ def verify_restart(run,ids,counts,after,replay,gamma):
     require(replay()==gamma,"GAMMA replay changed")
     require(counts()==after,"database counts changed after replay")
 
+def update_gamma(run,docker,bundle,bom,ids,counts,after,replay,gamma,boundary):
+    """Exercise a digest-only replacement in the dedicated third CI project."""
+    target=os.environ["V3_GAMMA_UPDATE"]
+    original=bom["images"]["gamma"]["reference"]
+    require(re.fullmatch(r"127\.0\.0\.1:15080/aiops-v3/gamma-update@sha256:[a-f0-9]{64}",target)
+            and target.split("@")[1]!=original.split("@")[1],"invalid LAB update")
+    docker("pull",target)
+    def image(ref):
+        return json.loads(docker("image","inspect",ref))[0]
+    old,new=image(original),image(target)
+    require(old["RootFS"]==new["RootFS"] and old["Id"]!=new["Id"]
+            and new["Config"]["Labels"]["aiops.lab.revision"]=="update","unexpected candidate")
+    override=bundle.parent/"gamma-update.json"
+    with override.open("x") as f:
+        json.dump({"services":{"gamma":{"image":target}}},f)
+    def verify(ref,expected_id):
+        current=set(run("ps","-q","--no-trunc","--status","running").decode().split())
+        cid=run("ps","-q","--no-trunc","gamma").decode().strip()
+        require(current=={*details,cid} and len(current)==len(SERVICES) and cid!=ids["gamma"],
+                "unexpected service replacement")
+        row=json.loads(docker("inspect","--type","container",cid))[0]
+        require(row["Config"]["Image"]==ref and row["Image"]==expected_id
+                and row["State"]["Health"]["Status"]=="healthy","wrong GAMMA image")
+        require(replay()==gamma and counts()==after,"GAMMA replay or DB mismatch")
+        history=json.loads(run("exec","-T","worker","python","-","replay",boundary["run_id"],
+                               stdin=(bundle/"poc-temporal-boundary-smoke.py").read_bytes()))
+        require(history==boundary and counts()==after,"Temporal replay mismatch")
+    details={v for k,v in ids.items() if k!="gamma"}
+    up=("up","-d","--no-deps","--pull","never","--no-build","--wait","--wait-timeout","120","gamma")
+    class Rejected(Exception):
+        pass
+    def apply():
+        try:
+            run("-f",str(override),*up)
+            verify(target,new["Id"])
+            # Inject a failure only after all real forward probes passed.
+            raise Rejected()
+        except BaseException:
+            run(*up)
+            verify(original,old["Id"])
+            raise
+    try:
+        apply()
+    except Rejected:
+        return dict(service="gamma",previous=original,candidate=target,unchanged_services=len(details),
+                    forward="PASS",rollback="PASS",metadata_only=True,production_authorized=False,
+                    gamma_run=gamma["run_id"],temporal_run=boundary["run_id"])
+
+
 def volume_index(stream):
     """Compare file bytes and permissions independently of tar ordering. No host extraction."""
     stream.seek(0)
@@ -233,6 +282,7 @@ def main(bundle,slot):
                 [sys.executable,str(bundle/"poc-gamma-container-smoke.py"),"replay"],
                 input=json.dumps(gamma).encode(),cwd=bundle,env=env,timeout=120))
         verify_restart(run,ids,counts,after,replay,gamma)
+        update=update_gamma(run,docker,bundle,bom,ids,counts,after,replay,gamma,boundary) if slot=="3" else None
         recovery=restore_lab(compose,run,docker,env,bundle,bom,counts,after,replay,gamma,boundary) if slot=="3" else None
         elapsed=round(time.monotonic()-started,3)
         require(elapsed<1800,"prepared installation exceeds 30 minutes")
@@ -241,7 +291,7 @@ def main(bundle,slot):
                 "container_ids":ids,"volumes":[project+"_"+name for name in VOLUMES],
                 "boundary":boundary,"gamma":gamma,"db_delta":[1,2,2,1],
                 "restart":{"same_containers":True,"gamma_replay":"PASS","db_counts_unchanged":True},"production_authorized":False}
-        if recovery: report["restore"]=recovery
+        if recovery: report.update(restore=recovery,update=update)
         (state/"install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps(report,sort_keys=True))
     except Exception as error:
