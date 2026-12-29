@@ -12,19 +12,54 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"vertical"))
 from http_demo import server
 from ai_invocation_ledger import InvocationLedger
 from enterprise_clock import EnterpriseClock
+from autonomous_resolution_memory import catalog_for_run
 from lab_enterprise_component_proxies import campaign
 from test_enterprise_proxy_ai_review import context,fake,A,C,RID
 
 
 class ProxyGammaTests(unittest.TestCase):
     def test_readback_without_providers_and_scope_fences(self):
-        ctx=context(campaign("NAS_PROTOCOL_UNAVAILABLE",recover=True))
+        self.check_archive("NAS_PROTOCOL_UNAVAILABLE", True)
+
+    def test_vcenter_recovered(self):
+        self.check_archive("VCENTER_API_DOWN", True)
+
+    def test_vcenter_still_down(self):
+        self.check_archive("VCENTER_API_DOWN", False)
+
+    def test_vcenter_critic_abstains(self):
+        self.check_archive("VCENTER_API_DOWN", True, abstain=True)
+
+    def check_archive(self, kind, recover, abstain=False):
+        ctx=context(campaign(kind, recover=recover))
+
+        def respond(role, *args, **kwargs):
+            answer, receipt = fake(role, *args, **kwargs)
+            if abstain and role == "CRITIC":
+                answer = {"candidate_id":None, "evidence_ids":[], "verdict":"ABSTAIN"}
+            return answer, receipt
+
         def reader(_):
             return deepcopy(ctx)
         with tempfile.TemporaryDirectory() as root:
             ledger=InvocationLedger(root)
-            with patch("enterprise_proxy_ai_review.call",side_effect=fake):
+            with patch("enterprise_proxy_ai_review.call",side_effect=respond) as invoked:
                 saved=ledger.execute_enterprise_proxy(reader,RID,A,C)
+            self.assertEqual([x.args[0] for x in invoked.call_args_list], ["ANALYST", "CRITIC"])
+            assessment = saved["assessment"]
+            self.assertEqual(assessment["incident_type"], kind)
+            self.assertEqual(assessment["component_verdict"], "RECOVERED" if recover else "NOT_RECOVERED")
+            self.assertEqual(assessment["state"], "UNKNOWN" if abstain else "OBSERVATION_SUPPORTED")
+            self.assertEqual(assessment["root_cause"], "UNKNOWN")
+            self.assertEqual(assessment["operational_decision"], "DENY")
+            for key in ("learn_eligible", "action_authorized", "production_authorized", "causality_established"):
+                self.assertIs(assessment[key], False)
+            refs = sorted(x["evidence_id"] for x in ctx[1]["evidence"])
+            self.assertEqual(len(set(refs)), 4)
+            self.assertEqual(assessment["analyst"]["evidence_ids"], refs)
+            if not abstain:
+                self.assertEqual(assessment["critic"]["evidence_ids"], refs)
+            self.assertEqual(catalog_for_run(ledger.clock, RID)["cases"], [])
             with server(core_config=(18110,"a"*64,RID),
                         context_config=(18111,18112,ctx[1]["root"],ctx[0]["run"]["incident_id"]),
                         enterprise_clock=ledger.clock) as http:
@@ -55,6 +90,7 @@ class ProxyGammaTests(unittest.TestCase):
                         self.assertEqual(post({"run_id":RID},host="foreign.invalid")[0],503)
                         self.assertEqual(post({"run_id":RID},path="/api/v1/enterprise-proxy/ai-review")[0],404)
                         calls.assert_not_called()
+                        self.assertEqual(catalog_for_run(ledger.clock, RID)["cases"], [])
                         self.assertGreater(load.call_count,0)
                 finally:http.shutdown();t.join(2)
 
