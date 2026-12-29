@@ -107,6 +107,8 @@ def decision_snapshot(clock,review_id,run_ids):
         raise ValueError("unverified decision or scope")
     validate_learned_projection(decision)
     validate_sre_projection(decision)
+    from e36_decision_projection import validate_e36_projection
+    validate_e36_projection(decision,record)
     return {"classification":"SYNTHETIC_GAMMA_AI_DECISION_READBACK","review_id":review_id,
             "run_ids":ids,"decision":decision,"decision_sha256":row[3],
             "receipt_sha256":row[1],"inference_performed":False,"tenant_acl_qualified":False,
