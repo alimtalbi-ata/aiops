@@ -145,6 +145,34 @@ def catalog_active(root, expected):
             return {"active": expected, **a.operator_catalog(layout)}
 
 
+def sre_active(root, expected, enterprise):
+    """Compare the active Kubernetes dependencies to a read-only Enterprise checkout."""
+    sources = {}
+    for path in ("v3-spike/vertical/enterprise_catalog_v2.py", "v3-spike/kit/poc-seed.sql",
+                 "v3-spike/kit/poc-seed-expanded.sql"):
+        local = a.read_text(a.ROOT, path)
+        a.require(a.read_text(enterprise, path) == local, "Enterprise source mismatch: " + path)
+        sources[path] = a.digest(local.encode())
+    trusted = a.modules()
+    from enterprise_catalog_v2 import EDGES
+    scenarios = ["scenario-k8s-capacity", "scenario-pod-crash-loop"]
+    edge = [trusted[name]["data"]["definition"][1] for name in reversed(scenarios)] + ["requires"]
+    a.require(edge in EDGES, "missing Kubernetes Twin edge")
+    with locked(root) as state:
+        a.require(state["active"] == expected != NONE, "stale active digest")
+        with verified_layout(root, expected) as (layout, _):
+            payloads = {}
+            rows = a.validate(layout, payloads=payloads)
+            required = set(scenarios) | {"seed-base", "seed-expanded"}
+            for name in sorted(required):
+                a.require(a.encode(payloads.get(name)) == a.encode(trusted[name]),
+                          "incompatible Kubernetes module: " + name)
+            return {"active": expected, "campaign": "SRE_K8S", "sources": sources,
+                    "modules": {name: rows[name]["digest"] for name in sorted(required)},
+                    "twin_edge": edge, "runtime_started": False, "inference_performed": False,
+                    "execution_authorized": False, **a.FENCES}
+
+
 def receipt(before, after, prior, active, copied):
     return {**a.plan(before, after), "previous": prior, "active": active,
             "new_cached_objects": copied, "configuration_active": True,
@@ -224,12 +252,18 @@ def main():
     catalog = sub.add_parser("catalog-active")
     catalog.add_argument("store", type=Path)
     catalog.add_argument("--expected", required=True)
+    sre = sub.add_parser("sre-active")
+    sre.add_argument("store", type=Path)
+    sre.add_argument("enterprise", type=Path)
+    sre.add_argument("--expected", required=True)
     args = parser.parse_args()
     root = args.store.absolute()
     if args.command == "install":
         result = install(args.layout.absolute(), root, args.expected, args.environment)
     elif args.command == "rollback":
         result = rollback(root, args.target, args.expected, args.environment)
+    elif args.command == "sre-active":
+        result = sre_active(root, args.expected, args.enterprise.absolute())
     elif args.command == "catalog-active":
         result = catalog_active(root, args.expected)
     elif args.command == "render-active":

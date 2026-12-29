@@ -35,6 +35,25 @@ jobs:
           python3 demo_addon_install.py install "$RUNNER_TEMP/aiops-demo-addon" "$RUNNER_TEMP/aiops-addon-store" --expected NONE --environment LAB > "$RUNNER_TEMP/addon-install.json"
           python3 demo_addon_install.py status "$RUNNER_TEMP/aiops-addon-store" > "$RUNNER_TEMP/addon-status.json"
           echo "qualification=local_oci_configuration_activation_only production_authorized=false l4=HOLD"
+      - name: Read pinned Enterprise candidate for SRE compatibility
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 077328de1b4ae9cfdab93e0097d0c0468a3680c9
+          path: enterprise-candidate
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/vertical
+            v3-spike/kit
+      - name: Compare active modules and replay the Enterprise Kubernetes campaign offline
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$RUNNER_TEMP/addon-install.json")
+          python3 v3-spike/kit/release-lab/demo_addon_install.py sre-active "$RUNNER_TEMP/aiops-addon-store" "$PWD/enterprise-candidate" --expected "$active" > "$RUNNER_TEMP/sre-active.json"
+          cd enterprise-candidate/v3-spike/vertical
+          PYTHONPATH=tests:. python3 -m unittest -v test_dgx_runtime.RuntimeTests.test_kubernetes_durable_campaign
+          git rev-parse HEAD > "$RUNNER_TEMP/enterprise-revision.txt"
       - name: Retain OCI contract evidence (no image layers)
         uses: actions/upload-artifact@v4
         with:
@@ -43,5 +62,7 @@ jobs:
             ${{ runner.temp }}/addon-modules.json
             ${{ runner.temp }}/addon-install.json
             ${{ runner.temp }}/addon-status.json
+            ${{ runner.temp }}/sre-active.json
+            ${{ runner.temp }}/enterprise-revision.txt
           if-no-files-found: error
           retention-days: 7

@@ -279,3 +279,27 @@ shows the actual request rate and threshold of its own persisted Run and
 Evidence; it does not equate high traffic with saturation, latency or outage.
 No Docker mutation is required by this campaign. Runtime qualification awaits
 the disposable hosted CI and Chromium readback.
+
+## Kubernetes · compatibilité avec Enterprise GAMMA
+
+Depuis la racine des sources DEMO, définir STORE sur le magasin LAB, ENTERPRISE
+sur le répertoire des sources Enterprise et ACTIVE sur le digest du reçu
+d’installation. Le contrôle est en lecture seule.
+
+```bash
+python3 v3-spike/kit/release-lab/demo_addon_install.py sre-active "$STORE" "$ENTERPRISE" --expected "$ACTIVE"
+```
+
+Le contrôle compare le catalogue V2 et les deux fichiers SQL des deux dépôts.
+Il vérifie ensuite les contenus actifs de seed-base, seed-expanded,
+scenario-k8s-capacity et scenario-pod-crash-loop sous verrou. Le lien Twin
+POD-PAY → K8S-PAR indique une dépendance, sans établir de causalité.
+Une mise à jour S3 peut modifier le digest global sans modifier ces quatre
+modules. Utiliser alors le nouveau reçu. Si un contenu diverge, le contrôle
+échoue sans changer la sélection. Revenir au digest vérifié avec rollback
+puis répéter le contrôle. Aucun redémarrage Enterprise n’est demandé.
+
+La CI conserve sre-active.json et enterprise-revision.txt avec le reçu.
+Elle rejoue séparément le test Kubernetes de la révision Enterprise épinglée
+dans le workflow, avec fournisseurs IA simulés et relecture SQLite. Ce contrôle
+ne démarre ni cluster, ni modèle, ni application et ne qualifie pas un déploiement.

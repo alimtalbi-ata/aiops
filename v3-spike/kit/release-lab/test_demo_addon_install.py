@@ -52,6 +52,35 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(back["production_authorized"])
         self.assertEqual(back["l4"], "HOLD")
 
+    def test_sre_scope_update_drift_and_rollback(self):
+        first = self.first()["active"]
+        initial = i.sre_active(self.store, first, a.ROOT)
+        self.assertEqual(initial["twin_edge"], ["POD-PAY", "K8S-PAR", "requires"])
+        self.assertEqual(len(initial["modules"]), 4)
+        self.assertFalse(initial["execution_authorized"])
+        self.assertFalse(initial["runtime_qualification_attested"])
+        second = i.install(self.new, self.store, first, "LAB")["active"]
+        with self.assertRaisesRegex(ValueError, "stale active digest"):
+            i.sre_active(self.store, first, a.ROOT)
+        self.assertEqual(i.sre_active(self.store, second, a.ROOT)["modules"], initial["modules"])
+        rows = a.modules()
+        target = "scenario-pod-crash-loop"
+        rows[target]["data"]["submission"] = "/wrong"
+        layout = self.root / "drift"
+        with patch.object(a, "modules", return_value=rows):
+            a.build(layout)
+        third = i.install(layout, self.store, second, "LAB")["active"]
+        with self.assertRaisesRegex(ValueError, "incompatible Kubernetes module"):
+            i.sre_active(self.store, third, a.ROOT)
+        self.assertEqual(i.status(self.store)["active"], third)
+        back = i.rollback(self.store, first, third, "LAB")
+        self.assertFalse(back["enterprise_restart"])
+        self.assertEqual(i.sre_active(self.store, first, a.ROOT), initial)
+        with patch.object(a, "read_text", return_value="different") as read:
+            read.side_effect = ["local", "different"]
+            with self.assertRaisesRegex(ValueError, "Enterprise source mismatch"):
+                i.sre_active(self.store, first, a.ROOT)
+
     def test_reject_stale_unknown_or_production(self):
         with self.assertRaisesRegex(ValueError, "LAB only"):
             i.install(self.old, self.store, i.NONE, "PROD")
