@@ -62,8 +62,19 @@ def installation_evidence(root, revision):
         hashes.append(addon.digest(raw))
     addon.require(len(manifests) == 1 and len(containers) == 27 and len(volumes) == 9
                   and len(runs) == 6, "inconsistent kit or reused LAB resources")
-    return dict(manifest_sha256=manifests.pop(), receipts=hashes, installations=3,
-                containers=len(containers), volumes=len(volumes), restart_replays=3)
+    result = dict(manifest_sha256=manifests.pop(), receipts=hashes, installations=3,
+                  containers=len(containers), volumes=len(volumes), restart_replays=3)
+    proof = root / "cold-install.json"
+    if proof.exists() or proof.is_symlink():
+        cold = json.loads(store.read(proof))
+        expected = dict(classification="V3_EMPTY_DOCKER_DATA_ROOT", slot=2, source_sha=revision,
+                        install_sha256=hashes[1].removeprefix("sha256:"),
+                        manifest_sha256=result["manifest_sha256"], initial_images=0,
+                        initial_containers=0, initial_volumes=0, services=len(addon.BASE_SERVICES),
+                        registry_required=True, offline=False, fresh_host=False, production_authorized=False)
+        addon.require(addon.encode(cold) == addon.encode(expected), "invalid cold installation evidence")
+        result["cold_install"] = expected
+    return result
 
 
 def main():

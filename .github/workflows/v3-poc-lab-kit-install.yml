@@ -41,7 +41,7 @@ jobs:
           test ! -e "$V3_ROOT"
           install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
           test ! -e "$HOME/.config/docker/daemon.json"
-          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          (umask 077; printf '{"data-root":"%s/build-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
@@ -54,7 +54,7 @@ jobs:
           test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
           test "$(id -u)" != 0
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
-          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/build-data"
           export V3_DB_PASSWORD="$(openssl rand -hex 24)"
           export V3_LAB_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$V3_DB_PASSWORD"
@@ -64,7 +64,9 @@ jobs:
           out="$V3_ROOT/bom"
           base=v3-spike/kit/compose.poc-source.yml
           compose=(docker compose --env-file "$V3_ROOT/poc.env" -f "$base" -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
-          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 registry:2
+          install -m 0700 -d "$V3_ROOT/registry"
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 \
+            -v "$V3_ROOT/registry:/var/lib/registry" registry:2
           for i in $(seq 1 30); do
             if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi
             sleep 1
@@ -85,6 +87,56 @@ jobs:
           python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
           python3 v3-spike/kit/release-lab/assemble.py "$out/image-bom.json" "$V3_ROOT/bundle"
           tar -C "$V3_ROOT" -czf "$V3_ROOT/lab-kit.tar.gz" bundle
+      - name: Switch disposable rootless Docker to an empty data root
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$DOCKER_HOST" = "unix://$XDG_RUNTIME_DIR/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/build-data"
+          test ! -e "$V3_ROOT/docker-data"
+          registry=$(docker image inspect registry:2 --format '{{index .RepoDigests 0}}')
+          test -n "$registry"
+          docker stop v3-lab-kit-registry
+          systemctl --user stop docker
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          systemctl --user start docker
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          python3 - <<'PY'
+          import subprocess
+          for kind in ("image", "container", "volume"):
+              if subprocess.check_output(["docker", kind, "ls", "-q"] + ([] if kind=="volume" else ["-a"])).strip():
+                  raise SystemExit("non-empty installation daemon: " + kind)
+          PY
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 \
+            -v "$V3_ROOT/registry:/var/lib/registry:ro" "$registry"
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+      - name: Install slot 2 before any other application pull
+        run: |
+          set -euo pipefail
+          install -m 0700 -d "$V3_ROOT/install-2"
+          tar -C "$V3_ROOT/install-2" -xzf "$V3_ROOT/lab-kit.tar.gz"
+          cd "$V3_ROOT/install-2/bundle"
+          python3 install-ci.py "$PWD" 2
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          raw=(root/"install-2/install-report.json").read_bytes()
+          row=json.loads(raw)
+          assert row["source_sha"]==os.environ["GITHUB_SHA"] and row["result"]=="PASS" and row["slot"]==2
+          assert row["restart"]["gamma_replay"]=="PASS" and row["production_authorized"] is False
+          evidence=dict(classification="V3_EMPTY_DOCKER_DATA_ROOT",slot=2,source_sha=row["source_sha"],
+                        install_sha256=hashlib.sha256(raw).hexdigest(),manifest_sha256=row["manifest_sha256"],
+                        initial_images=0,initial_containers=0,initial_volumes=0,services=len(row["container_ids"]),
+                        registry_required=True,offline=False,fresh_host=False,production_authorized=False)
+          (root/"cold-install.json").write_text(json.dumps(evidence,sort_keys=True,indent=2))
+          PY
       - name: Force a disposable installation failure and verify cleanup
         run: |
           set -euo pipefail
@@ -93,10 +145,10 @@ jobs:
           python3 v3-spike/qa/check-lab-install-failure.py runtime "$V3_ROOT/install-1/bundle"
           test ! -e "$V3_ROOT/forced-failure"
           mv "$V3_ROOT/install-1" "$V3_ROOT/forced-failure"
-      - name: Three fresh prepared installations from the same package
+      - name: Install remaining slots and compare all three receipts
         run: |
           set -euo pipefail
-          for slot in 1 2 3; do
+          for slot in 1 3; do
             install -m 0700 -d "$V3_ROOT/install-$slot"
             tar -C "$V3_ROOT/install-$slot" -xzf "$V3_ROOT/lab-kit.tar.gz"
             cd "$V3_ROOT/install-$slot/bundle"
@@ -115,7 +167,7 @@ jobs:
           report={"classification":"V3_THREE_PREPARED_CLEAN_INSTALLS","result":"PASS","installations":3,
                   "elapsed_seconds":[r["elapsed_seconds"] for r in rows],"manifest_sha256":rows[0]["manifest_sha256"],
                   "fresh_containers":27,"fresh_volumes":9,"production_authorized":False,
-                  "limitations":["One prepared rootless runner and registry","No cold daemon or offline image archive","No E17 target, restore or upgrade"]}
+                  "limitations":["One prepared rootless runner and registry","Only slot 2 starts with empty Docker storage, registry required","No E17 target, restore or upgrade"]}
           (root/"three-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
           PY
@@ -143,6 +195,7 @@ jobs:
           root=pathlib.Path(sys.argv[1])
           report=json.loads((root/"operator.json").read_bytes())
           assert report["status"]=="OFFLINE_ONLY" and report["live_requested"] is False
+          assert report["kit"]["cold_install"]["slot"]==2
           assert report["kit"]["installations"]==3 and report["datacenter_modules"]==27
           assert report["dashboard_sha256"]=="sha256:"+hashlib.sha256((root/"dashboard.json").read_bytes()).hexdigest()
           assert sum(r["idle"] for r in report["groups"].values())==413
@@ -156,6 +209,7 @@ jobs:
           path: |
             /tmp/aiops-v3-rootless-ci/lab-kit.tar.gz
             /tmp/aiops-v3-rootless-ci/three-install-report.json
+            /tmp/aiops-v3-rootless-ci/cold-install.json
             /tmp/aiops-v3-rootless-ci/activation.json
             /tmp/aiops-v3-rootless-ci/qualification/operator.json
             /tmp/aiops-v3-rootless-ci/qualification/dashboard.json

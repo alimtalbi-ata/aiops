@@ -94,7 +94,23 @@ class InstallTest(unittest.TestCase):
                                   evidence=[{}, {}]))
             path = folder / "install-report.json"
             path.write_bytes(a.encode(row))
-        self.assertEqual(q.installation_evidence(self.root, revision)["containers"], 27)
+        result = q.installation_evidence(self.root, revision)
+        self.assertEqual(result["containers"], 27)
+        self.assertNotIn("cold_install", result)
+        proof = self.root / "cold-install.json"
+        cold = dict(classification="V3_EMPTY_DOCKER_DATA_ROOT", slot=2, source_sha=revision,
+                    install_sha256=result["receipts"][1][7:], manifest_sha256="b"*64,
+                    initial_images=0, initial_containers=0, initial_volumes=0, services=9,
+                    registry_required=True, offline=False, fresh_host=False, production_authorized=False)
+        proof.write_bytes(a.encode(cold))
+        self.assertEqual(q.installation_evidence(self.root, revision)["cold_install"], cold)
+        for override in (dict(initial_images=1), dict(initial_volumes=1), dict(initial_containers=1),
+                         dict(install_sha256=result["receipts"][0][7:]), dict(fresh_host=True),
+                         dict(offline=True), dict(registry_required=False), dict(production_authorized=0)):
+            proof.write_bytes(a.encode(dict(cold, **override)))
+            with self.assertRaisesRegex(ValueError, "invalid cold installation evidence"):
+                q.installation_evidence(self.root, revision)
+        proof.unlink()
         for override in (dict(source_sha="f"*40), dict(production_authorized=True),
                          dict(manifest_sha256="c"*64), dict(restart=dict(row["restart"], gamma_replay="FAIL")),
                          dict(gamma=dict(row["gamma"], run_id="RUN-0000000000000001")),
