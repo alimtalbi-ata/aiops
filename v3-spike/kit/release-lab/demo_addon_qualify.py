@@ -59,11 +59,23 @@ def installation_evidence(root, revision):
         manifests.add(row["manifest_sha256"])
         containers.update(ids.values())
         volumes.update(row["volumes"])
+        addon.require(slot == 3 or "restore" not in row, "unexpected restore slot")
         hashes.append(addon.digest(raw))
     addon.require(len(manifests) == 1 and len(containers) == 27 and len(volumes) == 9
                   and len(runs) == 6, "inconsistent kit or reused LAB resources")
     result = dict(manifest_sha256=manifests.pop(), receipts=hashes, installations=3,
                   containers=len(containers), volumes=len(volumes), restart_replays=3)
+    if "restore" in row:
+        recovery = row["restore"]
+        entries = recovery["verified_entries"]
+        addon.require(set(entries) == {"postgres-data", "temporal-data", "gamma-audit"}
+                      and all(type(n) is int and n > 1 for n in entries.values())
+                      and recovery["project"] == project + "-restore"
+                      and recovery["gamma_run"] == gamma["run_id"]
+                      and recovery["temporal_run"] == boundary["run_id"]
+                      and recovery["production_authorized"] is False
+                      and recovery["result"] == "PASS", "invalid LAB restore")
+        result["restore"] = recovery
     proof = root / "cold-install.json"
     if proof.exists() or proof.is_symlink():
         cold = json.loads(store.read(proof))

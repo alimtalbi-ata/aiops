@@ -111,6 +111,19 @@ class InstallTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid cold installation evidence"):
                 q.installation_evidence(self.root, revision)
         proof.unlink()
+        entries = {"postgres-data": 20, "temporal-data": 15, "gamma-audit": 2}
+        restore = dict(project=project+"-restore", verified_entries=entries, result="PASS",
+                       gamma_run=row["gamma"]["run_id"], temporal_run=row["boundary"]["run_id"],
+                       production_authorized=False)
+        path.write_bytes(a.encode(dict(row, restore=restore)))
+        self.assertEqual(q.installation_evidence(self.root, revision)["restore"], restore)
+        for override in (dict(gamma_run=restore["temporal_run"]), dict(temporal_run=""),
+                         dict(verified_entries={"postgres-data": 20}), dict(project=project),
+                         dict(verified_entries={**entries, "gamma-audit": True}),
+                         dict(production_authorized=True), dict(result="FAIL")):
+            path.write_bytes(a.encode(dict(row, restore=dict(restore, **override))))
+            with self.assertRaisesRegex(ValueError, "invalid LAB restore"):
+                q.installation_evidence(self.root, revision)
         for override in (dict(source_sha="f"*40), dict(production_authorized=True),
                          dict(manifest_sha256="c"*64), dict(restart=dict(row["restart"], gamma_replay="FAIL")),
                          dict(gamma=dict(row["gamma"], run_id="RUN-0000000000000001")),

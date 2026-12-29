@@ -167,7 +167,7 @@ jobs:
           report={"classification":"V3_THREE_PREPARED_CLEAN_INSTALLS","result":"PASS","installations":3,
                   "elapsed_seconds":[r["elapsed_seconds"] for r in rows],"manifest_sha256":rows[0]["manifest_sha256"],
                   "fresh_containers":27,"fresh_volumes":9,"production_authorized":False,
-                  "limitations":["One prepared rootless runner and registry","Only slot 2 starts with empty Docker storage, registry required","No E17 target, restore or upgrade"]}
+                  "limitations":["One prepared rootless runner and registry","Only slot 2 starts with empty Docker storage, registry required","Same-host cold restore only, no E17 target or upgrade"]}
           (root/"three-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
           PY
@@ -195,6 +195,7 @@ jobs:
           root=pathlib.Path(sys.argv[1])
           report=json.loads((root/"operator.json").read_bytes())
           assert report["status"]=="OFFLINE_ONLY" and report["live_requested"] is False
+          assert report["kit"]["restore"]["result"]=="PASS"
           assert report["kit"]["cold_install"]["slot"]==2
           assert report["kit"]["installations"]==3 and report["datacenter_modules"]==27
           assert report["dashboard_sha256"]=="sha256:"+hashlib.sha256((root/"dashboard.json").read_bytes()).hexdigest()
