@@ -267,7 +267,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 with page.expect_response(history_endpoint) as late:
                                     pending[0].fulfill(json=dossier)
                                 self.assertEqual(late.value.status,200)
-                                late.value.finished()
+                                self.assertEqual(late.value.json(), dossier)
                                 page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                                 expect(history_button).to_be_disabled()
                                 expect(history_result).to_be_empty()
