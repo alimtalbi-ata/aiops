@@ -17,8 +17,18 @@ from test_enterprise_proxy_ai_review import context,fake,A,C,RID
 
 class ProxyGammaBrowserTests(unittest.TestCase):
     def test_three_desktop_viewports_and_selection_fences(self):
+        self.exercise("NETWORK_PACKET_LOSS", "RESTORE_LAB_UDP_ECHO_PROXY",
+                      "NODE-CI-ENT-NET-PAR", "LOOPBACK_UDP_ECHO_PROXY",
+                      ((1366,768),(1440,900),(1600,1000),(1920,1080)))
+
+    def test_vcenter_hd(self):
+        self.exercise("VCENTER_API_DOWN", "RESTORE_LAB_HTTP_MANAGEMENT_PROXY",
+                      "NODE-CI-ENT-ESXI-PAR", "LOOPBACK_HTTP_MANAGEMENT_PROXY",
+                      ((1920,1080),))
+
+    def exercise(self, kind, action, scope, measurement, sizes):
         from playwright.sync_api import sync_playwright,expect
-        ctx=context(campaign("NETWORK_PACKET_LOSS",recover=True))
+        ctx=context(campaign(kind,recover=True))
         a=RID
         ia=ctx[0]["run"]["incident_id"]
         b="RUN-"+"B"*16
@@ -54,7 +64,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                     with patch("http_demo.dynamic_context",side_effect=lambda *args,**kwargs:reader(args[2])),patch("enterprise_proxy_ai_review.call") as calls,sync_playwright() as pw:
                         browser=pw.chromium.launch(headless=True)
                         try:
-                            for width,height in ((1366,768),(1440,900),(1600,1000),(1920,1080)):
+                            for width,height in sizes:
                                 historical_fixture=False
                                 page=browser.new_page(viewport={"width":width,"height":height})
                                 page.route("**/api/v1/incident-catalog",lambda r:r.fulfill(json=catalog))
@@ -82,13 +92,15 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 self.assertEqual(requests,[])
                                 button.click()
                                 expect(state).to_contain_text("Persisted Enterprise advisory / DENY")
-                                expect(result).to_contain_text("NETWORK_PACKET_LOSS")
+                                expect(result).to_contain_text(kind)
                                 expect(result).to_contain_text("OBSERVATION_SUPPORTED")
                                 expect(result).to_contain_text("Root cause UNKNOWN")
                                 expect(result).to_contain_text(saved["review_id"])
                                 expect(result).to_contain_text("15 tokens")
                                 self.assertEqual(requests[-1][1],{"run_id":a})
                                 target=os.environ.get("GAMMA_PROXY_SCREENSHOTS")
+                                if target and kind == "VCENTER_API_DOWN":
+                                    target=str(Path(target)/"vcenter")
                                 if target:
                                     Path(target).mkdir(parents=True,exist_ok=True)
                                     page.locator("#overview-enterprise-proxy-panel").screenshot(path=str(Path(target)/f"enterprise-proxy-{width}x{height}.png"))
@@ -129,14 +141,14 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     return {"observed_at":stamp,"successes":5 if ok else 0,"total":5,
                                             "samples":[{"status":"SUCCESS" if ok else "UNAVAILABLE","elapsed_ns":1000000} for _ in range(5)]}
                                 dossier={"classification":"SYNTHETIC_GAMMA_ENTERPRISE_PROXY_HISTORY","run_id":a,"incident_id":ia,
-                                    "comparison_run_id":"RUN-"+"C"*16,"incident_type":"NETWORK_PACKET_LOSS",
+                                    "comparison_run_id":"RUN-"+"C"*16,"incident_type":kind,
                                     "target_id":"a"*32,"review_id":"EPAI-"+"b"*32,"admission_id":"LAB-"+"c"*32,
                                     "diagnostic":{"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN",
                                         "invocations":[{"role":role,"model":model,"prompt_version":"E33_V2","status":"VALIDATED",
                                             "latency_ms":2500,"request_count":1,"retry_count":0,"total_tokens":15}
                                             for role,model in (("ANALYST","qwen2.5:0.5b-instruct"),("CRITIC","qwen2.5:7b-instruct"))]},
                                     "admission":{"consumed_at":"2026-01-01T10:00:02Z","sha256":"d"*64},
-                                    "intervention":{"action":"RESTORE_LAB_UDP_ECHO_PROXY","status":"FIXTURE_ACTION_COMPLETED",
+                                    "intervention":{"action":action,"status":"FIXTURE_ACTION_COMPLETED",
                                         "completed_at":"2026-01-01T10:00:03Z","sha256":"e"*64},
                                     "verify":{"verdict":"RECOVERED","sha256":"f"*64,"measurements":{
                                         "baseline":probe("2026-01-01T10:00:00Z",True),"incident":probe("2026-01-01T10:00:01Z",False),
@@ -181,8 +193,8 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                 reference={"classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE",
                                     "reference_profile":"ENTERPRISE_PROXY_HISTORICAL_ONLY_V1",
                                     "case_id":"LEARN-"+"a"*64,"source_run_id":a,"comparison_run_id":dossier["comparison_run_id"],
-                                    "incident_type":dossier["incident_type"],"scope":"NODE-CI-ENT-NET-PAR",
-                                    "measurement_classification":"LOOPBACK_UDP_ECHO_PROXY","action":dossier["intervention"]["action"],
+                                    "incident_type":dossier["incident_type"],"scope":scope,
+                                    "measurement_classification":measurement,"action":dossier["intervention"]["action"],
                                     "review_id":dossier["review_id"],"root_cause":"UNKNOWN","outcome":"RECOVERED",
                                     "historical_only":True,"recurrence_advice_only":True,
                                     "operational_decision":"DENY","original_evidence":dossier["original_evidence"],
@@ -206,7 +218,7 @@ class ProxyGammaBrowserTests(unittest.TestCase):
                                     if entries:expect(memory_result).to_contain_text("5/5 → 0/5 → 5/5")
                                     else:expect(memory_result).to_be_empty()
                                     page.unroute(memory_endpoint)
-                                for field,value in (("worker_identity_attested",True),("recurrence_advice_only",False),("scope","foreign"),("comparison_run_id",a)):
+                                for field,value in (("worker_identity_attested",True),("recurrence_advice_only",False),("scope","foreign"),("scope","NODE-CI-ENT-NET-PAR" if kind=="VCENTER_API_DOWN" else "NODE-CI-ENT-ESXI-PAR"),("comparison_run_id",a)):
                                     invalid=deepcopy(reference);invalid[field]=value
                                     page.route(memory_endpoint,lambda route:route.fulfill(json=memory_response([invalid])))
                                     page.locator("#overview-memory-read").click()

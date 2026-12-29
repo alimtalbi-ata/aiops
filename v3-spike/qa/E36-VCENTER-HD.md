@@ -1,0 +1,3 @@
+# E36.6 — vCenter dans GAMMA
+
+Depuis v3-spike/qa avec Chromium Playwright, lancer `python3 -B -m unittest -v test_enterprise_proxy_gamma_browser`. Le profil VCENTER_API_DOWN utilise le proxy HTTP local et la relecture SQLite via GAMMA. Les modèles, le contexte, Verify et les références Learn sont simulés. Le navigateur vérifie la séparation des dossiers, les deux issues du rétablissement et le rejet des références hors périmètre. La séquence 5/5 → 0/5 → 5/5 illustre une référence historique. Elle ne prouve aucune intervention ni écriture Learn réelle. Les captures HD sont dans gamma-e36-hd. L4 HOLD / PROD DENY.
