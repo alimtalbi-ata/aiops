@@ -24,6 +24,48 @@ def verify(root, expected, names):
                               "missing or incompatible qualification module: " + name)
 
 
+ENTERPRISE_CANDIDATE = "077328de1b4ae9cfdab93e0097d0c0468a3680c9"
+
+
+def installation_evidence(root, revision):
+    """Check three prepared LAB receipts. These are not live service probes."""
+    manifests, containers, volumes, runs, hashes = set(), set(), set(), set(), []
+    for slot in (1, 2, 3):
+        raw = store.read(root / f"install-{slot}" / "install-report.json")
+        row = json.loads(raw)
+        project = f"v3-lab-install-{slot}"
+        gamma, boundary = row["gamma"], row["boundary"]
+        addon.require(row["classification"] == "V3_PREPARED_CLEAN_LAB_INSTALL"
+                      and row["slot"] == slot and row["project"] == project
+                      and row["source_sha"] == revision and 0 < row["elapsed_seconds"] < 1800
+                      and re.fullmatch("[a-f0-9]{64}", row["manifest_sha256"])
+                      and all(x["result"] == "PASS" and x["production_authorized"] is False
+                              for x in (row, gamma, boundary)), f"installation {slot} identity or LAB fence")
+        addon.require(row["restart"]["same_containers"] is True
+                      and row["restart"]["db_counts_unchanged"] is True
+                      and row["restart"]["gamma_replay"] == "PASS"
+                      and row["db_delta"] == [1, 2, 2, 1]
+                      and boundary["core_status"] == "BLOCKED" and boundary["business_stages_passed"] == 0
+                      and [x["decision"] for x in gamma["decisions"]] == ["SIMULATE_ONLY", "DENY"]
+                      and len(gamma["evidence"]) == 2, f"installation {slot} replay or policy")
+        ids = row["container_ids"]
+        addon.require(set(ids) == set(addon.BASE_SERVICES)
+                      and all(re.fullmatch("[a-f0-9]{64}", value) for value in ids.values())
+                      and sorted(row["volumes"]) == sorted(project + "_" + suffix for suffix in
+                          ("postgres-data", "temporal-data", "gamma-audit")), "invalid LAB resources")
+        for record in (boundary, gamma):
+            addon.require(re.fullmatch("RUN-[0-9A-F]{16}", record["run_id"]), "invalid LAB run")
+            runs.add(record["run_id"])
+        manifests.add(row["manifest_sha256"])
+        containers.update(ids.values())
+        volumes.update(row["volumes"])
+        hashes.append(addon.digest(raw))
+    addon.require(len(manifests) == 1 and len(containers) == 27 and len(volumes) == 9
+                  and len(runs) == 6, "inconsistent kit or reused LAB resources")
+    return dict(manifest_sha256=manifests.pop(), receipts=hashes, installations=3,
+                containers=len(containers), volumes=len(volumes), restart_replays=3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("store", type=Path)
@@ -32,14 +74,61 @@ def main():
     parser.add_argument("--expected", required=True)
     parser.add_argument("--only", choices=addon.QUALIFICATION)
     parser.add_argument("--live-lab", action="store_true")
+    parser.add_argument("--lab-receipts", type=Path)
     args = parser.parse_args()
     names = [args.only] if args.only else list(addon.QUALIFICATION)
     sha = os.environ.get("GITHUB_SHA", "")
     addon.require(re.fullmatch("[0-9a-f]{40}", sha), "GITHUB_SHA required")
-    verify(args.store, args.expected, names)
+    root = args.store.resolve()
     out = args.output.resolve()
-    addon.require(args.store not in out.parents and out != args.store, "separate output required")
+    addon.require(root not in out.parents and out != root, "separate output required")
+    if args.lab_receipts is None:
+        verify(args.store, args.expected, names)
+        out.mkdir(mode=0o700)
+        return qualify(args, names, sha, out)
     out.mkdir(mode=0o700)
+    result = dict(**addon.FENCES, revision=sha, active=args.expected, campaigns=names,
+                  live_requested=args.live_lab, status="BLOCKED", provider_identity_attested=False)
+    def stage(name):
+        result["stage"] = name
+        store.atomic_write(out / "operator.json", addon.encode(result))
+    stage("INSTALL_RECEIPTS")
+    result["kit"] = installation_evidence(args.lab_receipts, sha)
+    stage("ENTERPRISE_SOURCE")
+    candidate = args.candidate.resolve(strict=True)
+    enterprise = candidate.parents[1]
+    addon.require(candidate == enterprise / "v3-spike/vertical", "invalid candidate path")
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(enterprise), *args], text=True).strip()
+    addon.require(git("rev-parse", "HEAD") == ENTERPRISE_CANDIDATE
+                  and not git("status", "--porcelain"), "unexpected or modified Enterprise candidate")
+    result["candidate_revision"] = ENTERPRISE_CANDIDATE
+    stage("OCI_ACTIVE")
+    verify(args.store, args.expected, names)
+    result["sre"] = store.sre_active(args.store, args.expected, enterprise)
+    result["datacenter_modules"] = len(store.datacenter_active(args.store, args.expected)["cases"])
+    stage("DGX_ROUTING_OFFLINE")
+    subprocess.run([sys.executable, "-I", str(addon.ROOT / "v3-spike/vertical/check_gamma_dgx_contract.py"),
+                    str(candidate), "Routed"], check=True)
+    result["routing"] = "OFFLINE_CONTRACT_PASS"
+    if args.live_lab:
+        stage("DGX_LAB_PROFILE")
+        sys.path.insert(0, str(addon.ROOT / "v3-spike/vertical"))
+        from gamma_collect import enabled
+        addon.require(enabled(os.environ), "explicit shared Qwen LAB profile required")
+    stage("CAMPAIGNS")
+    code = qualify(args, names, sha, out)
+    stage("DASHBOARD")
+    raw = (out / "dashboard.json").read_bytes()
+    report = json.loads(raw)
+    result.update(dashboard_sha256=addon.digest(raw), groups=report["campaigns"],
+                  incomplete=report["addon"]["incomplete"],
+                  status="INCOMPLETE" if code else ("COLLECTED" if args.live_lab else "OFFLINE_ONLY"))
+    stage("COMPLETE" if not code else "CAMPAIGNS")
+    return code
+
+
+def qualify(args, names, sha, out):
     vertical = addon.ROOT / "v3-spike/vertical"
     candidate = str(args.candidate.resolve(strict=True))
     dashboard = [sys.executable, "-E", "-s", str(vertical / "gamma_dashboard.py")]

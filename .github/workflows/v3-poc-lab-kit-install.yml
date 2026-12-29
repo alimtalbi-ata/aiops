@@ -119,6 +119,35 @@ jobs:
           (root/"three-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
           PY
+      - name: Read pinned Enterprise routing candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 077328de1b4ae9cfdab93e0097d0c0468a3680c9
+          persist-credentials: false
+          path: candidate
+          sparse-checkout: |
+            v3-spike/kit
+            v3-spike/vertical
+      - name: Bind three installation receipts to OCI DEMO and offline GAMMA qualification
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          kit=v3-spike/kit/release-lab
+          python3 "$kit/demo_addon.py" build "$RUNNER_TEMP/demo-layout" > /dev/null
+          python3 "$kit/demo_addon_install.py" install "$RUNNER_TEMP/demo-layout" "$RUNNER_TEMP/demo-store" --expected NONE --environment LAB > "$V3_ROOT/activation.json"
+          active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$V3_ROOT/activation.json")
+          python3 "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/qualification" --expected "$active" --lab-receipts "$V3_ROOT"
+          python3 - "$V3_ROOT/qualification" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"operator.json").read_bytes())
+          assert report["status"]=="OFFLINE_ONLY" and report["live_requested"] is False
+          assert report["kit"]["installations"]==3 and report["datacenter_modules"]==27
+          assert report["dashboard_sha256"]=="sha256:"+hashlib.sha256((root/"dashboard.json").read_bytes()).hexdigest()
+          assert sum(r["idle"] for r in report["groups"].values())==413
+          print("Three prepared installs, active OCI and 413 offline cases verified")
+          PY
       - name: Preserve bundle and installation receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -127,6 +156,9 @@ jobs:
           path: |
             /tmp/aiops-v3-rootless-ci/lab-kit.tar.gz
             /tmp/aiops-v3-rootless-ci/three-install-report.json
+            /tmp/aiops-v3-rootless-ci/activation.json
+            /tmp/aiops-v3-rootless-ci/qualification/operator.json
+            /tmp/aiops-v3-rootless-ci/qualification/dashboard.json
             /tmp/aiops-v3-rootless-ci/install-*/install-report.json
             /tmp/aiops-v3-rootless-ci/install-*/failure-diagnostics.json
             /tmp/aiops-v3-rootless-ci/forced-failure/failure-diagnostics.json

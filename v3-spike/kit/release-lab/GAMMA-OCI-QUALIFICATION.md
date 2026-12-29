@@ -1,6 +1,6 @@
 # Qualification GAMMA depuis l’add-on OCI DEMO
 
-Les trois modules qualification-extended, qualification-differential et qualification-uncertainty décrivent les campagnes et les empreintes des scripts principaux. Le magasin OCI n’exécute aucun fichier. Les sources GAMMA de cette révision, Python 3.12, les données LAB et le candidat de confiance #1196 à la révision 2ffdf919e60fb19ff157670b43f2cb5c30782abf doivent être disponibles séparément. Vérifier la révision du candidat avant de charger ses modules Python.
+Les trois modules qualification-extended, qualification-differential et qualification-uncertainty décrivent les campagnes et les empreintes des scripts principaux. Le magasin OCI n’exécute aucun fichier. Les sources GAMMA de cette révision, Python 3.12, les données LAB et le candidat de confiance #1197 à la révision 077328de1b4ae9cfdab93e0097d0c0468a3680c9 doivent être disponibles séparément. Vérifier la révision du candidat avant de charger ses modules Python.
 
 Depuis la racine du dépôt, après installation de la configuration DEMO dans un magasin LAB privé, utiliser son chemin absolu STORE et le champ active du reçu d’installation comme ACTIVE. Choisir un répertoire de résultats inédit.
 
@@ -34,3 +34,41 @@ Le stockage est hors OCI (aucun nouveau binaire/layer). LAB uniquement, PROD DEN
 ### Intégrité de la liste et export du rapport
 
 La liste des archives vérifie également l'empreinte liant métadonnées et contenu de chaque rapport avant affichage ; une incohérence refuse la liste entière (503), sans afficher de révision douteuse. **Exporter le rapport JSON** télécharge localement le rapport validé actuellement affiché, y compris un rapport historique, avec sa révision dans le nom du fichier. Le bouton est désactivé après effacement ou échec de validation. L'export ne déclenche aucun nouveau travail ni aucune inférence. Le contrôle HTTP vérifie la réouverture des quatre rapports après création d'un nouveau serveur avec le même répertoire privé.
+
+## Parcours opérateur après les trois installations LAB
+
+Le workflow v3-poc-lab-kit-install.yml enchaîne les installations préparées,
+l’activation de la configuration OCI dans un magasin neuf et la qualification
+hors ligne. Pour reproduire la dernière partie, extraire les répertoires
+install-1 à install-3 de l’artefact v3-prepared-lab-kit dans RECEIPTS.
+Utiliser les sources DEMO de la révision source_sha des reçus, et une copie
+Git propre du candidat indiqué ci-dessus dans CANDIDATE_ROOT. LAYOUT, STORE
+et OUTPUT désignent trois chemins distincts et neufs.
+
+```bash
+set -eu
+export GITHUB_SHA=$(git rev-parse HEAD)
+kit=v3-spike/kit/release-lab
+python3 "$kit/demo_addon.py" build "$LAYOUT" >/dev/null
+activation=$(python3 "$kit/demo_addon_install.py" install "$LAYOUT" "$STORE" --expected NONE --environment LAB)
+active=$(printf '%s' "$activation" | python3 -c 'import json,sys; print(json.load(sys.stdin)["active"])')
+python3 "$kit/demo_addon_qualify.py" "$STORE" "$CANDIDATE_ROOT/v3-spike/vertical" "$OUTPUT" --expected "$active" --lab-receipts "$RECEIPTS"
+```
+
+Lire operator.json dans OUTPUT et importer dashboard.json dans GAMMA.
+Le statut BLOCKED conserve la dernière étape engagée. Vérifier les reçus
+et leur révision pour INSTALL_RECEIPTS, le dépôt candidat pour ENTERPRISE_SOURCE,
+le digest actif et les modules pour OCI_ACTIVE, les tests du routeur pour
+DGX_ROUTING_OFFLINE et les variables LAB pour DGX_LAB_PROFILE. Après correction,
+relancer uniquement la qualification avec un autre OUTPUT et le même digest
+si le magasin est inchangé.
+
+OFFLINE_ONLY indique que les fournisseurs ont été simulés pour le test de
+routage et que les campagnes restent non exécutées. Le contrôle vérifie les
+déclarations des reçus sans authentifier leur émetteur. Les installations CI
+sont jetables. Aucun service en fonctionnement n’est attesté par ce rapport.
+
+En LAB équipé et configuré selon GAMMA_COLLECT.md, ajouter explicitement
+--live-lab à la dernière commande. INCOMPLETE (code 2) conserve les résultats
+partiels. COLLECTED confirme une collecte terminée. Consulter les écarts,
+la couverture et les fichiers replay.json avant de conclure sur la justesse.

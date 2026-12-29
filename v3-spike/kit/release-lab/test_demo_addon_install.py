@@ -74,6 +74,44 @@ class InstallTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "seed-expanded"):
             i.datacenter_active(self.store, third)
 
+    def test_operator_install_receipts(self):
+        import demo_addon_qualify as q
+        revision = "a" * 40
+        for slot in (1, 2, 3):
+            folder = self.root / f"install-{slot}"
+            folder.mkdir()
+            project = "v3-lab-install-" + str(slot)
+            row = dict(classification="V3_PREPARED_CLEAN_LAB_INSTALL", slot=slot, project=project,
+                       source_sha=revision, manifest_sha256="b"*64, result="PASS",
+                       production_authorized=False, elapsed_seconds=90, db_delta=[1, 2, 2, 1],
+                       restart=dict(same_containers=True, db_counts_unchanged=True, gamma_replay="PASS"),
+                       container_ids={name: f"{slot*10+n:064x}" for n, name in enumerate(a.BASE_SERVICES)},
+                       volumes=[project+"_"+v for v in ("postgres-data", "temporal-data", "gamma-audit")],
+                       boundary=dict(result="PASS", production_authorized=False, core_status="BLOCKED",
+                                     business_stages_passed=0, run_id=f"RUN-{slot:016X}"),
+                       gamma=dict(result="PASS", production_authorized=False, run_id=f"RUN-{slot+3:016X}",
+                                  decisions=[dict(decision="SIMULATE_ONLY"), dict(decision="DENY")],
+                                  evidence=[{}, {}]))
+            path = folder / "install-report.json"
+            path.write_bytes(a.encode(row))
+        self.assertEqual(q.installation_evidence(self.root, revision)["containers"], 27)
+        for override in (dict(source_sha="f"*40), dict(production_authorized=True),
+                         dict(manifest_sha256="c"*64), dict(restart=dict(row["restart"], gamma_replay="FAIL")),
+                         dict(gamma=dict(row["gamma"], run_id="RUN-0000000000000001")),
+                         dict(boundary=dict(row["boundary"], core_status="ALLOWED"))):
+            with self.subTest(fields=list(override)), self.assertRaises(ValueError):
+                path.write_bytes(a.encode(dict(row, **override)))
+                q.installation_evidence(self.root, revision)
+        with patch("sys.argv", ["qualify", str(self.store), str(self.root), str(self.root/"out"),
+                                "--expected", "NONE", "--lab-receipts", str(self.root)]), \
+                patch.dict("os.environ", {"GITHUB_SHA": revision}), \
+                patch.object(q.subprocess, "run") as invoke:
+            with self.assertRaises(ValueError):
+                q.main()
+            invoke.assert_not_called()
+            report = json.loads((self.root/"out/operator.json").read_bytes())
+            self.assertEqual((report["status"], report["stage"]), ("BLOCKED", "INSTALL_RECEIPTS"))
+
     def test_sre_scope_update_drift_and_rollback(self):
         first = self.first()["active"]
         initial = i.sre_active(self.store, first, a.ROOT)
