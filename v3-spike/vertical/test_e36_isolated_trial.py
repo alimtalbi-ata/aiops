@@ -72,6 +72,41 @@ class TrialTests(unittest.TestCase):
         return dict(dns="OK", tcp="OK", relay=200, gamma=200,
                     items=1, relay_items=1, dgx=True, qwen=True, runtime=True)
 
+    def test_install_then_remove(self):
+        with patch.object(m, "Trial", return_value=self.trial), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(m.main(["--install"]), 0)
+        self.assertIn(self.trial.label, out.getvalue())
+        self.assertNotIn(self.trial.token, out.getvalue())
+        self.assertNotIn(self.trial.password, out.getvalue())
+        self.assertEqual(len(self.active), 3)
+        self.assertTrue(self.net_present)
+        self.assertEqual(m.main(["--remove", self.trial.label]), 0)
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
+        for args, _ in self.calls:
+            if "--filter" in args:
+                self.assertEqual(args[-1], "label=aiops.e36.trial=" + self.trial.label)
+
+    def test_remove_rejects_unscoped_label(self):
+        with self.assertRaisesRegex(m.TrialError, "INVALID_LABEL"):
+            m.remove(m.REFERENCE)
+        self.assertFalse(self.calls)
+
+    def test_install_rolls_back_reference_failure(self):
+        self.probe.side_effect = [self.probe_result(None), self.probe_result(None), {}]
+        with self.assertRaisesRegex(m.TrialError, "UNHEALTHY_AFTER"):
+            self.trial.run(install=True)
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
+
+    def test_install_gamma_denial_is_terminal(self):
+        self.probe.side_effect = [self.probe_result(None), {"gamma": 403}]
+        with self.assertRaisesRegex(m.TrialError, "AUTH_DENIED"):
+            self.trial.run(install=True)
+        self.assertEqual(self.probe.call_count, 2)
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
+
     def test_isolated_success(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.trial.run()

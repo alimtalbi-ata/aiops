@@ -1,7 +1,7 @@
 name: E36.1 DGX advisory LAB
 on:
   push:
-    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229']
+    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - working-directory: v3-spike/vertical
         run: |
           python3 -B -m unittest discover -s tests -p 'test_dgx_*.py' -v
-          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" ]]; then
             python3 -B -m unittest -v test_e36_isolated_trial
           fi
           python3 -B -m unittest test_dependency_ai_review test_dependency_ai_ledger test_ai_runtime test_e35_sre_rag test_e36_ledger test_e36_model_integration

@@ -28,3 +28,13 @@ Enterprise real-catalogue integration remains unqualified. A separate explicitly
 The candidate refuses a non-rootless daemon, attaches the existing LLM network before starting Gamma, compares the exact synthetic run and incident IDs and full bounded catalogue between the Core relay and Gamma, and requires `production_authorized=false` and `operational_decision=DENY`. Label-scoped resource discovery must return empty after cleanup before PASS. The local orchestration and projection tests now pass 9/9 with mocked Docker/HTTP transports; the actual installed runtime remains unqualified.
 
 The existing E36 advisory CI also runs a real source Core on disposable PostgreSQL (no OCI build), checking missing/wrong/generated identity and the canonical readback. The source qualification is distinct from the installed OCI/Enterprise integration gate.
+
+## E36.2 — Candidat LAB conservé sur demande
+
+Sans option, la commande reste temporaire. Depuis v3-spike/vertical sur un checkout dédié et immuable, lancer `python3 -B e36_isolated_trial.py --install` une seule fois par candidat. Chaque appel crée un ensemble distinct avec ses propres identifiants. Le marqueur E36_ISOLATED_INSTALLED donne le label à conserver. En cas d’échec avant validation, le script tente de supprimer les ressources du candidat. Après interruption, retrouver le label avec `docker --context rootless ps -a --filter label=aiops.e36.trial`.
+
+Pour supprimer définitivement les trois conteneurs, leurs volumes anonymes et le réseau dédié, lancer `python3 -B e36_isolated_trial.py --remove LABEL` avec le label exact. Le réseau LLM partagé reste en place.
+
+Aucun port publié. Les sources sont montées depuis le checkout. Les secrets générés sont visibles aux administrateurs Docker. Pas de redémarrage automatique ni de conservation de l’audit tmpfs après arrêt. Cette installation sert à la recette synthétique, sans accès au catalogue Enterprise. L4 HOLD / PROD DENY.
+
+Tests locaux avec transports simulés : `python3 -B -m unittest -v test_e36_isolated_trial` (13 tests). Qualification Docker réelle en attente.

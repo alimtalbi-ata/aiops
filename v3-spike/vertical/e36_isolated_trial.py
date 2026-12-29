@@ -164,7 +164,7 @@ class Trial:
         require(not failed, "E36_CLEANUP_FAILED")
         print("E36_ISOLATED_TRIAL_REMOVED")
 
-    def run(self):
+    def run(self, *, install=False):
         security = json.loads(docker("info", "--format", "{{json .SecurityOptions}}"))
         require(isinstance(security, list) and "name=rootless" in security,
                 "E36_ROOTLESS_REQUIRED")
@@ -178,6 +178,7 @@ class Trial:
         llm_id = nets.get(LLM_NET, {}).get("NetworkID", "")
         require(re.fullmatch(r"[a-f0-9]{64}", llm_id), "E36_LLM_NETWORK_MISSING")
         require(set(nets) == {LLM_NET, "v3-lab-enterprise_edge"}, "E36_TARGET_TOPOLOGY_CHANGED")
+        retained = False
         try:
             self.network_id = docker("network", "create", "--internal", "--label",
                                      "aiops.e36.trial=" + self.label, self.network)
@@ -220,7 +221,8 @@ class Trial:
 
             def qualified():
                 result = probe(gamma, True)
-                require(result.get("relay") not in (401, 403), "E36_AUTH_DENIED")
+                require(all(result.get(k) not in (401, 403) for k in ("gamma", "relay")),
+                        "E36_AUTH_DENIED")
                 return (healthy(result) and result.get("items") == 1
                         and all(result.get(k) is True for k in ("dgx", "qwen", "runtime")))
 
@@ -232,16 +234,43 @@ class Trial:
             result = docker("exec", "-i", gamma, "python", "-I", "-B", "-",
                             source=inspect.getsource(catalogue_identity) + "\ncatalogue_identity()\n")
             require(result == "PASS", "E36_CATALOG_IDENTITY_MISMATCH")
+            if install:
+                require(healthy(probe(REFERENCE)), "E36_REFERENCE_UNHEALTHY_AFTER")
+                print("E36_ISOLATED_INSTALLED", self.label,
+                      "enterprise_catalog_integration_qualified=false production_authorized=false",
+                      flush=True)
+                retained = True
+                return
         finally:
-            self.cleanup()
+            if not retained:
+                self.cleanup()
         require(healthy(probe(REFERENCE)), "E36_REFERENCE_UNHEALTHY_AFTER")
         print("E36_ISOLATED_CATALOG_TRIAL_PASS")
         print("enterprise_catalog_integration_qualified=false production_authorized=false")
 
 
-def main():
+def remove(label):
+    require(re.fullmatch(r"aiops-e36-isolated-[0-9a-f]{16}", label), "E36_INVALID_LABEL")
+    security = json.loads(docker("info", "--format", "{{json .SecurityOptions}}"))
+    require(isinstance(security, list) and "name=rootless" in security,
+            "E36_ROOTLESS_REQUIRED")
+    candidate = Trial()
+    candidate.label = label
+    candidate.cleanup()
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--install", action="store_true")
+    mode.add_argument("--remove", metavar="LABEL")
+    args = parser.parse_args(argv)
     try:
-        Trial().run()
+        if args.remove is not None:
+            remove(args.remove)
+        else:
+            Trial().run(install=args.install)
     except TrialError as exc:
         print(str(exc))
         return 2
