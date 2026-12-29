@@ -110,7 +110,16 @@ jobs:
           cp results/e25.json e25-offline.json
           cp results/dashboard.json .
           for name in extended differential uncertainty; do mv "results/$name" .; done
-          python -c 'import json; d=json.load(open("dashboard.json")); assert sum(r["idle"] for r in d["campaigns"].values()) == 413 and not d["addon"]["live_requested"]'
+          python - "$active" <<'PY'
+          import json, os, sys
+          with open("dashboard.json") as source:
+              report = json.load(source)
+          addon = report["addon"]
+          assert addon["active"] == sys.argv[1] and addon["revision"] == os.environ["GITHUB_SHA"]
+          assert sorted(addon["campaigns"]) == ["differential", "extended", "uncertainty"]
+          assert addon["live_requested"] is False and addon["incomplete"] == []
+          assert sum(row["idle"] for row in report["campaigns"].values()) == 413
+          PY
           python v3-spike/vertical/gamma_quality_evidence.py --revision "$GITHUB_SHA" --extended extended/extended.json --differential differential/differential.json --uncertainty uncertainty/uncertainty.json > quality-evidence.json
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
