@@ -19,6 +19,21 @@ FILES={"compose.yml","image-bom.json","install-ci.py","README.md","poc-temporal-
        "sql/poc-seed-expanded.sql","sql/poc-seed-datacenter.sql"}
 def require(ok,msg):
     if not ok: raise ValueError(msg)
+def verify_restart(run,ids,counts,after,replay,gamma):
+    # Reapply the same Compose configuration without fetching or rebuilding images.
+    def check_ids():
+        current=set(run("ps","-q","--no-trunc","--status","running").decode().split())
+        require(current==set(ids.values()),"service identity changed")
+    up=("up","-d","--no-build","--pull","never","--wait","--wait-timeout","300")
+    run(*up)
+    check_ids()
+    run("stop","--timeout","30")
+    require(not run("ps","-q","--status","running").strip(),"incomplete LAB stop")
+    run(*up)
+    check_ids()
+    require(replay()==gamma,"GAMMA replay changed")
+    require(counts()==after,"database counts changed after replay")
+
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def failure_diagnostics(compose, env, bundle, state, slot, error):
     """Emit only allowlisted state and log categories, never raw logs or config."""
@@ -135,12 +150,18 @@ def main(bundle,slot):
         require(gamma["result"]=="PASS" and len(gamma["evidence"])==2 and len(gamma["decisions"])==2,"GAMMA failed")
         after=counts()
         require(tuple(a-b for a,b in zip(after,before))==(1,2,2,1),"unexpected DB delta")
+        def replay():
+            return json.loads(subprocess.check_output(
+                [sys.executable,str(bundle/"poc-gamma-container-smoke.py"),"replay"],
+                input=json.dumps(gamma).encode(),cwd=bundle,env=env,timeout=120))
+        verify_restart(run,ids,counts,after,replay,gamma)
         elapsed=round(time.monotonic()-started,3)
         require(elapsed<1800,"prepared installation exceeds 30 minutes")
         report={"classification":"V3_PREPARED_CLEAN_LAB_INSTALL","result":"PASS","slot":int(slot),"project":project,
                 "elapsed_seconds":elapsed,"manifest_sha256":sha(bundle/"manifest.json"),"source_sha":bom["source_sha"],
                 "container_ids":ids,"volumes":[project+"_"+name for name in VOLUMES],
-                "boundary":boundary,"gamma":gamma,"db_delta":[1,2,2,1],"production_authorized":False}
+                "boundary":boundary,"gamma":gamma,"db_delta":[1,2,2,1],
+                "restart":{"same_containers":True,"gamma_replay":"PASS","db_counts_unchanged":True},"production_authorized":False}
         (state/"install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps(report,sort_keys=True))
     except Exception as error:
