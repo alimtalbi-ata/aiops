@@ -99,6 +99,36 @@ class GammaDeltaTests(unittest.TestCase):
         self.assertEqual(verify(self.old, self.old_sha)["images"], 24)
         self.assertEqual(verify(self.dest, self.new_sha), verify(self.new, self.new_sha))
 
+    def test_cli_stale_baseline_then_retry(self):
+        # The receiver already has a different valid BOM than the one requested.
+        self.old, self.new = self.new, self.old
+        self.assert_cli_refused(self.pins, "BOM digest mismatch")
+        self.old, self.new = self.new, self.old
+        result = self.cli(self.pins)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(verify(self.dest, self.new_sha), verify(self.new, self.new_sha))
+
+    def test_cli_reverse_delta_restores_exact_baseline(self):
+        self.receive()
+        # Use the actual reconstructed tree as the source for the reverse delta.
+        self.old, self.new, self.dest = self.dest, self.old, self.root / "restored"
+        self.archive = self.root / "reverse.tar"
+        delta = pack_delta(self.old, self.new, self.archive, self.new_sha, self.old_sha)
+        pins = ("a"*40, self.pins[1], self.new_sha, self.old_sha,
+                delta["archive_sha256"], delta["delta_sha256"],
+                digest(b"synthetic baseline support statement pin"))
+        result = self.cli(pins)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt["images"], 24)
+        self.assertTrue(receipt["signature_verified"])
+        for flag in ("activated", "target_support_admitted", "production_authorized"):
+            self.assertIs(receipt[flag], False)
+        self.assertEqual(verify(self.dest, self.old_sha), verify(self.new, self.old_sha))
+        def files(root):
+            return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        self.assertEqual(files(self.dest), files(self.new))
+
     def test_untrusted_key_rejected(self):
         with self.assertRaises(ValueError):
             self.receive(keysha=digest(b"foreign key"))
