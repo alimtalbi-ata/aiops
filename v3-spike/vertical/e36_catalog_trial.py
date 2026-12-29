@@ -62,7 +62,7 @@ def trial(token):
             if docker("inspect", "--format", "{{.State.Running}}", cid) != "true":
                 raise SystemExit("Candidate stopped before readiness")
             result = probe(cid, True)
-            if result.get("relay") in (401, 403):
+            if any(result.get(key) in (401, 403) for key in ("gamma", "relay")):
                 raise SystemExit("Authorization denied; no retry")
             if healthy(result) and all(result.get(k) is True for k in ("dgx","qwen","runtime")):
                 break
@@ -76,7 +76,7 @@ def trial(token):
     print("E36_CATALOG_TRIAL_PASS")
 
 
-if __name__ == "__main__":
+def main():
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--token-file", type=Path)
@@ -98,3 +98,7 @@ if __name__ == "__main__":
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
             raise SystemExit("E36_LAB_PROVISION_FAILED: " + type(exc).__name__) from None
         trial(token)
+
+
+if __name__ == "__main__":
+    main()

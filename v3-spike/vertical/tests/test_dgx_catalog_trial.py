@@ -21,6 +21,15 @@ class Trial(unittest.TestCase):
         docker.assert_called_with("rm", "-f", "-v", "trial-id")
         self.assertEqual(probe.call_count, 2)
 
+    def test_gamma_denial(self, probe, docker, create, *_):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                docker.side_effect = ["sha256:467ab2a2c1c6", "", "", "", "true", ""]
+                probe.side_effect = [self.good, dict(self.good, gamma=status)]
+                with self.assertRaisesRegex(SystemExit, "denied"):
+                    lab.trial("a"*64)
+                docker.assert_called_with("rm", "-f", "-v", "trial-id")
+
     def test_pass(self, probe, docker, create, *_):
         docker.side_effect = ["sha256:467ab2a2c1c6", "", "", "", "true", ""]
         probe.return_value = self.good
@@ -48,3 +57,22 @@ class Credential(unittest.TestCase):
             if value:
                 self.assertNotIn(value, str(exc.exception))
 
+
+    @patch("sys.argv", ["e36_catalog_trial.py"])
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("e36_catalog_trial.trial")
+    @patch("e36_lab_identity.provision")
+    def test_auto(self, provision, trial):
+        provision.return_value = "ab"*32
+        lab.main()
+        provision.assert_called_once_with()
+        trial.assert_called_once_with(provision.return_value)
+
+    @patch("sys.argv", ["e36_catalog_trial.py"])
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("e36_catalog_trial.trial")
+    @patch("e36_lab_identity.provision", side_effect=ValueError("private"))
+    def test_failed_provision(self, provision, trial):
+        with self.assertRaisesRegex(SystemExit, "^E36_LAB_PROVISION_FAILED: ValueError$"):
+            lab.main()
+        trial.assert_not_called()
