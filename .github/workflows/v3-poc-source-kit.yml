@@ -1559,6 +1559,9 @@ jobs:
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/e28"
           git rev-parse HEAD > "$RUNNER_TEMP/e28/source-sha.txt"
+      - name: Verify all restored 845 fixture contracts before runtime
+        if: env.E28_VERIFY_LEARN_TRIPLET == 'true'
+        run: timeout 75s python3 -B v3-spike/qa/test_e28_hd_fixture_set.py -v
       - name: Start isolated rootless daemon
         run: |
           set -euo pipefail

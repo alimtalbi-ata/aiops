@@ -13,6 +13,7 @@ from threading import Thread
 from enterprise_clock import EnterpriseClock
 from enterprise_context import digest
 from http_demo import server
+from rca_preview import measured_recovery_comparison
 
 QA = Path(__file__).resolve().parents[1] / "qa"
 
@@ -60,6 +61,14 @@ def fixtures(positive_clock, negative_clock, positive, negative, dest):
     assert p["status"] == "RECOVERED" and n["status"] == "NOT_RECOVERED"
     assert n["measurements"]["within_baseline_tolerance"] is False
     assert len({report[key] for report in (p, n) for key in ("original_run_id", "comparison_run_id")}) == 4
+    # Keep the trigger of the positive source Run. Copying another Run's
+    # baseline/incident would fail Verify itself before checking Learn binding.
+    trigger = p["measurements"]
+    verdict_measurements = measured_recovery_comparison(
+        trigger["baseline_ms"], trigger["incident_ms"], trigger["incident_ms"]
+    )
+    assert verdict_measurements["within_baseline_tolerance"] is False
+    assert all(verdict_measurements[key] == trigger[key] for key in ("baseline_ms", "incident_ms"))
     return [
         restore(positive_clock, dest / "positive"),
         restore(negative_clock, dest / "negative"),
@@ -69,7 +78,7 @@ def fixtures(positive_clock, negative_clock, positive, negative, dest):
         restore(positive_clock, dest / "pair", lambda db: change_learn(
             db, run, "comparison_run_id", n["comparison_run_id"]
         )),
-        restore(positive_clock, dest / "verdict", lambda db: change_verdict(db, run, n["measurements"])),
+        restore(positive_clock, dest / "verdict", lambda db: change_verdict(db, run, verdict_measurements)),
         restore(positive_clock, dest / "measurement", lambda db: change_learn(
             db, run, "measurements", {**p["measurements"], "recovery_ms": p["measurements"]["recovery_ms"] + 1}
         )),
