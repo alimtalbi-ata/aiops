@@ -1,7 +1,7 @@
 name: E36.1 DGX advisory LAB
 on:
   push:
-    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a', 'lab/e36-core-gamma-hd-36b5d440']
+    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a', 'lab/e36-dossier-c856fdb8']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - working-directory: v3-spike/vertical
         run: |
           python3 -B -m unittest discover -s tests -p 'test_dgx_*.py' -v
-          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" ]]; then
             python3 -B -m unittest -v test_e36_isolated_trial
           fi
           python3 -B -m unittest test_dependency_ai_review test_dependency_ai_ledger test_ai_runtime test_e35_sre_rag test_e36_ledger test_e36_model_integration
@@ -40,7 +40,7 @@ jobs:
           if-no-files-found: error
 
   core-postgres-source:
-    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229' || github.ref_name == 'lab/e36-core-gamma-hd-36b5d440'
+    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229' || github.ref_name == 'lab/e36-dossier-c856fdb8'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -57,7 +57,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" ]]
+          [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" ]]
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_e36_ci

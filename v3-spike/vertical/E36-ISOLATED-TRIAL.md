@@ -42,3 +42,7 @@ Tests locaux avec transports simulés : `python3 -B -m unittest -v test_e36_isol
 ## E36.3 — Parcours Chromium HD sur sources
 
 Sur la branche lab/e36-core-gamma-hd-36b5d440, le job core-postgres-source démarre Core et GAMMA en boucle locale. Il vérifie les refus HTTP, compare le catalogue lu par Chromium à celui de Core puis sélectionne le Run synthétique en 1920 × 1080. Le marqueur E36_GAMMA_CORE_POSTGRES_HD_PASS couvre la sélection, sans ouverture du dossier, inférence ni action Worker. La recette des conteneurs installés reste distincte.
+
+## E36.4 — Dossier HD
+
+Le job core-postgres-source ajoute Twin et Evidence sur boucle locale. Chromium ouvre le dossier sélectionné. Le contrôle lie le Run, l’incident, la preuve et sa somme SHA-256 à deux nœuds synthétiques de profondeurs 0 et 1. RCA UNKNOWN et Policy DENY restent obligatoires. Cette recette sur sources ne qualifie ni l’OCI installé ni une inférence réelle.
