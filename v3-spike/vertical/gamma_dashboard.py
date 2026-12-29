@@ -8,6 +8,36 @@ from gamma_rollup import SPECS, summary
 from gamma_rag_score import unique
 
 
+def domain_results(kind, data, revision):
+    """Use the same rubric as replay, with one domain per case, including compound probes."""
+    from collections import Counter, defaultdict
+    from enterprise_catalog_contract import catalog_projection
+    from enterprise_scenarios import CATALOG
+    from gamma_quality_evidence import campaign, classify
+
+    campaign(kind, data, revision)
+    catalog = catalog_projection()
+    domains = {r["incident_type"]: r["domain"] for r in catalog["items"]}
+    by_scenario = {row[0]: row[1] for row in CATALOG}
+    for links in catalog["scenario_links_by_campaign"].values():
+        for link in links:
+            domain = domains[link["incident_type"]]
+            if by_scenario.setdefault(link["scenario_id"], domain) != domain:
+                raise ValueError("ambiguous scenario domain")
+    groups = defaultdict(lambda: defaultdict(Counter))
+    for key, row in data["results"].items():
+        fixture = data["fixtures"][key]
+        ids = [fixture["guide"]] if kind == "extended" else fixture["pair"]
+        if not isinstance(ids, list) or len(ids) != (1 if kind == "extended" else 2):
+            raise ValueError("invalid scenario scope")
+        scope = {by_scenario.get(ident) for ident in ids}
+        if len(scope) != 1 or None in scope:
+            raise ValueError("unresolved or mixed scenario domains")
+        group = fixture["condition"] if kind == "uncertainty" else kind
+        groups[group][scope.pop()][classify(kind, row, fixture)] += 1
+    return groups
+
+
 def combine(data, advisory=None, rag=None, e25=None):
     cases = {r["input_sha256"]: r for r in data["rows"] if r["expected_checks"]}
     if len(cases) != 24:
@@ -43,8 +73,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     sources = {k: json.load(v, object_pairs_hook=unique) for k, v in vars(args).items() if v}
     sha = os.environ["GITHUB_SHA"]
-    campaigns = {}
+    campaigns, domains = {}, {}
     for name in SPECS:
         if name in sources:
-            campaigns.update(summary(name, sources.pop(name), sha))
-    print(json.dumps(dict(combine(snapshot(sha), **sources), campaigns=campaigns), ensure_ascii=False))
+            data = sources.pop(name)
+            campaigns.update(summary(name, data, sha))
+            domains.update(domain_results(name, data, sha))
+    print(json.dumps(dict(combine(snapshot(sha), **sources), campaigns=campaigns, domain_results=domains), ensure_ascii=False))

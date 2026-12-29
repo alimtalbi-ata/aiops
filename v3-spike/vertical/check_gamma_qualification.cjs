@@ -161,11 +161,19 @@ const assert = require("node:assert/strict");
       extended:{total:203,idle:203,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0},
       differential:{total:60,idle:55,assessed:4,correct:3,chronology:2,abstained:1,incomplete:0}
     };
+    report.domain_results = {
+      extended:{storage:{NOT_RUN:203}},
+      differential:{network:{JOINT_MATCH:2,CHRONOLOGY_MISMATCH:1,GUIDE_AND_CHRONOLOGY_MISMATCH:1,
+                              ABSTAIN_CRITIC:1,NOT_RUN:55}}
+    };
     report.evaluations = {IA:empty(), RAG:empty()};
     await upload(report);
     await panel.getByText("Rapport absent").waitFor();
     await panel.getByText("0/203",{exact:true}).waitFor();
     await panel.getByText("3/4",{exact:true}).waitFor();
+    await panel.getByText("Diagnostics concurrents · détail par domaine",{exact:true}).click();
+    await panel.getByText("2/5",{exact:true}).waitFor();
+    await panel.getByText(/Chronologie incorrecte × 1/).waitFor();
     report.evaluations.E25 = empty();
     report.evaluations.E25[keys[0]] = {status:"COMPLETE", chronology_match:false,
       ANALYST:{guide_match:true}, CRITIC:{guide_match:true}};
@@ -177,6 +185,10 @@ const assert = require("node:assert/strict");
     assert.equal(await panel.locator("select").last().locator("option").count(), 1);
     await mode.selectOption({label:"IA/RAG · Abstentions"});
     await panel.getByText("Abstentions · MODEL_ABSTAINED").waitFor();
+    report.domain_results.differential.network.JOINT_MATCH++;
+    await upload(report);
+    await panel.getByText(/Rapport incompatible/).waitFor();
+    report.domain_results.differential.network.JOINT_MATCH--;
     delete report.evaluations.RAG[keys[0]];
     await upload(report);
     await panel.getByText(/Rapport incompatible/).waitFor();

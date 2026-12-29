@@ -1319,6 +1319,53 @@ function validGuidedAISelection(active,chosen,items){
      }
      add(body,"p","Deux premières lignes · les deux rôles doivent identifier le bon guide. La chronologie est évaluée séparément sur les paires complètes.");
      add(body,"p","Quatre dernières lignes · décision de l’Analyst seul. Une abstention est attendue sauf sur les témoins. Une décision reste évaluée si le Critic échoue ensuite. — signifie sans mesure ou sans objet.");
+     if(data.domain_results!==undefined){
+       const domains={application:"Applications",cache:"Cache",cloud:"Cloud",compute:"Serveurs",database:"Bases de données",
+         data_protection:"Sauvegarde",endpoint:"Postes de travail",facilities:"Énergie et refroidissement",identity:"Identité",
+         kubernetes:"Kubernetes",loadbalancing:"Répartition de charge",messaging:"Messagerie",network:"Réseau",
+         security:"Sécurité",storage:"Stockage",virtualization:"Virtualisation"};
+       const reasons={GUIDE_MISMATCH:"Guide incorrect",CHRONOLOGY_MISMATCH:"Chronologie incorrecte",
+         GUIDE_AND_CHRONOLOGY_MISMATCH:"Guide et chronologie incorrects",ABSTAIN_ANALYST:"Abstention Analyst",
+         ABSTAIN_CRITIC:"Abstention Critic",WRONG_SELECTION:"Mauvais choix",EXCESS_ABSTENTION:"Abstention excessive",
+         UNSUPPORTED_SELECTION:"Choix sans preuve suffisante"};
+       const breakdown=data.domain_results;
+       if(!breakdown||Object.keys(breakdown).length!==Object.keys(data.campaigns).length)throw Error();
+       add(body,"h3","Résultats par domaine");
+       add(body,"p","Pour les deux premières campagnes, un résultat conforme exige le bon guide pour les deux rôles et une chronologie correcte.");
+       for(const [key,label,size] of groups){
+         const r=data.campaigns[key];if(!r)continue;
+         const paired=key==="extended"||key==="differential",control=key==="CONTROL";
+         const allowed=paired?["JOINT_MATCH","GUIDE_MISMATCH","CHRONOLOGY_MISMATCH","GUIDE_AND_CHRONOLOGY_MISMATCH","ABSTAIN_ANALYST","ABSTAIN_CRITIC","INCOMPLETE"]:
+           control?["CORRECT_SELECTION","WRONG_SELECTION","EXCESS_ABSTENTION","NO_VALID_ANALYST"]:
+           ["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION","NO_VALID_ANALYST"];
+         const section=add(body,"details","");add(section,"summary",label+" · détail par domaine");
+         const table=add(section,"table",""),head=add(table,"tr","");
+         section.style.overflowX="auto";table.style.width="100%";
+         for(const name of ["Domaine","Conformes / évalués","Écarts","Sans décision","Non exécutés"])add(head,"th",name);
+         const totals={};let count=0;
+         for(const [domain,outcomes] of Object.entries(breakdown[key]).sort()){
+           if(!Object.hasOwn(domains,domain)||!Object.keys(outcomes).length)throw Error();
+           let good=0,bad=0;const issues=[];
+           for(const [outcome,n] of Object.entries(outcomes)){
+             if(!(allowed.includes(outcome)||outcome==="NOT_RUN")||!Number.isInteger(n)||n<1||n>size)throw Error();
+             count+=n;totals[outcome]=(totals[outcome]||0)+n;
+             if(Object.hasOwn(reasons,outcome)){bad+=n;issues.push(reasons[outcome]+" × "+n);}
+             if(["JOINT_MATCH","EXPECTED_ABSTENTION","CORRECT_SELECTION"].includes(outcome))good+=n;
+           }
+           const tr=add(table,"tr","");add(tr,"th",domains[domain]);
+           for(const value of [good+bad?good+"/"+(good+bad):"—",issues.join(" · ")||"—",
+               outcomes.INCOMPLETE||outcomes.NO_VALID_ANALYST||0,outcomes.NOT_RUN||0])add(tr,"td",value);
+         }
+         const sum=(...keys)=>keys.reduce((n,k)=>n+(totals[k]||0),0);
+         if(count!==size||sum("NOT_RUN")!==r.idle||
+            (paired?(sum("JOINT_MATCH","CHRONOLOGY_MISMATCH")!==r.correct||
+              sum("JOINT_MATCH","GUIDE_MISMATCH")!==r.chronology||sum("INCOMPLETE")!==r.incomplete||
+              sum("ABSTAIN_ANALYST","ABSTAIN_CRITIC")!==r.abstained):
+             (sum("EXPECTED_ABSTENTION","CORRECT_SELECTION")!==r.correct||
+              sum("EXCESS_ABSTENTION","EXPECTED_ABSTENTION")!==r.abstained||
+              size-r.idle-sum("NO_VALID_ANALYST")!==r.assessed)))throw Error();
+       }
+     }
    }
    const targets=rows.filter(r=>r.expected_checks?.length);
    const channels=["IA","RAG","E25"], reports=data.evaluations||{};

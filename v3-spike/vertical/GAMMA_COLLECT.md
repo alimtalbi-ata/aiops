@@ -1,6 +1,6 @@
 # P0.23 — Collecte E25 en LAB
 
-Depuis v3-spike/vertical de la branche #1194, utiliser une copie de confiance de #1196 au commit 2ffdf919e60fb19ff157670b43f2cb5c30782abf dans CANDIDATE_ROOT. Le collecteur importe son code Python. Vérifier la révision avant utilisation. Le LAB isolé doit déjà disposer de Nemotron et du service Ollama partagé qualifié. Aucun téléchargement ni démarrage de service.
+Depuis v3-spike/vertical de la branche #1194, utiliser une copie de confiance de #1197 au commit 077328de1b4ae9cfdab93e0097d0c0468a3680c9 dans CANDIDATE_ROOT. Le collecteur importe son code Python. Vérifier la révision avant utilisation. Le LAB isolé doit déjà disposer de Nemotron et du service Ollama partagé qualifié. Aucun téléchargement ni démarrage de service.
 
 La collecte exige CONTAINER_LAB, DGX_LAB et DGX_FALLBACK_LAB à 1 et DGX_LOCAL_PROFILE à qwen35-9b-shared, avec le préfixe AIOPS_V3_GAMMA_ pour les quatre variables. Utiliser un répertoire de résultats inédit.
 
@@ -57,3 +57,31 @@ Le mode réel requiert --live-lab et les variables LAB et GITHUB_SHA décrites p
 La même consigne demande un choix unique seulement si les deux mesures sont présentes, cohérentes et qu’une seule dévie. Les 15 paires sont présentées dans les deux ordres de guides. Les 60 témoins CONTROL inversent aussi le défaut actif. Les trois autres groupes comptent 30 essais chacun. MISSING fournit uniquement une mesure nominale, CONFLICT contient deux valeurs incompatibles au même instant, BOTH montre deux écarts simultanés. Dans ce dernier cas, l’abstention concerne le choix exclusif et ne signifie pas absence de panne.
 
 Lire analyst_by_condition avec statuses. Seul un ABSTAIN validé de l’Analyst compte comme abstention. Il est attendu sur les 90 cas ambigus et excessif sur les témoins. Une sélection reste comptée même si le Critic échoue ensuite. NO_VALID_ANALYST distingue les appels sans réponse validée et NOT_RUN les essais non exécutés. Le code de sortie 0 exige que tous les cas obtiennent une paire complète ou une abstention validée Analyst/Critic. Les sélections Analyst suivies d'un échec Critic restent mesurables, mais la campagne sort avec le code 2. Le code de sortie ne garantit jamais la justesse.
+
+## P0.8 — Contrôles de préparation et analyse par domaine
+
+Depuis v3-spike/vertical, dans un espace de travail propre, contrôler la copie
+de confiance du candidat et le routage hors ligne avant toute collecte LAB.
+
+```bash
+set -eu
+test "$(git -C "$CANDIDATE_ROOT" rev-parse HEAD)" = "077328de1b4ae9cfdab93e0097d0c0468a3680c9"
+test -z "$(git -C "$CANDIDATE_ROOT" status --porcelain)"
+python3 -I check_gamma_dgx_contract.py "$CANDIDATE_ROOT/v3-spike/vertical" Routed -v
+python3 -I check_gamma_rag_bridge.py "$CANDIDATE_ROOT/v3-spike/vertical" -v
+```
+
+Ces tests utilisent des transports contrôlés. Ils ne mesurent ni la disponibilité
+du DGX ni la justesse des modèles. Conserver les rapports de collecte et de
+rejeu avec dashboard.json. Dans GAMMA, importer ce dernier puis ouvrir le
+détail par domaine dans la qualification RCA. L’interface Web reste hors ligne.
+
+Le champ domain_results répartit chaque cas une seule fois dans son groupe.
+Une sonde composée est attribuée au domaine du guide attendu. Les deux
+alternatives d’une paire doivent relever du même domaine. Les domaines
+proviennent du catalogue historique et des correspondances Enterprise.
+Un écart conjoint de guide et de chronologie compte une seule fois. La ligne
+« Sans décision » exclut une sélection Analyst valide suivie d’une panne
+Critic dans les groupes d’incertitude. Une abstention dans les deux premières
+campagnes compte comme décision évaluée sans diagnostic correct.
+Les anciens tableaux sans domain_results restent lisibles.

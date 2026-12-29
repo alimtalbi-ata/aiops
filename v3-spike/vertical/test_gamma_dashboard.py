@@ -40,3 +40,40 @@ class GlobalTests(unittest.TestCase):
         source["revision"] = "other"
         with self.assertRaises(ValueError):
             summary("uncertainty", source, "abc")
+
+    def test_domain_breakdown_uses_joint_outcomes(self):
+        from gamma_dashboard import domain_results
+        from test_gamma_quality_evidence import fixture, complete, REVISION
+        from collections import Counter
+        data = fixture("extended")
+        for item in data["fixtures"].values():
+            item["guide"] = "SAN_LATENCY"
+        data["fixtures"]["1"]["guide"] = "WAN_LOSS"
+        data["results"]["0"] = complete(chronology=False)
+        data["results"]["1"] = complete()
+        data["statuses"] = Counter(r["status"] for r in data["results"].values())
+        result = domain_results("extended", data, REVISION)["extended"]
+        self.assertEqual(result["storage"], {"CHRONOLOGY_MISMATCH": 1, "NOT_RUN": 201})
+        self.assertEqual(result["network"], {"JOINT_MATCH": 1})
+        data["fixtures"]["0"]["guide"] = "UNKNOWN_GUIDE"
+        with self.assertRaises(ValueError):
+            domain_results("extended", data, REVISION)
+
+    def test_missing_evidence_and_unavailable_analyst_are_distinct(self):
+        from gamma_dashboard import domain_results
+        from test_gamma_quality_evidence import fixture, REVISION
+        from collections import Counter
+        data = fixture("uncertainty")
+        for item in data["fixtures"].values():
+            item["pair"] = ["K8S_CAPACITY", "POD_CRASH_LOOP"]
+        data["results"]["60"] = dict(status="INCOMPLETE", condition="MISSING",
+                                     analyst_outcome="UNSUPPORTED_SELECTION", ANALYST={})
+        data["results"]["61"] = dict(status="INCOMPLETE", condition="MISSING",
+                                     analyst_outcome="NO_VALID_ANALYST")
+        data["statuses"] = Counter(r["status"] for r in data["results"].values())
+        result = domain_results("uncertainty", data, REVISION)
+        self.assertEqual(result["MISSING"]["kubernetes"],
+                         {"UNSUPPORTED_SELECTION": 1, "NO_VALID_ANALYST": 1, "NOT_RUN": 28})
+        data["fixtures"]["60"]["pair"][0] = "WAN_LOSS"
+        with self.assertRaises(ValueError):
+            domain_results("uncertainty", data, REVISION)

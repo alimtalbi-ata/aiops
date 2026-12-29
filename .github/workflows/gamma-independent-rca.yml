@@ -89,7 +89,7 @@ jobs:
         run: python -I v3-spike/vertical/check_gamma_dgx_contract.py v3-spike/vertical Enterprise -v
       - uses: actions/checkout@v4
         with:
-          ref: 2ffdf919e60fb19ff157670b43f2cb5c30782abf
+          ref: 077328de1b4ae9cfdab93e0097d0c0468a3680c9
           path: candidate
           persist-credentials: false
           sparse-checkout: v3-spike/vertical
@@ -119,6 +119,12 @@ jobs:
           assert sorted(addon["campaigns"]) == ["differential", "extended", "uncertainty"]
           assert addon["live_requested"] is False and addon["incomplete"] == []
           assert sum(row["idle"] for row in report["campaigns"].values()) == 413
+          domains = report["domain_results"]
+          assert domains.keys() == report["campaigns"].keys()
+          assert len(domains["extended"]) == 16
+          for group, rows in domains.items():
+              assert all(set(counts) == {"NOT_RUN"} for counts in rows.values())
+              assert sum(counts["NOT_RUN"] for counts in rows.values()) == report["campaigns"][group]["total"]
           PY
           python v3-spike/vertical/gamma_quality_evidence.py --revision "$GITHUB_SHA" --extended extended/extended.json --differential differential/differential.json --uncertainty uncertainty/uncertainty.json > quality-evidence.json
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
