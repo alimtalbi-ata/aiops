@@ -1,15 +1,17 @@
 """Synthetic signed 24-role delta: exactly GAMMA changes, never activate."""
+import io
 import json
+import tarfile
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
 
-from oci_transport import FULL_ENTERPRISE_PROFILE, FULL_ENTERPRISE_SERVICES, digest, verify
+from oci_transport import FULL_ENTERPRISE_PROFILE, FULL_ENTERPRISE_SERVICES, SERVICES, digest, verify
 from oci_update_plan import plan
 from oci_delta_pack import pack_delta
-from oci_delta_unpack import reconstruct_signed
+from oci_delta_unpack import reconstruct, reconstruct_signed
 from oci_delta_signature import create
 
 
@@ -121,3 +123,97 @@ class GammaDeltaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.receive()
         self.assertEqual(marker.read_text(), "unchanged")
+
+    def cli(self, pins):
+        self.statement.unlink()
+        self.signature.unlink()
+        create(self.statement, *pins)
+        self.openssl("pkeyutl", "-sign", "-rawin", "-inkey", self.private,
+                     "-in", self.statement, "-out", self.signature)
+        snapshots = lambda root: {str(p.relative_to(root)): digest(p.read_bytes())
+                                  for p in root.rglob("*") if p.is_file()}
+        before = snapshots(self.old), snapshots(self.new)
+        result = subprocess.run(
+            ["bash", str(Path(__file__).with_name("aiops")), "delta-reconstruct",
+             *map(str, (self.old, self.archive, self.dest, self.statement,
+                        self.signature, self.public, self.keysha, *pins))],
+            capture_output=True, text=True, timeout=20)
+        self.assertEqual(before, (snapshots(self.old), snapshots(self.new)))
+        return result
+
+    def assert_cli_refused(self, pins, reason):
+        result = self.cli(pins)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(reason, result.stderr)
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(list(self.root.glob(".delta-stage-*")))
+
+    def test_cli_valid_signed_full_roundtrip(self):
+        result = self.cli(self.pins)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt["source_sha"], self.pins[0])
+        self.assertEqual(receipt["images"], 24)
+        self.assertTrue(receipt["signature_verified"])
+        for flag in ("activated", "target_support_admitted", "production_authorized"):
+            self.assertIs(receipt[flag], False)
+        self.assertEqual(verify(self.dest, self.new_sha), verify(self.new, self.new_sha))
+
+    def test_cli_signed_source_mismatch(self):
+        self.assert_cli_refused(("c"*40, *self.pins[1:]), "target source mismatch")
+
+    def rewrite_inventory(self, transform):
+        archive = self.root / "rewritten.tar"
+        with tarfile.open(self.archive, "r:") as src, tarfile.open(archive, "w:") as dst:
+            for member in src:
+                data = src.extractfile(member).read()
+                if member.name == "delta.json":
+                    data = transform(data)
+                    member.size = len(data)
+                    delta_sha = digest(data)
+                dst.addfile(member, io.BytesIO(data))
+        self.archive = archive
+        return (*self.pins[:4], digest(archive.read_bytes()), delta_sha, self.pins[-1])
+
+    def test_cli_signed_duplicate_inventory_key(self):
+        def duplicate(data):
+            parsed = json.loads(data)
+            self.assertIs(parsed["production_authorized"], False)
+            return b'{"production_authorized":true,' + data[1:]
+        self.assert_cli_refused(self.rewrite_inventory(duplicate), "duplicate JSON key")
+
+    def test_cli_signed_foreign_reuse(self):
+        def foreign(data):
+            parsed = json.loads(data)
+            parsed["reused_blobs"].append(digest(b"not present in baseline"))
+            return raw(parsed)
+        result = self.cli(self.rewrite_inventory(foreign))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(self.dest.exists())
+
+    def reduced_profile(self):
+        for root in (self.old, self.new):
+            path = root / "image-bom.json"
+            bom = json.loads(path.read_bytes())
+            bom["classification"] = "DISPOSABLE_POC_E17_IMAGE_BOM"
+            bom["images"] = {role: row for role, row in bom["images"].items()
+                             if role in SERVICES}
+            path.write_bytes(raw(bom))
+        self.old_sha = digest((self.old / "image-bom.json").read_bytes())
+        self.new_sha = digest((self.new / "image-bom.json").read_bytes())
+        self.archive = self.root / "reduced.tar"
+        delta = pack_delta(self.old, self.new, self.archive, self.old_sha, self.new_sha)
+        return (*self.pins[:2], self.old_sha, self.new_sha,
+                delta["archive_sha256"], delta["delta_sha256"], self.pins[-1])
+
+    def test_cli_signed_reduced_profile(self):
+        self.assert_cli_refused(self.reduced_profile(), "signed delta requires FULL Enterprise")
+
+    def test_unsigned_legacy_reduced_profile(self):
+        pins = self.reduced_profile()
+        receipt = reconstruct(self.old, self.archive, self.dest,
+                              self.old_sha, self.new_sha, pins[4])
+        self.assertEqual(receipt["images"], len(SERVICES))
+        self.assertIs(receipt["signature_verified"], False)
+        self.assertIs(receipt["activated"], False)
+        self.assertIs(receipt["production_authorized"], False)

@@ -2,11 +2,12 @@
 import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import threading
 import unittest
-from oci_transport import SERVICES, CAPACITY_SERVICES, ENTERPRISE_SERVICES, CONSOLE_SERVICES, ENTERPRISE_CONSOLE_SERVICES, merge_enterprise_console, digest, export, verify, read_bom
+from oci_transport import SERVICES, CAPACITY_SERVICES, ENTERPRISE_SERVICES, CONSOLE_SERVICES, ENTERPRISE_CONSOLE_SERVICES, FULL_ENTERPRISE_PROFILE, FULL_ENTERPRISE_SERVICES, merge_enterprise_console, digest, export, verify, read_bom
 
 
 def encoded(x):
@@ -138,23 +139,46 @@ class TransportTests(unittest.TestCase):
             subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
         openssl("genpkey", "-algorithm", "ED25519", "-out", key)
         openssl("pkey", "-in", key, "-pubout", "-outform", "DER", "-out", pub)
-        pins = ("b"*40, "a"*64, base_sha, target_sha,
-                packed["archive_sha256"], packed["delta_sha256"],
+        # Signed FULL Enterprise contract uses complete role inventories.
+        # Keep the original ten-role loopback fixture for unsigned reconstruction.
+        def full_copy(source, destination):
+            shutil.copytree(source, destination)
+            path = destination / "image-bom.json"
+            bom = json.loads(path.read_bytes())
+            bom["classification"] = FULL_ENTERPRISE_PROFILE
+            for role in FULL_ENTERPRISE_SERVICES - set(bom["images"]):
+                row = bom["images"]["worker"]
+                bom["images"][role] = dict(row, reference=
+                    "127.0.0.1:15080/aiops-v3/" + role + "@" + row["manifest_digest"])
+            path.write_bytes(encoded(bom))
+            return digest(path.read_bytes())
+
+        full_base = self.root / "full-baseline"
+        full_target = self.root / "full-target"
+        full_base_sha = full_copy(self.bundle, full_base)
+        full_target_sha = full_copy(target, full_target)
+        full_archive = self.root / "full-delta.tar"
+        full_packed = pack_delta(full_base, full_target, full_archive, full_base_sha, full_target_sha)
+        pins = ("b"*40, "a"*64, full_base_sha, full_target_sha,
+                full_packed["archive_sha256"], full_packed["delta_sha256"],
                 digest(b"synthetic target statement"))
         create(stmt, *pins)
         openssl("pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", stmt, "-out", sig)
         signed_dest = self.root / "signed-restored"
-        args = (self.bundle, archive, signed_dest, stmt, sig, pub,
+        args = (full_base, full_archive, signed_dest, stmt, sig, pub,
                 digest(pub.read_bytes()), *pins)
         signed_receipt = json.loads(run_cli("delta-reconstruct", *args).stdout)
         self.assertTrue(signed_receipt["signature_verified"])
         self.assertFalse(signed_receipt["activated"])
         self.assertFalse(signed_receipt["target_support_admitted"])
-        self.assertEqual(verify(signed_dest, target_sha), verify(target, target_sha))
+        self.assertEqual(signed_receipt["images"], 24)
+        self.assertFalse(signed_receipt["production_authorized"])
+        self.assertEqual(verify(signed_dest, full_target_sha), verify(full_target, full_target_sha))
         bad_dest = self.root / "bad-signature"
         sig.write_bytes(b"\x00"*64)
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaises(subprocess.CalledProcessError) as error:
             run_cli("delta-reconstruct", *args[:2], bad_dest, *args[3:])
+        self.assertIn("invalid signature", error.exception.stderr)
         self.assertFalse(bad_dest.exists())
 
         from oci_delta_unpack import reconstruct

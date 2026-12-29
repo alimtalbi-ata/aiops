@@ -1,17 +1,27 @@
 """Offline reconstruction; expected digests must be authenticated by caller."""
-import json
 import os
 import shutil
 import tarfile
 import tempfile
 from pathlib import Path
-from oci_transport import verify, require, digest, valid_digest
+from oci_transport import (verify, require, digest, valid_digest, parse, read_bom,
+                           FULL_ENTERPRISE_PROFILE)
 from oci_envelope import open_regular, sha_file, member_identity, MAX_ARCHIVE, MAX_MEMBERS, MAX_TOTAL, HashedReader
 from oci_delta_inventory import inventory
 
-def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archive_sha, *, expected_delta_sha=None):
+def require_full_profile(root, expected_sha):
+    raw = (root / "image-bom.json").read_bytes()
+    require(digest(raw) == expected_sha, "BOM digest mismatch")
+    require(read_bom(raw)["classification"] == FULL_ENTERPRISE_PROFILE,
+            "signed delta requires FULL Enterprise")
+
+
+def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archive_sha, *,
+                expected_delta_sha=None, expected_full_source=None):
     require(expected_delta_sha is None or valid_digest(expected_delta_sha), "invalid inventory digest")
     verify(baseline, baseline_sha)
+    if expected_full_source is not None:
+        require_full_profile(baseline, baseline_sha)
     require(valid_digest(target_sha) and valid_digest(archive_sha), "expected digests required")
     require(not destination.exists() and not destination.is_symlink(), "destination exists")
     with tempfile.TemporaryDirectory(prefix=".delta-stage-", dir=destination.parent) as tmp:
@@ -31,7 +41,7 @@ def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archiv
                         require(m.name == "delta.json" and 0 < m.size <= 2*1024**2, "invalid inventory")
                         raw = tar.extractfile(m).read()
                         require(expected_delta_sha is None or digest(raw) == expected_delta_sha, "inventory digest mismatch")
-                        delta = json.loads(raw)
+                        delta = parse(raw)
                         require(delta["baseline_bom_sha256"] == baseline_sha and delta["target_bom_sha256"] == target_sha, "delta identity mismatch")
                     else:
                         expected, limit = member_identity(m.name, target_sha)
@@ -51,6 +61,9 @@ def reconstruct(baseline, archive, destination, baseline_sha, target_sha, archiv
             with open_regular(baseline / "blobs" / d[7:]) as src, (stage / "blobs" / d[7:]).open("xb") as out:
                 shutil.copyfileobj(src, out, 1024**2)
         report = verify(stage, target_sha)
+        if expected_full_source is not None:
+            require_full_profile(stage, target_sha)
+            require(report["source_sha"] == expected_full_source, "target source mismatch")
         require(inventory(baseline, stage, baseline_sha, target_sha) == delta, "inventory mismatch")
         require(not destination.exists() and not destination.is_symlink(), "destination exists")
         for p in [*(stage / "blobs").iterdir(), stage / "image-bom.json", stage / "blobs", stage]:
@@ -73,7 +86,8 @@ def reconstruct_signed(baseline, archive, destination, statement_path, signature
                                source, daemon, baseline_sha, target_sha, archive_sha,
                                delta_sha, target_statement_sha)
     report = reconstruct(baseline, archive, destination, baseline_sha, target_sha,
-                         archive_sha, expected_delta_sha=delta_sha)
+                         archive_sha, expected_delta_sha=delta_sha,
+                         expected_full_source=receipt["statement"]["source_sha"])
     return {**report, "signature_verified": True,
             "delta_statement_sha256": receipt["statement_sha256"],
             "target_statement_sha256": target_statement_sha,
