@@ -81,7 +81,7 @@ def gamma_hd(port, token, expected, twin, evidence, digest):
     from http_demo import server
     from playwright.sync_api import sync_playwright, expect
 
-    with server(core_config=(port, token, "RUN-CI-CONTEXT"),\
+    with server(core_config=(port, token, "RUN-CI-CONTEXT"),
                 context_config=(twin, evidence, "NODE-CI-E36", "INC-CI-INGEST-" + "e"*32)) as http:
         worker = threading.Thread(target=http.serve_forever, daemon=True)
         worker.start()
@@ -174,7 +174,12 @@ def main():
                     "E36_CATALOG_IDENTITY_MISMATCH")
             require(data["production_authorized"] is False
                     and data["operational_decision"] == "DENY", "E36_POLICY_CHANGED")
-            from twin.main import app as twin_app
+            # Twin requires its own startup credential. No client receives it.
+            os.environ["AIOPS_ADMIN_TOKEN"] = secrets.token_hex(32)
+            try:
+                from twin.main import app as twin_app
+            finally:
+                os.environ.pop("AIOPS_ADMIN_TOKEN", None)
             from evidence.main import app as evidence_app
             with local_service(twin_app) as twin, local_service(evidence_app) as evidence:
                 gamma_hd(port, token, data, twin, evidence, digest)
