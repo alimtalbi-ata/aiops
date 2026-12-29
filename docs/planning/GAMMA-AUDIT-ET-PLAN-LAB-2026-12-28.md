@@ -6,6 +6,20 @@
 
 **LAB uniquement · PROD DENY · L4 HOLD · CENTRAL inchangée · aucun merge ni déploiement.** Le présent document planifie les travaux. Aucune nouvelle capacité d'exécution ou autorisation n'en découle.
 
+## Convergence Enterprise du 29 décembre 2026
+
+Point de départ de la PR #1194 à `e995bab22f5d`. La pile UI passe par #1193 vers main. Les autres PR visent des branches d’intégration distinctes. Avant chaque reprise, comparer les fichiers et les tests au candidat, consigner le SHA de chaque source et reprendre uniquement les écarts utiles. Rejouer les validations sur le même candidat après chaque changement.
+
+| Ordre | Travail sur l’existant | Preuve requise pour passer à la suite |
+|---|---|---|
+| 1 · Infrastructure LAB | Figer le BOM, les digests et les prérequis. Exécuter les trois installations propres du kit, puis relancer la configuration et redémarrer les services. | Trois journaux de succès, état persistant, services sains, aucune dérive au second passage. En cas d’échec, restaurer le dernier état vérifié et rejouer. |
+| 2 · Enterprise | Comparer la maintenance granulaire #1187 et le transport delta #1192. Vérifier la reconstruction des 24 rôles et le refus d’une base obsolète. | Comparaison des empreintes avec l’installation complète, liste des seuls modules modifiés et retour arrière vérifié. |
+| 3 · IA et SRE | Résoudre sur base commune le conflit de #1196 avant de retenir le secours Qwen. Rapprocher les conseils Kubernetes de #1170 du diagnostic GAMMA en lecture seule. | Simuler DGX disponible puis indisponible. Tracer modèle, preuves, conseil, abstention et refus d’action. Comparer les erreurs par domaine aux résultats de référence de la section 4. |
+| 4 · UI GAMMA | Rejouer #1193 puis #1194 sous Chromium selon la section 6 avec réponse tardive, preuve absente et incident contradictoire. | Aucun mélange entre runs, dépendances traçables et aucun diagnostic affirmatif sans preuve. |
+| 5 · OCI DEMO | Installer sur Enterprise validée, activer un module puis le remplacer et revenir au digest initial. Garder les applications dans les paquets ou images externes. | Enterprise inchangée, digest actif et SHA concordants dans le rapport, NovaShop vérifié de bout en bout, historique de rejeu distinct du direct. |
+
+**Décision LAB.** Conserver ensemble SHA testé, digests Enterprise et DEMO, liens CI, captures Chromium et rapports par campagne. Les 203 + 60 + 150 cas hors ligne vérifient le câblage. Pour la qualification réelle, publier couverture, justesse conditionnelle, erreurs critiques et abstentions par campagne. Toute campagne incomplète ou régression critique reste bloquante. Aucun passage automatique en production.
+
 ## Mise à jour — Enterprise Mix V2
 
 Dans le sélecteur Catalogue de GAMMA, choisir « Enterprise Mix V2 (59 scénarios) » sur un LAB avec graphe Datacenter complet. Le profil reste optionnel. Les constats V1 et les lacunes décrites dans l’audit initial ci-dessous correspondent au SHA historique.
