@@ -81,13 +81,24 @@ def mattermost(page):
     prefs=[{"user_id":uid,"category":"tutorial_step","name":uid,"value":"999"},
            {"user_id":uid,"category":"onboarding_task_list","name":"show","value":"false"}]
     assert api.put(origin+"/api/v4/users/me/preferences",headers=header,data=prefs).ok
-    page.goto(origin+"/login")
-    page.locator("#input_loginId, input[name=loginId], input[autocomplete=username]").first.fill(lab["user"]["email"])
-    page.locator("input[type=password]").first.fill(lab["password"])
-    page.locator("#saveSetting, button[type=submit]").first.click()
+    page.goto(origin+"/login?openInBrowser=true")
+    page.wait_for_timeout(3500)
+    for _ in range(4):
+        if page.locator("input[type=password]").count():break
+        print("landing",urlsplit(page.url).path,page.locator("body").inner_text()[:350],flush=True)
+        btn=page.locator("a,button,[role=button]").filter(has_text=re.compile("browser|log in|sign in|web app|continue on web",re.I)).first
+        if btn.is_visible():btn.click()
+        page.wait_for_timeout(2200)
+    if page.locator("input[type=password]").count():
+        page.locator("#input_loginId, input[name=loginId], input[autocomplete=username],input[type=text],input[type=email]").first.fill(lab["user"]["email"])
+        page.locator("input[type=password]").first.fill(lab["password"])
+        page.locator("#saveSetting, button[type=submit]").first.click()
+    else:
+        page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
+            ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
     page.wait_for_timeout(5000)
     print("post-login path",urlsplit(page.url).path,flush=True)
-    page.goto(origin+"/aiops-lab/channels/incident-lab")
+    page.goto(origin+"/aiops-lab/channels/incident-lab?openInBrowser=true")
     page.wait_for_timeout(5000)
     for _ in range(4):
         if "RUN-AA9E10DF0C1BDAC1" in page.locator("body").inner_text():break
@@ -97,7 +108,7 @@ def mattermost(page):
         else:page.keyboard.press("Escape")
         page.wait_for_timeout(2200)
     if "/incident-lab" not in page.url:
-        page.goto(origin+"/aiops-lab/channels/incident-lab")
+        page.goto(origin+"/aiops-lab/channels/incident-lab?openInBrowser=true")
     page.get_by_text("RUN-AA9E10DF0C1BDAC1",exact=False).first.wait_for(state="attached")
     page.wait_for_timeout(3000)
     for _ in range(3):

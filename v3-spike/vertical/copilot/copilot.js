@@ -96,8 +96,17 @@
  }
  function intro(){
   if(ticket)return dossiers[ticket][0]+" · "+dossiers[ticket][4]+"\n"+dossiers[ticket][1];
+  if(embedded&&app==="Portail"&&detail==="Chronologie"&&by("trace-reading"))return by("trace-clock").textContent+" · "+by("trace-reading").textContent;
+  if(embedded&&app==="Portail"&&detail==="NovaShop"){
+   const card=by("wall-body").querySelector(".rail.note");
+   if(card)return "Pendant l’incident · "+card.textContent;
+  }
+  if(embedded&&app==="GAMMA"&&!by("wall-guided").hidden)return by("gd-note").textContent;
   if(app==="Mattermost")return "Commandes de démo : /aiops status, incident, rca ou evidence. Aucun ticket vérifié pour ce canal.";
   if(app==="GLPI")return "Ticket sans avis Analyst et Critic lié. La revue est indisponible. Dans Intégrations, sélectionnez un ticket S3 nº 2, 3 ou 4.";
+  if(app==="Grafana"&&/gamma-guided|Comparaison des diagnostics/.test(detail))return "Paiement et Pic de latence passent de 40 à 160 ms dans la simulation. Aucun rétablissement n’est démontré.";
+  if(app==="Grafana"&&/gamma-vcenter|Grafana · Comparaison/.test(detail))return "Après intervention simulée, aucune sonde ne répond dans le cas A. Les cinq répondent dans le cas B.";
+  if(app==="Grafana"&&/gamma-core-noc|Grafana · Core/.test(detail))return "La campagne 52804505439 illustre trois Runs et trois preuves enregistrées ensemble à +02:03. Vérifiez la période avant de comparer.";
   if(app==="Grafana")return "Choisissez une série ou un repère pour lire les mesures. Les tableaux de démo sont archivés. Pour la revue d’un incident, ouvrez le ticket GLPI lié.";
   return "Dans Intégrations, ouvrez un ticket S3 pour consulter Analyst et Critic. Parcours compare les diagnostics. vCenter distingue les deux résultats après intervention.";
  }
@@ -131,9 +140,10 @@
   refresh();if(host.hidden)return;
   el("launch").hidden=true;el("launch").setAttribute("aria-expanded","true");
   el("panel").hidden=false;
-  el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:" · "+detail)+" · LAB";
+  el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
   el("propose").hidden=!eligible()||records.has(ticket);
-  say(intro());if(records.has(ticket))say(records.get(ticket),"state");
+  say(intro());if(app==="Mattermost"&&ticket)say("Essayez /aiops evidence ou /aiops rca ici. Les réponses restent locales.");
+  if(records.has(ticket))say(records.get(ticket),"state");
   el("ask").focus();
  };
  el("close").onclick=()=>{close();el("launch").focus();};
