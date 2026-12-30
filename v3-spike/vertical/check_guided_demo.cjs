@@ -377,14 +377,23 @@ async function check(page,width) {
       const bot=id=>offline.locator('#gamma-assistant #'+id);
       await bot('launch').click();
       await bot('propose').click();
+      await bot('reason').fill('Brouillon GLPI');
+      await bot('handoff').click();
+      assert.match(await bot('status').innerText(),/En attente · GLPI/);
+      await bot('propose').click();
+      assert.equal(await bot('reason').inputValue(),'');
       await bot('reason').fill('Relecture des sondes');
+      if(process.env.GAMMA_SCREENSHOTS)await offline.screenshot({path:'guided-1920-handoff.png'});
       await bot('yes').click();
-      await offline.locator('#wall-mm').click();
-      await bot('launch').click();
+      await bot('handoff').click();
+      assert.match(await bot('feed').innerText(),/Décision dans Mattermost/);
+      assert.ok(await bot('propose').isHidden());
+      await bot('handoff').click();
       assert.match(await bot('feed').innerText(),/Simulation validée/);
       assert.match(await bot('scope').innerText(),/Mattermost/);
       await offline.close();
       console.log('GAMMA_COPILOT_OFFLINE_PASS');
+      await require('./copilot/check_session.cjs')(chromium,dir);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
   }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1);});

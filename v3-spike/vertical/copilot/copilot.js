@@ -1,4 +1,4 @@
-// LAB only. No transport, model invocation, credentials, storage or action capability.
+// LAB only. No transport, model invocation, credentials, server writes or action capability.
 (()=>{
  "use strict";
  const by=id=>document.getElementById(id);
@@ -21,7 +21,9 @@
    if(mm?url.pathname!=="/aiops-lab/channels/incident-lab":url.pathname!=="/front/ticket.form.php")return null;
    const key=mm?"2":url.searchParams.get("id"),d=dossiers[key];
    const content=document.body.innerText.replace(/[\u200b\u00ad]/g,"");
-   if(!Array.isArray(d)||!content.includes(d[1])||!content.includes(d[2])||(!mm&&(!content.includes("NOVASHOP_S3_LAB_HISTORICAL")||!content.includes("POLICY=DENY"))))return [native,0,url.href];
+   const runs=new Set(content.match(/RUN-[A-F0-9]{16}/g)||[]);
+   const proofs=new Set(content.match(/EVD-[A-F0-9]{16}/g)||[]);
+   if(!Array.isArray(d)||runs.size!==1||proofs.size!==1||(!mm&&url.searchParams.getAll("id").length!==1)||!content.includes(d[1])||!content.includes(d[2])||(!mm&&(!content.includes("NOVASHOP_S3_LAB_HISTORICAL")||!content.includes("POLICY=DENY"))))return [native,0,url.href];
    return [native,Number(key),url.href];
   }
   const wall=by("wall"),viewer=by("gx-viewer");
@@ -56,10 +58,15 @@
  #quick,form,.row{display:flex;gap:6px;flex-wrap:wrap}#quick{margin:10px 18px}#quick button{padding:7px 10px;font-size:13px}
  #propose,#yes,#send{background:#63e7cd;color:#062435}#no{color:#ffa7b5}
  form{padding:0 18px 12px}input{flex:1;min-width:0;background:#081323}footer{padding:0 18px 14px;color:#a6bfd7;font-size:12px}
+ #progress{background:#10263b;padding:9px 18px;font-size:13px;color:#a6d9fc;display:flex;align-items:center;justify-content:space-between}
+ #progress[data-state=waiting]{color:#ffcb78}
+ #progress[data-state=done]{color:#72ebca}
+ #handoff{font-size:13px;padding:5px 9px}
  </style>
  <button id="launch" aria-expanded="false" aria-controls="panel"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v13H9l-5 4zM7 10h2m2 0h2m2 0h2"/></svg>Chatbot IA</button>
  <section hidden id="panel" role="region" aria-label="Copilote GAMMA">
   <header><div><b>GAMMA Copilot</b><small id="scope"></small></div><button id="close" aria-label="Fermer le chatbot">×</button></header>
+  <div id="progress" hidden><b id="status" role="status"></b><button id="handoff"></button></div>
   <div id="feed" role="log" aria-live="polite"></div>
   <div id="quick"><button id="summary">Résumer</button><button id="proof">Preuves</button><button id="critic">Avis Critic</button><button id="propose">Revue HITL</button></div>
   <div id="review" hidden><b>Validation humaine · simulation</b><div id="plan"></div>
@@ -79,6 +86,7 @@
   feed.scrollTop=feed.scrollHeight;
  }
  function close(){
+  version++;lock(false);
   el("panel").hidden=true;el("launch").hidden=false;
   el("launch").setAttribute("aria-expanded","false");
   el("review").hidden=true;
@@ -118,10 +126,69 @@
   return ticket?"Analyst a retenu C001. Critic confirme l’observation sur la même preuve. La cause reste inconnue. Aucun droit d’exécution.":"Aucun avis Critic lié à un ticket sur cet écran.";
  }
  function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
+ const pending=new Map();
+ let busy=false,version=0;
+ function badge(){
+  const allowed=eligible(),done=records.has(ticket),source=pending.get(ticket);
+  el("progress").hidden=!allowed;
+  el("status").textContent=done?"Décision enregistrée":source?"En attente · "+source:"À examiner";
+  el("progress").dataset.state=done?"done":source?"waiting":"";
+  el("handoff").hidden=!embedded||ticket!==2;
+  el("handoff").textContent=app==="GLPI"?"Mattermost →":"GLPI →";
+  el("propose").hidden=!allowed||done||!!proposal;
+  el("propose").textContent=source?"Reprendre":"Revue HITL";
+ }
+ function complete(state,byApp,reason){
+  const result="GLPI nº "+ticket+" · "+(state==="accepted"?"Simulation validée":"Proposition refusée")+
+   "\nRevue ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+
+   (reason?"\nMotif : "+reason:"")+"\nSimulation locale · Production DENY · Aucune action transmise.";
+  records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
+  say(result,"state");badge();
+ }
+ function lock(value){
+  busy=value;
+  for(const id of ["yes","no","propose"])el(id).disabled=value;
+ }
+ async function sync(op,reason=""){
+  if(!eligible()||busy||records.has(ticket)||el("panel").hidden)return;
+  const rev=version,id=ticket,d=dossiers[id];
+  const key=["49044515561",id,d[1],d[2],d[3]].join("/");
+  lock(true);
+  try{
+   const row=await chrome.runtime.sendMessage({ticket:id,key,op});
+   if(rev!==version||!refresh())return;
+   if(!row)throw Error();
+   if(row.state==="idle"){pending.delete(id);badge();return;}
+   pending.set(id,row.origin);
+   if(row.state==="pending"){
+    if(op==="open")review();
+    badge();
+   }else if(["accepted","refused"].includes(row.state)){
+    complete(row.state,row.by,row.written?reason:"");
+   }
+  }catch{
+   if(rev===version){
+    el("review").hidden=true;proposal="";el("reason").value="";
+    el("propose").hidden=true;el("status").textContent="Session indisponible";
+   }
+  }finally{if(rev===version)lock(false);}
+ }
+ el("handoff").onclick=()=>{
+  if(!refresh()||!eligible()||ticket!==2||!embedded)return;
+  const toMattermost=app==="GLPI";
+  by(toMattermost?"wall-mm":"link-0").click();
+  refresh();
+  if(ticket===2&&app===(toMattermost?"Mattermost":"GLPI"))el("launch").click();
+ };
  function propose(){
   if(!eligible())return say("Revue indisponible sans ticket GLPI ou canal de démonstration vérifié.");
   if(records.has(ticket))return say(records.get(ticket),"state");
   if(proposal)return el("reason").focus();
+  if(!embedded)return sync("open");
+  if(!pending.has(ticket))pending.set(ticket,app);
+  review();badge();
+ }
+ function review(){
   say(critic());say(evidence());
   proposal=active;
   el("plan").textContent="Nº "+ticket+" · "+dossiers[ticket][5]+" Aucun changement du ticket.";
@@ -132,16 +199,17 @@
   if(!refresh()||!eligible()||proposal!==active||records.has(ticket))return;
   const reason=el("reason").value.trim();
   if(!reason){el("reason").focus();say("Saisissez un motif pour confirmer votre choix.");return;}
-  const result="GLPI nº "+ticket+" · "+(accepted?"Simulation validée":"Proposition refusée")+"\nMotif : "+reason+"\nDécision locale · Production DENY · Aucune action transmise.";
-  records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
-  say(result,"state");
+  const state=accepted?"accepted":"refused";
+  if(!embedded)return sync(state,reason);
+  complete(state,app,reason);
  }
  el("launch").onclick=()=>{
   refresh();if(host.hidden)return;
   el("launch").hidden=true;el("launch").setAttribute("aria-expanded","true");
   el("panel").hidden=false;
   el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
-  el("propose").hidden=!eligible()||records.has(ticket);
+  badge();
+  if(!embedded&&eligible()&&!records.has(ticket))sync("read");
   say(intro());if(app==="Mattermost"&&ticket)say("Essayez /aiops evidence ou /aiops rca ici. Les réponses restent locales.");
   if(records.has(ticket))say(records.get(ticket),"state");
   el("ask").focus();
@@ -172,6 +240,6 @@
  if(embedded){
   new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket"],childList:true});
  }else{
-  setInterval(refresh,1200);
+  setInterval(()=>{if(refresh()&&!el("panel").hidden&&eligible())sync("read");},1200);
  }
 })();
