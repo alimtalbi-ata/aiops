@@ -21,7 +21,10 @@ module.exports=async function checkSession(chromium,dir){
    await button(page,"propose").click();
    await button(page,"reason").fill(page===a?"local-A":"local-B");
   }
-  await Promise.all([button(a,"yes").click(),button(b,"no").click()]);
+  // Dispatch both intents directly. Pointer stability waits can outlast the
+  // synchronization interval, when the other tab has already closed the form.
+  for(const page of [a,b])assert.ok(await button(page,"review").isVisible());
+  await Promise.all([button(a,"yes").dispatchEvent("click"),button(b,"no").dispatchEvent("click")]);
   for(const page of [a,b]){
    await button(page,"status").filter({hasText:"Décision enregistrée"}).waitFor();
    assert.ok(await button(page,"propose").isHidden());
