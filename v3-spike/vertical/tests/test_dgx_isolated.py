@@ -13,7 +13,7 @@ class Isolated(unittest.TestCase):
     @patch.object(probe, "check", return_value=True)
     @patch.object(probe, "read", return_value={"models": []})
     def test_inventory_and_missing_models(self, read, check):
-        self.assertEqual(probe.main(False), 0)
+        self.assertEqual(probe.main(False), 1)  # Missing Qwen fails even without inference.
         check.assert_not_called()
         self.assertEqual(probe.main(True), 1)
         check.assert_called_once()
