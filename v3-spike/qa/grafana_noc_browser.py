@@ -11,4 +11,4 @@ with sync_playwright() as pw:
         t=p.locator('body').inner_text()
         print(t[:1200])
         p.screenshot(path="shots/grafana-noc.png")
-        assert "812" in t and "200" in t and "No data" not in t and "Panel plugin not found" not in t
+        assert "812.891" in t and "200" in t and "No data" not in t and "Panel plugin not found" not in t
