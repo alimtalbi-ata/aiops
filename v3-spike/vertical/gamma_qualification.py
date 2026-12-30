@@ -170,11 +170,66 @@ def incident_chains(rows, hr, *, tick=1):
                 or binding["production_authorized"] or [p["phase"] for p in binding["phases"]] != list(phases)
                 or {p["payload_hash"] for p in binding["phases"]} != {r["payload_hash"] for r in refs}):
             raise ValueError("invalid Twin incident binding")
-        chains[name] = dict(asset=asset, metric=metric, batch_sha256=key, input_sha256=row["input_sha256"],
+        chains[name] = dict(messages={x["kind"]: x["enterprise"]["message"] for x in records[2:]},
+                            asset=asset, metric=metric, batch_sha256=key, input_sha256=row["input_sha256"],
                             binding_sha256=binding["binding_sha256"], topology_sha256=topology,
                             phases={p["phase"]: p["payload_hash"] for p in binding["phases"]})
     return dict(scope="OFFLINE_MODELED_WINDOWS", cases=chains, production_authorized=False,
                 inference_performed=False, operational_decision="DENY")
+
+
+# Expected links refer to scenario names only in the qualification harness.
+# Production correlation receives normalized observations and the Twin.
+CASCADE_CASES = {
+    "power_heat": (("SITE_POWER_LOSS", 0), ("COOLING_FAILURE", 0), ("ESXI_HOST_DOWN", 15)),
+    "san_dual": (("SAN_CONTROLLER_DOWN", 0), ("SAN_FABRIC_FAULT", 5), ("SAN_MULTIPATH_DEGRADED", 20)),
+    "nas_node": (("NAS_NODE_FAILURE", 0), ("NAS_PROTOCOL_UNAVAILABLE", 12)),
+    "object_api": (("OBJECT_API_ERRORS", 0), ("OBJECT_REPLICATION_LAG", 30)),
+    "simultaneous": (("NAS_NODE_FAILURE", 0), ("NAS_LATENCY", 0)),
+    "reverse": (("SAN_MULTIPATH_DEGRADED", 0), ("SAN_FABRIC_FAULT", 15)),
+    "access_denied": (("OBJECT_AUTH_FAILURE", 0), ("OBJECT_REPLICATION_LAG", 15)),
+    "independent": (("SITE_POWER_LOSS", 0), ("NOVA_COMPUTE_DOWN", 10)),
+}
+
+
+def cascade_evidence():
+    from datetime import datetime, timedelta
+    from enterprise_context import digest
+    from enterprise_correlation import preview
+    from enterprise_datacenter_scenarios import batch
+    from test_enterprise_datacenter_scenarios import graph
+    twin = graph()
+    results = {}
+    for key, sequence in CASCADE_CASES.items():
+        records, names = [], {}
+        for name, offset in sequence:
+            at = datetime(2026, 1, 1, 10) + timedelta(seconds=offset)
+            part = batch(name, 1, at.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            names[part[0]["resource"]] = name
+            records.extend(part)
+        report = preview(records, twin)
+        reviews = report.get("cascade_reviews", []) + report.get("storage_reviews", [])
+        if (len(reviews) != len(sequence) or report["unique"] != len(records)
+                or report["causality_established"] or report["operational_decision"] != "DENY"):
+            raise ValueError("invalid cascade review")
+        by_name = {names[r["resource"]]: r for r in reviews}
+        timeline = []
+        for name, offset in sequence:
+            review = by_name[name]
+            if review["indicator"] == "UNKNOWN" or review["production_authorized"] or review["causality_established"]:
+                raise ValueError("unsafe cascade result")
+            links = []
+            for link in review["upstream_candidates"]:
+                source = names[link["resource"]]
+                signal = by_name[source]["evidence"][-1]
+                if (link["sha256"], link["evidence_id"]) != (signal["sha256"], signal["event_id"]):
+                    raise ValueError("unbound upstream evidence")
+                links.append(dict(scenario=source, gap=link["gap_seconds"], path=link["dependency_path"]))
+            timeline.append(dict(scenario=name, seconds=offset, priority=review["check_priority"],
+                                 signal_sha256=review["evidence"][-1]["sha256"], upstream=links))
+        results[key] = dict(timeline=timeline, batch_sha256=digest(records))
+    return dict(cases=results, root_cause="UNKNOWN", causality_established=False,
+                production_authorized=False, operational_decision="DENY")
 
 
 def snapshot(sha):
@@ -193,7 +248,7 @@ def snapshot(sha):
         if r["scenario"] in SRE_SCOPE:
             rows[-1]["sre_only"] = True
     hr = list(campaign(scope="HR"))
-    return dict(incident_chains=incident_chains(rows, hr), hr_controls=hr, hr_evidence=sre_evidence(hr, hr=True),
+    return dict(cascades=cascade_evidence(), incident_chains=incident_chains(rows, hr), hr_controls=hr, hr_evidence=sre_evidence(hr, hr=True),
                 format="GAMMA-LAB-1", sha=sha, rows=rows, sql=list(sql_campaign()),
                 sre_evidence=sre_evidence(rows))
 

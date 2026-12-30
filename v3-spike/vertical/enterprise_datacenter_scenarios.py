@@ -145,7 +145,25 @@ STORAGE_MESSAGES={
 ASSETS+=STORAGE_ASSETS
 EDGES+=STORAGE_EDGES
 SCENARIOS+=STORAGE_SCENARIOS
-SCENARIO_MESSAGES={**FACILITIES_MESSAGES,**STORAGE_MESSAGES}
+SCENARIO_MESSAGES={
+    **FACILITIES_MESSAGES, **STORAGE_MESSAGES,
+    "ESXI_HOST_DOWN": ("host-monitor WARN host=ESXI-PAR heartbeat=missing health=0",
+                       "Host health probe failed. Check management connectivity and VM failover separately."),
+    "NOVA_COMPUTE_DOWN": ("nova-scheduler WARNING host=NOVA-LYO service=nova-compute state=down",
+                          "Compute service unavailable for scheduling. Check running instances independently."),
+    "NEUTRON_NETWORK_FAILURE": ("network-probe ERROR network=NEUTRON-LYO packet_loss=100%",
+                                "No probe replies. Compare tenant network and physical uplink reachability."),
+    "SAN_MULTIPATH_DEGRADED": ("multipathd WARN map=SAN-PAR active_paths=1 expected_paths=4",
+                               "Three paths unavailable. Verify I/O on the remaining path before failover."),
+    "NAS_QUOTA_EXHAUSTION": ("quota-monitor WARN share=NAS-LYO quota_free_bytes=0 previous=1073741824",
+                             "Share quota exhausted. Check user limits and free space on the backing pool."),
+    "LB_SATURATION": ("proxy WARN frontend=LB-PAR active_connections=10000 baseline=120",
+                      "Connection count elevated. Check admission limits and rejected requests."),
+    "FIREWALL_SESSION_FULL": ("session-monitor WARN device=FW-PAR session_utilization_pct=100",
+                              "Session table at capacity. Compare session churn and new connection drops."),
+    "OBJECT_CAPACITY": ("pool-monitor WARN pool=OBJPOOL-LYO usable_bytes=0 previous=10737418240",
+                        "No usable pool capacity reported. Verify placement constraints and write responses."),
+}
 BY_ID={r[0]:r for r in SCENARIOS}
 ASSET_TYPES={P+r[0]:r[1] for r in ASSETS}
 ASSET_TYPES.update({P+"LB-PAR":"load_balancer",P+"FW-PAR":"firewall"})

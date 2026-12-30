@@ -103,6 +103,7 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
     if cascades:
         result["cascade_reviews"] = cascades
     storage = storage_reviews(pairs)
+    link_candidates(storage, graph, window_seconds, storage=True)
     prioritize_checks(cascades + storage)
     if storage:
         result["storage_reviews"] = storage
@@ -349,10 +350,27 @@ def cascade_reviews(pairs, graph, window_seconds):
                         "next_check": check if supported else "Verify reference and current sample",
                         "application_outage_established": False, "causality_established": False,
                         "production_authorized": False, "operational_decision": "DENY"})
+    link_candidates(reviews, graph, window_seconds)
+    return reviews
+
+
+# Only investigate a storage dependency when the metric pair supports it.
+# For example, access denials alone do not explain replication lag.
+_STORAGE_LINKS = {
+    ("health_status", "active_paths"), ("fc_link_errors", "active_paths"),
+    ("node_health", "client_probe_ok"), ("node_health", "protocol_latency_ms"),
+    ("http_5xx_rate", "replication_lag_seconds"),
+}
+
+
+def link_candidates(reviews, graph, window_seconds, *, storage=False):
     for effect in reviews:
+        effect["upstream_candidates"] = []
         if effect["indicator"] == "UNKNOWN":
             continue
         for cause in reviews:
+            if storage and (cause["metric"], effect["metric"]) not in _STORAGE_LINKS:
+                continue
             if (cause["indicator"] in {"UNKNOWN", "BATTERY_RESERVE_DEGRADED", "FEWER_HEALTHY_SUPPLIES"}
                     or cause["source"] != effect["source"]
                     or cause["resource"] == effect["resource"]):
@@ -371,7 +389,6 @@ def cascade_reviews(pairs, graph, window_seconds):
                 effect["upstream_candidates"].append({"resource": cause["resource"],
                     "evidence_id": earlier["event_id"], "sha256": earlier["sha256"],
                     "tick_delta": steps, "gap_seconds": int(gap), "dependency_path": path})
-    return reviews
 
 
 def prioritize_checks(reviews):

@@ -173,6 +173,17 @@ def main():
                   "inconsistent incident modules")
     result["incident_modules"] = {name: dict(module_sha256=sha256,
         chain_sha256=addon.digest(addon.encode(chains["cases"][name]))) for name, sha256 in modules.items()}
+    cascades = report["cascades"]
+    addon.require(cascades["root_cause"] == "UNKNOWN" and cascades["causality_established"] is False
+                  and cascades["production_authorized"] is False and cascades["operational_decision"] == "DENY"
+                  and len(cascades["cases"]) == 8, "invalid cascade evidence")
+    result["cascade_reviews"] = {}
+    for key, case in cascades["cases"].items():
+        sequence = case["timeline"]
+        addon.require(all(row["scenario"] in dc for row in sequence), "unbound cascade module")
+        result["cascade_reviews"][key] = dict(case_sha256=addon.digest(addon.encode(case)),
+            modules=[dc[row["scenario"]]["digest"] for row in sequence],
+            candidate_links=sum(len(row["upstream"]) for row in sequence))
     if "rag_comparison" in report:
         result["rag_comparison"] = report["rag_comparison"]
     result.update(hr_evidence=report["hr_evidence"], sre_evidence=report["sre_evidence"], dashboard_sha256=addon.digest(raw), groups=report["campaigns"],

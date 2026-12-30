@@ -123,6 +123,49 @@ class Dashboard(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "RAG reference differs"):
             replay(answers)
 
+    def test_cascades_and_negative_controls(self):
+        from gamma_qualification import cascade_evidence
+        from enterprise_datacenter_scenarios import SCENARIOS, SCENARIO_MESSAGES
+        self.assertEqual(set(SCENARIO_MESSAGES), {item[0] for item in SCENARIOS})
+        self.assertTrue(all(len(set(messages)) == 2 and all("Modeled " not in msg for msg in messages)
+                            for messages in SCENARIO_MESSAGES.values()))
+        result = cascade_evidence()
+        self.assertEqual(result["root_cause"], "UNKNOWN")
+        self.assertFalse(result["causality_established"])
+        expected = {
+            "power_heat": {("SITE_POWER_LOSS", "ESXI_HOST_DOWN", 15),
+                           ("COOLING_FAILURE", "ESXI_HOST_DOWN", 15)},
+            "san_dual": {("SAN_CONTROLLER_DOWN", "SAN_MULTIPATH_DEGRADED", 20),
+                         ("SAN_FABRIC_FAULT", "SAN_MULTIPATH_DEGRADED", 15)},
+            "nas_node": {("NAS_NODE_FAILURE", "NAS_PROTOCOL_UNAVAILABLE", 12)},
+            "object_api": {("OBJECT_API_ERRORS", "OBJECT_REPLICATION_LAG", 30)},
+            "simultaneous": set(), "reverse": set(), "access_denied": set(), "independent": set()}
+        self.assertEqual(result["cases"].keys(), expected.keys())
+        for key, case in result["cases"].items():
+            links = [(u["scenario"], r["scenario"], u["gap"])
+                     for r in case["timeline"] for u in r["upstream"]]
+            self.assertCountEqual(links, expected[key])
+            self.assertEqual({r["scenario"] for r in case["timeline"] if r["priority"] == 1},
+                             {link[0] for link in links})
+
+    def test_storage_order_duplicates_and_window(self):
+        from enterprise_correlation import preview
+        from test_enterprise_datacenter_scenarios import graph, batch
+        twin = graph()
+        before = batch("NAS_NODE_FAILURE", 1, "2026-01-01T10:00:00Z")
+        after = batch("NAS_LATENCY", 1, "2026-01-01T10:01:00Z")
+        def links(records, window=120):
+            return [link for row in preview(records, twin, window)["storage_reviews"]
+                    for link in row["upstream_candidates"]]
+        expected = links(before + after)
+        self.assertEqual(len(expected), 1)
+        self.assertEqual(links(after[::-1] + before + before[:1]), expected)
+        self.assertFalse(links(before + after, 59))
+        self.assertFalse(links(before[1:] + after))
+        for item in before:
+            item["source"] = "different-source"
+        self.assertFalse(links(before + after))
+
     def test_incident_chains(self):
         from copy import deepcopy
         from unittest.mock import patch

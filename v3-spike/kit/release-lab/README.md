@@ -47,3 +47,7 @@ Alignment divides matching answers by all submissions including abstentions and 
 The operator and both OCI workflows use the merged #1197 revision 69de514c70defa75fc9a68cfa1efd7fb67fcbe08. The add-on workflow replays the Kubernetes campaign, partial DGX failure, shared Qwen fallback and SQLite readback using test providers. No model is contacted by these tests.
 
 The dashboard links 27 datacenter and two Kubernetes batches to the SRE controls by scenario, asset, metric, values and topology. Each generated batch passes through ingestion and Twin projection. The four phase hashes cover baseline, incident, log and event. The operator report binds each case to its active module digest and canonical case hash. The observations and scenario batches are separate modeled windows. Local evidence handles do not attest a persisted Core Run, real telemetry or a causal diagnosis.
+
+## Cascade controls
+
+GAMMA displays eight offline timelines from the existing datacenter batches. Six possible upstream links span four timelines. Simultaneous measurements, reverse order, unrelated sites and S3 access denials alone yield no upstream link. Priority 1 means an earlier signal warrants investigation. Priority 2 marks a change and priority 3 calls for a reserve or load check. No priority implies causation. The operator receipt records each timeline hash and the ordered OCI module digests. The 301 SRE controls and 413 model probes keep their own denominators.

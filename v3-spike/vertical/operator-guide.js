@@ -1347,6 +1347,56 @@ function validGuidedAISelection(active,chosen,items){
        }
      }
    }
+   if(data.cascades!==undefined){
+     const result=data.cascades;
+     const titles={power_heat:"Alimentation et refroidissement",san_dual:"SAN · Deux pistes concurrentes",
+       nas_node:"NAS · Nœud et accès client",object_api:"S3 · Erreurs serveur et réplication",
+       simultaneous:"NAS · Signaux simultanés",reverse:"SAN · Chronologie inversée",
+       access_denied:"S3 · Refus d’accès",independent:"Deux sites indépendants"};
+     if(!chains||result.root_cause!=="UNKNOWN"||result.causality_established!==false||
+        result.production_authorized!==false||result.operational_decision!=="DENY"||
+        Object.keys(result.cases).length!==Object.keys(titles).length)throw Error();
+     const block=add(body,"details","");
+     add(block,"summary","Pannes en cascade · 8 chronologies");
+     add(block,"p","La chronologie oriente les vérifications. Aucune cause racine n’est confirmée.");
+     for(const [key,title] of Object.entries(titles)){
+       const {timeline,batch_sha256}=result.cases[key];
+       if(!hash(batch_sha256)||!Array.isArray(timeline)||![2,3].includes(timeline.length))throw Error();
+       const item=add(block,"details",""), seen=new Map();
+       add(item,"summary",title);
+       let last=-1, count=0;
+       for(const entry of timeline){
+         const {scenario,seconds,upstream,priority}=entry;
+         const c=chains.cases[scenario];
+         if(!c||seen.has(scenario)||!Number.isInteger(seconds)||seconds<0||seconds<last||
+            !hash(entry.signal_sha256)||![1,2,3].includes(priority)||!Array.isArray(upstream)||
+            new Set(upstream.map(x=>x.scenario)).size!==upstream.length)throw Error();
+         last=seconds;
+         const log=c.messages.log;
+         if(typeof log!=="string"||!log.length||log.length>256)throw Error();
+         add(item,"strong","T+"+seconds+" s · "+c.asset+" · Priorité "+priority);
+         add(item,"p",log);
+         for(const link of upstream){
+           const source=seen.get(link.scenario);
+           if(!source||source.priority!==1||link.gap!==seconds-source.seconds||link.gap<=0||link.gap>120||
+              !Array.isArray(link.path)||!link.path.length||link.path.length>8)throw Error();
+           let node=c.asset;
+           const path=[node];
+           for(const edge of link.path){
+             if(edge.source_id!==node||edge.relation_type!=="requires"||typeof edge.target_id!=="string")throw Error();
+             node=edge.target_id;path.push(node);
+           }
+           if(node!==chains.cases[link.scenario].asset)throw Error();
+           add(item,"p","Piste en amont · "+link.gap+" s plus tôt · "+path.join(" → "));
+           count++;
+         }
+         const row=[...rows,...(hr||[])].find(r=>r.input_sha256===c.input_sha256);
+         add(item,"p",row.checks[0].next_check);
+         seen.set(scenario,entry);
+       }
+       if(!count)add(item,"p","Aucun lien en amont retenu.");
+     }
+   }
    const mismatch=r=>bad(r)||failed.has(r.input_sha256);
    const all=[...rows,...sql], errors=all.filter(mismatch);
    status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s) de référence";

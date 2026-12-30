@@ -8,6 +8,8 @@ on:
       - 'v3-spike/kit/poc-gamma-container-smoke.py'
       - 'v3-spike/vertical/operator-guide.js'
       - 'v3-spike/vertical/check_gamma_qualification.cjs'
+      - 'v3-spike/vertical/enterprise_correlation.py'
+      - 'v3-spike/vertical/enterprise_datacenter_scenarios.py'
       - 'v3-spike/vertical/gamma_dashboard.py'
       - 'v3-spike/vertical/gamma_rag_score.py'
       - 'v3-spike/vertical/gamma_qualification.py'
@@ -236,6 +238,12 @@ jobs:
               assert hr["groups"][name]==dict(total=n,matched=n)
           dashboard=json.loads((root/"dashboard.json").read_bytes())
           assert report["candidate_revision"]=="69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
+          cascades=report["cascade_reviews"]
+          assert len(cascades)==8 and cascades.keys()==dashboard["cascades"]["cases"].keys()
+          assert sorted(c["candidate_links"] for c in cascades.values())==[0,0,0,0,1,1,2,2]
+          for key,case in dashboard["cascades"]["cases"].items():
+              assert cascades[key]["modules"]==[report["incident_modules"][x["scenario"]]["module_sha256"] for x in case["timeline"]]
+          print("8 cascade controls with 6 candidate links verified against active OCI modules")
           chains=dashboard["incident_chains"]["cases"]
           assert len(chains)==29 and chains.keys()==report["incident_modules"].keys()
           assert len({h for c in chains.values() for h in c["phases"].values()})==116
