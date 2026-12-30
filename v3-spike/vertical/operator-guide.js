@@ -782,6 +782,21 @@ function renderOverviewAIcards(d,root){
    }
   };links.append(b);
  }
+ // Link only a verified review that actually cites this recorded observation.
+ const replay=$("gx-novashop-replay");
+ if(replay&&replay.dataset.run===selectedDynamicRun&&d.run_ids.includes(selectedDynamicRun)){
+  const cited=[a.analyst,a.critic].filter(role=>role?.evidence_ids.includes(replay.dataset.evidence));
+  if(cited.length){
+   const jump=el("button","","Revoir la preuve NovaShop citée · "+replay.dataset.evidence);
+   jump.type="button";
+   jump.onclick=()=>{
+    if(!replay.isConnected||replay.dataset.run!==selectedDynamicRun||$("overview-content").hidden)return;
+    const step=replay.querySelector('[data-recovery-phase="1"]');
+    step.click();step.focus();replay.scrollIntoView({block:"center"});
+   };
+   links.append(jump);
+  }
+ }
  comparison.append(links);root.replaceChildren(intro,pair,comparison);root.hidden=false;
 }
 
@@ -891,6 +906,21 @@ function validGuidedAISelection(active,chosen,items){
   ["NOVASHOP_HIGH_LOAD",["requests/s","gt",40]]
  ]);
  const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ function validSmoke(row){
+  // Reports produced before the business probes were exported remain readable.
+  if(!Object.hasOwn(row,"incident_smoke"))return true;
+  const smoke=row.incident_smoke;
+  const allowed=row.scenario_id==="NOVASHOP_GATEWAY_DOWN"?[502,503,504,"TIMEOUT","CONNECTION"]:
+   row.scenario_id==="NOVASHOP_POSTGRES_DOWN"?[503]:[200];
+  return smoke!==null&&typeof smoke==="object"&&Object.keys(smoke).length===2&&
+   ["catalog","order_replay"].every(key=>allowed.includes(smoke[key]));
+ }
+ function smokeSummary(row){
+  if(!row.incident_smoke)return "Smoke pendant l’incident · non enregistré";
+  const label=value=>value==="TIMEOUT"?"délai dépassé":value==="CONNECTION"?"connexion impossible":"HTTP "+value;
+  return "Smoke pendant l’incident · Catalogue "+label(row.incident_smoke.catalog)+
+   " · Relecture de commande "+label(row.incident_smoke.order_replay);
+ }
  function validateArchive(data){
   const rows=data.runs;
   if(data.schema!=="novashop.recovery.v1"||data.production_authorized!==false||
@@ -903,7 +933,7 @@ function validGuidedAISelection(active,chosen,items){
    const profile=profiles.get(r.scenario_id);
    if(!profile||typeof r.run_id!=="string"||!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||
       typeof r.evidence_id!=="string"||!/^EVD-[A-F0-9]{16}$/.test(r.evidence_id)||
-      !hash(r.archive_sha256)||!hash(r.payload_hash)||r.order_after_http!==200||
+      !validSmoke(r)||!hash(r.archive_sha256)||!hash(r.payload_hash)||r.order_after_http!==200||
       !["unit","comparison","threshold"].every((key,i)=>r[key]===profile[i])||
       !Array.isArray(r.phases)||r.phases.length!==3||
       !r.phases.every(({value:v,observed_at:t,oldest_sample_at:s},i)=>
@@ -949,6 +979,7 @@ function validGuidedAISelection(active,chosen,items){
     const value=row.unit==="boolean"?(p.value?"Disponible":"Indisponible"):p.value.toLocaleString("fr-FR",{maximumSignificantDigits:6})+" "+row.unit;
     add("div",["Avant","Incident","Après"][i]+" · "+value);
    }
+   add("p",smokeSummary(row));
    add("p","Commande après rétablissement · HTTP "+row.order_after_http);
    const meta=add("details","");
    for(const [tag,text] of [["summary","Révision et empreintes"],["p","Git "+data.source_sha],["p","OCI "+data.active],["p","Archive "+row.archive_sha256],["p","Preuve "+row.payload_hash]]){
@@ -1230,11 +1261,14 @@ function validGuidedAISelection(active,chosen,items){
     if(!["scenario_id","evidence_id","payload_hash","unit","threshold","comparison"].every(k=>r[k]===o[k])||
        !["value","observed_at","oldest_sample_at"].every(k=>phases[1][k]===o[k]))throw Error();
     const replay=document.createElement("span"),detail=document.createElement("span"),source=document.createElement("small");
+    replay.dataset.run=run;replay.dataset.evidence=o.evidence_id;
     replay.id="gx-novashop-replay";replay.style.display="block";
     replay.setAttribute("role","group");replay.setAttribute("aria-label","Relecture du scénario enregistré");
     detail.style.display=source.style.display="block";
     source.style.overflowWrap="anywhere";
     source.textContent="Rapport local non authentifié · "+run+" · révision déclarée "+data.source_sha;
+    const checks=document.createElement("span");
+    checks.style.cssText="display:block;padding:.6rem 0;font-weight:600";
     const steps=["Avant","Incident","Après"];
     const grid=document.createElement("span");
     function inspect(index){
@@ -1253,7 +1287,9 @@ function validGuidedAISelection(active,chosen,items){
       "Contrôle de commande effectué après rétablissement."
      ][index];
      detail.textContent=steps[index]+" · "+instant+" · "+description+
-      (index===2?"":" Contrôle de commande non documenté pour cette étape.");
+      (index===1?" Contrôle SRE proposé · "+advice[o.scenario_id]:"");
+     checks.textContent=["Contrôle de commande initial non documenté dans ce rapport.",smokeSummary(r),
+       "Commande relue · HTTP "+r.order_after_http][index];
     }
     grid.style.cssText="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin:.5rem 0";
     phases.forEach(({value,observed_at},i)=>{
@@ -1266,7 +1302,7 @@ function validGuidedAISelection(active,chosen,items){
      cell.append(steps[i],metric,new Date(observed_at*1000).toISOString().slice(11,19)+" UTC");
      grid.append(cell);
     });
-    replay.append("Scénario joué · sélectionner une étape pour la revoir en lecture seule",grid,detail,source);
+    replay.append("Scénario joué · sélectionner une étape pour la revoir en lecture seule",grid,checks,detail,source);
     status.replaceChildren(replay,"Selon le rapport local · Mesure revenue dans la plage attendue · Commande relue · HTTP 200");
     inspect(1);
     return true;

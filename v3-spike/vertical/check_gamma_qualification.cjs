@@ -429,7 +429,37 @@ const assert = require("node:assert/strict");
       assert.equal(await replay.locator('[aria-pressed="true"]').count(),1);
     }
     assert.deepEqual(requests,[]);
-    for(const corrupt of [d=>d.runs[0].payload_hash="wrong",d=>d.runs[0].order_after_http=503,
+    assert.match(await replay.innerText(),/Smoke pendant l’incident · non enregistré/);
+    archive.runs[0].incident_smoke={catalog:200,order_replay:200};
+    archive.runs[2].incident_smoke={catalog:503,order_replay:503};
+    archive.runs[3].incident_smoke={catalog:"TIMEOUT",order_replay:502};
+    await importRecovery(archive);
+    await replay.getByText(/Catalogue HTTP 200 · Relecture de commande HTTP 200/).waitFor();
+    assert.match(await replay.innerText(),/Contrôle SRE proposé/);
+    await replay.locator('[data-recovery-phase="2"]').click();
+    assert.doesNotMatch(await replay.innerText(),/Smoke pendant l’incident/);
+    const citations=await page.evaluate(row=>{
+      const root=document.createElement("section"),previous=selectedDynamicRun;
+      const content=document.getElementById("overview-content"),hidden=content.hidden;
+      try{
+        selectedDynamicRun=row.run_id;content.hidden=false;
+        const render=(run,evidence)=>{
+          renderOverviewAIcards({run_ids:[run],assessment:{state:"UNKNOWN",invocations:[],
+            analyst:{verdict:"ABSTAIN",evidence_ids:[evidence],reference_ids:[]},
+            reference_reviews:{ANALYST:{}}}},root);
+          return [...root.querySelectorAll("button")].find(b=>b.textContent.includes("Revoir la preuve"));
+        };
+        const wrongRun=render("RUN-9999999999999999",row.evidence_id);
+        const wrongProof=render(row.run_id,"EVD-9999999999999999");
+        const match=render(row.run_id,row.evidence_id);
+        match?.click();
+        return [!!wrongRun,!!wrongProof,!!match];
+      }finally{selectedDynamicRun=previous;content.hidden=hidden;}
+    },archive.runs[0]);
+    assert.deepEqual(citations,[false,false,true]);
+    assert.match(await replay.innerText(),/Smoke pendant l’incident/);
+    for(const corrupt of [d=>d.runs[2].incident_smoke.catalog=200,d=>d.runs[3].incident_smoke.order_replay="OK",
+      d=>d.runs[0].payload_hash="wrong",d=>d.runs[0].order_after_http=503,
       d=>d.runs[0].phases[2].observed_at=1,d=>d.production_authorized=true,d=>d.runs[0].run_id=d.runs[1].run_id]){
       const copy=structuredClone(archive);corrupt(copy);
       await importRecovery(copy);
@@ -437,7 +467,7 @@ const assert = require("node:assert/strict");
       assert.equal(await replay.count(),0);
     }
     const library=page.locator("#gx-played");
-    await library.locator("summary").click();
+    await library.locator(":scope > summary").click();
     const loadFiles=(...reports)=>library.locator("input").setInputFiles(reports.map((data,i)=>({
       name:"archive-"+i+".json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))})));
     const second=structuredClone(archive);
@@ -452,6 +482,10 @@ const assert = require("node:assert/strict");
     await loadFiles(archive,second);
     await library.getByText(/14 exécutions déclarées/).waitFor();
     assert.equal(await library.locator("option").count(),7);
+    await library.locator("select").selectOption("NOVASHOP_GATEWAY_DOWN");
+    assert.match(await library.locator("article").first().innerText(),/Catalogue délai dépassé · Relecture de commande HTTP 502/);
+    await library.locator("select").selectOption("NOVASHOP_POSTGRES_DOWN");
+    assert.match(await library.locator("article").first().innerText(),/Catalogue HTTP 503 · Relecture de commande HTTP 503/);
     await library.locator("select").selectOption("NOVASHOP_S3_LATENCY");
     const cards=library.locator("article");
     assert.equal(await cards.count(),2);
@@ -501,13 +535,13 @@ const assert = require("node:assert/strict");
     assert.equal(await cards.count(),2);
     assert.deepEqual(requests,["http://127.0.0.1:7777/api/v1/incident-context/dynamic?run_id="+archive.runs[0].run_id]);
     await page.reload();
-    await library.locator("summary").click();
+    await library.locator(":scope > summary").click();
     await indexed.waitFor();
     await library.getByText("Oublier le dossier").click();
     await library.getByText(/Dossier oublié/).waitFor();
     assert.equal(await cards.count(),0);
     await page.reload();
-    await library.locator("summary").click();
+    await library.locator(":scope > summary").click();
     assert.equal(await library.locator("li").count(),0);
     assert.equal(await page.evaluate(async()=>!!await (await navigator.storage.getDirectory()).getFileHandle("novashop-recovery.json")),true);
   } finally {

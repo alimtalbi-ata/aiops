@@ -948,6 +948,24 @@ def recovery_phases(report,profile):
     return phases
 
 
+def incident_smoke(report,profile):
+    """Project only business probes recorded during the fault, after archive_inputs."""
+    if profile=="nginx":
+        def result(path):
+            probe=report["gateway_down"][path]
+            return probe["status"] if probe["status"] is not None else probe["transport"]
+        catalog,replay=result("/api/catalog"),result("/api/orders")
+    elif profile=="postgres":
+        catalog,replay=report["catalog_during"]["status"],report["replay_during"]["status"]
+    elif profile in ("redis","s3"):
+        catalog=report["catalog_http"]
+        replay=report["order_replay_http" if profile=="redis" else "order_during_http"]
+    else:
+        a.require(profile in PROFILES,"unknown smoke profile")
+        catalog,replay=report["catalog_during_http"],report["order_replay_during_http"]
+    return {"catalog":catalog,"order_replay":replay}
+
+
 def recovery(out,source):
     runtime.guard(source)
     prepared=json.loads((out/"prepare.json").read_text())
@@ -970,6 +988,7 @@ def recovery(out,source):
                   and report["order_after_http"]==200,"recovery evidence mismatch")
         runs.append({"run_id":read["run"]["run_id"],"archive_sha256":read["archive_sha256"],
                      **{k:observed[k] for k in (*fields[:4],"evidence_id","payload_hash")},
+                     "incident_smoke":incident_smoke(report,profile),
                      "phases":recovery_phases(report,profile),"order_after_http":report["order_after_http"]})
     for key in ("run_id","evidence_id","scenario_id"):
         a.require(len({r[key] for r in runs})==len(PROFILES),"duplicate recovery identity")
@@ -1071,8 +1090,10 @@ def browser(out,source,profile="s3"):
                 file.set_input_files(str(proof))
                 expect(panel).to_contain_text("Commande relue · HTTP 200")
                 expect(panel.locator("[data-recovery-phase]")).to_have_count(3)
+                expect(panel.locator("#gx-novashop-replay")).to_contain_text("Smoke pendant l’incident")
+                expect(panel.locator("#gx-novashop-replay")).to_contain_text("Contrôle SRE proposé")
                 library=page.locator("#gx-played")
-                library.locator("summary").click()
+                library.locator(":scope > summary").click()
                 library.locator("input").set_input_files(str(proof))
                 expect(library.locator("option")).to_have_count(len(PROFILES))
                 library.locator("select").select_option(PROFILES[profile]["scenario"])
@@ -1081,7 +1102,7 @@ def browser(out,source,profile="s3"):
                 expect(library).to_contain_text("Observation de l’incident concordante",timeout=15000)
                 expect(page.locator("#overview-identity")).to_contain_text(rid)
                 expect(panel.locator("#gx-novashop-replay")).to_contain_text(report["evidence"][0]["evidence_id"])
-                library.locator("summary").click()
+                library.locator(":scope > summary").click()
                 panel.scroll_into_view_if_needed()
                 dest=out/("gamma-"+profile+"-measured.png")
                 page.screenshot(path=str(dest),animations="disabled")

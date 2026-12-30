@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from demo_addon_incident import recovery_phases, archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint, catalogue_load, LOAD_WORKERS, LOAD_RATE, LOAD_SECONDS
+from demo_addon_incident import incident_smoke, recovery_phases, archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint, catalogue_load, LOAD_WORKERS, LOAD_RATE, LOAD_SECONDS
 from novashop_lab import collect
 
 REF="redis@sha256:"+"a"*64
@@ -31,6 +31,19 @@ def report():
         "order_replay_http":200,"order_after_http":200}
 
 class RecoveryTest(unittest.TestCase):
+    def test_business_probes_at_incident(self):
+        healthy={"catalog":200,"order_replay":200}
+        self.assertEqual(incident_smoke(report(),"redis"),healthy)
+        self.assertEqual(incident_smoke({"catalog_http":200,"order_during_http":200},"s3"),healthy)
+        for profile in ("api","api_load","s3_latency"):
+            self.assertEqual(incident_smoke({"catalog_during_http":200,"order_replay_during_http":200,
+                "order_during_http":201},profile),healthy)
+        self.assertEqual(incident_smoke({"catalog_during":{"status":503},"replay_during":{"status":503},
+            "order_after_http":200},"postgres"),{"catalog":503,"order_replay":503})
+        for failure in ("TIMEOUT","CONNECTION"):
+            probes={"/api/catalog":{"status":None,"transport":failure},"/api/orders":{"status":502,"transport":None}}
+            self.assertEqual(incident_smoke({"gateway_down":probes},"nginx"),{"catalog":failure,"order_replay":502})
+
     def test_replay(self):
         phases=recovery_phases(report(),"redis")
         self.assertEqual([(x["observed_at"],x["value"]) for x in phases],[(100,1),(101,0),(102,1)])
