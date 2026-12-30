@@ -22,13 +22,14 @@ def launch(p):
     button=p.locator("#gamma-assistant #launch")
     panel=p.locator("#gamma-assistant #panel")
     button.wait_for(state="visible")
-    p.wait_for_timeout(1600)
+    p.evaluate("""()=>{window.diagnostics=[];for(const name of ['click','pointerdown','keydown','focusin'])window.addEventListener(name,e=>window.diagnostics.push([name,e.target.id,e.composedPath()[0].id]),true)}""")
     button.click()
     p.wait_for_timeout(600)
     if panel.is_hidden() and button.is_visible():
         print("Opening via keyboard",urlsplit(p.url).path,flush=True)
         button.press("Enter")
     if panel.is_hidden():
+        print("received",p.evaluate("window.diagnostics"),flush=True)
         print("state after click",p.locator("#gamma-assistant").evaluate("e=>({...e.dataset})"),flush=True)
     panel.wait_for(state="visible",timeout=6000)
 
@@ -45,12 +46,13 @@ def relay(page, chat):
                                   headers={"Authorization":"Bearer "+binding["auth"]})
         assert response.ok
         return sorted(response.json()["posts"].keys())
-    initial=posts()
-    assert len(initial)>=4
     page.bring_to_front()
     state(page,"En attente")
     control(page,"reason").fill("Brouillon privé GLPI")
     capture(page,"01-glpi")
+    mattermost(chat)
+    initial=posts()
+    assert len(initial)>=4
     chat.bring_to_front()
     launch(chat)
     state(chat,"En attente · GLPI")
@@ -240,7 +242,6 @@ with sync_playwright() as pw:
             if app=="glpi":
                 chat=browser.new_page()
                 chat.route("**/*",lambda route:route.continue_() if route.request.url.startswith("http://127.0.0.1:18065/") else route.abort())
-                mattermost(chat)
                 s3_tickets(page,chat)
             if app=="mattermost":
                 page.locator("#launch").click()
