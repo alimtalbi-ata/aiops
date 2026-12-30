@@ -44,6 +44,20 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
         result["document_references"]=[]
     return result
 
+DEMO_SHOTS = {
+    "/demo-shots/gamma-live-run-1920x1080.png": "a39ba7c3cb2e3423fe9f38e7ce503f271dc97a2dc8442cac6ff7acf868e007d8",
+    "/demo-shots/grafana-novashop-1920x1080.png": "2b594196b1f6b1ecf07c89a77cc475abd7a4089d10f5525fa0e5e6f8b7646d59",
+    "/demo-shots/grafana-s3-1920x1080.png": "02366d1572c7dbf585b96032baba24dd06fd31861cbe4b491aa0c76758587f4a",
+    "/demo-shots/guided-1920-latency-1.png": "962218a477c0d86dfd6c74995d995ee349604231bb659b2e9711b58f3b5c946a",
+    "/demo-shots/guided-1920-payment-1.png": "bb4f4fb2e8f9afb122aa127f403d1b71770954fe35437ba6a440446b5fe5dfe3",
+    "/demo-shots/guided-1920-payment-2.png": "9afa83dcfbb081439fd19e148449b4d10768f3c6c7b8f433f687f5377c8fa471",
+    "/demo-shots/guided-1920-payment-3.png": "3bc868bd02bab55ee5e634938f60e7cfb8038b68f5b8ffa979b75ebcc18252ec",
+    "/demo-shots/guided-1920-payment-4.png": "c56fa54446126156dc989db20b803b4817b670dfee920b48a39b421f8e4661bd",
+    "/demo-shots/guided-1920-twin-1.png": "34abaa3f85956cf24b2460e21dd0f1c94d965dec636bdb04cf5fef4f40cbcad9",
+    "/demo-shots/novashop-1920x1080.png": "ec9f977b6302a6add0aecf73caa50f10805f3affdb7224e2e01372d8664d096e",
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, data, mime="application/json"):
         self.send_response(status)
@@ -373,7 +387,26 @@ class Handler(BaseHTTPRequestHandler):
             operator = with_link(Path(__file__).with_name("operator.html").read_bytes(), page)
             if getattr(self.server, "enterprise_status_enabled", False):
                 operator = enterprise_link(operator)
+            if not isinstance(self, HistoricalLabHandler):
+                operator = operator.replace(b'</html>', b'<script src="/e36-gallery.js"></script></html>', 1)
             self.reply(200, operator, "text/html; charset=utf-8")
+        elif self.path == "/e36-gallery.js" and not isinstance(self, HistoricalLabHandler):
+            try:
+                script = Path(__file__).with_name("e36-gallery.js").read_bytes()
+            except OSError:
+                self.reply(404, b'{}')
+            else:
+                self.reply(200, script, "text/javascript; charset=utf-8")
+        elif self.path in DEMO_SHOTS and not isinstance(self, HistoricalLabHandler):
+            from hashlib import sha256
+            try:
+                image = (Path(__file__).parent / self.path[1:]).read_bytes()
+            except OSError:
+                image = b""
+            if sha256(image).hexdigest() != DEMO_SHOTS[self.path]:
+                self.reply(404, b'{"error":"CAPTURE_UNAVAILABLE"}')
+            else:
+                self.reply(200, image, "image/png")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())

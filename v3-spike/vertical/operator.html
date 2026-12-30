@@ -1064,6 +1064,7 @@ $("hitl-approve").addEventListener("click",()=>hitl("decide",true));
 $("hitl-deny").addEventListener("click",()=>hitl("decide",false));
 let selectedDynamicRun=null,dynamicGeneration=0,dynamicApproval=null,hybridVerifiedRun=null,selectedCatalogueIncident=null;
 function selectDynamicRun(run,catalogueIncident=null){
+ window.e36Gallery?.bind(null,null);
  selectedCatalogueIncident=catalogueIncident;resetSignalTimeline();
  ++dynamicGeneration;++contextGeneration;
  $("enterprise-result").textContent="UNKNOWN / DENY — selection changed";
@@ -1127,6 +1128,7 @@ async function createDynamic(enterprise=false,modeled=null,sourceButton=null){
   if(generation!==dynamicGeneration)return;
   selectDynamicRun(r.run_id,modeled!==null?r.incident_id:null);resetDynamicApproval();$("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;
   target.textContent=[...(modeled===null?[]:["MODEL_GENERATED · "+modeled.campaign+" / "+modeled.scenario_id+" · Tick "+modeled.tick+" · No execution"]), "Incident: "+r.incident_id,"Run: "+r.run_id,"Mode: DEMO","RCA: UNKNOWN","Policy: DENY",...e.map(x=>"Evidence: "+x.evidence_id+" | "+x.payload_hash)].join("\n");
+  window.e36Gallery?.bind(r.run_id,modeled===null?(enterprise?"payment":"latency"):modeled.campaign+"/"+modeled.scenario_id);
   rememberOverviewRun(r.run_id,"Created DEMO · "+r.incident_id);
  }catch(_err){if(generation===dynamicGeneration)target.textContent="UNKNOWN / DENY — ingestion unavailable or unverified";}
  finally{button.disabled=false;}
@@ -3890,6 +3892,7 @@ function storageDemoSymptom(row){
  style.textContent="[data-ux-inactive]{display:none!important}";
  document.head.append(style);
  function renderStage(i){
+  window.e36Gallery?.sync(i,by("overview-identity").textContent.split(" · ")[0]);
   // Separate presentation state from server-verified hidden attributes.
   managed.forEach(el=>el.toggleAttribute("data-ux-inactive",!stageGroups[i].includes(el)));
   targets[0].toggleAttribute("data-ux-inactive",i!==0);

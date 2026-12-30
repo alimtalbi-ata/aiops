@@ -1,7 +1,7 @@
 name: E36.1 DGX advisory LAB
 on:
   push:
-    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a', 'lab/e36-core-gamma-hd-36b5d440', 'lab/e36-dossier-c856fdb8', 'lab/e36-vcenter-8bd90e5f', 'lab/e36-vcenter-hd-ee10a218', 'lab/e36-learn-pair-a6c4981b', 'lab/e36-qwen-pin-6ec57fb2', 'lab/e36-candidate-6e2df2f4', 'lab/e36-boot-44b1dc52', 'lab/e36-fallback-26060a1d']
+    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a', 'lab/e36-core-gamma-hd-36b5d440', 'lab/e36-dossier-c856fdb8', 'lab/e36-vcenter-8bd90e5f', 'lab/e36-vcenter-hd-ee10a218', 'lab/e36-learn-pair-a6c4981b', 'lab/e36-qwen-pin-6ec57fb2', 'lab/e36-candidate-6e2df2f4', 'lab/e36-boot-44b1dc52', 'lab/e36-fallback-26060a1d', 'lab/e36-gallery-7fdb92f8']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - working-directory: v3-spike/vertical
         run: |
           python3 -B -m unittest discover -s tests -p 'test_dgx_*.py' -v
-          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" || "$GITHUB_REF_NAME" == "lab/e36-candidate-6e2df2f4" || "$GITHUB_REF_NAME" == "lab/e36-boot-44b1dc52" || "$GITHUB_REF_NAME" == "lab/e36-fallback-26060a1d" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" || "$GITHUB_REF_NAME" == "lab/e36-candidate-6e2df2f4" || "$GITHUB_REF_NAME" == "lab/e36-boot-44b1dc52" || "$GITHUB_REF_NAME" == "lab/e36-fallback-26060a1d" || "$GITHUB_REF_NAME" == "lab/e36-gallery-7fdb92f8" ]]; then
             python3 -B -m unittest -v test_e36_isolated_trial
           fi
           python3 -B -m unittest test_dependency_ai_review test_dependency_ai_ledger test_ai_runtime test_e35_sre_rag test_e36_ledger test_e36_model_integration test_e36_rag_projection test_learned_rag_references test_e35_sre_readback
@@ -36,7 +36,7 @@ jobs:
           python3 -m pip install playwright==1.58.0
           python3 -m playwright install chromium --only-shell
       - working-directory: v3-spike/vertical
-        run: PYTHONPATH=tests python3 -B -m unittest -v test_e35_gamma_browser gamma_advisory_hd
+        run: PYTHONPATH=tests python3 -B -m unittest -v test_e35_gamma_browser gamma_advisory_hd test_e36_gallery
       - name: GAMMA vCenter HD and historical Learn checks
         working-directory: v3-spike/qa
         env:
@@ -47,12 +47,13 @@ jobs:
           name: gamma-e36-hd
           path: |
             v3-spike/vertical/gamma-e36-hd.png
+            v3-spike/vertical/gallery-*.png
             ${{ runner.temp }}/gamma-proxy/vcenter/*.png
           retention-days: 7
           if-no-files-found: error
 
   core-postgres-source:
-    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229' || github.ref_name == 'lab/e36-core-gamma-hd-36b5d440' || github.ref_name == 'lab/e36-dossier-c856fdb8' || github.ref_name == 'lab/e36-vcenter-8bd90e5f' || github.ref_name == 'lab/e36-vcenter-hd-ee10a218' || github.ref_name == 'lab/e36-learn-pair-a6c4981b' || github.ref_name == 'lab/e36-qwen-pin-6ec57fb2' || github.ref_name == 'lab/e36-candidate-6e2df2f4' || github.ref_name == 'lab/e36-boot-44b1dc52' || github.ref_name == 'lab/e36-fallback-26060a1d'
+    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229' || github.ref_name == 'lab/e36-core-gamma-hd-36b5d440' || github.ref_name == 'lab/e36-dossier-c856fdb8' || github.ref_name == 'lab/e36-vcenter-8bd90e5f' || github.ref_name == 'lab/e36-vcenter-hd-ee10a218' || github.ref_name == 'lab/e36-learn-pair-a6c4981b' || github.ref_name == 'lab/e36-qwen-pin-6ec57fb2' || github.ref_name == 'lab/e36-candidate-6e2df2f4' || github.ref_name == 'lab/e36-boot-44b1dc52' || github.ref_name == 'lab/e36-fallback-26060a1d' || github.ref_name == 'lab/e36-gallery-7fdb92f8'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -69,7 +70,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" || "$GITHUB_REF_NAME" == "lab/e36-candidate-6e2df2f4" || "$GITHUB_REF_NAME" == "lab/e36-boot-44b1dc52" || "$GITHUB_REF_NAME" == "lab/e36-fallback-26060a1d" ]]
+          [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" || "$GITHUB_REF_NAME" == "lab/e36-candidate-6e2df2f4" || "$GITHUB_REF_NAME" == "lab/e36-boot-44b1dc52" || "$GITHUB_REF_NAME" == "lab/e36-fallback-26060a1d" || "$GITHUB_REF_NAME" == "lab/e36-gallery-7fdb92f8" ]]
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_e36_ci
@@ -88,7 +89,7 @@ jobs:
           "$py" -B v3-spike/vertical/e36_core_postgres_ci.py
 
   candidate:
-    if: github.ref_name == 'lab/e36-candidate-6e2df2f4' || github.ref_name == 'lab/e36-boot-44b1dc52' || github.ref_name == 'lab/e36-fallback-26060a1d'
+    if: github.ref_name == 'lab/e36-candidate-6e2df2f4' || github.ref_name == 'lab/e36-boot-44b1dc52' || github.ref_name == 'lab/e36-fallback-26060a1d' || github.ref_name == 'lab/e36-gallery-7fdb92f8'
     needs: [advisory, chromium, core-postgres-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
