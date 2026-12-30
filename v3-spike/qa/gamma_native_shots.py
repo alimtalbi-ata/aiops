@@ -114,6 +114,11 @@ def mattermost(page):
     for _ in range(3):
         page.keyboard.press("Escape")
         page.wait_for_timeout(400)
+    dismiss=page.get_by_text("No thanks",exact=False).first
+    if dismiss.is_visible():
+        dismiss.click()
+        page.wait_for_timeout(1300)
+    assert not dismiss.is_visible()
     assert "EVD-C22B5DAF901ED1D5" in page.locator("body").inner_text()
     return "RUN-AA9E10DF0C1BDAC1","incident-lab"
 
