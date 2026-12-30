@@ -134,6 +134,69 @@ class SQLReviewTest(unittest.TestCase):
         record["enterprise"]["message"] = message
         return record
 
+    def scoped(self, event, app="APP-PAY", user=None, group=None):
+        context = event["enterprise"]
+        context["application_id"] = P+app
+        if user:
+            context["user_id"] = P+user
+        if group:
+            context["group_id"] = P+group
+        return event
+
+    def test_shared_storage_does_not_transfer_another_app_diagnosis(self):
+        at = "2026-01-01T09:00:02Z"
+        timeout = self.log("pay", "DB-PAY", "SQL_TIMEOUT", at)
+        normal = self.log("free", "DB-PAY", "LOCK_WAIT_NORMAL")
+        crm = self.scoped(self.log("crm", "STORAGE-PAR", "IO_WAIT_HIGH"), "APP-CRM")
+        result = preview([crm, normal, timeout], self.graph)
+        review, = result["sql_reviews"]
+        self.assertEqual(result["candidate_count"], 0)
+        self.assertEqual((review["family"], review["hypotheses"], review["dependency_paths"]),
+                         ("UNKNOWN", [], {}))
+        self.assertEqual(result["unique"], 3)
+        # A foreign contradiction, even at the timeout instant, must not veto local evidence.
+        local = self.scoped(self.log("local", "STORAGE-PAR", "IO_WAIT_HIGH"))
+        for when in (T, at):
+            other = self.scoped(self.log("other", "STORAGE-PAR", "IO_WAIT_NORMAL", when), "APP-CRM")
+            result = preview([normal, timeout, local, other], self.graph)
+            review, = result["sql_reviews"]
+            self.assertEqual(review["family"], "STORAGE_IO_DELAY")
+            self.assertEqual(review["hypotheses"][0]["support_ids"], ["local"])
+            self.assertEqual(review["simultaneous_counter_ids"], [])
+            self.assertNotIn("other", [ref["event_id"] for ref in review["evidence"]])
+            self.assertEqual(result["candidate_count"], 1)
+
+    def test_unscoped_timeout_cannot_bridge_sessions(self):
+        timeout = self.log("t", "DB-PAY", "SQL_TIMEOUT", "2026-01-01T09:00:02Z")
+        for identity, user in (({"user":"USER-FIN-01"}, "USER-FIN-02"),
+                               ({"group":"GROUP-FIN"}, "USER-DIRECT-01")):
+            lock = self.scoped(self.log("lock", "DB-PAY", "LOCK_WAIT_NORMAL"), **identity)
+            io = self.scoped(self.log("io", "STORAGE-PAR", "IO_WAIT_HIGH"), user=user)
+            events = [timeout, lock, io]
+            review, = preview(events, self.graph)["sql_reviews"]
+            self.assertEqual(preview(events[::-1]+[io], self.graph)["sql_reviews"], [review])
+            self.assertEqual((review["family"], review["candidate_resource"]), ("UNKNOWN", None))
+            self.assertEqual(review["hypotheses"], [])
+            self.assertEqual([x["event_id"] for x in review["evidence"]], ["t"])
+            self.assertIn("Separate", review["next_check"])
+            self.assertEqual(review["operational_decision"], "DENY")
+
+    def test_concurrent_timeouts_keep_opposite_diagnoses_separate(self):
+        events = []
+        for num, lock, io in (("1", "HIGH", "NORMAL"), ("2", "NORMAL", "HIGH")):
+            for label, asset, tag, when in (
+                    ("t", "DB-PAY", "SQL_TIMEOUT", "2026-01-01T09:00:02Z"),
+                    ("l", "DB-PAY", "LOCK_WAIT_"+lock, T),
+                    ("i", "STORAGE-PAR", "IO_WAIT_"+io, T)):
+                events.append(self.scoped(self.log(label+num, asset, tag, when), user="USER-FIN-0"+num))
+        reviews = preview(events, self.graph)["sql_reviews"]
+        self.assertEqual(reviews, preview(events[::-1]+[events[0]], self.graph)["sql_reviews"])
+        self.assertEqual([r["family"] for r in reviews], ["SQL_LOCK_CONTENTION", "STORAGE_IO_DELAY"])
+        for num, review in enumerate(reviews, 1):
+            self.assertEqual({e["event_id"] for e in review["evidence"]}, {k+str(num) for k in "tli"})
+            self.assertFalse(review["causality_established"])
+            self.assertFalse(review["production_authorized"])
+
     def test_sql_log_lines(self):
         for lock, io, expected in (
                 ("INFO: database lock wait within normal range", "WARNING: storage I/O wait above threshold", "STORAGE_IO_DELAY"),

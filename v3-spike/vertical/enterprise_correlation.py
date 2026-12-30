@@ -32,9 +32,29 @@ def dependency_path(graph,start,end):
             pending.append((other,new))
     return None
 
+_CONTEXT = {"application_id": "applications", "group_id": "groups", "user_id": "users"}
+
+
 def compatible(a,b):
     # Explicitly disjoint app/group/user contexts must not be joined.
-    return all(not(a.get(k) and b.get(k) and a[k]!=b[k]) for k in ("application_id","group_id","user_id"))
+    return all(not(a.get(k) and b.get(k) and a[k]!=b[k]) for k in _CONTEXT)
+
+
+def in_scope(context, exposure):
+    """A shared dependency can serve applications outside the dependent's scope."""
+    return all(not context.get(k) or context[k] in exposure[field] for k, field in _CONTEXT.items())
+
+
+def consistent_context(graph, contexts):
+    # An unscoped timeout must not bridge disjoint sessions. A group and a
+    # user can also be incompatible even when supplied on different events.
+    merged = {}
+    for context in contexts:
+        if not compatible(merged, context):
+            return False
+        merged.update({k: context[k] for k in _CONTEXT if context.get(k)})
+    return ("group_id" not in merged or "user_id" not in merged
+            or merged["group_id"] in graph.forward({merged["user_id"]}, "member_of"))
 
 def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
     if type(window_seconds) is not int or not 1<=window_seconds<=3600:
@@ -42,9 +62,10 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
     normalized=ingest(records,allow_modeled_observation=allow_modeled_observation)
     partitions=defaultdict(list)
     undated=[]
+    exposures={}
     for incident in normalized["incidents"]:
         root=incident["resource"]
-        graph.scope(root)
+        exposures[root]=graph.scope(root)
         for event in incident["evidence"]:
             scope=event.get("enterprise")
             if scope is None:
@@ -84,6 +105,9 @@ def preview(records,graph,window_seconds=120,*,allow_modeled_observation=False):
             gap=max(0,int((timestamp(b["first_at"])-timestamp(a["last_at"])).total_seconds()))
             if gap>window_seconds: continue
             for dependent,dependency in ((a,b),(b,a)):
+                if (not in_scope(dependency["scope"], exposures[dependent["resource"]])
+                        or not consistent_context(graph, (dependent["scope"], dependency["scope"]))):
+                    continue
                 path=dependency_path(graph,dependent["resource"],dependency["resource"])
                 if path:
                     candidates.append({"dependent_group_id":dependent["candidate_group_id"],"dependency_group_id":dependency["candidate_group_id"],
@@ -181,22 +205,28 @@ def sql_reviews(incidents, graph, window_seconds):
         if timeout["message"] != "SQL_TIMEOUT" or graph.nodes[db]["type"] != "database":
             continue
         evidence = [timeout]
+        exposure = graph.scope(db)
+        contexts = [context]
         locks, io = set(), set()
         simultaneous = []
         paths = {}
         for when, root, scope, ref in signals:
-            if not 0 <= (at - when).total_seconds() <= window_seconds or not compatible(context, scope):
+            if not 0 <= (at - when).total_seconds() <= window_seconds or not consistent_context(graph, (context, scope)):
                 continue
             message = ref["message"]
             if root == db and message.startswith("LOCK_WAIT_"):
+                contexts.append(scope)
                 if when == at:
                     simultaneous.append(ref)
                     continue
                 locks.add(message)
             elif message.startswith("IO_WAIT_") and graph.nodes[root]["type"] == "storage":
+                if not in_scope(scope, exposure):
+                    continue
                 path = dependency_path(graph, db, root)
                 if not path:
                     continue
+                contexts.append(scope)
                 if when == at:
                     simultaneous.append(ref)
                     continue
@@ -224,6 +254,12 @@ def sql_reviews(incidents, graph, window_seconds):
         if conflicts:
             family, resource = "UNKNOWN", None
             check = "Resolve simultaneous observations using finer timestamps and independent probes"
+        if not consistent_context(graph, contexts):
+            # Keep source events in the preview groups, never pool their
+            # votes or present mixed-session evidence as a ranked diagnosis.
+            family, resource = "UNKNOWN", None
+            check = "Separate application, group and user contexts before comparing SQL and I/O waits"
+            evidence, paths, conflicts = [timeout], {}, []
         hypotheses = sql_hypotheses(db, paths, evidence, conflicts)
         evidence.extend(conflicts)
         reviews.append({"hypotheses": hypotheses, "timeout_id": timeout["event_id"], "family": family,
