@@ -185,6 +185,8 @@ def main():
             structures=[row["structure"] for row in sequence],
             modules=[dc[row["scenario"]]["digest"] for row in sequence],
             candidate_links=sum(len(row["upstream"]) for row in sequence))
+    if "uncertainty" in names:
+        result["guide_order"] = report["guide_order"]
     if "rag_comparison" in report:
         result["rag_comparison"] = report["rag_comparison"]
     result.update(hr_evidence=report["hr_evidence"], sre_evidence=report["sre_evidence"], dashboard_sha256=addon.digest(raw), groups=report["campaigns"],

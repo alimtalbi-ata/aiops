@@ -268,6 +268,10 @@ jobs:
           assert report["kit"]["installations"]==3 and report["datacenter_modules"]==27
           assert report["dashboard_sha256"]=="sha256:"+hashlib.sha256((root/"dashboard.json").read_bytes()).hexdigest()
           assert sum(r["idle"] for r in report["groups"].values())==413
+          assert report["guide_order"]==dashboard["guide_order"]==dict(
+              role="ANALYST",total=75,both_correct=0,both_incorrect=0,split=0,
+              unpaired=0,unassessed=75,differences=[])
+          print("75 guide-order pairs checked without model inference")
           print("Three prepared installs, active OCI and 413 offline cases verified")
           PY
       - name: Preserve bundle and installation receipts

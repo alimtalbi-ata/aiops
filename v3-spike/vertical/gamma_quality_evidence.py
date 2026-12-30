@@ -126,6 +126,58 @@ def campaign(kind, data, revision):
     return result
 
 
+def order_controls(data, revision):
+    """Compare the Analyst on identical samples with reversed guide positions."""
+    from gamma_differential import uncertainty
+    campaign("uncertainty", data, revision)
+    expected = {f["candidate"]["candidate_id"]: f for f in uncertainty()}
+    bindings = data.get("input_by_context")
+    if bindings is None:
+        if any(r["status"] != "NOT_RUN" for r in data["results"].values()):
+            raise ValueError("unbound analyst results")
+    elif not isinstance(bindings, dict) or bindings.keys() != data["results"].keys():
+        raise ValueError("invalid context inventory")
+    pairs = defaultdict(list)
+    for key, row in data["results"].items():
+        fixture = data["fixtures"][key]
+        identity = fixture["candidate"]["candidate_id"]
+        if (expected.pop(identity, None) != fixture or (bindings is not None and bindings[key] != identity)):
+            raise ValueError("foreign or duplicate uncertainty fixture")
+        condition = fixture["condition"]
+        outcome = classify("uncertainty", row, fixture)
+        if condition == "CONTROL" and "ANALYST" in row:
+            target = {"doc-0": "R001", "doc-1": "R002"}[fixture["target"]]
+            reviews = row["ANALYST"]["reviews"]
+            if (set(reviews) != {"R001", "R002"} or
+                    any(v not in {"APPLICABLE_CHECK", "NOT_APPLICABLE", "UNCERTAIN"} for v in reviews.values())):
+                raise ValueError("invalid guide reviews")
+            correct = all(v == ("APPLICABLE_CHECK" if k == target else "NOT_APPLICABLE")
+                          for k, v in reviews.items())
+            if correct != row["ANALYST"]["guide_match"]:
+                raise ValueError("guide position score mismatch")
+        group = (tuple(fixture["pair"]), condition, fixture.get("active"))
+        pairs[group].append((key, outcome))
+    if expected or len(pairs) != 75 or any(len(items) != 2 for items in pairs.values()):
+        raise ValueError("missing guide permutations")
+    counts = Counter()
+    differences = []
+    for (pair, condition, active), items in sorted(pairs.items()):
+        scored = [outcome for _, outcome in items if outcome not in ("NOT_RUN", "NO_VALID_ANALYST")]
+        good = sum(o in ("CORRECT_SELECTION", "EXPECTED_ABSTENTION") for o in scored)
+        if len(scored) < 2:
+            counts["unpaired" if scored else "unassessed"] += 1
+        elif good == 2:
+            counts["both_correct"] += 1
+        elif good == 0:
+            counts["both_incorrect"] += 1
+        else:
+            counts["split"] += 1
+            differences.append(dict(pair=list(pair), condition=condition, active=active,
+                                    contexts=dict(sorted(items))))
+    return dict(total=len(pairs), role="ANALYST", differences=differences,
+                **{k: counts[k] for k in ("both_correct", "both_incorrect", "split", "unpaired", "unassessed")})
+
+
 def build(revision, sources):
     if not re.fullmatch(r"[a-f0-9]{40}", revision) or not sources or sources.keys() - SPECS.keys():
         raise ValueError("expected exact revision and at least one campaign")

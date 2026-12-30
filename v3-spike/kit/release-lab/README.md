@@ -82,3 +82,17 @@ rejetées. Nova et Neutron desservent la même application sans dépendance dire
 établie. Les vérifier séparément. Les contrôles NAS et S3 écartent notamment
 les signaux simultanés et les refus d’accès isolés comme preuves de propagation.
 Les rapports antérieurs à huit chronologies restent consultables dans GAMMA.
+
+### Comparaison des réponses après inversion des guides
+
+Le volet `uncertainty` regroupe 150 cas en 75 paires. Pour chaque paire, les mesures
+sont identiques et les deux guides sont présentés dans les deux ordres. La réponse
+de l’Analyst est évaluée séparément de la disponibilité du Critic. Les 30 paires
+témoins demandent un choix correct dans les deux ordres. Les 45 autres attendent
+une abstention face à une mesure absente, une contradiction ou deux anomalies.
+
+Dans `dashboard.json` et dans le reçu opérateur, `guide_order` distingue deux succès,
+deux erreurs, un seul succès, une seule décision et aucune décision. Les entrées
+`differences` relient chaque écart aux deux empreintes de contexte. Une différence
+ne prouve pas à elle seule un biais de position. Sans réponse, la justesse reste
+non mesurée. L’exécution hors ligne ne contacte aucun modèle.

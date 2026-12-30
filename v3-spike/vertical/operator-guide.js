@@ -1541,6 +1541,7 @@ function validGuidedAISelection(active,chosen,items){
        }
      }
    }
+   if(data.guide_order!==undefined&&!data.campaigns?.CONTROL)throw Error();
    if(data.campaigns && Object.keys(data.campaigns).length){
      const groups=[
        ["extended","Scénarios et incidents",203],["differential","Diagnostics concurrents",60],
@@ -1567,6 +1568,39 @@ function validGuidedAISelection(active,chosen,items){
      }
      add(body,"p","Deux premières lignes · les deux rôles doivent identifier le bon guide. La chronologie est évaluée séparément sur les paires complètes.");
      add(body,"p","Quatre dernières lignes · décision de l’Analyst seul. Une abstention est attendue sauf sur les témoins. Une décision reste évaluée si le Critic échoue ensuite. — signifie sans mesure ou sans objet.");
+     if(data.guide_order!==undefined){
+       const s=data.guide_order, rows=["CONTROL","MISSING","CONFLICT","BOTH"].map(k=>data.campaigns[k]);
+       const counts=[s.both_correct,s.both_incorrect,s.split,s.unpaired,s.unassessed];
+       const measured=rows.reduce((n,r)=>n+r.assessed,0), correct=rows.reduce((n,r)=>n+r.correct,0);
+       const paired=s.both_correct+s.both_incorrect+s.split;
+       if(s.role!=="ANALYST"||s.total!==75||counts.some(n=>!Number.isInteger(n)||n<0)||
+          counts.reduce((a,b)=>a+b,0)!==75||2*paired+s.unpaired!==measured||
+          correct<2*s.both_correct+s.split||correct>2*s.both_correct+s.split+s.unpaired||
+          !Array.isArray(s.differences)||s.differences.length!==s.split)throw Error();
+       const section=add(body,"details","");
+       add(section,"summary","Ordre des guides · "+paired+"/75 comparaisons complètes");
+       add(section,"p","Même dossier, deux ordres de présentation. Seule la décision de l’Analyst est comparée.");
+       add(section,"p",paired?"Deux réponses conformes · "+s.both_correct+" · Une seule conforme · "+s.split+
+         " · Aucune conforme · "+s.both_incorrect:"Aucune paire complète. Justesse non mesurée.");
+       add(section,"p","Une seule décision · "+s.unpaired+" · Aucune décision · "+s.unassessed);
+       const used=new Set();
+       for(const diff of s.differences){
+         const control=diff.condition==="CONTROL", entries=Object.entries(diff.contexts);
+         const allowed=control?["CORRECT_SELECTION","WRONG_SELECTION","EXCESS_ABSTENTION"]:
+           ["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION"];
+         if(!["CONTROL","MISSING","CONFLICT","BOTH"].includes(diff.condition)||
+            !Array.isArray(diff.pair)||diff.pair.length!==2||new Set(diff.pair).size!==2||
+            !diff.pair.every(x=>typeof x==="string"&&/^[A-Z0-9_]{1,100}$/.test(x))||
+            (control?!diff.pair.includes(diff.active):diff.active!==null)||entries.length!==2||
+            entries.filter(([,v])=>v===allowed[0]).length!==1)throw Error();
+         for(const [id,v] of entries){
+           if(!hash(id)||used.has(id)||!allowed.includes(v))throw Error();
+           used.add(id);
+         }
+         add(section,"strong",diff.pair.join(" / ")+" · "+(diff.active||diff.condition));
+         for(const [id,v] of entries)add(section,"p",v+" · "+id).style.overflowWrap="anywhere";
+       }
+     }
      if(data.domain_results!==undefined){
        const domains={application:"Applications",cache:"Cache",cloud:"Cloud",compute:"Serveurs",database:"Bases de données",
          data_protection:"Sauvegarde",endpoint:"Postes de travail",facilities:"Énergie et refroidissement",identity:"Identité",

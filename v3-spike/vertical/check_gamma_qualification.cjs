@@ -211,6 +211,28 @@ const assert = require("node:assert/strict");
     await panel.getByText("Diagnostics concurrents · détail par domaine",{exact:true}).click();
     await panel.getByText("2/5",{exact:true}).waitFor();
     await panel.getByText(/Chronologie incorrecte × 1/).waitFor();
+    const ordered=JSON.parse(JSON.stringify(report));
+    for(const key of ["CONTROL","MISSING","CONFLICT","BOTH"]){
+      const total=key==="CONTROL"?60:30;
+      ordered.campaigns[key]={total,idle:total,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0};
+      ordered.domain_results[key]={storage:{NOT_RUN:total}};
+    }
+    ordered.guide_order={role:"ANALYST",total:75,both_correct:0,both_incorrect:0,split:0,
+      unpaired:0,unassessed:75,differences:[]};
+    await upload(ordered);
+    await panel.getByText("Ordre des guides · 0/75 comparaisons complètes",{exact:true}).click();
+    await panel.getByText(/Aucune paire complète/).waitFor();
+    Object.assign(ordered.campaigns.MISSING,{idle:28,assessed:2,correct:1,abstained:1});
+    ordered.domain_results.MISSING.storage={NOT_RUN:28,EXPECTED_ABSTENTION:1,UNSUPPORTED_SELECTION:1};
+    Object.assign(ordered.guide_order,{split:1,unassessed:74,differences:[{
+      condition:"MISSING",active:null,pair:["SAN_LATENCY","SAN_CAPACITY"],
+      contexts:{["a".repeat(64)]:"EXPECTED_ABSTENTION",["b".repeat(64)]:"UNSUPPORTED_SELECTION"}}]});
+    await upload(ordered);
+    await panel.getByText("Ordre des guides · 1/75 comparaisons complètes",{exact:true}).click();
+    await panel.getByText(/Une seule conforme · 1/).waitFor();
+    ordered.guide_order.both_correct=1;
+    await upload(ordered);
+    await panel.getByText(/Rapport incompatible/).waitFor();
     report.evaluations.RAG[keys[0]]={status:"UNSUPPORTED_CAUSE"};
     report.rag_comparison={scope:"RAG_SRE_REPLAY",total:24,submitted:1,aligned_per_submission:0,
       answers_sha256:"d".repeat(64),inference_performed:false,provider_identity_attested:false,

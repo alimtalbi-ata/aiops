@@ -111,10 +111,13 @@ if __name__ == "__main__":
     if batch is not None:
         sources["rag_answers"] = batch.read(1024 * 1024 + 1)
     sha = os.environ["GITHUB_SHA"]
-    campaigns, domains = {}, {}
+    campaigns, domains, extra = {}, {}, {}
     for name in SPECS:
         if name in sources:
             data = sources.pop(name)
             campaigns.update(summary(name, data, sha))
             domains.update(domain_results(name, data, sha))
-    print(json.dumps(dict(combine(snapshot(sha), **sources), campaigns=campaigns, domain_results=domains), ensure_ascii=False))
+            if name == "uncertainty":
+                from gamma_quality_evidence import order_controls
+                extra["guide_order"] = order_controls(data, sha)
+    print(json.dumps(dict(combine(snapshot(sha), **sources), campaigns=campaigns, domain_results=domains, **extra), ensure_ascii=False))
