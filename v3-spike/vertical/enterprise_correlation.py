@@ -399,9 +399,24 @@ _STORAGE_LINKS = {
 }
 
 
+def upstream_structure(links):
+    """Count distinct observed paths without counting intermediate nodes twice."""
+    paths = {tuple((edge["source_id"], edge["relation_type"], edge["target_id"])
+                   for edge in link["dependency_path"]) for link in links}
+    if not paths:
+        return "NONE"
+    # All paths start at the effect. Each prefix belongs to the same route
+    # as a longer path. A fork below a common prefix is still two routes.
+    prefixes = {path[:n] for path in paths for n in range(1, len(path))}
+    if len(paths - prefixes) > 1:
+        return "COMPETING_PATHS"
+    return "SAME_PATH" if len(paths) > 1 else "SINGLE_PATH"
+
+
 def link_candidates(reviews, graph, window_seconds, *, storage=False):
     for effect in reviews:
         effect["upstream_candidates"] = []
+        effect["upstream_structure"] = "NONE"
         if effect["indicator"] == "UNKNOWN":
             continue
         for cause in reviews:
@@ -425,6 +440,7 @@ def link_candidates(reviews, graph, window_seconds, *, storage=False):
                 effect["upstream_candidates"].append({"resource": cause["resource"],
                     "evidence_id": earlier["event_id"], "sha256": earlier["sha256"],
                     "tick_delta": steps, "gap_seconds": int(gap), "dependency_path": path})
+        effect["upstream_structure"] = upstream_structure(effect["upstream_candidates"])
 
 
 def prioritize_checks(reviews):

@@ -176,12 +176,13 @@ def main():
     cascades = report["cascades"]
     addon.require(cascades["root_cause"] == "UNKNOWN" and cascades["causality_established"] is False
                   and cascades["production_authorized"] is False and cascades["operational_decision"] == "DENY"
-                  and len(cascades["cases"]) == 8, "invalid cascade evidence")
+                  and cascades["version"] == 2 and len(cascades["cases"]) == 11, "invalid cascade evidence")
     result["cascade_reviews"] = {}
     for key, case in cascades["cases"].items():
         sequence = case["timeline"]
         addon.require(all(row["scenario"] in dc for row in sequence), "unbound cascade module")
         result["cascade_reviews"][key] = dict(case_sha256=addon.digest(addon.encode(case)),
+            structures=[row["structure"] for row in sequence],
             modules=[dc[row["scenario"]]["digest"] for row in sequence],
             candidate_links=sum(len(row["upstream"]) for row in sequence))
     if "rag_comparison" in report:

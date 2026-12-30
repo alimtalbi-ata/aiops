@@ -189,6 +189,9 @@ CASCADE_CASES = {
     "reverse": (("SAN_MULTIPATH_DEGRADED", 0), ("SAN_FABRIC_FAULT", 15)),
     "access_denied": (("OBJECT_AUTH_FAILURE", 0), ("OBJECT_REPLICATION_LAG", 15)),
     "independent": (("SITE_POWER_LOSS", 0), ("NOVA_COMPUTE_DOWN", 10)),
+    "network": (("FIREWALL_SESSION_FULL", 0), ("LB_SATURATION", 18)),
+    "shared_app": (("NEUTRON_NETWORK_FAILURE", 0), ("NOVA_COMPUTE_DOWN", 10)),
+    "power_chain": (("SITE_POWER_LOSS", 0), ("UPS_ON_BATTERY", 8), ("ESXI_HOST_DOWN", 25)),
 }
 
 
@@ -224,11 +227,13 @@ def cascade_evidence():
                 signal = by_name[source]["evidence"][-1]
                 if (link["sha256"], link["evidence_id"]) != (signal["sha256"], signal["event_id"]):
                     raise ValueError("unbound upstream evidence")
-                links.append(dict(scenario=source, gap=link["gap_seconds"], path=link["dependency_path"]))
+                links.append(dict(scenario=source, gap=link["gap_seconds"], path=link["dependency_path"],
+                                  source_sha256=signal["sha256"]))
             timeline.append(dict(scenario=name, seconds=offset, priority=review["check_priority"],
+                                 structure=review["upstream_structure"],
                                  signal_sha256=review["evidence"][-1]["sha256"], upstream=links))
         results[key] = dict(timeline=timeline, batch_sha256=digest(records))
-    return dict(cases=results, root_cause="UNKNOWN", causality_established=False,
+    return dict(cases=results, version=2, root_cause="UNKNOWN", causality_established=False,
                 production_authorized=False, operational_decision="DENY")
 
 

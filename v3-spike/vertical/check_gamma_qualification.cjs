@@ -161,12 +161,20 @@ const assert = require("node:assert/strict");
     await panel.getByText(/Service partagé · application à confirmer/).waitFor();
     await scenario.selectOption({label:"CRM_TIMEOUT · Contradiction"});
     await panel.getByText(/Mesures contradictoires au même instant/).waitFor();
-    const cascades=panel.getByText("Pannes en cascade · 8 chronologies",{exact:true});
+    const cascades=panel.getByText("Pannes en cascade · 11 chronologies",{exact:true});
     await cascades.click();
     await panel.getByText("SAN · Deux pistes concurrentes",{exact:true}).click();
     await panel.getByText(/multipathd WARN map=SAN-PAR/).filter({visible:true}).waitFor();
     await panel.getByText(/Piste en amont · 20 s plus tôt/).waitFor();
     await panel.getByText(/Piste en amont · 15 s plus tôt · NODE-CI-ENT-SAN-PAR/).waitFor();
+    await panel.getByText(/Deux pistes concurrentes · même priorité/).filter({visible:true}).waitFor();
+    await panel.getByText("Secteur, onduleur et hôte ESXi",{exact:true}).click();
+    await panel.getByText("Deux signaux sur une même chaîne de dépendances",{exact:true}).waitFor();
+    await panel.getByText("Pare-feu et répartiteur de charge",{exact:true}).click();
+    await panel.getByText(/Piste en amont · 18 s plus tôt · NODE-CI-ENT-LB-PAR → NODE-CI-ENT-FW-PAR/).waitFor();
+    await panel.getByText("Nova et Neutron · Application commune",{exact:true}).click();
+    await panel.getByText(/Tester séparément la connectivité et le calcul/).waitFor();
+    await panel.getByText("Nova et Neutron · Application commune",{exact:true}).click();
     await panel.getByText("NAS · Signaux simultanés",{exact:true}).click();
     await panel.getByText("Aucun lien en amont retenu.",{exact:true}).filter({visible:true}).waitFor();
     await cascades.click();
@@ -246,6 +254,17 @@ const assert = require("node:assert/strict");
     invalidCascade.cascades.cases.nas_node.timeline[1].upstream[0].gap=0;
     await upload(invalidCascade);
     await panel.getByText(/Rapport incompatible/).waitFor();
+    for(const mutate of [
+      cases=>{cases.power_chain.timeline[2].structure="COMPETING_PATHS";},
+      cases=>{cases.network.timeline[1].upstream[0].source_sha256="0".repeat(64);},
+      cases=>{cases.shared_app=cases.independent;}
+    ]){
+      const bad=JSON.parse(fs.readFileSync(file,"utf8"));
+      mutate(bad.cascades.cases);
+      await upload(bad);
+      await panel.getByText(/Rapport incompatible/).waitFor();
+      assert.equal(await exportButton.isDisabled(),true);
+    }
     await upload({});
     await panel.getByText(/Rapport incompatible/).waitFor();
     assert.equal(await panel.locator("select").count(), 0);

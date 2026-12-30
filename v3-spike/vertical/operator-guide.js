@@ -1411,11 +1411,42 @@ function validGuidedAISelection(active,chosen,items){
        nas_node:"NAS · Nœud et accès client",object_api:"S3 · Erreurs serveur et réplication",
        simultaneous:"NAS · Signaux simultanés",reverse:"SAN · Chronologie inversée",
        access_denied:"S3 · Refus d’accès",independent:"Deux sites indépendants"};
+     const current=result.version===2;
+     if(current)Object.assign(titles,{network:"Pare-feu et répartiteur de charge",
+       shared_app:"Nova et Neutron · Application commune",power_chain:"Secteur, onduleur et hôte ESXi"});
+     else if(result.version!==undefined)throw Error();
+     // Bind each interpretation to its ordered exercise and expected link count.
+     const exercises={
+       power_heat:["SITE_POWER_LOSS COOLING_FAILURE ESXI_HOST_DOWN",2],
+       san_dual:["SAN_CONTROLLER_DOWN SAN_FABRIC_FAULT SAN_MULTIPATH_DEGRADED",2],
+       nas_node:["NAS_NODE_FAILURE NAS_PROTOCOL_UNAVAILABLE",1],
+       object_api:["OBJECT_API_ERRORS OBJECT_REPLICATION_LAG",1],
+       simultaneous:["NAS_NODE_FAILURE NAS_LATENCY",0],
+       reverse:["SAN_MULTIPATH_DEGRADED SAN_FABRIC_FAULT",0],
+       access_denied:["OBJECT_AUTH_FAILURE OBJECT_REPLICATION_LAG",0],
+       independent:["SITE_POWER_LOSS NOVA_COMPUTE_DOWN",0],
+       network:["FIREWALL_SESSION_FULL LB_SATURATION",1],
+       shared_app:["NEUTRON_NETWORK_FAILURE NOVA_COMPUTE_DOWN",0],
+       power_chain:["SITE_POWER_LOSS UPS_ON_BATTERY ESXI_HOST_DOWN",3]
+     };
+     const guidance={
+       power_heat:"Comparer la tension de sortie de l’onduleur aux sondes thermiques de la baie.",
+       san_dual:"Comparer les alertes du contrôleur aux erreurs des ports Fibre Channel avant de conclure.",
+       nas_node:"Tester le partage NAS depuis un second client et contrôler le nœud.",
+       object_api:"Comparer les erreurs 5xx du point d’accès au retard de réplication du compartiment.",
+       simultaneous:"Les mesures simultanées ne permettent pas de déterminer laquelle précède l’autre.",
+       reverse:"La perte de chemins précède les erreurs de fabric. Rechercher un signal plus ancien.",
+       access_denied:"Un refus d’accès ne suffit pas à expliquer le retard de réplication.",
+       independent:"Aucun chemin technique ne relie ces deux équipements.",
+       network:"Comparer les sessions refusées du pare-feu aux requêtes rejetées par le répartiteur. La hausse de charge seule ne prouve pas une panne.",
+       shared_app:"L’application RH dépend des deux services. Tester séparément la connectivité et le calcul.",
+       power_chain:"Vérifier la sortie de l’onduleur et le second circuit avant d’attribuer la panne au secteur."
+     };
      if(!chains||result.root_cause!=="UNKNOWN"||result.causality_established!==false||
         result.production_authorized!==false||result.operational_decision!=="DENY"||
         Object.keys(result.cases).length!==Object.keys(titles).length)throw Error();
      const block=add(body,"details","");
-     add(block,"summary","Pannes en cascade · 8 chronologies");
+     add(block,"summary","Pannes en cascade · "+Object.keys(titles).length+" chronologies");
      add(block,"p","La chronologie oriente les vérifications. Aucune cause racine n’est confirmée.");
      for(const [key,title] of Object.entries(titles)){
        const {timeline,batch_sha256}=result.cases[key];
@@ -1434,25 +1465,37 @@ function validGuidedAISelection(active,chosen,items){
          if(typeof log!=="string"||!log.length||log.length>256)throw Error();
          add(item,"strong","T+"+seconds+" s · "+c.asset+" · Priorité "+priority);
          add(item,"p",log);
+         const routes=[];
          for(const link of upstream){
            const source=seen.get(link.scenario);
-           if(!source||source.priority!==1||link.gap!==seconds-source.seconds||link.gap<=0||link.gap>120||
+           if(!source||source.priority!==1||(current&&source.signal_sha256!==link.source_sha256)||
+              link.gap!==seconds-source.seconds||link.gap<=0||link.gap>120||
               !Array.isArray(link.path)||!link.path.length||link.path.length>8)throw Error();
            let node=c.asset;
            const path=[node];
            for(const edge of link.path){
-             if(edge.source_id!==node||edge.relation_type!=="requires"||typeof edge.target_id!=="string")throw Error();
+             if(edge.source_id!==node||edge.relation_type!=="requires"||typeof edge.target_id!=="string"||
+                path.includes(edge.target_id))throw Error();
              node=edge.target_id;path.push(node);
            }
            if(node!==chains.cases[link.scenario].asset)throw Error();
+           routes.push(path);
            add(item,"p","Piste en amont · "+link.gap+" s plus tôt · "+path.join(" → "));
            count++;
          }
+         const leaves=routes.filter(p=>!routes.some(q=>q.length>p.length&&p.every((id,i)=>q[i]===id)));
+         const shape=leaves.length>1?"COMPETING_PATHS":routes.length>1?"SAME_PATH":routes.length?"SINGLE_PATH":"NONE";
+         if(current&&entry.structure!==shape)throw Error();
+         if(shape==="COMPETING_PATHS")add(item,"strong","Deux pistes concurrentes · même priorité de vérification");
+         if(shape==="SAME_PATH")add(item,"strong","Deux signaux sur une même chaîne de dépendances");
          const row=[...rows,...(hr||[])].find(r=>r.input_sha256===c.input_sha256);
          add(item,"p",row.checks[0].next_check);
          seen.set(scenario,entry);
        }
+       if([...seen.keys()].join(" ")!==exercises[key][0]||count!==exercises[key][1]||
+          (key==="simultaneous"&&timeline[0].seconds!==timeline[1].seconds))throw Error();
        if(!count)add(item,"p","Aucun lien en amont retenu.");
+       add(item,"p",guidance[key]);
      }
    }
    const mismatch=r=>bad(r)||failed.has(r.input_sha256);

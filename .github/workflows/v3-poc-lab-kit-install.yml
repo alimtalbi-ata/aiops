@@ -239,11 +239,16 @@ jobs:
           dashboard=json.loads((root/"dashboard.json").read_bytes())
           assert report["candidate_revision"]=="69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
           cascades=report["cascade_reviews"]
-          assert len(cascades)==8 and cascades.keys()==dashboard["cascades"]["cases"].keys()
-          assert sorted(c["candidate_links"] for c in cascades.values())==[0,0,0,0,1,1,2,2]
+          assert len(cascades)==11 and cascades.keys()==dashboard["cascades"]["cases"].keys()
+          assert sorted(c["candidate_links"] for c in cascades.values())==[0,0,0,0,0,1,1,1,2,2,3]
+          assert cascades["power_chain"]["structures"]==["NONE","SINGLE_PATH","SAME_PATH"]
+          assert cascades["shared_app"]["structures"]==["NONE","NONE"]
+          assert cascades["network"]["structures"]==["NONE","SINGLE_PATH"]
+          for name in ("san_dual","power_heat"):
+              assert cascades[name]["structures"]==["NONE","NONE","COMPETING_PATHS"]
           for key,case in dashboard["cascades"]["cases"].items():
               assert cascades[key]["modules"]==[report["incident_modules"][x["scenario"]]["module_sha256"] for x in case["timeline"]]
-          print("8 cascade controls with 6 candidate links verified against active OCI modules")
+          print("11 cascade controls with 10 candidate links verified against active OCI modules")
           chains=dashboard["incident_chains"]["cases"]
           assert len(chains)==29 and chains.keys()==report["incident_modules"].keys()
           assert len({h for c in chains.values() for h in c["phases"].values()})==116

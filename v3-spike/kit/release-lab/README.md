@@ -68,3 +68,17 @@ La relecture HTTP 200 confirme une commande précise. Elle ne démontre ni
 une indisponibilité générale ni la cause racine. Le rapport importé est déclaratif,
 sans authentification de son origine. Utiliser l’artefact CI de confiance.
 Le changement de dossier efface le résultat. Aucune action opérateur n’est exécutée.
+
+### Lecture des cascades dans GAMMA
+
+Le rapport de qualification regroupe 11 chronologies modélisées. Les 10 liens
+retenus indiquent un ordre temporel et un chemin du jumeau. Ils ne prouvent
+aucune causalité. Deux signaux sur le trajet ESXi → onduleur → secteur relèvent
+de la même chaîne. Les branches contrôleur et fabric SAN restent deux pistes
+de même priorité. Comparer les compteurs des ports aux alertes du contrôleur.
+
+Pour le pare-feu et le répartiteur, confronter les refus de session aux requêtes
+rejetées. Nova et Neutron desservent la même application sans dépendance directe
+établie. Les vérifier séparément. Les contrôles NAS et S3 écartent notamment
+les signaux simultanés et les refus d’accès isolés comme preuves de propagation.
+Les rapports antérieurs à huit chronologies restent consultables dans GAMMA.

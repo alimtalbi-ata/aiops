@@ -139,14 +139,39 @@ class Dashboard(unittest.TestCase):
                          ("SAN_FABRIC_FAULT", "SAN_MULTIPATH_DEGRADED", 15)},
             "nas_node": {("NAS_NODE_FAILURE", "NAS_PROTOCOL_UNAVAILABLE", 12)},
             "object_api": {("OBJECT_API_ERRORS", "OBJECT_REPLICATION_LAG", 30)},
-            "simultaneous": set(), "reverse": set(), "access_denied": set(), "independent": set()}
+            "simultaneous": set(), "reverse": set(), "access_denied": set(), "independent": set(),
+            "network": {("FIREWALL_SESSION_FULL", "LB_SATURATION", 18)},
+            "shared_app": set(),
+            "power_chain": {("SITE_POWER_LOSS", "UPS_ON_BATTERY", 8),
+                            ("SITE_POWER_LOSS", "ESXI_HOST_DOWN", 25),
+                            ("UPS_ON_BATTERY", "ESXI_HOST_DOWN", 17)}}
         self.assertEqual(result["cases"].keys(), expected.keys())
         for key, case in result["cases"].items():
             links = [(u["scenario"], r["scenario"], u["gap"])
                      for r in case["timeline"] for u in r["upstream"]]
             self.assertCountEqual(links, expected[key])
+            hashes = {r["scenario"]: r["signal_sha256"] for r in case["timeline"]}
+            for entry in case["timeline"]:
+                for link in entry["upstream"]:
+                    self.assertEqual(link["source_sha256"], hashes[link["scenario"]])
+                count = len(entry["upstream"])
+                structure = ("NONE" if not count else "SINGLE_PATH" if count == 1
+                             else "SAME_PATH" if key == "power_chain" else "COMPETING_PATHS")
+                self.assertEqual(entry["structure"], structure)
             self.assertEqual({r["scenario"] for r in case["timeline"] if r["priority"] == 1},
                              {link[0] for link in links})
+
+    def test_branch_below_shared_prefix_and_duplicate_signals(self):
+        from enterprise_correlation import upstream_structure
+        def link(*nodes):
+            return {"dependency_path": [
+                dict(source_id=a, target_id=b, relation_type="requires") for a,b in zip(nodes,nodes[1:])]}
+        common = link("host", "supply")
+        a = link("host", "supply", "line-a")
+        b = link("host", "supply", "line-b")
+        self.assertEqual(upstream_structure([common, common]), "SINGLE_PATH")
+        self.assertEqual(upstream_structure([a, common, a]), "SAME_PATH")
+        self.assertEqual(upstream_structure([b, common, a, b]), "COMPETING_PATHS")
 
     def test_storage_order_duplicates_and_window(self):
         from enterprise_correlation import preview
