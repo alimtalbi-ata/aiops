@@ -239,11 +239,11 @@ class GammaSreBrowserTests(unittest.TestCase):
         from http_demo import server
         from playwright.sync_api import expect
         from sre_skill_candidate import candidate
-        from test_gamma_ai_telemetry import fixture
+        from test_e35_sre_readback import scenario_fixture, seed_scope
 
         with tempfile.TemporaryDirectory() as root:
             ledger = InvocationLedger(root)
-            ids, review_id = fixture(ledger)
+            ids, review_id = scenario_fixture(ledger)
             with server(enterprise_clock=ledger.clock) as http, sync_playwright() as pw, ExitStack() as cleanup:
                 thread = Thread(target=http.serve_forever, daemon=True)
                 thread.start()
@@ -286,11 +286,11 @@ class GammaSreBrowserTests(unittest.TestCase):
                     # then remove its projection while keeping the pinned citation.
                     from contextlib import closing
                     import json
-                    from test_e35_sre_readback import seed_scope
                     with tempfile.TemporaryDirectory() as staging, closing(ledger.clock.connect()) as db:
-                        with closing(InvocationLedger(staging).clock.connect()) as src:
+                        staged = InvocationLedger(staging)
+                        with closing(staged.clock.connect()) as src:
                             db.backup(src)
-                            seed_scope(src, ids)
+                            self.assertEqual(seed_scope(staged.clock, order="dependency_first")["run_ids"], ids)
                             update = "UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?"
                             src.execute(update, (json.dumps(decision), digest(decision), review_id))
                             src.commit()
