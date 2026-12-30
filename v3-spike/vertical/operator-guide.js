@@ -109,8 +109,13 @@ const demoScreens=(()=>{
   $("gx-caption").textContent=caption;
   $("gx-origin").textContent=origin;
   $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
+  const focused=document.activeElement;
   $("gx-back").disabled=n===0;
   $("gx-forward").disabled=n===list.length-1;
+  // A disabled boundary button loses keyboard focus in Chromium.
+  if(viewer.open && (focused===$("gx-forward") || focused===$("gx-back")) && focused.disabled){
+   $(n===0?"gx-forward":"gx-back").focus({preventScroll:true});
+  }
   zoom(false);
   const img=new Image();
   img.alt=app+" · "+title;
