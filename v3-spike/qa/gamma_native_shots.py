@@ -16,6 +16,20 @@ if (os.environ["RUNNER_ENVIRONMENT"] != "github-hosted"
 origin = {"mattermost":"http://127.0.0.1:18065","glpi":"http://127.0.0.1:18080", "n8n":"http://127.0.0.1:15678"}[app]
 
 
+def launch(p):
+    p.bring_to_front()
+    p.wait_for_function("document.hasFocus()")
+    button=p.locator("#gamma-assistant #launch")
+    panel=p.locator("#gamma-assistant #panel")
+    button.wait_for(state="visible")
+    p.wait_for_timeout(1600)
+    button.click()
+    p.wait_for_timeout(600)
+    if panel.is_hidden() and button.is_visible():
+        print("Opening via keyboard",urlsplit(p.url).path,flush=True)
+        button.press("Enter")
+    panel.wait_for(state="visible")
+
 def relay(page, chat):
     def control(p, name):
         return p.locator("#gamma-assistant #"+name)
@@ -36,7 +50,7 @@ def relay(page, chat):
     control(page,"reason").fill("Brouillon privé GLPI")
     capture(page,"01-glpi")
     chat.bring_to_front()
-    control(chat,"launch").click()
+    launch(chat)
     state(chat,"En attente · GLPI")
     control(chat,"propose").click()
     assert control(chat,"reason").input_value()==""
@@ -53,7 +67,7 @@ def relay(page, chat):
     assert control(page,"reason").input_value()=="" and control(page,"review").is_hidden()
     capture(page,"03-glpi-retour")
     page.reload()
-    control(page,"launch").click()
+    launch(page)
     state(page,"Décision enregistrée")
     assert control(page,"propose").is_hidden()
     assert posts()==initial
@@ -88,7 +102,7 @@ def s3_tickets(page,chat):
         print("replay",tid,[x in body for x in ["NOVASHOP_S3_LAB_HISTORICAL","POLICY=DENY",ticket["binding"]["run"],ticket["binding"]["evidence"]]],flush=True)
         page.bring_to_front()
         page.wait_for_function("document.hasFocus()")
-        page.locator("#gamma-assistant #launch").click()
+        launch(page)
         page.locator("#gamma-assistant #panel").wait_for(state="visible")
         print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
         page.locator("#gamma-assistant #propose").click()
@@ -201,7 +215,8 @@ def n8n(page):
 
 with sync_playwright() as pw:
     ext=str(Path("v3-spike/vertical/copilot").resolve())
-    with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",args=["--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="block") as browser:
+    with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",args=["--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
+        browser.on("weberror",lambda error:print("browser",str(error.error)[:140],flush=True))
         page=browser.new_page()
         page.set_default_timeout(25000)
         page.route("**/*",lambda route: route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
