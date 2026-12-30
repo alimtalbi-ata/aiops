@@ -34,6 +34,15 @@ def complete(guide=True, chronology=True):
 
 
 class Evidence(unittest.TestCase):
+    def test_contradictory_abstentions_cannot_score(self):
+        for status, role in (("ABSTAIN_ANALYST", "CRITIC"), ("ABSTAIN_CRITIC", "CRITIC"),
+                             ("INCOMPLETE", "CRITIC"), ("COMPLETE", "ANALYST")):
+            data = fixture("uncertainty")
+            data["results"]["60"] = {"status": status, role: {}, "condition": "MISSING",
+                                     "analyst_outcome": "EXPECTED_ABSTENTION"}
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                score("uncertainty", data)
+
     def test_all_offline_null_not_perfect(self):
         for kind in ("extended", "differential", "uncertainty"):
             for result in score(kind, fixture(kind)).values():

@@ -6,6 +6,10 @@ on:
       - 'v3-spike/kit/gamma-container.py'
       - 'v3-spike/kit/test_gamma_relay_policy.py'
       - 'v3-spike/kit/poc-gamma-container-smoke.py'
+      - 'v3-spike/vertical/operator-guide.js'
+      - 'v3-spike/vertical/check_gamma_qualification.cjs'
+      - 'v3-spike/vertical/gamma_qualification.py'
+      - 'v3-spike/vertical/gamma_quality_evidence.py'
       - 'v3-spike/vertical/core_ingest.py'
       - 'v3-spike/vertical/bounded_http_transport.py'
       - '.github/workflows/v3-poc-lab-kit-install.yml'
@@ -14,6 +18,20 @@ on:
 permissions:
   contents: read
 jobs:
+  sre-browser:
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.58.2-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify GAMMA SRE evidence and reject inconsistent reports in Chromium
+        working-directory: v3-spike/vertical
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          python3 gamma_qualification.py > qualification.json
+          node check_gamma_qualification.cjs qualification.json
   three-installs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -22,6 +40,9 @@ jobs:
       COMPOSE_PROJECT_NAME: v3-lab-kit-build-ci
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check SRE controls and contradictory decisions
+        working-directory: v3-spike/vertical
+        run: python3 -m unittest test_gamma_quality_evidence test_gamma_dashboard
       - name: Verify bounded GAMMA ingestion Policy relay
         run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - name: Verify diagnostic fixture redaction and allowlist
@@ -202,6 +223,12 @@ jobs:
           root=pathlib.Path(sys.argv[1])
           report=json.loads((root/"operator.json").read_bytes())
           assert report["status"]=="OFFLINE_ONLY" and report["live_requested"] is False
+          sre=report["sre_evidence"]
+          assert sre==json.loads((root/"dashboard.json").read_bytes())["sre_evidence"]
+          assert sre["scope"]=="DETERMINISTIC_LAB" and sre["production_authorized"] is False
+          assert sre["unscored"]==245 and not sre["failed_inputs"]
+          for name,n in (("recommend",24),("withhold",32),("conflict",10),("stale",10)):
+              assert sre["groups"][name]==dict(total=n,matched=n)
           assert report["kit"]["update"]["rollback"]=="PASS"
           assert report["kit"]["restore"]["result"]=="PASS"
           assert report["kit"]["cold_install"]["slot"]==2

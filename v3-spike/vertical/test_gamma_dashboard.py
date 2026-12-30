@@ -3,6 +3,29 @@ from gamma_dashboard import combine, snapshot
 
 
 class Dashboard(unittest.TestCase):
+    def test_sre_evidence_requires_detection_path_signal_and_guide(self):
+        from copy import deepcopy
+        from gamma_qualification import sre_evidence
+        data = snapshot("0"*40)
+        score = data["sre_evidence"]
+        self.assertEqual(score["unscored"], 245)
+        self.assertEqual(score["failed_inputs"], [])
+        for name, n in (("recommend", 24), ("withhold", 32), ("conflict", 10), ("stale", 10)):
+            self.assertEqual(score["groups"][name], dict(total=n, matched=n))
+        row = next(r for r in data["rows"] if r["expected_checks"])
+        for field in ("signal_refs", "possible_paths", "next_check"):
+            changed = deepcopy(row)
+            changed["checks"][0][field] = type(changed["checks"][0][field])()
+            self.assertEqual(sre_evidence([changed])["failed_inputs"], [row["input_sha256"]])
+        for field in ("citations", "alerts", "checks"):
+            self.assertEqual(sre_evidence([dict(row, **{field: []})])["groups"]["recommend"]["matched"], 0)
+        conflict = next(r for r in data["rows"] if r["expected_checks"] == [] and r["variant"] == "conflict")
+        result = sre_evidence([dict(conflict, checks=row["checks"])])
+        self.assertEqual(result["groups"]["conflict"]["matched"], 0)
+        self.assertEqual(result["groups"]["withhold"]["matched"], 0)
+        with self.assertRaises(ValueError):
+            sre_evidence([row, row])
+
     def test_bindings(self):
         base = snapshot("0"*40)
         cases = [r for r in base["rows"] if r["expected_checks"]]

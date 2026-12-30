@@ -1284,7 +1284,30 @@ function validGuidedAISelection(active,chosen,items){
         &&Object.values(c.possible_paths).every(path=>Array.isArray(path)&&path.every(e=>typeof e.target_id==="string"))))
       ||!sql.every(r=>typeof r.match==="boolean"&&hash(r.input_sha256)&&typeof r.case==="string"&&typeof r.next_check==="string"))
      throw Error();
-   const all=[...rows,...sql], errors=all.filter(bad);
+   const failed=new Set();
+   if(data.sre_evidence!==undefined){
+     const s=data.sre_evidence;
+     if(s.scope!=="DETERMINISTIC_LAB"||s.production_authorized!==false||!Array.isArray(s.failed_inputs)
+       ||new Set(rows.map(r=>r.input_sha256)).size!==rows.length
+       ||s.unscored!==rows.filter(r=>r.expected_checks===null).length)throw Error();
+     const scored=rows.filter(r=>r.expected_checks!==null);
+     for(const key of s.failed_inputs){
+       if(failed.has(key)||!scored.some(r=>r.input_sha256===key))throw Error();
+       failed.add(key);
+     }
+     for(const r of scored){
+       if(!failed.has(r.input_sha256)&&(bad(r)||r.check_match!==true
+          ||r.expected_checks.length!==r.checks.length
+          ||(r.expected_checks.length&&r.guidance_match!==true)))throw Error();
+     }
+     for(const name of ["recommend","withhold","conflict","stale"]){
+       const subset=scored.filter(r=>r.expected_checks.length?name==="recommend":name==="withhold"||name===r.variant);
+       const g=s.groups[name];
+       if(g.total!==subset.length||g.matched!==subset.filter(r=>!failed.has(r.input_sha256)).length)throw Error();
+     }
+   }
+   const mismatch=r=>bad(r)||failed.has(r.input_sha256);
+   const all=[...rows,...sql], errors=all.filter(mismatch);
    status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s) de référence";
    const stats=add(body,"div","");stats.style.cssText="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0";
    for(const [name,list,key] of [["Détection",rows,"detection_match"],["CMDB",rows,"check_match"],["Guides et termes",rows,"guidance_match"],["SQL",sql,"match"]]){
@@ -1293,6 +1316,14 @@ function validGuidedAISelection(active,chosen,items){
      card.style.cssText="padding:10px;background:#edf4fe;color:#153f72;border-radius:8px";
    }
    add(body,"p","Les ratios excluent les cas non évalués. Une piste ou un document ne confirme aucune cause.");
+   if(data.sre_evidence){
+     const s=data.sre_evidence;
+     const score=k=>s.groups[k].matched+"/"+s.groups[k].total;
+     add(body,"h3","Contrôles SRE · règles locales");
+     add(body,"p","Recommandations étayées "+score("recommend")+" · Abstentions attendues respectées "+score("withhold"));
+     add(body,"p","Parmi les abstentions, signaux contradictoires "+score("conflict")+" · Données périmées "+score("stale"));
+     add(body,"p",s.unscored+" cas sans barème SRE. Ces contrôles ne mesurent pas les réponses du modèle.");
+   }
    if(data.campaigns && Object.keys(data.campaigns).length){
      const groups=[
        ["extended","Scénarios et incidents",203],["differential","Diagnostics concurrents",60],
@@ -1417,7 +1448,7 @@ function validGuidedAISelection(active,chosen,items){
      pick.onchange=()=>{
        const r=list[pick.selectedIndex];detail.replaceChildren();
        const line=(k,v)=>{const p=add(detail,"p","");add(p,"strong",k+" · ");add(p,"span",v);};
-       add(detail,"h3",bad(r)?"Écart à examiner":"Contrôles de référence conformes");
+       add(detail,"h3",mismatch(r)?"Écart à examiner":"Contrôles de référence conformes");
        if(r.case){
          line("Attendu",r.expected+" / "+(r.expected_asset||"—"));line("Hypothèse",r.actual+" / "+(r.actual_asset||"—"));
          line("Vérification",r.next_check);line("Événements",r.evidence_ids);

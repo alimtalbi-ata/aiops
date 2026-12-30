@@ -23,6 +23,15 @@ def boolean(value):
 
 def classify(kind, row, fixture):
     status = row["status"]
+    if status == "ABSTAIN_ANALYST" and ("ANALYST" in row or "CRITIC" in row):
+        raise ValueError("decision after analyst abstention")
+    if status == "ABSTAIN_CRITIC" and "CRITIC" in row:
+        raise ValueError("decision after critic abstention")
+    if status == "INCOMPLETE" and "CRITIC" in row:
+        raise ValueError("incomplete result with critic decision")
+    if status == "COMPLETE" and not all(isinstance(row.get(role), dict)
+                                        for role in ("ANALYST", "CRITIC")):
+        raise ValueError("missing paired decision")
     if status == "NOT_RUN":
         if any(role in row for role in ("ANALYST", "CRITIC")):
             raise ValueError("unexecuted row with decision")
