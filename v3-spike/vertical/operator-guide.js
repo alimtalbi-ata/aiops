@@ -138,9 +138,10 @@ const demoScreens=(()=>{
   $("gx-origin").textContent=origin;
   const guidedEntry=/^guided-1920-(payment|latency|twin)-([1-4])$/.exec(file);
   const guidedTarget=guidedEntry?guidedEntry[1]+":"+(Number(guidedEntry[2])-1):list===latency&&n===1?"latency:1":"";
-  $("wall-from").hidden=!guidedTarget&&list!==vcenter&&(list!==nova||n>2);
-  $("wall-from").value=guidedTarget||((list===vcenter?"vc":"")+n);
-  $("wall-from").textContent=guidedTarget?"NOC · Parcours":list===vcenter?"NOC · vCenter":n===0?"NOC · Avant la panne":"NOC · Incident S3";
+  const linkEntry=list===keep?"keep"+n:list===nova&&n===3?"workflow":"";
+  $("wall-from").hidden=!linkEntry&&!guidedTarget&&list!==vcenter&&(list!==nova||n>2);
+  $("wall-from").value=linkEntry||guidedTarget||((list===vcenter?"vc":"")+n);
+  $("wall-from").textContent=linkEntry?"NOC · Intégrations":guidedTarget?"NOC · Parcours":list===vcenter?"NOC · vCenter":n===0?"NOC · Avant la panne":"NOC · Incident S3";
   $("probe-strip").hidden=list!==vcenter||n===0;
   if(list===vcenter&&n>0){
    $("probe-strip").replaceChildren();
@@ -432,6 +433,14 @@ function setGuidedModels(index){
 #wall .rail{border-left:3px solid var(--a);padding-left:1em}
 #wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
 #wall .foot a{font-size:.96em;padding:.42em .68em}
+#wall #link-record strong{display:block;font-size:1.75em;margin:.2em 0;color:var(--warn)}
+#wall #link-record code{display:block;color:#9fdcff;font-size:.94em;margin-top:.36em}
+#wall #link-record small{display:block;color:var(--a);margin-top:.7em}
+#wall #link-steps button{display:block;text-align:left;width:100%;margin-top:.45em;padding:.5em .8em}
+#wall #link-note{font-size:.92em;line-height:1.42}
+#wall #link-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:68vh}
+#wall #link-image{width:100%;display:block}
+#wall #link-frame.zoom #link-image{width:auto;max-width:none}
 #wall .gd-layout{display:grid;grid-template-columns:23% minmax(0,1fr);gap:1em}
 #wall .gd-side{display:flex;flex-direction:column;gap:.8em}
 #wall .gd-side .tile{padding:1em}
@@ -492,7 +501,23 @@ function setGuidedModels(index){
     <div><div class="mono">GAMMA &nbsp; / &nbsp; CENTRE DE CONDUITE</div><div class="brand" id="wall-brand">NovaShop · Supervision</div></div>
     <span class="pill">ARCHIVE LAB</span>
    </div>
-   <div class="tools"><button id="wall-guide">Parcours</button><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+   <div class="tools"><button id="wall-integrations">Intégrations</button><button id="wall-guide">Parcours</button><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+  </div>
+  <div id="wall-links" hidden>
+   <div class="bar switch"><div class="tools" role="group" aria-label="Dossier de démonstration">
+    <button id="link-0">S3 · Panne</button><button id="link-3">S3 · Objet absent</button><button id="link-1">S3 · Latence</button><button id="link-4">Keep · Connecteurs</button>
+   </div><span class="mono" id="link-origin"></span></div>
+   <div class="gd-layout">
+    <div class="gd-side">
+     <div class="tile" id="link-record"></div>
+     <div class="tile"><div class="mono">ÉCRANS ASSOCIÉS</div><div id="link-steps"></div></div>
+     <div class="tile"><div id="link-note" class="rail" aria-live="polite"></div></div>
+    </div>
+    <div class="tile gd-main"><div class="bar"><span class="title" id="link-title"></span><button id="link-zoom">Taille réelle</button></div>
+     <div id="link-frame"><img alt="" id="link-image"></div>
+     <div class="bar foot"><span id="link-source"></span><span>LAB · Lecture seule · Production DENY</span></div>
+    </div>
+   </div>
   </div>
   <div id="wall-guided" hidden>
    <div class="bar switch"><div class="tools" aria-label="Parcours" role="group">
@@ -522,7 +547,7 @@ function setGuidedModels(index){
   <div id="wall-shop">
   <div id="wall-explore">
    <div class="bar switch"><div class="tools" role="group" aria-label="Scénario">${data.map((d,i)=>`<button id="wall-s${i}">${d.name}</button>`).join("")}</div>
-    <div class="tools" role="group" aria-label="Phase">${phases.map((d,i)=>`<button id="wall-p${i}">${d}</button>`).join("")}</div></div>
+    <div class="tools" role="group" aria-label="Phase"><button id="wall-ticket" hidden></button>${phases.map((d,i)=>`<button id="wall-p${i}">${d}</button>`).join("")}</div></div>
    <div id="wall-body"></div>
   </div>
   <div id="wall-replay" hidden></div>
@@ -539,6 +564,9 @@ function setGuidedModels(index){
  const wall=$("wall");
  function render(){
   const {rows,name}=data[scene],row=rows[phase],redis=scene===2;
+  $("wall-ticket").hidden=!tickets[scene]||phase!==1;
+  $("wall-ticket").textContent=tickets[scene]?"GLPI nº "+tickets[scene][0]+" ↗":"";
+  $("wall-ticket").onclick=()=>linkOpen(scene);
   const names=redis?["Catalogue",phase===2?"Relecture":"Commande"]:["Image","Description","Vidéo"];
   const values=row.map(r=>r[1]),ok=row.filter(r=>r[0]<400).length,failed=row.length-ok;
   const peak=Math.max(...values),avg=values.reduce((n,x)=>n+x,0)/values.length;
@@ -795,7 +823,69 @@ function setGuidedModels(index){
  $("gd-zoom").onclick=()=>gdZoom($("gd-frame").className!=="zoom");
  $("gd-board").onclick=()=>gdSelect(guideIndex,!comparing);
  $("wall-guide").onclick=()=>$("wall-guided").hidden?gdOpen("payment"):vcenterView(false);
+ // Receipt keys from #1042, indexed by the same scene as the NovaShop metrics.
+ // Redis has no matching handoff. The GLPI latency fixture #1 belongs to another CI.
+ const tickets={
+  0:[2,"EVD-C22B5DAF901ED1D5",1,"/demo-shots/glpi-s3-2.png","Stockage indisponible · 0 sur 1"],
+  3:[3,"EVD-DD01C92922FACC73",1,"/demo-shots/glpi-s3-3.png","Objet absent · indicateur à 1"],
+  1:[4,"EVD-7FBF4F0DE2791545",2,"/demo-shots/glpi-s3-4.png","Latence · 811 ms pour un seuil de 500 ms"]
+ };
+ const keepViews=[
+  ["GAMMA · Contrôle local","/demo-shots/keep-gamma-desktop.png","Le nom de l’instance Zabbix contient un espace. Le contrôle local refuse le brouillon avant son envoi.","RUN-097A0EC04559ED33 · 3 preuves"],
+  ["Keep · Catalogue","/demo-shots/keep-named-hd.png","La session de test vérifie le rejet des révisions périmées et la prévention des doubles sauvegardes. Aucun fournisseur activé.","Portail Keep · session synthétique"]
+ ];
+ function linkZoom(on){
+  $("link-frame").className=on?"zoom":"";
+  $("link-frame").scrollTop=$("link-frame").scrollLeft=0;
+  $("link-zoom").textContent=on?"Ajuster":"Taille réelle";
+ }
+ function linkOpen(k,step=0){
+  const keep=k===4;
+  if(!keep&&!tickets[k])return;
+  vcenterView(false);
+  $("wall-links").hidden=false;
+  $("wall-shop").hidden=$("wall-history").hidden=$("wall-grafana").hidden=true;
+  $("wall-brand").textContent=keep?"Keep · Connecteurs":"NovaShop · Suivi des incidents";
+  $("wall-integrations").textContent="← NovaShop";
+  $("link-origin").textContent=keep?"KEEP · CI 51573391357":"REÇUS GLPI ET N8N · CI 49044515561";
+  for(const id of [0,3,1,4])$("link-"+id).setAttribute("aria-pressed",String(k===id));
+  let views=keepViews;
+  if(keep){
+   $("link-record").innerHTML='<div class="mono">CONFIGURATION LAB</div><strong>3 fournisseurs</strong><div>3 aperçus locaux</div><small>Brouillon invalide refusé</small>';
+  }else{
+   const [tid,ev,count,png,signal]=tickets[k];
+   $("link-record").innerHTML='<div class="bar"><span class="mono">TICKET GLPI</span><span class="pill">OUVERT</span></div>'+
+    '<strong>nº '+tid+'</strong><div>'+signal+'</div><code>'+ids[k]+'</code><code>'+ev+'</code><small>'+count+' lecture'+(count===1?"":"s")+' n8n · 0 intervention soumise</small>';
+   views=[
+    ["GLPI · Ticket nº "+tid,png,"Le ticket a été recréé dans GLPI à partir des données archivées. Sa relecture confirme le Run, la preuve et le scénario.","GLPI 12.0.2 · Rejeu CI 52809755289"],
+    ["n8n · Référence","/demo-shots/n8n.png","Le workflow lit la liaison entre le Run et le ticket. Les reçus historiques confirment un inventaire inchangé. Cette capture montre un éditeur indépendant, inactif.","n8n 2.40.6 · Éditeur de test · CI 52759627353"],
+    ["Grafana · Mesures","/demo-shots/grafana-noc.png",findings[k],"Grafana · Comparaison CSV de la campagne 49044515561"]
+   ];
+   if(k===0)views.push(
+    ["NovaShop · Catalogue","/demo-shots/novashop-1920x1080.png","Les produits utilisent des images, du texte et des vidéos stockés sur S3.","NovaShop · CI 49044515561"],
+    ["Grafana · Santé S3","/demo-shots/grafana-s3-1920x1080.png","Le signal de santé passe de 1 à 0 puis revient à 1. Le ticket historique reste ouvert.","Grafana · CI 49044515561"]
+   );
+  }
+  $("link-steps").innerHTML=views.map(([name],i)=>'<button id="link-view-'+i+'">'+name+'</button>').join("");
+  function select(index){
+   const [name,path,note,origin]=views[index];
+   $("link-title").textContent=name;
+   $("link-image").alt=name;
+   $("link-image").src=path;
+   $("link-source").textContent=origin;
+   $("link-note").textContent=note;
+   views.forEach((_,i)=>$("link-view-"+i).setAttribute("aria-pressed",String(index===i)));
+   linkZoom(false);
+  }
+  views.forEach((_,i)=>$("link-view-"+i).onclick=()=>select(i));
+  select(step);
+ }
+ for(const k of [0,3,1,4])$("link-"+k).onclick=()=>linkOpen(k);
+ $("link-zoom").onclick=()=>linkZoom($("link-frame").className!=="zoom");
+ $("wall-integrations").onclick=()=>$("wall-links").hidden?linkOpen(tickets[scene]?scene:4):vcenterView(false);
  function vcenterView(on,n=3){
+  $("wall-links").hidden=true;
+  $("wall-integrations").textContent="Intégrations";
   $("wall-guided").hidden=true;
   $("wall-guide").textContent="Parcours";
   stop();
@@ -823,6 +913,8 @@ function setGuidedModels(index){
   open(0,entry==="0"?0:1);
   const [key,index]=entry.split(":");
   if(Object.hasOwn(guidedCases,key)&&guidedCases[key][Number(index)])gdOpen(key,Number(index));
+  if(entry==="workflow")linkOpen(0,1);
+  if(entry==="keep0"||entry==="keep1")linkOpen(4,Number(entry.slice(-1)));
   if(entry.startsWith("vc"))vcenterView(true,Number(entry.slice(2)));
  };
  $("wall-close").onclick=()=>wall.close();

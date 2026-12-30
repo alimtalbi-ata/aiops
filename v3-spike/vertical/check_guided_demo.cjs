@@ -115,6 +115,27 @@ async function check(page,width) {
       assert.equal(await wall.locator('.metric b').first().innerText(),i===2?'2 / 2':'3 / 3');
     }
   }
+  async function linkCapture(file){
+    const img=wall.locator('#link-image');
+    await img.evaluate(el=>el.decode());
+    assert.equal(await img.getAttribute('src'),'/demo-shots/'+file+'.png');
+    assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight),true);
+  }
+  for(const [scene,tid] of [[0,2],[3,3],[1,4],[2,null]]){
+    await click('wall-s'+scene);
+    assert.equal(await page.locator('#wall-ticket').isVisible(),tid!==null);
+    if(!tid)continue;
+    await click('wall-ticket');
+    await linkCapture('glpi-s3-'+tid);
+    assert.ok((await wall.locator('#link-record').innerText()).includes('nº '+tid));
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-glpi-s3-'+tid+'.png'});
+    await click('link-view-1');
+    await linkCapture('n8n');
+    await click('link-view-2');
+    await linkCapture('grafana-noc');
+    await click('wall-integrations');
+    assert.equal(await page.locator('#wall-s'+scene).getAttribute('aria-pressed'),'true');
+  }
   await click('wall-switch');
   async function checkVC(i,widthExpected){
     const vc=page.locator('#vc-image');
@@ -184,6 +205,11 @@ async function check(page,width) {
       assert.equal(await wall.locator('.metric b').first().innerText(),i===0?'3 / 3':'0 / 3');
       await click('wall-close');
     }
+    if(name==='n8n'){
+      await click('wall-from');
+      await linkCapture('n8n');
+      await click('wall-close');
+    }
     if(name==='n8n')assert.match(await page.locator('#gx-origin').innerText(),/Workflow inactif/);
     assert.equal(await page.locator('#gx-ticket').isVisible(),i===2);
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-nova-'+i+'.png'});
@@ -221,6 +247,11 @@ async function check(page,width) {
   assert.ok(await page.locator('#gx-choice').isHidden());
   await click('gx-forward');
   await screen('keep-named-hd',[1920,1258]);
+  await click('wall-from');
+  await linkCapture('keep-named-hd');
+  await click('link-view-0');
+  await linkCapture('keep-gamma-desktop');
+  await click('wall-close');
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-keep.png'});
   await click('gx-close');
   assert.deepEqual(writes,[]);

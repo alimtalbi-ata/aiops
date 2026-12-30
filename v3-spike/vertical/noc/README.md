@@ -43,3 +43,17 @@ Dans **Tableaux NOC → Parcours**, choisir Paiement ralenti, Pic de latence ou 
 Les [écrans de la PR #1193](https://github.com/alimtalbi-ata/aiops/actions/runs/52039306350/artifacts/17947716317) sont des simulations. Les diagnostics de paiement et de latence affichent 40 puis 160 ms, soit +120 ms et un facteur 4. Le Twin ne fournit aucune valeur de latence. Les trois diagnostics présentent respectivement 4, 2 et 4 preuves et chacun 3 nœuds potentiellement touchés. Seul le paiement possède les quatre étapes. La capture Vérification ne confirme aucun rétablissement. Le ticket GLPI nº 1 du parcours de latence est [un exemple indépendant](https://github.com/alimtalbi-ata/aiops/actions/runs/52759325327/artifacts/18245096467).
 
 [Validation Grafana 12.1.1](https://github.com/alimtalbi-ata/aiops/actions/runs/52808596819) et [captures HD](https://github.com/alimtalbi-ata/aiops/actions/runs/52808596819/artifacts/18265810451). Les six panneaux TestData sont des archives CSV fixes.
+
+## Intégrations et tickets NovaShop
+
+Dans la phase Incident, le bouton GLPI ouvre le ticket lié au scénario. Dans **Intégrations**, choisir entre GLPI, l’éditeur n8n et les mesures Grafana. Le parcours Keep, indépendant, regroupe le contrôle du brouillon et le catalogue. Le retour à NovaShop conserve la sélection initiale.
+
+| Cas de la campagne 49044515561 | GLPI | Run | Preuve | Références n8n |
+|---|---:|---|---|---:|
+| Panne S3 | 2 | RUN-AA9E10DF0C1BDAC1 | EVD-C22B5DAF901ED1D5 | 1 |
+| Objet absent | 3 | RUN-AA13C79BD7899E99 | EVD-DD01C92922FACC73 | 1 |
+| Latence S3 | 4 | RUN-7D7467F3E5D1AB57 | EVD-7FBF4F0DE2791545 | 2 |
+
+Les captures GLPI proviennent du [rejeu isolé](https://github.com/alimtalbi-ata/aiops/actions/runs/52809755289/artifacts/18263963879) du [dossier historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561/artifacts/16647206897). Les dates à l’écran sont celles du rejeu. Le [script de capture](https://github.com/alimtalbi-ata/aiops/blob/7a01c2a2c45ab99336f26e0864c6d974e030fffa/v3-spike/qa/gamma_native_shots.py) vérifie les empreintes des archives, réutilise le client GLPI jetable et compare les trois tickets relus aux originaux. Les reçus n8n historiques confirment quatre références, aucun nouveau Run et aucune intervention soumise. L’éditeur n8n inactif est une illustration distincte. Redis et la chronologie Prometheus de la seconde campagne n’ont aucune liaison avec ces tickets. Le ticket de latence générique nº 1 reste dans Parcours.
+
+[Keep #1162](https://github.com/alimtalbi-ata/aiops/actions/runs/51573391357/artifacts/17762949322) présente trois fournisseurs et trois aperçus locaux. La consultation n’active aucun connecteur.
