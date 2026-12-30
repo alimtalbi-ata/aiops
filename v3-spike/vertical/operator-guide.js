@@ -47,11 +47,101 @@ $("overview-content").insertAdjacentHTML("beforebegin",`<div id="gx-source" hidd
  for(const item of document.querySelectorAll("i[data-gx]"))item.outerHTML=icons[item.dataset.gx];
 })();
 $("overview-twin-levels").insertAdjacentHTML("afterend",'<div id="gx-tree"></div>');
-window.resetGuidedDemo=()=>{const source=$("gx-source");source.hidden=true;source.replaceChildren();$("gx-tree").replaceChildren();$("gx-guide").hidden=true;};
+window.resetGuidedDemo=()=>{demoScreens.bind(null);demoScreens.sync(0);const source=$("gx-source");source.hidden=true;source.replaceChildren();$("gx-tree").replaceChildren();$("gx-guide").hidden=true;};
 window.renderGuidedImpact=nodes=>{const tree=$("gx-tree"),initial=nodes.filter(n=>n.depth===0).length;tree.replaceChildren();for(const [label,count] of [["Impact potentiel",nodes.length],["Périmètre initial",initial],["Dépendances",nodes.length-initial]]){const el=document.createElement("div"),value=document.createElement("strong");value.textContent=count+" nœud"+(count===1?"":"s");el.append(label,value);tree.append(el);}};
 const stages=["Démos","Diagnostic","Décision","Vérification","Learn"];
 let guidedStage=0;
-window.syncGuidedStage=i=>{guidedStage=i;const bar=$("gx-guide");bar.hidden=i<=0||$("gx-source").hidden;if(!bar.hidden){$("gx-stage").textContent=stages[i];$("gx-hint").textContent="Navigation uniquement · commandes explicites · DENY";$("gx-next").textContent=i===4?"Retour aux démos":"Suivant · "+stages[i+1];}};
+// Historical references only. Never derive paths from the API or selected Run.
+const demoScreens=(()=>{
+ const lab="Archive LAB · campagne 49044515561";
+ const nova=[
+  ["NovaShop","Catalogue","Repérez les images, descriptions et vidéos des produits qui dépendent du stockage.","novashop-1920x1080",lab],
+  ["Grafana","Vue NOC","Comparez la disponibilité de la boutique, le débit et la latence P95.","grafana-novashop-1920x1080",lab],
+  ["Grafana","Santé S3","Repérez la chute du signal de santé du stockage et son retour à 1.","grafana-s3-1920x1080",lab],
+  ["GAMMA","Chronologie S3","Autre exécution E34. Les trois médias passent de 200 à 503 puis à 200 après intervention du banc LAB.","gamma-live-run-1920x1080","Archive distincte · RUN-19956F5714E403A2 · DENY"]
+ ];
+ const hints=["Comparez les signaux et les dépendances touchées.","Examinez la décision Policy avant toute demande.","Comparez les observations avant et après intervention.","Consultez les références historiques disponibles."];
+ const refs=new Map([["payment",4],["latency",1],["ENTERPRISE_DATACENTER_V3/NAS_1",1]]);
+ function reference(key,i){
+  if(!(i>=1 && i<=refs.get(key)))return null;
+  const variant=key.includes("/")?"twin":key;
+  const title={payment:"Paiement ralenti",latency:"Pic de latence",twin:"Twin NAS_1"}[variant];
+  return ["GAMMA",title+" · "+stages[i],hints[i-1],"guided-1920-"+variant+"-"+i,"Exemple simulé · CI 52039306350 · indépendant du Run actif"];
+ }
+ $("gx-launch").insertAdjacentHTML("beforeend",`
+ <button type="button" id="gx-nova" aria-haspopup="dialog"><strong>NovaShop · Incident S3</strong> Boutique → Grafana → GAMMA <span>Voir les 4 captures HD →</span></button>`);
+ $("gx-all").insertAdjacentHTML("beforebegin",'<button type="button" id="gx-shot" aria-haspopup="dialog" hidden>Capture de référence</button>');
+ document.body.insertAdjacentHTML("beforeend",`
+ <style>
+ #operator-overview #gx-nova{display:flex;align-items:center;gap:24px;width:100%;margin:12px 0 0;padding:13px 20px;background:#112d50;color:#dcecff;border:0;border-radius:12px;font-size:15px}
+ #gx-nova strong{color:white;font-size:17px}#gx-nova span{margin-left:auto;color:#95f0de;font-weight:650}
+ #gx-shot[hidden],#gx-viewer [hidden]{display:none!important}
+ #gx-viewer{padding:18px 22px;width:min(94vw,1750px);border:0;border-radius:16px;background:#102441;color:white;box-sizing:border-box}
+ #gx-viewer::backdrop{background:#051325c9}
+ #gx-viewer .gx-row{display:flex;align-items:center;gap:12px}
+ #gx-viewer button{margin:0;background:#254568;color:white;border:1px solid #6c89a9;border-radius:8px;padding:8px 14px;cursor:pointer}
+ #gx-viewer button:disabled{opacity:.5;cursor:default}
+ #gx-viewer #gx-forward{background:#b4f1de;color:#123443}
+ #gx-viewer #gx-title{font-size:21px;margin-right:auto}
+ #gx-viewer #gx-caption{margin:10px 0;color:#e2edff;font-size:16px}
+ #gx-origin{margin-right:auto;color:#b4f1de}
+ #gx-frame{overflow:auto;background:#09172a;border-radius:8px;margin-bottom:14px;height:calc(88vh - 135px);display:grid;place-items:center}
+ #gx-frame img{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
+ #gx-frame.zoom img{width:1920px;height:1080px;max-width:none}
+ </style>
+ <dialog id="gx-viewer" aria-labelledby="gx-title" aria-describedby="gx-caption">
+  <div class="gx-row"><strong id="gx-title" aria-live="polite"></strong><button id="gx-zoom">Taille réelle</button><button id="gx-close" autofocus>Fermer</button></div>
+  <div id="gx-caption"></div><div id="gx-frame"></div>
+  <div class="gx-row"><span id="gx-origin"></span><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
+ </dialog>`);
+ const viewer=$("gx-viewer"),frame=$("gx-frame"),shot=$("gx-shot");
+ let key=null,index=0,slides=[];
+ function zoom(on){
+  frame.classList.toggle("zoom",on);
+  $("gx-zoom").textContent=on?"Ajuster":"Taille réelle";
+  frame.scrollTo(0,0);
+ }
+ function show(list,n){
+  if(!list[n])return;
+  slides=list;index=n;
+  const [app,title,caption,file,origin]=slides[n];
+  $("gx-title").textContent=(n+1)+" / "+list.length+" · "+app+" · "+title;
+  $("gx-caption").textContent=caption;
+  $("gx-origin").textContent=origin;
+  $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
+  $("gx-back").disabled=n===0;
+  $("gx-forward").disabled=n===list.length-1;
+  zoom(false);
+  const img=new Image();
+  img.alt=app+" · "+title;
+  img.onerror=()=>{if(frame.firstChild===img)frame.textContent="Capture indisponible pour cette étape.";};
+  frame.replaceChildren(img);
+  img.src="/demo-shots/"+file+".png";
+  if(!viewer.open)viewer.showModal();
+ }
+ $("gx-nova").onclick=()=>show(nova,0);
+ shot.onclick=()=>show([reference(key,guidedStage)],0);
+ $("gx-back").onclick=()=>show(slides,index-1);
+ $("gx-forward").onclick=()=>show(slides,index+1);
+ $("gx-close").onclick=()=>viewer.close();
+ $("gx-zoom").onclick=()=>zoom(!frame.classList.contains("zoom"));
+ viewer.addEventListener("keydown",event=>{
+  if(event.key==="ArrowLeft"||event.key==="ArrowRight"){
+   event.preventDefault();show(slides,index+(event.key==="ArrowRight"?1:-1));
+  }
+ });
+ return {
+  bind(value){key=value;},
+  sync(i){
+   if(viewer.open)viewer.close();
+   frame.replaceChildren();
+   shot.hidden=!reference(key,i);
+   if(i>0)$("gx-hint").textContent=hints[i-1]+" · DENY";
+  }
+ };
+})();
+
+window.syncGuidedStage=i=>{guidedStage=i;const bar=$("gx-guide");bar.hidden=i<=0||$("gx-source").hidden;if(!bar.hidden){$("gx-stage").textContent=stages[i];$("gx-hint").textContent="Navigation uniquement · commandes explicites · DENY";$("gx-next").textContent=i===4?"Retour aux démos":"Suivant · "+stages[i+1];}demoScreens.sync(i);};
 $("gx-next").addEventListener("click",()=>window.openGuidedStage(guidedStage===4?0:guidedStage+1));
 $("gx-all").addEventListener("click",()=>window.openGuidedFull());
 // Offer only associations accepted by discoveryScenarioIndex, never free-form payloads.
@@ -127,6 +217,7 @@ function setGuidedModels(index){
    for(const text of signals){
     const signal=document.createElement("span");signal.textContent=text;source.append(signal);
    }
+   demoScreens.bind(model?model.campaign+"/"+model.scenario_id:enterprise?"payment":"latency");
    source.hidden=false;
    message("");
    window.openGuidedStage(1);

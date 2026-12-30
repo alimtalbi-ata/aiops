@@ -59,15 +59,38 @@ async function check(page,width) {
   });
   const click=id=>page.locator('#'+id).click();
   const fit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+  async function screen(file) {
+    const img=page.locator('#gx-frame img');
+    assert.equal(await img.getAttribute('src'),'/demo-shots/'+file+'.png');
+    await img.evaluate(el=>el.decode());
+    assert.deepEqual(await img.evaluate(el=>[el.naturalWidth,el.naturalHeight]),[1920,1080]);
+  }
   async function stage(n,variant='payment') {
     await page.locator('.gamma-journey [data-ux="'+n+'"][aria-current=step]').waitFor();
     assert.equal(await page.locator('.gamma-journey [aria-current=step]').getAttribute('data-ux'),String(n));
     await fit();
+    await click('gx-shot');
+    await screen('guided-1920-'+variant+'-'+n);
+    assert.match(await page.locator('#gx-origin').innerText(),/simulé/);
+    await page.keyboard.press('Escape');
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-'+variant+'-'+n+'.png'});
   }
   await page.goto('http://127.0.0.1:8765/');
   await fit();
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
+  await click('gx-nova');
+  for(const [i,name] of ['novashop','grafana-novashop','grafana-s3','gamma-live-run'].entries()){
+    if(i)await click('gx-forward');
+    await screen(name+'-1920x1080');
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-nova-'+i+'.png'});
+  }
+  assert.match(await page.locator('#gx-origin').innerText(),/RUN-19956F5714E403A2/);
+  await page.keyboard.press('ArrowLeft');
+  await screen('grafana-s3-1920x1080');
+  await click('gx-zoom');
+  assert.ok(await page.locator('#gx-frame.zoom').isVisible());
+  await click('gx-close');
+  assert.deepEqual(writes,[]);
   await click('overview-create');
   await stage(1);
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
@@ -83,6 +106,8 @@ async function check(page,width) {
   await click('gx-latency');
   await stage(1,'latency');
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'2');
+  await click('gx-next');
+  assert.ok(await page.locator('#gx-shot').isHidden());
   await click('gx-all');
   assert.ok(await page.locator('#overview-policy-request').isVisible());
   await click('gx-catalog');
