@@ -28,7 +28,9 @@ def launch(p):
     if panel.is_hidden() and button.is_visible():
         print("Opening via keyboard",urlsplit(p.url).path,flush=True)
         button.press("Enter")
-    panel.wait_for(state="visible")
+    if panel.is_hidden():
+        print("state after click",p.locator("#gamma-assistant").evaluate("e=>({...e.dataset})"),flush=True)
+    panel.wait_for(state="visible",timeout=6000)
 
 def relay(page, chat):
     def control(p, name):
@@ -218,6 +220,7 @@ with sync_playwright() as pw:
     with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",args=["--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
         browser.on("weberror",lambda error:print("browser",str(error.error)[:140],flush=True))
         page=browser.new_page()
+        page.on("console",lambda msg:print("console",msg.type,msg.text[:120],flush=True) if msg.type=="error" and "TypeError" in msg.text else None)
         page.set_default_timeout(25000)
         page.route("**/*",lambda route: route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
         try:
