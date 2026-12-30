@@ -221,6 +221,20 @@ jobs:
           python3 "$kit/demo_addon.py" build "$RUNNER_TEMP/demo-layout" > /dev/null
           python3 "$kit/demo_addon_install.py" install "$RUNNER_TEMP/demo-layout" "$RUNNER_TEMP/demo-store" --expected NONE --environment LAB > "$V3_ROOT/activation.json"
           active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$V3_ROOT/activation.json")
+          python3 -I -B v3-spike/vertical/check_gamma_dgx_contract.py "$PWD/candidate/v3-spike/vertical" Resume
+          rc=0
+          env -u AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE python3 "$kit/demo_addon_qualify.py" \
+            "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/lab-check" \
+            --expected "$active" --lab-receipts "$V3_ROOT" --check-lab || rc=$?
+          test "$rc" -eq 2
+          python3 - "$V3_ROOT/lab-check/preflight.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]))
+          assert p["status"]=="BLOCKED" and not p["issues"]
+          assert "AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE" in p["missing_profile"]
+          assert p["inference_performed"] is False and p["provider_reachability"]=="NOT_TESTED"
+          print("LAB prerequisites and interrupted collection verified without inference")
+          PY
           printf '{}' > "$RUNNER_TEMP/empty-rag-answers.json"
           python3 "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/qualification" --expected "$active" --lab-receipts "$V3_ROOT" --rag-answers "$RUNNER_TEMP/empty-rag-answers.json"
           python3 - "$V3_ROOT/qualification" <<'PY'
@@ -284,6 +298,7 @@ jobs:
             /tmp/aiops-v3-rootless-ci/three-install-report.json
             /tmp/aiops-v3-rootless-ci/cold-install.json
             /tmp/aiops-v3-rootless-ci/activation.json
+            /tmp/aiops-v3-rootless-ci/lab-check/preflight.json
             /tmp/aiops-v3-rootless-ci/qualification/operator.json
             /tmp/aiops-v3-rootless-ci/qualification/dashboard.json
             /tmp/aiops-v3-rootless-ci/install-*/install-report.json

@@ -113,6 +113,8 @@ def main():
     parser.add_argument("--only", choices=addon.QUALIFICATION)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--live-lab", action="store_true")
+    mode.add_argument("--check-lab", action="store_true", help="Inspect LAB prerequisites without inference")
+    parser.add_argument("--checkpoint-dir", type=Path, help="Reuse a private LAB progress directory with a new output")
     mode.add_argument("--rag-answers", type=Path, help="Local answer JSON for the 24 offline SRE controls")
     parser.add_argument("--lab-receipts", type=Path)
     args = parser.parse_args()
@@ -122,6 +124,54 @@ def main():
     root = args.store.resolve()
     out = args.output.resolve()
     addon.require(root not in out.parents and out != root, "separate output required")
+    if args.checkpoint_dir is not None and not (args.live_lab or args.check_lab):
+        parser.error("--checkpoint-dir requires --live-lab or --check-lab")
+    if args.live_lab or args.check_lab:
+        sys.path.insert(0, str(addon.ROOT / "v3-spike/vertical"))
+        from gamma_collect import missing_profile
+        checkpoint = args.checkpoint_dir.absolute() if args.checkpoint_dir else out / "checkpoints"
+        addon.require(checkpoint.resolve() == checkpoint and root not in checkpoint.parents
+                      and checkpoint != root and checkpoint not in root.parents and checkpoint != out
+                      and checkpoint not in out.parents and
+                      (out not in checkpoint.parents or checkpoint == out / "checkpoints"),
+                      "separate checkpoint required")
+        args.checkpoint_dir = checkpoint
+        if args.check_lab:
+            missing = missing_profile(os.environ)
+            issues = []
+            try:
+                verify(args.store, args.expected, names)
+            except (OSError, ValueError, KeyError, TypeError):
+                issues.append("OCI_ACTIVE")
+            candidate = args.candidate.resolve()
+            try:
+                git = ["git", "-C", str(candidate)]
+                revision = subprocess.check_output(git + ["rev-parse","HEAD"], text=True).strip()
+                if (revision != ENTERPRISE_CANDIDATE or
+                        subprocess.check_output(git + ["status","--porcelain"]) or
+                        not all((candidate / f).is_file() for f in ("rag_model_advisory.py","dgx_fallback_router.py"))):
+                    issues.append("ENTERPRISE_SOURCE")
+            except (OSError, subprocess.CalledProcessError):
+                issues.append("ENTERPRISE_SOURCE")
+            if checkpoint.exists() and (not checkpoint.is_dir() or checkpoint.stat().st_uid != os.getuid()
+                                        or checkpoint.stat().st_mode & 0o077 or not os.access(checkpoint, os.W_OK)):
+                issues.append("CHECKPOINT_DIRECTORY")
+            elif not checkpoint.exists() and checkpoint.parent != out and not os.access(checkpoint.parent, os.W_OK):
+                issues.append("CHECKPOINT_PARENT")
+            if args.lab_receipts:
+                try:
+                    installation_evidence(args.lab_receipts, sha)
+                except (OSError, ValueError, KeyError, TypeError):
+                    issues.append("INSTALL_RECEIPTS")
+            diagnostic = dict(**addon.FENCES, revision=sha, active=args.expected, campaigns=names,
+                              missing_profile=missing, issues=issues, inference_performed=False,
+                              provider_reachability="NOT_TESTED", status="BLOCKED" if missing or issues else "CONFIGURED")
+            out.mkdir(mode=0o700)
+            store.atomic_write(out / "preflight.json", addon.encode(diagnostic))
+            print(json.dumps(diagnostic, sort_keys=True))
+            return 2 if missing or issues else 0
+        if missing_profile(os.environ):
+            parser.error("missing or incompatible LAB settings: " + ", ".join(missing_profile(os.environ)))
     if args.lab_receipts is None:
         verify(args.store, args.expected, names)
         out.mkdir(mode=0o700)
@@ -207,7 +257,7 @@ def qualify(args, names, sha, out):
         command = [sys.executable, "-I", str(vertical / "gamma_collect.py"), candidate,
                    str(folder), "--" + name]
         if args.live_lab:
-            command.append("--live-lab")
+            command.extend(["--live-lab", "--checkpoint-dir", str(args.checkpoint_dir), "--active-oci", args.expected])
         code = subprocess.run(command).returncode
         path = folder / (name + ".json")
         if code == 2 and args.live_lab and path.is_file():

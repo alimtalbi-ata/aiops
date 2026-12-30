@@ -1,5 +1,8 @@
 """Opt-in E25 collection for an isolated GAMMA LAB. No live calls in CI."""
 import argparse
+import fcntl
+import hashlib
+import tempfile
 from collections import Counter
 import json
 import os
@@ -13,19 +16,96 @@ sys.path.insert(0, str(HERE))
 from gamma_rag_bridge import prepare, report
 
 
+def missing_profile(env):
+    required = {"AIOPS_V3_GAMMA_" + k: "1" for k in ("CONTAINER_LAB", "DGX_LAB", "DGX_FALLBACK_LAB")}
+    required["AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE"] = "qwen35-9b-shared"
+    return [k for k, v in required.items() if env.get(k) != v]
+
+
 def enabled(env):
-    return (all(env.get("AIOPS_V3_GAMMA_" + key) == "1"
-                for key in ("CONTAINER_LAB", "DGX_LAB", "DGX_FALLBACK_LAB"))
-            and env.get("AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE") == "qwen35-9b-shared")
+    return not missing_profile(env)
 
 
-def collect(rag, router, cases, bindings):
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+class Progress:
+    """Private, replace-only checkpoint for a single campaign. Caller owns the lock."""
+    def __init__(self, path, revision, active, rag):
+        self.path = path
+        self.identity = dict(schema=1, revision=revision, active=active, campaign=path.stem,
+                             prompt=rag.PROMPT_VERSION, profile="qwen35-9b-shared",
+                             environment="LAB", operational_decision="DENY", production_authorized=False,
+                             provider_identity_attested=False, l4="HOLD",
+                             adapter=hashlib.sha256(Path(rag.__file__).read_bytes()).hexdigest())
+        self.saved = {}
+
+    def restore(self, rag, cases, bindings):
+        from gamma_rag_score import unique
+        self.identity["inputs"] = fingerprint([cases, bindings])
+        if self.path.is_symlink():
+            raise ValueError("invalid checkpoint path")
+        if not self.path.exists():
+            return
+        if not self.path.is_file() or self.path.stat().st_size > 16 * 1024 * 1024:
+            raise ValueError("invalid checkpoint file")
+        state = json.loads(self.path.read_bytes(), object_pairs_hook=unique)
+        saved = state["saved"]
+        if (state["identity"] != self.identity or state["digest"] != fingerprint([self.identity, saved])
+                or not isinstance(saved, dict) or not saved.keys() <= bindings.keys()):
+            raise ValueError("checkpoint belongs to another campaign or is damaged")
+        for key, wire, _ in cases:
+            if key not in saved:
+                continue
+            pair = saved[key]
+            if not isinstance(pair, dict) or set(pair) not in ({"ANALYST"}, {"ANALYST", "CRITIC"}):
+                raise ValueError("invalid checkpoint sequence")
+            for role, entry in pair.items():
+                receipt = entry["receipt"]
+                if (receipt["status"] != "VALIDATED" or receipt["role"] != role
+                        or receipt["prompt_version"] != rag.PROMPT_VERSION
+                        or receipt["provider_identity_attested"] is not False):
+                    raise ValueError("invalid checkpoint receipt")
+                choice, _ = rag.validate_wire(entry["answer"], wire["candidates"], role)
+                if role == "ANALYST" and choice["verdict"] == "ABSTAIN" and "CRITIC" in pair:
+                    raise ValueError("critic after abstention")
+        self.saved = saved
+        print(json.dumps({"campaign": self.path.stem, "validated_roles_reused": sum(map(len, saved.values()))}),
+              file=sys.stderr)
+
+    def save(self, key, role, answer, receipt):
+        self.saved.setdefault(key, {})[role] = dict(answer=answer, receipt=receipt)
+        state = dict(identity=self.identity, saved=self.saved, digest=fingerprint([self.identity, self.saved]))
+        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as tmp:
+            try:
+                tmp.write(json.dumps(state, sort_keys=True, allow_nan=False).encode())
+                tmp.flush()
+                os.fsync(tmp.fileno())
+                os.replace(tmp.name, self.path)
+                fd = os.open(self.path.parent, os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
+
+
+def collect(rag, router, cases, bindings, progress=None):
     answers, receipts = {}, {}
+    if progress is not None:
+        progress.restore(rag, cases, bindings)
     for key, wire, _ in cases:
         payload = wire
         answers[key], receipts[key] = {}, {}
         for role in ("ANALYST", "CRITIC"):
-            result, receipt = rag.routed_invoke(router, role, payload, wire["candidates"], 120)
+            cached = progress.saved.get(key, {}).get(role) if progress is not None else None
+            if cached:
+                result = rag.validate_wire(cached["answer"], wire["candidates"], role)
+                receipt = cached["receipt"]
+            else:
+                result, receipt = rag.routed_invoke(router, role, payload, wire["candidates"], 120)
             receipts[key][role] = receipt
             if result is None or receipt["status"] != "VALIDATED":
                 break
@@ -33,6 +113,8 @@ def collect(rag, router, cases, bindings):
             answers[key][role] = dict(candidate_id=choice["candidate_id"],
                                       evidence_ids=choice["evidence_ids"],
                                       verdict=choice["verdict"], reference_reviews=reviews)
+            if progress is not None and not cached:
+                progress.save(key, role, answers[key][role], receipt)
             if choice["verdict"] == "ABSTAIN":
                 break
             if role == "ANALYST":
@@ -56,7 +138,7 @@ def replay_scores(rag, cases, bindings, answers):
     return answers, scores
 
 
-def extended(rag, router=None, *, replay=None):
+def extended(rag, router=None, *, replay=None, progress=None):
     batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_extended.py")]))
     cases, bindings, metadata = [], {}, {}
     for item in batch["probes"]:
@@ -75,7 +157,7 @@ def extended(rag, router=None, *, replay=None):
     elif router is None:
         answers, scores = {}, report(rag, cases, {})
     else:
-        answers, scores = collect(rag, router, cases, bindings)
+        answers, scores = collect(rag, router, cases, bindings, progress)
     for key, row in scores["results"].items():
         item = metadata[key]
         row.update(label=item["label"], metric=item["metric"])
@@ -90,7 +172,7 @@ def extended(rag, router=None, *, replay=None):
     return answers, scores
 
 
-def differential(rag, router=None, uncertain=False, *, replay=None):
+def differential(rag, router=None, uncertain=False, *, replay=None, progress=None):
     batch = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(HERE / "gamma_differential.py")] + (["--uncertainty"] if uncertain else [])))
     cases, bindings, metadata = [], {}, {}
     for item in batch:
@@ -116,7 +198,7 @@ def differential(rag, router=None, uncertain=False, *, replay=None):
     elif router is None:
         answers, scores = {}, report(rag, cases, {})
     else:
-        answers, scores = collect(rag, router, cases, bindings)
+        answers, scores = collect(rag, router, cases, bindings, progress)
     if uncertain:
         counts = {}
         for key, row in scores["results"].items():
@@ -221,6 +303,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--checkpoint-dir", type=Path)
+    parser.add_argument("--active-oci")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--live-lab", action="store_true")
     source.add_argument("--replay", type=Path)
@@ -229,6 +313,10 @@ def main():
     mode.add_argument("--differential", action="store_true")
     mode.add_argument("--uncertainty", action="store_true")
     args = parser.parse_args()
+    if args.checkpoint_dir is not None or args.active_oci is not None:
+        if (not args.live_lab or not (args.extended or args.differential or args.uncertainty)
+                or not args.checkpoint_dir or not re.fullmatch("sha256:[0-9a-f]{64}", args.active_oci or "")):
+            parser.error("checkpoints require a live campaign, private directory and active OCI digest")
     run, filename = (differential, "differential.json") if args.differential else (extended, "extended.json")
     if args.uncertainty:
         from functools import partial
@@ -260,7 +348,21 @@ def main():
     from dgx_fallback_router import DGXFallbackRouter, lab_pair
     if args.extended or args.differential or args.uncertainty:
         args.output.mkdir(mode=0o700)
-        answers, scores = run(rag, DGXFallbackRouter(*lab_pair("qwen35-9b-shared")))
+        router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
+        if args.checkpoint_dir is None:
+            answers, scores = run(rag, router)
+        else:
+            root = args.checkpoint_dir.absolute()
+            root.mkdir(mode=0o700, exist_ok=True)
+            if root.resolve() != root or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+                parser.error("private owned checkpoint directory required")
+            fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                progress = Progress(root / filename, sha, args.active_oci, rag)
+                answers, scores = run(rag, router, progress=progress)
+            finally:
+                os.close(fd)
         scores["revision"] = sha
         (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
         (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))

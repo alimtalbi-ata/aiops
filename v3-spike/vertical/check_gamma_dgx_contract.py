@@ -77,6 +77,75 @@ class Routed(unittest.TestCase):
         self.assertEqual(len(attempts), 2)
 
 
+class Resume(unittest.TestCase):
+    def test_interruption_and_replay(self):
+        import json
+        import tempfile
+        from functools import partial
+        from unittest.mock import patch
+        import rag_model_advisory as rag
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import gamma_collect as collector
+        run = partial(collector.differential, uncertain=True)
+        revision, active = "a"*40, "sha256:"+"b"*64
+        calls = []
+
+        def invoke(router, role, payload, candidates, timeout):
+            calls.append(role)
+            if len(calls) == 2:
+                raise InterruptedError("stop after the first validated Analyst")
+            receipt = dict(role=role, status="VALIDATED", prompt_version=rag.PROMPT_VERSION,
+                           provider_identity_attested=False)
+            if len(calls) == 3:
+                return None, dict(receipt, status="UNAVAILABLE_OR_INVALID")
+            if len(calls) == 1 or role == "CRITIC":
+                candidate, = candidates
+                answer = dict(candidate_id=candidate["candidate_id"], evidence_ids=candidate["evidence_ids"],
+                              verdict="SELECT_CANDIDATE" if role == "ANALYST" else "CHALLENGE_CANDIDATE",
+                              reference_reviews={x["citation_id"]:"UNCERTAIN" for x in candidate["reference_context"]})
+            else:
+                answer = dict(candidate_id=None, evidence_ids=[], verdict="ABSTAIN", reference_reviews={})
+            return rag.validate_wire(answer, candidates, role), receipt
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(rag, "routed_invoke", side_effect=invoke):
+            folder = Path(temp)
+            path = folder / "progress.json"
+            def resume(sha=revision, digest=active):
+                return run(rag, object(), progress=collector.Progress(path, sha, digest, rag))
+            with self.assertRaises(InterruptedError):
+                resume()
+            original = path.read_bytes()
+            with self.assertRaises(ValueError):
+                resume(sha="c"*40)
+            with self.assertRaises(ValueError):
+                resume(digest="sha256:"+"c"*64)
+            corrupt = json.loads(original)
+            next(iter(corrupt["saved"].values()))["ANALYST"]["receipt"]["role"] = "CRITIC"
+            path.write_text(json.dumps(corrupt))
+            with self.assertRaises(ValueError):
+                resume()
+            corrupt["digest"] = collector.fingerprint([corrupt["identity"], corrupt["saved"]])
+            path.write_text(json.dumps(corrupt))
+            with self.assertRaises(ValueError):
+                resume()
+            self.assertEqual(calls, ["ANALYST","CRITIC"])
+            path.write_bytes(original)
+            _, partial_scores = resume()
+            self.assertEqual(collector.live_exit_code(partial_scores), 2)
+            self.assertEqual(calls[2], "CRITIC")
+            answers, scores = resume()
+            self.assertEqual(collector.live_exit_code(scores), 0)
+            self.assertEqual(scores["statuses"], {"COMPLETE":1,"ABSTAIN_ANALYST":149})
+            self.assertEqual(resume(), (answers, scores))
+            self.assertEqual((calls.count("ANALYST"),calls.count("CRITIC")), (150,3))
+            scores["revision"] = revision
+            for name, value in (("uncertainty", scores), ("replies", answers)):
+                (folder / (name+".json")).write_text(json.dumps(value))
+            replay = collector.verify_saved(rag, run, folder, "uncertainty.json", revision)
+            self.assertEqual(len(replay["cases"]), 150)
+            self.assertFalse(replay["inference_performed"])
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(sys.argv.pop(1)).resolve()))
     unittest.main()

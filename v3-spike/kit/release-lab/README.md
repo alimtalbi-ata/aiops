@@ -96,3 +96,47 @@ deux erreurs, un seul succès, une seule décision et aucune décision. Les entr
 `differences` relient chaque écart aux deux empreintes de contexte. Une différence
 ne prouve pas à elle seule un biais de position. Sans réponse, la justesse reste
 non mesurée. L’exécution hors ligne ne contacte aucun modèle.
+
+### Préparer et reprendre une collecte IA en LAB
+
+Depuis la racine du dépôt, garder la révision Git de la campagne dans `GITHUB_SHA`.
+`STORE` désigne le magasin OCI actif, `ACTIVE` son empreinte et `CANDIDATE`
+le répertoire `v3-spike/vertical` de la version Enterprise épinglée.
+`RUNS` est un répertoire privé existant, extérieur au magasin OCI.
+Utiliser une nouvelle destination pour chaque lancement.
+
+```bash
+KIT=v3-spike/kit/release-lab/demo_addon_qualify.py
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/check-01" \
+  --expected "$ACTIVE" --check-lab --checkpoint-dir "$RUNS/progress"
+```
+
+Le fichier `preflight.json` indique les réglages absents ou incompatibles et
+les contrôles locaux en échec. Le code 2 indique un blocage. Le statut
+`CONFIGURED` ne vérifie ni la disponibilité réseau ni la présence du modèle.
+Le profil attendu est `qwen35-9b-shared`. Les variables du LAB ne sont jamais
+activées par la commande. Fournir aussi `--lab-receipts` avec le répertoire
+des trois installations pour contrôler leurs reçus.
+
+Pour une collecte explicitement activée sur le LAB connecté, lancer la première
+commande. En cas d’interruption ou de réponses indisponibles, utiliser la seconde.
+
+```bash
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/run-01" \
+  --expected "$ACTIVE" --live-lab --checkpoint-dir "$RUNS/progress"
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/run-02" \
+  --expected "$ACTIVE" --live-lab --checkpoint-dir "$RUNS/progress"
+```
+
+Sans répertoire explicite, la première collecte utilise `checkpoints` dans sa
+destination. Pour reprendre, désigner ce sous-répertoire avec `--checkpoint-dir`.
+Un fichier privé par campagne conserve les réponses validées et leurs reçus.
+Les abstentions validées sont conservées. Une requête en cours au moment de la
+coupure peut être rejouée. Une erreur de transport ou un rejet reste à retenter.
+Un seul collecteur peut écrire dans le répertoire à la fois.
+
+Une révision, un module actif, un adaptateur ou des entrées différents bloquent
+la reprise de la campagne concernée. Conserver les anciens fichiers et choisir
+un autre répertoire pour une nouvelle série. L’empreinte détecte des incohérences
+sans authentifier le fournisseur. Utiliser uniquement des fichiers du LAB de
+confiance. Les résultats finaux sont recalculés à partir des réponses sauvegardées.
