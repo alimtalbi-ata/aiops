@@ -231,8 +231,10 @@ jobs:
           assert not hr["failed_inputs"] and hr["unscored"]==0 and hr["production_authorized"] is False
           for name,n in (("recommend",32),("withhold",48),("conflict",16),("stale",16)):
               assert hr["groups"][name]==dict(total=n,matched=n)
-          assert sre["unscored"]==40 and not sre["failed_inputs"]
-          for name,n in (("recommend",74),("withhold",187),("conflict",51),("stale",51)):
+          dashboard=json.loads((root/"dashboard.json").read_bytes())
+          assert len([r for r in dashboard["rows"] if "review" in r])==40
+          assert sre["unscored"]==0 and not sre["failed_inputs"]
+          for name,n in (("recommend",78),("withhold",223),("conflict",59),("stale",59)):
               assert sre["groups"][name]==dict(total=n,matched=n)
           assert report["kit"]["update"]["rollback"]=="PASS"
           assert report["kit"]["restore"]["result"]=="PASS"

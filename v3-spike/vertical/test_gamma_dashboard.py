@@ -8,9 +8,9 @@ class Dashboard(unittest.TestCase):
         from gamma_qualification import sre_evidence
         data = snapshot("0"*40)
         score = data["sre_evidence"]
-        self.assertEqual(score["unscored"], 40)
+        self.assertEqual(score["unscored"], 0)
         self.assertEqual(score["failed_inputs"], [])
-        for name, n in (("recommend", 74), ("withhold", 187), ("conflict", 51), ("stale", 51)):
+        for name, n in (("recommend", 78), ("withhold", 223), ("conflict", 59), ("stale", 59)):
             self.assertEqual(score["groups"][name], dict(total=n, matched=n))
         row = next(r for r in data["rows"] if r["expected_checks"])
         for field in ("signal_refs", "possible_paths", "next_check"):
@@ -25,6 +25,34 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(result["groups"]["withhold"]["matched"], 0)
         with self.assertRaises(ValueError):
             sre_evidence([row, row])
+
+    def test_service_context_and_unrelated_signals(self):
+        from copy import deepcopy
+        from gamma_qualification import sre_evidence
+        from enterprise_correlation import dependency_path
+        from test_enterprise_datacenter_scenarios import graph
+        from enterprise_context import P
+        cases = {(r["scenario"], r["variant"]): r for r in snapshot("0"*40)["rows"] if "review" in r}
+        self.assertEqual(len(cases), 40)
+        for (scenario, variant), row in cases.items():
+            service = scenario in ("PAY_DIRECT_ERROR", "CRM_TIMEOUT")
+            self.assertEqual(len(row["checks"]), int(service and variant in ("fault", "duplicate")))
+            changed = deepcopy(row)
+            changed["review"]["samples"] = []
+            self.assertEqual(sre_evidence([changed])["failed_inputs"], [row["input_sha256"]])
+        for name in ("CRM_TIMEOUT", "PAY_DIRECT_ERROR"):
+            row = cases[name, "duplicate"]
+            self.assertEqual(row["checks"], cases[name, "fault"]["checks"])
+            self.assertEqual(len(row["checks"][0]["signal_refs"]), 2)
+            for field in ("signal_refs", "next_check"):
+                changed = deepcopy(row)
+                changed["checks"][0][field] = changed["checks"][0][field][:-1]
+                self.assertEqual(sre_evidence([changed])["failed_inputs"], [row["input_sha256"]])
+        # A real edge between two resources is not a path from the affected application.
+        twin = graph()
+        self.assertTrue(dependency_path(twin, P+"BACKUP-LYO", P+"OBJECT-LYO"))
+        for app in ("APP-CRM", "APP-PAY"):
+            self.assertIsNone(dependency_path(twin, P+app, P+"OBJECT-LYO"))
 
     def test_same_fault_requires_the_right_application(self):
         from copy import deepcopy

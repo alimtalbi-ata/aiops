@@ -37,7 +37,13 @@ RUBRIC = {
 
 # Expected family, reference terms and application context are independent
 # of the lookup rules and the paths returned by the graph.
+# These are context controls, not evidence that the remote asset is healthy.
+OUTSIDE = {"FIN_DEVICE_FAILURE", "SALES_DEVICE_FAILURE", "HR_DEVICE_FAILURE",
+           "HR_HTTP_ERRORS", "BACKUP_FAILURE", "OBJECT_STORAGE_ERRORS"}
+SERVICE = {"CRM_TIMEOUT", "PAY_DIRECT_ERROR"}
 SRE_SCOPE = {
+    "CRM_TIMEOUT": ("SERVICE", "connexion", "sql", "ROOT"),
+    "PAY_DIRECT_ERROR": ("SERVICE", "statuts http", "répartiteur", "ROOT"),
     "BROKER_BACKLOG": ("MESSAGING", "partition", "consommation", "ROOT"),
     "BROKER_CONSUMER_FAILURE": ("MESSAGING", "consommateurs", "rééquilibrage", "ROOT"),
     "CACHE_EVICTION": ("APP_DEPENDENCY", "évictions", "mémoire", "ROOT"),
@@ -128,7 +134,16 @@ def compare(rows, twin, docs, providers=None, *, rules=None):
                 or advisory["action_authorized"] or advisory["production_authorized"]
                 or advisory["causality_established"] or advisory["root_cause"] != "UNKNOWN"):
             raise ValueError("invalid advisory")
-    return dict(input_sha256=digest(rows), projection_sha256=projection["projection_sha256"],
+    context = {}
+    if rules is not None and (rows[1]["metric"] in {"request_timeout_rate", "http_error_rate",
+                                                       "device_error_count", "failed_backup_jobs", "request_error_rate"}):
+        key = (rows[1]["resource"], rows[1]["metric"])
+        candidates = legacy["assessments"] + projection["detection_review"]["assessments"]
+        item, = [a for a in candidates if (a["resource"], a["metric"]) == key]
+        context["review"] = dict(resource=key[0], metric=key[1], state=item["disposition"],
+                                 latest_tick=item["latest_tick"], samples=sorted({digest(r) for r in rows[1:]
+                                 if (r["resource"], r["metric"]) == key}), anchor=digest(rows[0]))
+    return dict(**context, input_sha256=digest(rows), projection_sha256=projection["projection_sha256"],
                 legacy_alerts=[(a["resource"],a["metric"]) for a in legacy["assessments"]
                                if a["disposition"]=="UNCORROBORATED_MODELED_ALERT"],
                 alerts=alerts, checks=checks, citations=hits,
@@ -178,7 +193,7 @@ def campaign(providers=None, *, scope=None):
                 category, _, _, application = SRE_SCOPE[c[0]]
                 family_expected = category if application == scope else None
             expected = [(c[1],c[2],family_expected)] if wanted and family_expected else []
-            scored = bool(family_expected or c == noise or extra)
+            scored = bool(family_expected or c == noise or extra or (scope == "ROOT" and c[0] in OUTSIDE))
             detected = set(out["alerts"] + out["legacy_alerts"])
             expected_alerts = {(anchor["resource"],anchor["metric"])}
             if wanted:

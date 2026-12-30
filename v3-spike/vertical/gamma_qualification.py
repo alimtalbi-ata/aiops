@@ -2,7 +2,7 @@
 import json
 import os
 import re
-from test_enterprise_comparison import campaign, supported, SRE_SCOPE
+from test_enterprise_comparison import campaign, supported, SRE_SCOPE, OUTSIDE, SERVICE
 from test_gamma_sql_guidance import campaign as sql_campaign
 
 
@@ -31,6 +31,39 @@ def sre_evidence(rows, *, hr=False):
                 return False
         return supported(check, row["citations"], row["scenario"])
 
+    def context_matches(row):
+        from blind_enterprise_lab import catalog, observation
+        from enterprise_context import digest
+        cases = {c[0]: c for c in catalog()}
+        name, variant = row["scenario"], row["variant"]
+        case = cases[name]
+        timeout = cases["CRM_TIMEOUT"]
+        anchor = observation(timeout, timeout[5])
+        if name == "CRM_TIMEOUT":
+            anchor.update(metric="http_error_rate", value=41)
+        normal, fault = observation(case, case[4]), observation(case, case[5])
+        samples = {"fault": [fault], "duplicate": [fault, fault], "normal": [normal],
+                   "conflict": [normal, fault], "stale": [observation(case, case[5], 1)]}[variant]
+        legacy = name not in {"BACKUP_FAILURE", "OBJECT_STORAGE_ERRORS"}
+        state = {"normal": "WITHIN_MODELED_RANGE" if legacy else "BELOW_REVIEW_THRESHOLD",
+                 "conflict": "CONFLICTING_SAMPLES", "stale": "NO_CURRENT_SAMPLE"}.get(
+                     variant, "UNCORROBORATED_MODELED_ALERT" if legacy else "UNCORROBORATED_ALERT")
+        review = dict(resource=case[1], metric=case[2], latest_tick=samples[0]["tick"],
+                      samples=sorted({digest(x) for x in samples}), anchor=digest(anchor), state=state)
+        if (row.get("review") != review or digest([anchor, *samples]) != row["input_sha256"]
+                or row["topology_sha256"] != digest([twin.nodes, sorted(twin.edges)])):
+            return False
+        if name in OUTSIDE:
+            return (row["expected_checks"] == [] and not row["citations"]
+                    and not any(dependency_path(twin, "NODE-CI-ENT-APP-"+app, case[1]) for app in apps))
+        if variant not in ("fault", "duplicate"):
+            return row["expected_checks"] == [] and not row["citations"]
+        refs = [{"event_id": "model-sample-"+h, "sha256": h}
+                for h in [review["anchor"], *review["samples"]]]
+        return (list(map(list, row["expected_checks"])) == [[case[1], case[2], "SERVICE"]]
+                and len(row["checks"]) == 1 and row["checks"][0]["signal_refs"] == refs
+                and row["checks"][0]["next_check"] == references["LAB-CHECK-"+name]["text"])
+
     seen, inputs = set(), set()
     groups = {name: {"total": 0, "matched": 0} for name in
               ("recommend", "withhold", "conflict", "stale")}
@@ -53,6 +86,8 @@ def sre_evidence(rows, *, hr=False):
         ok = (detected == set(map(tuple, row["expected_alerts"]))
               and row["detection_match"] is True and row["check_match"] is True
               and observed == list(map(list, expected)))
+        if row["scenario"] in OUTSIDE | SERVICE:
+            ok = ok and context_matches(row)
         buckets = ["recommend" if expected else "withhold"]
         if expected:
             ok = ok and row["guidance_match"] is True and all(
@@ -79,6 +114,8 @@ def snapshot(sha):
             "scenario", "variant", "input_sha256", "projection_sha256", "topology_sha256",
             "expected_alerts", "alerts", "legacy_alerts", "expected_checks", "checks",
             "citations", "guidance_match", "check_match", "detection_match", "root_cause")})
+        if r["scenario"] in OUTSIDE | SERVICE:
+            rows[-1]["review"] = r["review"]
         if r["scenario"] in SRE_SCOPE:
             rows[-1]["sre_only"] = True
     hr = list(campaign(scope="HR"))

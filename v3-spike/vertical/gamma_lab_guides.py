@@ -1,5 +1,5 @@
 """Optional synthetic LAB references. Keep historical seed revisions unchanged."""
-from enterprise_context import P, digest
+from enterprise_context import P, ROOT, digest
 from enterprise_corpus import version_row
 
 
@@ -20,7 +20,15 @@ def guides():
 
 # Scope by both CI and metric. Identical metrics can require different checks.
 # Only the descriptive guide text enters a check, never the scenario identity.
+# The two applications share the service. Avoid naming either as the origin.
+SERVICE_TEXT = {
+    "CRM_TIMEOUT": "Comparer les délais de connexion et SQL dans les traces du service partagé pour les mêmes identifiants de requête.",
+    "PAY_DIRECT_ERROR": "Comparer les statuts HTTP du répartiteur et du service partagé dans les journaux pour les mêmes identifiants de requête.",
+}
+
 SCOPED = {
+    (ROOT, "request_timeout_rate"): ("SERVICE", "CRM_TIMEOUT"),
+    (ROOT, "http_error_rate"): ("SERVICE", "PAY_DIRECT_ERROR"),
     (P+"QUEUE-CRM", "consumer_lag"): ("MESSAGING", "BROKER_BACKLOG"),
     (P+"QUEUE-CRM", "active_consumers"): ("MESSAGING", "BROKER_CONSUMER_FAILURE"),
     (P+"CACHE-PAY", "eviction_rate"): ("APP_DEPENDENCY", "CACHE_EVICTION"),
@@ -69,7 +77,7 @@ def scoped_guidance():
     from gamma_scenario_guides import GUIDES
     rules, docs = {}, []
     for (asset, metric), (family, key) in SCOPED.items():
-        text = GUIDES[key]
+        text = SERVICE_TEXT.get(key, GUIDES[key])
         rules[asset, metric] = (family, text)
         doc = version_row(dict(id="LAB-CHECK-"+key, scope=[asset],
                                title=family+" "+metric.replace("_", " "), text=text), 1, 1)

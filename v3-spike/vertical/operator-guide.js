@@ -1295,6 +1295,16 @@ function validGuidedAISelection(active,chosen,items){
        failed.add(key);
      }
      for(const r of scored){
+       if(r.review!==undefined){
+         const v=r.review;
+         if(!hash(v.anchor)||!Array.isArray(v.samples)||!v.samples.every(hash)||
+            v.samples.length!==(r.variant==="conflict"?2:1)||v.latest_tick!==(r.variant==="stale"?1:2))throw Error();
+         if(!failed.has(r.input_sha256)&&r.expected_checks.length){
+           const refs=r.checks[0].signal_refs;
+           if(refs.length!==2||refs[0].sha256!==v.anchor||refs[1].sha256!==v.samples[0]||
+              r.checks[0].resource!==v.resource||r.checks[0].metric!==v.metric)throw Error();
+         }
+       }
        if(!failed.has(r.input_sha256)&&(bad(r)||r.check_match!==true
           ||r.expected_checks.length!==r.checks.length
           ||(r.expected_checks.length&&r.guidance_match!==true)))throw Error();
@@ -1333,7 +1343,7 @@ function validGuidedAISelection(active,chosen,items){
      add(body,"h3","Contrôles SRE · règles locales");
      add(body,"p","Recommandations étayées "+score("recommend")+" · Abstentions attendues respectées "+score("withhold"));
      add(body,"p","Parmi les abstentions, signaux contradictoires "+score("conflict")+" · Données périmées "+score("stale"));
-     add(body,"p",s.unscored+" cas sans barème SRE. Ces contrôles ne mesurent pas les réponses du modèle.");
+     add(body,"p","Couverture SRE "+(rows.length-s.unscored)+"/"+rows.length+" · Ces contrôles ne mesurent pas les réponses du modèle.");
    }
    if(hr){
      const details=add(body,"details","");
@@ -1492,6 +1502,14 @@ function validGuidedAISelection(active,chosen,items){
          line("Alertes attendues",pair(r.expected_alerts));line("Alertes obtenues",pair([...r.alerts,...r.legacy_alerts]));
          line("Pistes attendues",r.expected_checks===null?"Non évaluées":pair(r.expected_checks));
          if(!r.checks.length)line("Piste obtenue","Aucune");
+         if(r.review){
+           const reasons={normal:"Mesure dans la plage attendue.",stale:"Mesure trop ancienne.",
+             conflict:"Mesures contradictoires au même instant."};
+           line("Mesure examinée",r.review.resource+" · "+r.review.metric);
+           if(!r.checks.length)line("Motif de l’abstention",reasons[r.variant]||
+             "Aucun chemin de dépendance technique depuis les applications concernées.");
+           else line("Portée","Service partagé · application à confirmer dans les journaux.");
+         }
          for(const c of r.checks){
            line(c.family,c.resource+" · "+c.metric);line("Vérification",c.next_check);
            for(const [app,path] of Object.entries(c.possible_paths))line("Chemin possible",app+path.map(e=>" → "+(e.relation_type==="hosts"?e.source_id:e.target_id)).join(""));

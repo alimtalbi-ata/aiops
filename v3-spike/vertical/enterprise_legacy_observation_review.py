@@ -141,7 +141,19 @@ def differential_checks(legacy, projection, graph, *, lab_rules=None):
             continue
         checks = []
         apps = symptom["topology_reference"]["associated_application_ids"]
-        for item in projection["detection_review"]["assessments"]:
+        # A second current metric on the same service can justify inspecting
+        # logs. An endpoint association or another application's alert cannot.
+        candidates = list(projection["detection_review"]["assessments"])
+        if lab_rules:
+            for peer in legacy["assessments"]:
+                if (peer["family"] == "application" and peer["resource"] == symptom["resource"]
+                        and peer["metric"] != symptom["metric"] and peer["latest_tick"] == tick
+                        and peer["disposition"] == "UNCORROBORATED_MODELED_ALERT"
+                        and (peer["resource"], peer["metric"]) in lab_rules):
+                    refs = [{"event_id": "model-sample-"+sha, "sha256": sha}
+                            for sha in symptom["sample_sha256"] + peer["sample_sha256"]]
+                    candidates.append(dict(peer, disposition="UNCORROBORATED_ALERT", signal_refs=refs))
+        for item in candidates:
             rule = (lab_rules or {}).get((item["resource"], item["metric"]), _CHECKS.get(item["metric"]))
             if not rule or item["latest_tick"] != tick or item["disposition"] != "UNCORROBORATED_ALERT":
                 continue
