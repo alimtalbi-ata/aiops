@@ -4,6 +4,7 @@ from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler
 from dgx_deadline import InferenceDeadline
 from dgx_fallback_router import lab_pair
+from e36_backend import DIGEST as QWEN_DIGEST
 from dual_model_advisory import DGX_ENDPOINT, DGX_MODEL, NoRedirect, strict_json
 from rag_model_advisory import invoke, critic_task
 
@@ -92,6 +93,28 @@ def check(pair, router=None):
     return True
 
 
+def inventory_qwen():
+    """Check the existing E36 pin; inventory is not inference attestation."""
+    provider = lab_pair("qwen35-9b-shared")[0]
+    endpoint, model = provider["endpoint"], provider["model"]
+    data = read(endpoint.split("/v1/")[0]+"/api/tags")
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        print("QWEN35_INVENTORY_UNVERIFIED")
+        return False
+    matches = [m for m in models if isinstance(m, dict)
+               and (m.get("name") == model or m.get("model") == model)]
+    value = matches[0].get("digest") if len(matches) == 1 else None
+    if (len(matches) != 1 or matches[0].get("name") != model
+            or matches[0].get("model", model) != model
+            or not isinstance(value, str)
+            or value.removeprefix("sha256:") != QWEN_DIGEST):
+        print("QWEN35_PIN_UNCONFIRMED")
+        return False
+    print("E36_QWEN_DIGEST", value, "INVENTORY_ONLY")
+    return True
+
+
 def main(infer, routed=False):
     catalog = read("http://127.0.0.1:18080/api/v1/incident-catalog")
     print("GAMMA_CATALOG", len(catalog["items"]) if isinstance(catalog.get("items"), list) else "UNVERIFIED")
@@ -100,37 +123,33 @@ def main(infer, routed=False):
     status = read("http://127.0.0.1:18080/api/v1/ai-runtime/status")
     print("E36_RUNTIME", status.get("enabled"), "ROUTING",
           (status.get("dgx_routing") or {}).get("enabled"), status.get("operational_decision"))
-    found = {}
-    for p in lab_pair("qwen35-9b-shared")[:1]:
-        url = p["endpoint"]
-        models = read(url.split("/v1/")[0]+"/api/tags").get("models", [])
-        for m in models:
-            if isinstance(m, dict) and m.get("name") == "qwen3.5:9b":
-                print("E36_QWEN_DIGEST", ascii(m.get("digest"))[:90])
-        found[url] = [m.get("name") or m.get("model") for m in models if isinstance(m, dict)]
-        print(url, ascii(found[url])[:1200], flush=True)
+    if not infer and not routed:
+        return int(not inventory_qwen())
     dgx = dict(endpoint=DGX_ENDPOINT, model=DGX_MODEL)
     if routed:
         from unittest.mock import patch
         from dgx_fallback_router import DGXFallbackRouter
         pair = lab_pair("qwen35-9b-shared")
-        if not all(found[p["endpoint"]].count(p["model"]) == 1 for p in pair):
+        if not inventory_qwen():
             print("QWEN35_UNCONFIRMED")
             return 1
         router = DGXFallbackRouter(*pair)
         with patch("rag_model_advisory.build_opener", traced_opener):
             ok = check(pair, router)
+        ok = inventory_qwen() and ok
         print("ROUTED_PAIR", ok, router.breaker.snapshot(), "DEPLOYED_RUNTIME_NOT_QUALIFIED")
         return int(not ok)
     results = {}
     for profile in ("dgx", "qwen35-9b-shared"):
         pair = (dgx, dgx) if profile == "dgx" else lab_pair(profile)
-        if profile != "dgx" and not all(found[p["endpoint"]].count(p["model"]) == 1 for p in pair):
+        if profile != "dgx" and not inventory_qwen():
             print(profile, "SKIP_UNCONFIRMED_MODELS")
             continue
         if infer:
             try:
                 results[profile] = check(pair)
+                if profile != "dgx":
+                    results[profile] = inventory_qwen() and results[profile]
             except TimeoutError:
                 print(profile, "TIMEOUT_STOP")
                 return 1
