@@ -2660,6 +2660,8 @@ const renderRecordedWindow=(()=>{
 })();
 
 // GAMMA adaptation of app/portal/demo_center_recorder.js (PR #388).
+// Keep this block BEFORE the "Only reviewed LAB snapshots" section of #1198.
+// Its offline exporter extracts the entire tail of the guide from that boundary.
 // Capture stays in memory. The activity log records navigation, never an attestation.
 ;(()=>{
  const studio=document.createElement("section");
@@ -2731,7 +2733,9 @@ const renderRecordedWindow=(()=>{
   marks.replaceChildren(...buttons);
   function update(){
    let i=rows.length-1;
-   while(i>=0&&rows[i].offset_ms>preview.currentTime*1000)i--;
+   while(i>=0&&rows[i].offset_ms>Math.round(preview.currentTime*1000))i--;
+   // P0.34 recorded the encoder startup delay in the opening marker.
+   if(i<0&&rows[0]?.label==="Dossier ouvert")i=0;
    const next=buttons[i]||null;
    if(activeMark===next)return;
    activeMark?.removeAttribute("aria-current");activeMark=next;
@@ -2908,7 +2912,7 @@ const renderRecordedWindow=(()=>{
    rec.onstop=()=>finish(s);
    track.addEventListener("ended",()=>end(s),{once:true});
    s.started=new Date().toISOString();s.began=performance.now();
-   rec.start(1000);mark("Dossier ouvert");s.timer=setTimeout(()=>end(s),300000);
+   rec.start(1000);s.markers.push({offset_ms:0,label:"Dossier ouvert"});s.timer=setTimeout(()=>end(s),300000);
    status.textContent="Capture locale en cours · aucun envoi au serveur.";refresh();
   }catch{if(session===s)cancel("Capture refusée ou indisponible.");}
  };

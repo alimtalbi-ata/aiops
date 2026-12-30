@@ -631,6 +631,7 @@ const assert = require("node:assert/strict");
       }
     }
     await studio.locator("#record-stop").waitFor();
+    await page.waitForTimeout(200);
     // PR #1198 contract. Its NOC owns the buttons and all their actions.
     await page.evaluate(()=>{
       window.nocClicks=0;
@@ -655,6 +656,7 @@ const assert = require("node:assert/strict");
     assert.equal(clipIndex.run_id,"RUN-AAAAAAAAAAAAAAAA");
     assert.equal(clipIndex.incident_id,"INC-A");
     assert.equal(clipIndex.markers.at(-1).label,"Twin");
+    assert.deepEqual(clipIndex.markers[0],{offset_ms:0,label:"Dossier ouvert"});
     assert.deepEqual(clipIndex.markers.slice(1,-1).map(m=>m.label),
       ["NOC","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","Retour du NOC"]);
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
