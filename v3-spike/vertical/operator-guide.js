@@ -2097,6 +2097,61 @@ const renderRecordedWindow=(()=>{
      if(["OTHER_ALERT","MODEL_CHALLENGE","REFERENCE_MISMATCH","CITATION_MISMATCH","SIGNAL_MISMATCH","UNSUPPORTED_CAUSE","WRONG_CHECK"].includes(x.status))return 1;
      return 3;
    }
+   if(data.cmdb_replay!==undefined){
+     const {collection:m,score:s}=data.cmdb_replay;
+     const labels={ALIGNED:"Contrôle pertinent",EXPECTED_ABSTENTION:"Abstention attendue",EXCESS_ABSTENTION:"Abstention excessive",
+       UNSUPPORTED_SELECTION:"Choix sans signal",UNSUPPORTED_CAUSE:"Cause non étayée",SIGNAL_MISMATCH:"Preuve incorrecte",
+       WRONG_CHECK:"Contrôle inadapté",INVALID:"Réponse invalide",NOT_RUN:"Sans réponse"};
+     const modes={PREPARED:"Préparation hors ligne",REPLAY:"Réponses importées",LAB:"Collecte LAB demandée"};
+     if(!Object.hasOwn(modes,m.mode)||m.live_requested!==(m.mode==="LAB")||m.revision!==sha||
+        !/^sha256:[a-f0-9]{64}$/.test(m.active)||!/^[a-f0-9]{40}$/.test(m.archive_revision)||
+        m.environment!=="LAB"||m.l4!=="HOLD"||m.operational_decision!=="DENY"||m.production_authorized!==false||
+        m.action_authorized!==false||m.runtime_qualification_attested!==false||m.provider_identity_attested!==false||
+        s.scope!=="CMDB_OFFLINE_SRE_REPLAY"||s.provider_identity_attested!==false||s.production_authorized!==false||
+        s.inference_performed!==false||s.root_cause!=="UNKNOWN"||s.operational_decision!=="DENY"||
+        s.total!==86||Object.keys(s.results).length!==86)throw Error();
+     const roles=["ANALYST","CRITIC"],counts={ANALYST:{},CRITIC:{}},groups=new Map();
+     let paired=0,joint=0,responses=0;
+     for(const [id,r] of Object.entries(s.results)){
+       if(!hash(id)||!hash(r.binding_sha256)||!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||
+          !/^[A-Z0-9_]{1,100}$/.test(r.scenario_id)||!["FULL","MASKED"].includes(r.condition)||
+          Object.keys(r.outcomes).length!==2)throw Error();
+       const key=r.run_id+" · "+r.scenario_id+" · "+r.binding_sha256;
+       const group=groups.get(key)||{};
+       if(group[r.condition])throw Error();
+       group[r.condition]=r;groups.set(key,group);
+       for(const role of roles){
+         const status=r.outcomes[role];
+         if(typeof status!=="string"||!Object.hasOwn(labels,status)||
+            (r.condition==="FULL"?["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION"]:["ALIGNED","EXCESS_ABSTENTION","WRONG_CHECK","SIGNAL_MISMATCH"]).includes(status))throw Error();
+         if(status!=="NOT_RUN")responses++;
+         counts[role][status]=(counts[role][status]||0)+1;
+       }
+       if(roles.every(role=>r.outcomes[role]!=="NOT_RUN"))paired++;
+       if(roles.every(role=>["ALIGNED","EXPECTED_ABSTENTION"].includes(r.outcomes[role])))joint++;
+     }
+     if(groups.size!==43||["run_id","scenario_id","binding_sha256"].some(k=>new Set(Object.values(s.results).map(r=>r[k])).size!==43)||
+        s.paired!==paired||s.joint_matches!==joint||s.joint_per_pair!==(paired?joint/paired:null)||
+        m.responses!==responses||(m.mode==="PREPARED"&&responses))throw Error();
+     const box=add(body,"section","");box.id="gamma-cmdb-scores";
+     add(box,"h3","CMDB · 43 incidents et 43 contrôles sans signal");
+     add(box,"p",modes[m.mode]+" · "+responses+"/172 réponses · identité des modèles non attestée");
+     add(box,"strong",paired?"Deux avis conformes sur "+joint+"/"+paired+" paires complètes":"Conformité des paires non mesurée");
+     for(const role of roles){
+       const bins=counts[role],rate=s.rates[role],n=86-(bins.NOT_RUN||0),correct=(bins.ALIGNED||0)+(bins.EXPECTED_ABSTENTION||0);
+       if(Object.keys(s.roles[role]).length!==Object.keys(bins).length||Object.keys(bins).some(k=>bins[k]!==s.roles[role][k])||
+          rate.submitted!==n||rate.correct!==correct||rate.coverage!==n/86||rate.correct_per_submission!==(n?correct/n:null))throw Error();
+       add(box,"h4",role+" · "+n+"/86 réponses · "+(n?correct+"/"+n+" conformes":"conformité non mesurée"));
+       add(box,"p",Object.entries(bins).map(([k,v])=>labels[k]+" × "+v).join(" · "));
+     }
+     const more=add(box,"details","");add(more,"summary","Résultats par incident et par rôle");
+     for(const {FULL:f,MASKED:b} of groups.values()){
+       add(more,"strong",f.scenario_id+" · "+f.run_id);
+       for(const r of [f,b])add(more,"p",(r===f?"Signaux disponibles":"Sans signal")+" · "+
+          roles.map(role=>role+" — "+labels[r.outcomes[role]]).join(" · "));
+     }
+     add(box,"small","Révision des archives "+m.archive_revision+" · Aucune cause établie · DENY");
+   }
    if(data.rag_comparison!==undefined){
      const score=data.rag_comparison;
      const meanings={ALIGNED:"Conformes",WRONG_CHECK:"Vérification inadaptée",UNSUPPORTED_CAUSE:"Cause non étayée",

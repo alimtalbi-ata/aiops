@@ -104,6 +104,54 @@ def installation_evidence(root, revision):
     return result
 
 
+def qualify_cmdb(args, sha, out):
+    """Explicit, independent CMDB replay. Do not start the three standard campaigns."""
+    vertical = addon.ROOT / "v3-spike/vertical"
+    sys.path.insert(0, str(vertical))
+    from gamma_collect import cmdb_inputs, collect_cmdb, enabled
+    from gamma_rag_score import cmdb_export, cmdb_report, unique
+    verify(args.store, args.expected, ["extended"])
+    store.datacenter_active(args.store, args.expected)
+    def read_json(path):
+        return json.loads(store.read(path.absolute()), object_pairs_hook=unique)
+    archives = [read_json(path) for path in args.cmdb]
+    cases = cmdb_inputs(archives)
+    live = args.live_lab
+    if live:
+        addon.require(enabled(os.environ), "explicit shared Qwen LAB profile required")
+        candidate = args.candidate.resolve(strict=True)
+        git = ["git", "-C", str(candidate)]
+        addon.require(candidate.parts[-2:] == ("v3-spike", "vertical") and
+                      subprocess.check_output(git + ["rev-parse","HEAD"], text=True).strip() == ENTERPRISE_CANDIDATE
+                      and not subprocess.check_output(git + ["status","--porcelain"]), "invalid Enterprise candidate")
+        sys.path.insert(0, str(candidate))
+        from dgx_fallback_router import DGXFallbackRouter, lab_pair
+        router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
+    answers = read_json(args.cmdb_answers) if args.cmdb_answers else {}
+    cmdb_report(cases, answers)
+    out.mkdir(mode=0o700)
+    def write(name, data):
+        store.atomic_write(out / name, addon.encode(data))
+    write("cmdb-blind.json", cmdb_export(cases))
+    if live:
+        def save(replies, receipts):
+            write("cmdb-replies.json", replies)
+            write("cmdb-receipts.json", receipts)
+        answers, receipts = collect_cmdb(cases, router, save)
+    score = cmdb_report(cases, answers)
+    for key, row in score["results"].items():
+        row["condition"] = "FULL" if cases[key]["target"] is not None else "MASKED"
+    missing = sum(score["roles"][role]["NOT_RUN"] for role in ("ANALYST","CRITIC"))
+    run = dict(**addon.FENCES, revision=sha, active=args.expected, archive_revision=archives[0]["source_sha"],
+               live_requested=live, responses=172-missing, provider_identity_attested=False,
+               mode="LAB" if live else ("REPLAY" if args.cmdb_answers else "PREPARED"))
+    verify(args.store, args.expected, ["extended"])
+    dashboard = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(vertical / "gamma_dashboard.py")]))
+    dashboard["cmdb_replay"] = dict(collection=run, score=score)
+    write("dashboard.json", dashboard)
+    return 2 if live and missing else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("store", type=Path)
@@ -117,13 +165,21 @@ def main():
     parser.add_argument("--checkpoint-dir", type=Path, help="Reuse a private LAB progress directory with a new output")
     mode.add_argument("--rag-answers", type=Path, help="Local answer JSON for the 24 offline SRE controls")
     parser.add_argument("--lab-receipts", type=Path)
+    parser.add_argument("--cmdb", nargs=2, type=Path, metavar=("DATACENTER","EXPANDED"))
+    mode.add_argument("--cmdb-answers", type=Path, help="Paired CMDB answers indexed by blind case")
     args = parser.parse_args()
+    if args.cmdb_answers and not args.cmdb:
+        parser.error("--cmdb-answers requires --cmdb")
     names = [args.only] if args.only else list(addon.QUALIFICATION)
     sha = os.environ.get("GITHUB_SHA", "")
     addon.require(re.fullmatch("[0-9a-f]{40}", sha), "GITHUB_SHA required")
     root = args.store.resolve()
     out = args.output.resolve()
     addon.require(root not in out.parents and out != root, "separate output required")
+    if args.cmdb:
+        if args.only or args.check_lab or args.rag_answers or args.lab_receipts or args.checkpoint_dir:
+            parser.error("--cmdb is an independent qualification mode")
+        return qualify_cmdb(args, sha, out)
     if args.checkpoint_dir is not None and not (args.live_lab or args.check_lab):
         parser.error("--checkpoint-dir requires --live-lab or --check-lab")
     if args.live_lab or args.check_lab:

@@ -342,6 +342,40 @@ const assert = require("node:assert/strict");
     await upload(report);
     await panel.getByText(/Rapport incompatible/).waitFor();
     delete report.rag_comparison;
+    const cmdbRows={};
+    for(let i=0;i<86;i++){
+      const n=Math.floor(i/2)+1;
+      cmdbRows[i.toString(16).padStart(64,"0")]={run_id:"RUN-"+String(n).padStart(16,"0"),scenario_id:"CASE_"+n,
+        condition:i%2?"MASKED":"FULL",binding_sha256:String(n).padStart(64,"0"),
+        outcomes:{ANALYST:"NOT_RUN",CRITIC:"NOT_RUN"}};
+    }
+    const emptyRate={coverage:0,correct_per_submission:null,submitted:0,correct:0};
+    const cmdbScore={scope:"CMDB_OFFLINE_SRE_REPLAY",total:86,paired:0,joint_matches:0,joint_per_pair:null,
+      roles:{ANALYST:{NOT_RUN:86},CRITIC:{NOT_RUN:86}},rates:{ANALYST:emptyRate,CRITIC:emptyRate},
+      results:cmdbRows,inference_performed:false,provider_identity_attested:false,root_cause:"UNKNOWN",
+      operational_decision:"DENY",production_authorized:false};
+    const collection={...fences,archive_revision:report.sha,provider_identity_attested:false,
+      runtime_qualification_attested:false,mode:"PREPARED",live_requested:false,responses:0};
+    report.cmdb_replay={collection,score:cmdbScore};
+    const summaryCMDB=panel.locator("#gamma-cmdb-scores");
+    await upload(report);
+    await summaryCMDB.getByText("Conformité des paires non mesurée").waitFor();
+    Object.assign(collection,{mode:"REPLAY",responses:2});
+    const first=cmdbRows["0".repeat(64)];
+    first.outcomes={ANALYST:"ALIGNED",CRITIC:"UNSUPPORTED_CAUSE"};
+    Object.assign(cmdbScore,{paired:1,joint_per_pair:0});
+    for(const role of ["ANALYST","CRITIC"]){
+      const correct=role==="ANALYST"?1:0;
+      cmdbScore.roles[role]={NOT_RUN:85,[first.outcomes[role]]:1};
+      cmdbScore.rates[role]={coverage:1/86,submitted:1,correct,correct_per_submission:correct};
+    }
+    await upload(report);
+    await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
+    await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();
+    cmdbScore.joint_matches=1;
+    await upload(report);
+    await panel.getByText(/Rapport incompatible/).waitFor();
+    delete report.cmdb_replay;
     report.evaluations.RAG=empty();
     report.evaluations.E25 = empty();
     report.evaluations.E25[keys[0]] = {status:"COMPLETE", chronology_match:false,

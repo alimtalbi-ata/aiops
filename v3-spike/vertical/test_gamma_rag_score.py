@@ -91,3 +91,30 @@ class RecordedReplayTests(unittest.TestCase):
         for answers in ({"other": {}}, {"full": {}}, {"full": {"SRE": self.answer}}):
             with self.assertRaises(ValueError):
                 self.score(self.cases, answers)
+
+
+class CMDBCollectionTests(unittest.TestCase):
+    def test_blind_independent_calls_and_unavailable(self):
+        from gamma_collect import collect_cmdb
+        from gamma_rag_score import cmdb_report
+
+        class Router:
+            def invoke(self, role, transport, fallback_timeout):
+                calls.append((role, transport.keywords["wire"]))
+                status = next(states)
+                receipt = dict(role=role, model="test", status=status)
+                return ({"abstain": True} if status == "RECEIVED" else None), receipt, [receipt]
+
+        calls = []
+        states = iter(["RECEIVED", "RECEIVED", "UNAVAILABLE_OR_INVALID", "REJECTED"])
+        wire = dict(signals={}, choices={"a": "test"})
+        cases = {k: dict(wire=wire, target=None, required=set(), run_id=k, binding_sha256="b",
+                         scenario_id="hidden") for k in ("a", "b")}
+        answers, receipts = collect_cmdb(cases, Router())
+        self.assertEqual(calls, [("ANALYST", wire), ("CRITIC", wire)] * 2)
+        self.assertEqual(set(wire), {"signals", "choices"})
+        self.assertEqual(receipts["b"]["ANALYST"][0]["status"], "UNAVAILABLE_OR_INVALID")
+        result = cmdb_report(cases, answers)
+        self.assertEqual(result["roles"]["ANALYST"], {"EXPECTED_ABSTENTION": 1, "NOT_RUN": 1})
+        self.assertEqual(result["roles"]["CRITIC"], {"EXPECTED_ABSTENTION": 1, "INVALID": 1})
+        self.assertEqual(result["paired"], 1)

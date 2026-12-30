@@ -61,7 +61,8 @@ def qualification(name, root=ROOT):
     files = ["gamma_collect.py", "gamma_rag_bridge.py", "gamma_scenario_guides.py",
              "gamma_extended.py" if name == "extended" else "gamma_differential.py"]
     if name == "extended":
-        files.append("test_gamma_compound.py")
+        files.extend(["test_gamma_compound.py", "gamma_rag_score.py", "enterprise_datacenter_scenarios.py",
+                      "enterprise_catalog_v2.py", "enterprise_scenario_crosswalk.py"])
     return {"campaign": name, "cases": QUALIFICATION[name], "live_default": False,
             "binaries_included": False, "deploy_authorized": False,
             "sources": {f: digest(read_text(root, "v3-spike/vertical/" + f).encode()) for f in files}}

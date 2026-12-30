@@ -186,3 +186,45 @@ de réponses validées réutilisées au démarrage. Les sauvegardes antérieures
 restent lisibles. Seules les reprises enregistrées depuis cette version apparaissent.
 La matrice par domaine sépare les campagnes et distingue les cas non évalués
 des domaines hors périmètre. Les détails donnent les échecs et les cas sans décision.
+
+## Relecture CMDB de 86 cas dans GAMMA
+
+Utiliser les deux fichiers readback.json d’une même révision LAB, issus des
+campagnes Datacenter (27 incidents) et Expanded (16). Les 43 versions sans
+signal mesurent les abstentions. Le kit vérifie les 172 preuves et reconstruit
+les chronologies avant toute collecte. Une archive ancienne reste utilisable
+si les empreintes des catalogues, des preuves et du Twin concordent.
+
+Depuis la racine du dépôt, avec GITHUB_SHA défini sur la révision du kit,
+utiliser le magasin OCI actif et une destination privée neuve à chaque étape.
+
+```bash
+KIT=v3-spike/kit/release-lab/demo_addon_qualify.py
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/cmdb-prepare" \
+  --expected "$ACTIVE" --cmdb "$DC_READBACK" "$EXPANDED_READBACK"
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/cmdb-replay" \
+  --expected "$ACTIVE" --cmdb "$DC_READBACK" "$EXPANDED_READBACK" \
+  --cmdb-answers "$ANSWERS"
+```
+
+Seul cmdb-blind.json est destiné aux évaluateurs. Les réponses sont un objet
+indexé par identifiant de cas puis par ANALYST ou CRITIC. Chaque rôle fournit
+une réponse ou une abstention selon le format de l’export. Le rapport est
+consultable dans GAMMA, rubrique « Qualification RCA · Rejeu LAB », en ouvrant
+dashboard.json. Les taux par rôle comptent toutes les réponses fournies,
+y compris les réponses invalides. La conformité commune porte sur les paires
+complètes. Sans réponse, la conformité reste indéfinie.
+
+Pour le seul LAB connecté, après contrôle du profil DGX et de la révision
+Enterprise, le mode suivant lance les deux rôles indépendamment. Il ne lance
+aucune autre campagne. Le repli partagé ne prouve pas l’indépendance des modèles.
+
+```bash
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/cmdb-live" \
+  --expected "$ACTIVE" --cmdb "$DC_READBACK" "$EXPANDED_READBACK" --live-lab
+```
+
+Le collecteur conserve cmdb-replies.json et cmdb-receipts.json après chaque
+cas. Un code 2 signale des réponses indisponibles. Elles ne valent pas une
+abstention. Pour examiner une collecte partielle, utiliser le fichier de réponses
+avec --cmdb-answers. Ce mode ne reprend pas les appels interrompus.

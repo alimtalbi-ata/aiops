@@ -70,6 +70,28 @@ class Routed(unittest.TestCase):
         self.assertEqual(final["status"], "REJECTED")
         self.assertEqual(len(attempts), 1)
 
+    def test_cmdb_private_inputs_and_fallback(self):
+        import json
+        from io import BytesIO
+        from unittest.mock import patch
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parent), *sys.path]):
+            from gamma_collect import collect_cmdb
+        wire = {"signals": {}, "choices": {"a": "test"}}
+        def reply(request, timeout):
+            request_body = json.loads(request.data)
+            self.assertEqual(json.loads(request_body["messages"][1]["content"]), wire)
+            if request_body["model"] == self.primary:
+                raise TimeoutError()
+            return BytesIO(json.dumps(dict(model=SHARED["model"], choices=[
+                dict(finish_reason="stop", message=dict(content='{"abstain":true}'))])).encode())
+        with patch("dual_model_advisory.build_opener") as opener:
+            opener.return_value.open.side_effect = reply
+            answers, receipts = collect_cmdb({"case": dict(wire=wire, target="private")}, self.router)
+        for role in ("ANALYST", "CRITIC"):
+            self.assertEqual(answers["case"][role], {"abstain": True})
+            self.assertEqual(receipts["case"][role][-1]["model"], SHARED["model"])
+        self.assertEqual(receipts["case"]["ANALYST"][0]["status"], "UNAVAILABLE_OR_INVALID")
+
     def test_double_failure_is_not_abstention(self):
         output, final, attempts = self.invoke("ANALYST", local_status="UNAVAILABLE_OR_INVALID")
         self.assertIsNone(output)
