@@ -102,6 +102,8 @@ jobs:
           cmp "$RUNNER_TEMP/nova-addon/api-incident-publish.json" "$RUNNER_TEMP/nova-addon/api-incident-readback.json"
           cmp "$RUNNER_TEMP/nova-addon/s3_latency-incident-publish.json" "$RUNNER_TEMP/nova-addon/s3_latency-incident-readback.json"
           cmp "$RUNNER_TEMP/nova-addon/api_load-incident-publish.json" "$RUNNER_TEMP/nova-addon/api_load-incident-readback.json"
+      - name: Bind recovery measurements to all seven persisted incidents
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py recovery "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
       - name: Read the persisted measured incident in actual GAMMA Chromium
         run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
       - name: Switch isolated Redis and S3 incidents in GAMMA Chromium
@@ -124,6 +126,7 @@ jobs:
           path: |
             ${{ runner.temp }}/nova-addon/prepare.json
             ${{ runner.temp }}/nova-addon/runtime.json
+            ${{ runner.temp }}/nova-addon/novashop-recovery.json
             ${{ runner.temp }}/nova-addon/browser/
             ${{ runner.temp }}/nova-addon/s3-observation.json
             ${{ runner.temp }}/nova-addon/incident-publish.json

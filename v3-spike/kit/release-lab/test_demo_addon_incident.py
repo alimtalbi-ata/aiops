@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from demo_addon_incident import archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint, catalogue_load, LOAD_WORKERS, LOAD_RATE, LOAD_SECONDS
+from demo_addon_incident import recovery_phases, archive_inputs, filename, measure, verify_service, unavailable, gateway_probe, GATEWAY_PATHS, GATEWAY_UPSTREAMS, API_DEPENDENCIES, api_task_ids, S3_DIRECT, S3_DELAYED, LATENCY_DEPENDENCIES, verify_endpoint, update_endpoint, catalogue_load, LOAD_WORKERS, LOAD_RATE, LOAD_SECONDS
 from novashop_lab import collect
 
 REF="redis@sha256:"+"a"*64
@@ -29,6 +29,21 @@ def report():
         "action_owner":"DISPOSABLE_CI_FIXTURE","observation":observation(0,101),"before":observation(1,100),
         "after":observation(1,102),"catalog_http":200,"catalog_after_http":200,"order_during_http":201,
         "order_replay_http":200,"order_after_http":200}
+
+class RecoveryTest(unittest.TestCase):
+    def test_replay(self):
+        phases=recovery_phases(report(),"redis")
+        self.assertEqual([(x["observed_at"],x["value"]) for x in phases],[(100,1),(101,0),(102,1)])
+
+    def test_invalid_recovery(self):
+        for change in ({"value":0},{"oldest_sample_at":70},{"production_authorized":True},
+                       {"scenario_id":"NOVASHOP_S3_DOWN"},{"threshold":0},{"observed_at":101},
+                       {"value":float("nan")},{"triggered":True}):
+            row=report()
+            row["after"].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                recovery_phases(row,"redis")
+
 
 def postgres_fixture(count=1):
     row=fixture(count)

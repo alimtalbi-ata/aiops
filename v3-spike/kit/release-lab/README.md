@@ -51,3 +51,20 @@ The dashboard links 27 datacenter and two Kubernetes batches to the SRE controls
 ## Cascade controls
 
 GAMMA displays eight offline timelines from the existing datacenter batches. Six possible upstream links span four timelines. Simultaneous measurements, reverse order, unrelated sites and S3 access denials alone yield no upstream link. Priority 1 means an earlier signal warrants investigation. Priority 2 marks a change and priority 3 calls for a reserve or load check. No priority implies causation. The operator receipt records each timeline hash and the ordered OCI module digests. The 301 SRE controls and 413 model probes keep their own denominators.
+
+### NovaShop — lecture du rétablissement dans GAMMA
+
+Après redémarrage et relecture des sept dossiers, le workflow NovaShop du kit
+exécute `demo_addon_incident.py recovery` sur les archives de la campagne.
+Il rapproche les mesures Prometheus avant, pendant et après chaque incident
+des reçus de publication et de relecture, puis contrôle la commande et les
+invariants métier propres au scénario. Un dossier incomplet bloque le rapport.
+
+Dans le dossier NovaShop correspondant, sélectionner `novashop-recovery.json`
+extrait de l’artefact de la même exécution. Le navigateur lit le fichier localement
+et rapproche le Run, la preuve et la mesure centrale. Les trois heures UTC sont
+des instants de mesure. Elles ne donnent pas la durée exacte de la panne.
+La relecture HTTP 200 confirme une commande précise. Elle ne démontre ni
+une indisponibilité générale ni la cause racine. Le rapport importé est déclaratif,
+sans authentification de son origine. Utiliser l’artefact CI de confiance.
+Le changement de dossier efface le résultat. Aucune action opérateur n’est exécutée.

@@ -101,7 +101,7 @@ def measure(out, source, profile="s3"):
     base=service()
     verify_service(base,ref,1)
     before=wait_media(200)
-    wait_state("NOVASHOP_S3_DOWN",False)
+    healthy_before=wait_state("NOVASHOP_S3_DOWN",False)
     key=str(uuid4())
     first=order(key)["body"]
     # Recheck the identity immediately before the single allowed mutation.
@@ -121,7 +121,7 @@ def measure(out, source, profile="s3"):
         verify_service(current,ref,count,base)
         if count==0:
             runtime.docker("service","scale","--detach=true",base["ID"]+"=1")
-    wait_state("NOVASHOP_S3_DOWN",False)
+    healthy_after=wait_state("NOVASHOP_S3_DOWN",False)
     after=wait_media(200)
     replay=order(key,first)
     verify_service(service(),ref,1,base)
@@ -135,7 +135,7 @@ def measure(out, source, profile="s3"):
             time.sleep(2)
     a.require([(m["key"],m["sha256"]) for m in before]==[(m["key"],m["sha256"]) for m in after],
               "media bytes changed")
-    runtime.write(out/"s3-observation.json",{"source_sha":source,"active":receipt["active"],"observation":observation,
+    runtime.write(out/"s3-observation.json",{"before":healthy_before,"after":healthy_after,"source_sha":source,"active":receipt["active"],"observation":observation,
         "down_http":[m["status"] for m in down],"media_before":before,"media_after":after,
         "catalog_http":catalog["status"],"order_during_http":during["status"],"order_after_http":replay["status"],
         "production_authorized":False,"action_owner":"DISPOSABLE_CI_FIXTURE","worker_executions":0})
@@ -932,6 +932,52 @@ def filename(profile, stage):
     return ("incident-" if profile=="s3" else profile+"-incident-")+stage+".json"
 
 
+def recovery_phases(report,profile):
+    phases=[]
+    for stage in ("before","observation","after"):
+        row=report[stage]
+        at=row["observed_at"]
+        a.require(type(at) is int and at>0,"invalid observation time")
+        # Replay the existing metric contract with archived samples, without network I/O.
+        samples=iter((row["value"],row["oldest_sample_at"]))
+        expected=collect(PROFILES[profile]["scenario"],reader=lambda *_:next(samples),clock=lambda:at)
+        a.require(row==expected and row["production_authorized"] is False
+                  and row["triggered"] is (stage=="observation")
+                  and (not phases or at>phases[-1]["observed_at"]),"invalid recovery sequence")
+        phases.append({key:row[key] for key in ("observed_at","oldest_sample_at","value")})
+    return phases
+
+
+def recovery(out,source):
+    runtime.guard(source)
+    prepared=json.loads((out/"prepare.json").read_text())
+    a.require(prepared["source_sha"]==source and prepared["production_authorized"] is False,"foreign installation")
+    runs=[]
+    for profile in PROFILES:
+        raw=(out/(profile+"-observation.json")).read_bytes()
+        report=json.loads(raw)
+        archive_inputs(report,prepared,source,profile)
+        read=json.loads((out/filename(profile,"readback")).read_text())
+        observed=read["observation"]
+        evidence,=read["evidence"]
+        fields=("scenario_id","unit","threshold","comparison","value","observed_at","oldest_sample_at")
+        a.require(read==json.loads((out/filename(profile,"publish")).read_text())
+                  and read["source_sha"]==source and read["archive_sha256"]==hashlib.sha256(raw).hexdigest()
+                  and read["operational_decision"]=="DENY" and read["production_authorized"] is False
+                  and type(read["worker_executions"]) is int and read["worker_executions"]==0
+                  and all(observed[k]==report["observation"][k] for k in fields)
+                  and all(observed[k]==evidence[k] for k in ("evidence_id","payload_hash"))
+                  and report["order_after_http"]==200,"recovery evidence mismatch")
+        runs.append({"run_id":read["run"]["run_id"],"archive_sha256":read["archive_sha256"],
+                     **{k:observed[k] for k in (*fields[:4],"evidence_id","payload_hash")},
+                     "phases":recovery_phases(report,profile),"order_after_http":report["order_after_http"]})
+    for key in ("run_id","evidence_id","scenario_id"):
+        a.require(len({r[key] for r in runs})==len(PROFILES),"duplicate recovery identity")
+    runtime.write(out/"novashop-recovery.json",{"schema":"novashop.recovery.v1","source_sha":source,
+        "active":prepared["active"],"runs":runs,"operational_decision":"DENY",
+        "worker_executions":0,"production_authorized":False})
+
+
 def publish(out,source,readback=False,profile="s3"):
     a.require(profile in PROFILES,"unknown incident profile")
     runtime.guard(source)
@@ -1014,6 +1060,17 @@ def browser(out,source,profile="s3"):
                     expect(page.locator("#overview-impact")).to_contain_text("ORDERS")
                 else:
                     expect(page.locator("#overview-impact")).not_to_contain_text("ORDERS")
+                expect(panel).to_contain_text("Vérification conseillée")
+                file=panel.locator("#gx-novashop-recovery-file")
+                proof=out/"novashop-recovery.json"
+                invalid=json.loads(proof.read_text())
+                selected=next(r for r in invalid["runs"] if r["run_id"]==rid)
+                selected["phases"][2]["value"]=selected["phases"][1]["value"]
+                file.set_input_files({"name":proof.name,"mimeType":"application/json","buffer":json.dumps(invalid).encode()})
+                expect(panel).to_contain_text("Rapport incompatible")
+                file.set_input_files(str(proof))
+                expect(panel).to_contain_text("Commande relue · HTTP 200")
+                expect(panel.locator("[data-recovery-phase]")).to_have_count(3)
                 panel.scroll_into_view_if_needed()
                 dest=out/("gamma-"+profile+"-measured.png")
                 page.screenshot(path=str(dest),animations="disabled")
@@ -1027,6 +1084,7 @@ def browser(out,source,profile="s3"):
                     expect(page.locator("#overview-identity")).to_contain_text(previous)
                     expect(page.locator("#gx-novashop-measurement")).to_contain_text(PROFILES[other_profile]["scenario"])
                     expect(page.locator("#gx-novashop-measurement")).not_to_contain_text(report["evidence"][0]["evidence_id"])
+                    expect(page.locator("[data-recovery-phase]")).to_have_count(0)
                     if profile=="api": expect(page.locator("#gx-novashop-replicas")).to_have_count(0)
                     if profile=="s3_latency": expect(page.locator("#gx-novashop-latency")).to_have_count(0)
                     if profile=="api_load": expect(page.locator("#gx-novashop-load")).to_have_count(0)
@@ -1040,16 +1098,17 @@ def browser(out,source,profile="s3"):
     a.require(not writes,"mutating browser request")
     runtime.write(out/("gamma-incident.json" if profile=="s3" else "gamma-"+profile+"-incident.json"),{"source_sha":source,"run_id":rid,"result":"PASS",
         "capture_sha256":hashlib.sha256(dest.read_bytes()).hexdigest(),"mutating_requests":0,
-        "selection_isolation_verified":profile!="s3",
+        "recovery_report_verified":True,"selection_isolation_verified":profile!="s3",
         "production_authorized":False,"operational_decision":"DENY"})
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command",choices=["measure","publish","readback","browser"])
+    p.add_argument("command",choices=["measure","publish","readback","browser","recovery"])
     p.add_argument("out",type=Path);p.add_argument("source")
     p.add_argument("--profile",choices=sorted(PROFILES),default="s3")
     args=p.parse_args()
     if args.command=="measure": measure(args.out,args.source,args.profile)
+    elif args.command=="recovery": recovery(args.out,args.source)
     elif args.command=="browser": browser(args.out,args.source,args.profile)
     else: publish(args.out,args.source,args.command=="readback",args.profile)

@@ -947,6 +947,64 @@ function validGuidedAISelection(active,chosen,items){
    track.append(fill,marker);load.append(count,caption,track);panel.append(load);
   }
   panel.append(timestamp,impact,evidence);root.append(panel);
+  const advice={
+   NOVASHOP_S3_DOWN:"Relire les trois médias et comparer leurs empreintes à celles d’origine.",
+   NOVASHOP_REDIS_DOWN:"Vérifier le catalogue sans cache et la relecture de la commande.",
+   NOVASHOP_POSTGRES_DOWN:"Contrôler la commande initiale et vérifier que le rejeu ne crée aucun doublon.",
+   NOVASHOP_GATEWAY_DOWN:"Comparer les accès publics aux sondes internes avant de conclure à une panne applicative.",
+   NOVASHOP_API_LOSS:"Comparer les identifiants des réplicas et contrôler la continuité des commandes.",
+   NOVASHOP_S3_LATENCY:"Comparer la latence des médias avant et après le retour au point d’accès direct.",
+   NOVASHOP_HIGH_LOAD:"Vérifier le débit après la fin de la charge et contrôler le rejeu de commande."
+  };
+  if(!Object.hasOwn(advice,o.scenario_id))return;
+  const line=document.createElement("span"),label=document.createElement("label");
+  line.style.display=label.style.display="block";
+  line.textContent="Vérification conseillée · "+advice[o.scenario_id];
+  label.textContent="Rapport local de rétablissement (novashop-recovery.json) ";
+  const input=document.createElement("input"),status=document.createElement("span");
+  input.type="file";input.accept=".json";input.id="gx-novashop-recovery-file";input.style.maxWidth="100%";
+  status.setAttribute("role","status");status.style.display="block";
+  label.append(input);panel.append(line,label,status);
+  const identity=()=>document.getElementById("overview-identity").textContent.split(" · ")[0];
+  const run=identity();
+  let epoch=0;
+  input.addEventListener("change",async()=>{
+   const ticket=++epoch,file=input.files[0];
+   status.replaceChildren();
+   if(!file)return;
+   try{
+    if(file.size>65536)throw Error();
+    const data=JSON.parse(await file.text()),rows=data.runs;
+    if(ticket!==epoch||!panel.isConnected||identity()!==run)return;
+    if(data.schema!=="novashop.recovery.v1"||data.production_authorized!==false||
+       data.operational_decision!=="DENY"||data.worker_executions!==0||!/^[a-f0-9]{40}$/.test(data.source_sha)||
+       !Array.isArray(rows)||rows.length!==7||!rows.every(r=>Object.hasOwn(advice,r.scenario_id)&&r.order_after_http===200)||
+       ["scenario_id","run_id","evidence_id"].some(k=>new Set(rows.map(r=>r[k])).size!==7))throw Error();
+    const r=rows.find(x=>x.run_id===run),phases=r.phases;
+    if(!["scenario_id","evidence_id","payload_hash","unit","threshold","comparison"].every(k=>r[k]===o[k])||
+       !Array.isArray(phases)||phases.length!==3||
+       !["value","observed_at","oldest_sample_at"].every(k=>phases[1][k]===o[k])||
+       !phases.every(({value:v,observed_at:t,oldest_sample_at:s},i)=>
+         Number.isFinite(v)&&v>=0&&(o.unit!=="boolean"||[0,1].includes(v))&&
+         (o.unit!=="replicas"||(Number.isInteger(v)&&v<=8))&&Number.isInteger(t)&&t>0&&
+         Number.isFinite(s)&&t>=s&&t-s<=20&&(!i||t>phases[i-1].observed_at)&&
+         (o.comparison==="lt"?v<o.threshold:v>o.threshold)===(i===1)))throw Error();
+    const grid=document.createElement("span");
+    grid.style.cssText="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin:.5rem 0";
+    phases.forEach(({value,observed_at},i)=>{
+     const cell=document.createElement("span"),metric=document.createElement("strong");
+     cell.dataset.recoveryPhase=String(i);metric.style.display="block";
+     cell.style.cssText="border-left:3px solid "+(i===1?"#d97706":"#0d9488")+";padding-left:.5rem;overflow-wrap:anywhere";
+     metric.textContent=o.unit==="boolean"?(value?"Disponible":"Indisponible"):
+       value.toLocaleString("fr-FR",{maximumSignificantDigits:6})+" "+({seconds:"s",replicas:"réplicas","requests/s":"req/s"}[o.unit]||o.unit);
+     cell.append(["Avant","Incident","Après"][i],metric,new Date(observed_at*1000).toISOString().slice(11,19)+" UTC");
+     grid.append(cell);
+    });
+    status.replaceChildren(grid,"Selon le rapport local · Mesure revenue dans la plage attendue · Commande relue · HTTP 200");
+   }catch{
+    if(ticket===epoch)status.textContent="Rapport incompatible avec ce dossier · rétablissement non vérifié";
+   }
+  });
  };
 })();
 
