@@ -109,11 +109,25 @@ class Resume(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp, patch.object(rag, "routed_invoke", side_effect=invoke):
             folder = Path(temp)
-            path = folder / "progress.json"
+            path = folder / "uncertainty.json"
+            summary = folder / "progress.json"
+            output = folder / "results"
+            output.mkdir()
+            def read_status():
+                state = json.loads(summary.read_bytes())
+                self.assertEqual(state["campaign"], "uncertainty")
+                self.assertNotIn("saved", state)
+                self.assertNotIn("receipt", state)
+                return state
             def resume(sha=revision, digest=active):
-                return run(rag, object(), progress=collector.Progress(path, sha, digest, rag))
+                progress = collector.Progress(path, sha, digest, rag, summary=summary)
+                with progress.tracking():
+                    return collector.finish_campaign(rag, object(), run, output, path.name, sha, progress)
             with self.assertRaises(InterruptedError):
                 resume()
+            state = read_status()
+            self.assertEqual((state["status"], state["pending_analyst"], state["pending_critic"],
+                              state["finished"], state["reused_roles"]), ("INTERRUPTED",149,1,0,0))
             original = path.read_bytes()
             with self.assertRaises(ValueError):
                 resume(sha="c"*40)
@@ -130,18 +144,21 @@ class Resume(unittest.TestCase):
                 resume()
             self.assertEqual(calls, ["ANALYST","CRITIC"])
             path.write_bytes(original)
-            _, partial_scores = resume()
-            self.assertEqual(collector.live_exit_code(partial_scores), 2)
+            self.assertEqual(resume(), 2)
+            state = read_status()
+            self.assertEqual((state["status"], state["finished"], state["reused_roles"]), ("INCOMPLETE",149,1))
             self.assertEqual(calls[2], "CRITIC")
-            answers, scores = resume()
-            self.assertEqual(collector.live_exit_code(scores), 0)
+            self.assertEqual(resume(), 0)
+            state = read_status()
+            self.assertEqual((state["status"], state["finished"], state["paired"], state["abstain_analyst"],
+                              state["validated_roles"], state["reused_roles"]), ("COMPLETE",150,1,149,151,150))
+            scores = json.loads((output / path.name).read_bytes())
             self.assertEqual(scores["statuses"], {"COMPLETE":1,"ABSTAIN_ANALYST":149})
-            self.assertEqual(resume(), (answers, scores))
+            self.assertEqual(resume(), 0)
+            self.assertEqual(read_status()["reused_roles"], 151)
+            self.assertEqual(json.loads((output / path.name).read_bytes()), scores)
             self.assertEqual((calls.count("ANALYST"),calls.count("CRITIC")), (150,3))
-            scores["revision"] = revision
-            for name, value in (("uncertainty", scores), ("replies", answers)):
-                (folder / (name+".json")).write_text(json.dumps(value))
-            replay = collector.verify_saved(rag, run, folder, "uncertainty.json", revision)
+            replay = json.loads((output / "replay.json").read_bytes())
             self.assertEqual(len(replay["cases"]), 150)
             self.assertFalse(replay["inference_performed"])
 

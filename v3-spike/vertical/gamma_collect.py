@@ -3,6 +3,8 @@ import argparse
 import fcntl
 import hashlib
 import tempfile
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from collections import Counter
 import json
 import os
@@ -32,8 +34,10 @@ def fingerprint(value):
 
 class Progress:
     """Private, replace-only checkpoint for a single campaign. Caller owns the lock."""
-    def __init__(self, path, revision, active, rag):
+    def __init__(self, path, revision, active, rag, *, summary=None):
         self.path = path
+        self.summary = summary
+        self.total = self.reused = 0
         self.identity = dict(schema=1, revision=revision, active=active, campaign=path.stem,
                              prompt=rag.PROMPT_VERSION, profile="qwen35-9b-shared",
                              environment="LAB", operational_decision="DENY", production_authorized=False,
@@ -41,12 +45,40 @@ class Progress:
                              adapter=hashlib.sha256(Path(rag.__file__).read_bytes()).hexdigest())
         self.saved = {}
 
+    def publish(self, status):
+        if self.summary is None or not self.total:
+            return
+        pairs = list(self.saved.values())
+        analyst_stop = sum(p["ANALYST"]["answer"]["verdict"] == "ABSTAIN" for p in pairs)
+        critics = [p["CRITIC"] for p in pairs if "CRITIC" in p]
+        critic_stop = sum(x["answer"]["verdict"] == "ABSTAIN" for x in critics)
+        record = {k:self.identity[k] for k in ("revision","active","campaign","environment",
+                  "production_authorized","operational_decision","provider_identity_attested","l4")}
+        record.update(schema="gamma.progress.v1", status=status, action_authorized=False,
+                      recorded_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      total=self.total, finished=analyst_stop+len(critics),
+                      pending_analyst=self.total-len(pairs), pending_critic=len(pairs)-analyst_stop-len(critics),
+                      abstain_analyst=analyst_stop, abstain_critic=critic_stop,
+                      paired=len(critics)-critic_stop, reused_roles=self.reused,
+                      validated_roles=len(pairs)+len(critics))
+        self.write(self.summary, record)
+
+    @contextmanager
+    def tracking(self):
+        try:
+            yield
+        except (Exception, KeyboardInterrupt):
+            self.publish("INTERRUPTED")
+            raise
+
     def restore(self, rag, cases, bindings):
         from gamma_rag_score import unique
         self.identity["inputs"] = fingerprint([cases, bindings])
         if self.path.is_symlink():
             raise ValueError("invalid checkpoint path")
         if not self.path.exists():
+            self.total = len(cases)
+            self.publish("SNAPSHOT")
             return
         if not self.path.is_file() or self.path.stat().st_size > 16 * 1024 * 1024:
             raise ValueError("invalid checkpoint file")
@@ -71,19 +103,29 @@ class Progress:
                 if role == "ANALYST" and choice["verdict"] == "ABSTAIN" and "CRITIC" in pair:
                     raise ValueError("critic after abstention")
         self.saved = saved
+        self.total = len(cases)
+        self.reused = sum(map(len, saved.values()))
+        self.publish("SNAPSHOT")
         print(json.dumps({"campaign": self.path.stem, "validated_roles_reused": sum(map(len, saved.values()))}),
               file=sys.stderr)
 
     def save(self, key, role, answer, receipt):
-        self.saved.setdefault(key, {})[role] = dict(answer=answer, receipt=receipt)
-        state = dict(identity=self.identity, saved=self.saved, digest=fingerprint([self.identity, self.saved]))
-        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as tmp:
+        saved = dict(self.saved)
+        saved[key] = {**saved.get(key, {}), role: dict(answer=answer, receipt=receipt)}
+        state = dict(identity=self.identity, saved=saved, digest=fingerprint([self.identity, saved]))
+        self.write(self.path, state)
+        self.saved = saved
+        self.publish("SNAPSHOT")
+
+    @staticmethod
+    def write(path, state):
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
             try:
                 tmp.write(json.dumps(state, sort_keys=True, allow_nan=False).encode())
                 tmp.flush()
                 os.fsync(tmp.fileno())
-                os.replace(tmp.name, self.path)
-                fd = os.open(self.path.parent, os.O_DIRECTORY)
+                os.replace(tmp.name, path)
+                fd = os.open(path.parent, os.O_DIRECTORY)
                 try:
                     os.fsync(fd)
                 finally:
@@ -299,6 +341,20 @@ def verify_saved(rag, run, folder, filename, revision):
                 root_cause="UNKNOWN", recommendation="NOT_SCORED")
 
 
+def finish_campaign(rag, router, run, output, filename, sha, progress=None):
+    answers, scores = run(rag, router, progress=progress)
+    scores["revision"] = sha
+    (output / filename).write_text(json.dumps(scores, sort_keys=True))
+    (output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
+    evidence = verify_saved(rag, run, output, filename, sha)
+    (output / "replay.json").write_text(json.dumps(evidence, sort_keys=True))
+    code = live_exit_code(scores)
+    if progress is not None:
+        progress.publish("INCOMPLETE" if code else "COMPLETE")
+    print(json.dumps(scores["statuses"]))
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
@@ -350,7 +406,7 @@ def main():
         args.output.mkdir(mode=0o700)
         router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
         if args.checkpoint_dir is None:
-            answers, scores = run(rag, router)
+            return finish_campaign(rag, router, run, args.output, filename, sha)
         else:
             root = args.checkpoint_dir.absolute()
             root.mkdir(mode=0o700, exist_ok=True)
@@ -359,17 +415,12 @@ def main():
             fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                progress = Progress(root / filename, sha, args.active_oci, rag)
-                answers, scores = run(rag, router, progress=progress)
+                progress = Progress(root / filename, sha, args.active_oci, rag,
+                                    summary=args.output / "progress.json")
+                with progress.tracking():
+                    return finish_campaign(rag, router, run, args.output, filename, sha, progress)
             finally:
                 os.close(fd)
-        scores["revision"] = sha
-        (args.output / filename).write_text(json.dumps(scores, sort_keys=True))
-        (args.output / "replies.json").write_text(json.dumps(answers, sort_keys=True))
-        evidence = verify_saved(rag, run, args.output, filename, sha)
-        (args.output / "replay.json").write_text(json.dumps(evidence, sort_keys=True))
-        print(json.dumps(scores["statuses"]))
-        return live_exit_code(scores)
     bindings = {}
     cases = list(prepare(rag, bindings))
     if len(cases) != 24 or len(set(bindings.values())) != 24:

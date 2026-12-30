@@ -140,3 +140,28 @@ la reprise de la campagne concernée. Conserver les anciens fichiers et choisir
 un autre répertoire pour une nouvelle série. L’empreinte détecte des incohérences
 sans authentifier le fournisseur. Utiliser uniquement des fichiers du LAB de
 confiance. Les résultats finaux sont recalculés à partir des réponses sauvegardées.
+
+### Suivre la collecte dans GAMMA
+
+Dans **Qualification RCA · Rejeu LAB**, utiliser le même sélecteur pour importer
+les fichiers locaux successifs. Chaque import remplace la vue précédente.
+
+1. Lire `preflight.json` après `--check-lab`. Les prérequis locaux et les
+   réglages manquants sont affichés séparément. La connexion au modèle reste à tester.
+2. Pendant la collecte, importer `progress.json` depuis le sous-répertoire
+   de campagne de la destination, par exemple `run-01/uncertainty/progress.json`.
+   Réimporter pour actualiser. Conserver les fichiers de `--checkpoint-dir`
+   dans le répertoire privé du collecteur. Ils ne sont pas destinés à GAMMA.
+3. Vérifier la révision, l’empreinte OCI et l’heure UTC. Un dossier terminé
+   comporte une abstention validée ou les deux avis. Le nombre de réponses
+   réutilisées compte les rôles, pas les dossiers. Il peut dépasser le nombre
+   de dossiers. Si le processus est arrêté brutalement, le dernier relevé
+   peut rester à l’état de sauvegarde sans indication d’interruption.
+4. Si nécessaire, reprendre la collecte dans une nouvelle destination avec le
+   même répertoire privé, puis charger le nouveau relevé. Après relecture,
+   importer `dashboard.json` à la racine de la destination pour consulter
+   la justesse et les abstentions. Une collecte complète ne garantit pas
+   des diagnostics corrects.
+
+Les relevés ne contiennent ni réponses de modèle ni identifiants de preuves.
+Le navigateur les lit localement et ne déclenche aucune inférence.

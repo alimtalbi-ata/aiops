@@ -1301,7 +1301,7 @@ function validGuidedAISelection(active,chosen,items){
  panel.style.cssText="margin:16px 0;padding:16px;border:1px solid #93aac5;border-radius:12px;background:white;color:#162d49;overflow-wrap:anywhere";
  panel.innerHTML=`<summary style="cursor:pointer;font-weight:700">Qualification RCA · Rejeu LAB</summary>
  <p>Rapport local · indépendant du run actif · aucun appel IA depuis cette vue · PROD DENY</p>
- <label>Importer qualification.json ou dashboard.json
+ <label>Importer preflight.json, progress.json, qualification.json ou dashboard.json
  <input type="file" accept=".json"></label> <button type="button">Effacer</button> <button type="button" id="gamma-qualification-export" disabled>Exporter le rapport JSON</button>
  <p role="status"></p><div data-results></div>`;
  document.getElementById("sql-lab").before(panel);
@@ -1789,6 +1789,56 @@ function validGuidedAISelection(active,chosen,items){
   let historyGeneration=0;
   const validScopes=names=>Array.isArray(names)&&(names.length===1&&scopes.includes(names[0])
     ||JSON.stringify(names)===JSON.stringify(scopes));
+  function localCollection(d){
+    if(d.environment!=="LAB"||d.operational_decision!=="DENY"||d.production_authorized!==false||
+       d.action_authorized!==false||d.l4!=="HOLD"||typeof d.revision!=="string"||
+       !/^[a-f0-9]{40}$/.test(d.revision)||typeof d.active!=="string"||!/^sha256:[a-f0-9]{64}$/.test(d.active))throw Error();
+    const box=add(body,"section","");
+    box.style.cssText="border:1px solid #abbfd3;border-radius:10px;padding:14px;background:#f6fafc";
+    if(d.schema==="gamma.progress.v1"){
+      const {total,finished,pending_analyst:a,pending_critic:c,paired,abstain_analyst:x,abstain_critic:y,
+             validated_roles:roles,reused_roles:reused}=d;
+      const titles={SNAPSHOT:"Dernier point de sauvegarde",INTERRUPTED:"Collecte interrompue",
+        INCOMPLETE:"Collecte incomplète",COMPLETE:"Collecte terminée · relecture effectuée"};
+      if(typeof d.status!=="string"||!Object.hasOwn(titles,d.status)||typeof d.campaign!=="string"||!scopes.includes(d.campaign)||
+         total!==campaignSizes[d.campaign]||d.provider_identity_attested!==false||
+         ![finished,a,c,paired,x,y,roles,reused].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=2*total)||
+         finished+a+c!==total||paired+x+y!==finished||roles!==total-a+paired+y||reused>roles||
+         (d.status==="COMPLETE"&&finished!==total)||(d.status==="INCOMPLETE"&&finished===total)||
+         typeof d.recorded_at!=="string"||d.recorded_at.length!==20||
+         new Date(d.recorded_at).toISOString().replace(".000Z","Z")!==d.recorded_at)throw Error();
+      add(box,"h3",titles[d.status]);
+      add(box,"strong",campaignLabels[d.campaign]+" · "+finished+" / "+total+" dossiers terminés");
+      const meter=add(box,"progress","");meter.max=total;meter.value=finished;
+      meter.setAttribute("aria-label","Dossiers terminés");meter.style.cssText="display:block;width:100%;margin:12px 0";
+      add(box,"p","Avis attendus · Analyst "+a+" · Critic "+c);
+      add(box,"p","Deux avis obtenus · "+paired+" · Abstentions Analyst "+x+" · Critic "+y);
+      add(box,"p","Réponses validées · "+roles+" · Réutilisées à la reprise · "+reused);
+      add(box,"p","Relevé du "+d.recorded_at+" · Importer à nouveau le fichier pour actualiser.");
+      if(d.status==="COMPLETE")add(box,"p","Pour évaluer la justesse, importer dashboard.json après consolidation.");
+      else if(d.status==="SNAPSHOT")add(box,"p","Ce relevé ne confirme pas que le collecteur fonctionne encore.");
+      else add(box,"p","Pour reprendre, conserver le même --checkpoint-dir et choisir un nouveau dossier de résultats.");
+    }else{
+      const issues={OCI_ACTIVE:"Vérifier le module actif et son empreinte OCI.",
+        ENTERPRISE_SOURCE:"Vérifier la révision Enterprise et les modifications locales.",
+        INSTALL_RECEIPTS:"Contrôler les reçus des trois installations LAB.",
+        CHECKPOINT_DIRECTORY:"Vérifier les droits du répertoire privé de reprise.",
+        CHECKPOINT_PARENT:"Vérifier le répertoire parent de la sauvegarde."};
+      const required=["CONTAINER_LAB","DGX_LAB","DGX_FALLBACK_LAB","DGX_LOCAL_PROFILE"].map(k=>"AIOPS_V3_GAMMA_"+k);
+      const validList=(items,allowed)=>Array.isArray(items)&&new Set(items).size===items.length&&items.every(k=>allowed.includes(k));
+      if(d.schema!==undefined||!validScopes(d.campaigns)||d.inference_performed!==false||
+         d.runtime_qualification_attested!==false||d.provider_reachability!=="NOT_TESTED"||
+         !validList(d.issues,Object.keys(issues))||!validList(d.missing_profile,required)||
+         d.status!==(d.issues.length||d.missing_profile.length?"BLOCKED":"CONFIGURED"))throw Error();
+      add(box,"h3",d.status==="BLOCKED"?"Prérequis LAB incomplets":"Configuration locale vérifiée");
+      add(box,"strong",d.campaigns.map(k=>campaignLabels[k]).join(" · "));
+      for(const k of d.issues)add(box,"p",issues[k]);
+      for(const k of d.missing_profile)add(box,"p","Réglage absent ou incompatible · "+k);
+      add(box,"p","Disponibilité des modèles non testée · Aucun appel IA.");
+    }
+    status.textContent="Relevé local · origine non authentifiée · PROD DENY · L4 HOLD";
+    add(box,"small","Révision "+d.revision+" · OCI "+d.active);
+  }
   function validHistory(meta){
     return meta&&typeof meta.job==="string"&&/^[a-f0-9]{24}$/.test(meta.job)
       &&validScopes(meta.campaigns)
@@ -1891,7 +1941,13 @@ function validGuidedAISelection(active,chosen,items){
   panel.addEventListener("toggle",()=>{if(panel.open&&controls.hidden&&!input.files.length)follow();});
  input.onchange=async()=>{
    clear();const id=epoch,file=input.files[0];if(!file)return;
-   try{if(file.size>2000000)throw Error();const data=JSON.parse(await file.text());if(epoch===id)render(data);}
+   try{
+     if(file.size>2000000)throw Error();
+     const data=JSON.parse(await file.text());
+     if(epoch!==id)return;
+     if(data.schema==="gamma.progress.v1"||data.missing_profile!==undefined)localCollection(data);
+     else render(data);
+   }
    catch{if(epoch===id){clear();status.textContent="Rapport incompatible ou incomplet.";}}
  };
 })();

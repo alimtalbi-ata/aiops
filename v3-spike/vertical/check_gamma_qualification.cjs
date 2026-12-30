@@ -188,6 +188,46 @@ const assert = require("node:assert/strict");
     assert.doesNotMatch(await panel.innerText(), /Signal ·/);
     report.sql[0].match = false;
     const upload = data => input.setInputFiles({name:"qualification.json", mimeType:"application/json", buffer:Buffer.from(JSON.stringify(data))});
+    const fences={revision:report.sha,active:historical.active,environment:"LAB",operational_decision:"DENY",
+      action_authorized:false,production_authorized:false,l4:"HOLD"};
+    const prerequisites={...fences,campaigns:["uncertainty"],runtime_qualification_attested:false,
+      provider_reachability:"NOT_TESTED",inference_performed:false,status:"BLOCKED",issues:["OCI_ACTIVE"],
+      missing_profile:["AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE"]};
+    await upload(prerequisites);
+    await panel.getByText("Prérequis LAB incomplets",{exact:true}).waitFor();
+    await panel.getByText(/Réglage absent ou incompatible · AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE/).waitFor();
+    assert.equal(await exportButton.isDisabled(),true);
+    await upload({...prerequisites,status:"CONFIGURED"});
+    await panel.getByText(/Rapport incompatible/).waitFor();
+    await upload({...prerequisites,status:"CONFIGURED",issues:[],missing_profile:[]});
+    await panel.getByText("Configuration locale vérifiée",{exact:true}).waitFor();
+    await panel.getByText(/Disponibilité des modèles non testée/).waitFor();
+    const snapshot={...fences,schema:"gamma.progress.v1",campaign:"uncertainty",status:"SNAPSHOT",
+      recorded_at:"2026-01-01T10:00:00Z",provider_identity_attested:false,total:150,finished:0,
+      pending_analyst:149,pending_critic:1,paired:0,abstain_analyst:0,abstain_critic:0,
+      validated_roles:1,reused_roles:0};
+    await upload(snapshot);
+    await panel.getByText("Dernier point de sauvegarde",{exact:true}).waitFor();
+    await upload({...snapshot,status:"INTERRUPTED"});
+    await panel.getByText("Collecte interrompue",{exact:true}).waitFor();
+    await panel.getByText("Avis attendus · Analyst 149 · Critic 1",{exact:true}).waitFor();
+    await panel.getByText(/Pour reprendre, conserver le même/).waitFor();
+    const partial={...snapshot,status:"INCOMPLETE",finished:149,pending_analyst:0,
+      abstain_analyst:149,validated_roles:150,reused_roles:1};
+    await upload(partial);
+    await panel.getByText("Collecte incomplète",{exact:true}).waitFor();
+    const meter=panel.getByRole("progressbar",{name:"Dossiers terminés"});
+    assert.equal(await meter.getAttribute("value"),"149");
+    const done={...partial,status:"COMPLETE",finished:150,pending_critic:0,paired:1,validated_roles:151,reused_roles:150};
+    for(const bad of [{...partial,status:"COMPLETE"},{...done,validated_roles:150},
+                      {...done,reused_roles:152},{...done,production_authorized:true}]){
+      await upload(done);
+      await panel.getByText(/Collecte terminée · relecture effectuée/).waitFor();
+      await panel.getByText(/Réutilisées à la reprise · 150/).waitFor();
+      await upload(bad);
+      await panel.getByText(/Rapport incompatible/).waitFor();
+      assert.equal(await meter.count(),0);
+    }
     await upload(report);
     await panel.getByText(/1 écart/).waitFor();
     await mode.selectOption({index:3});
