@@ -399,17 +399,21 @@ const assert = require("node:assert/strict");
       document.querySelector("main").append(root);
       const node_id="NODE-CI-NOVASHOP-IMAGES";
       const binding={scenario_id:"NOVASHOP_S3_DOWN",unit:"boolean",threshold:1,comparison:"lt",
-        evidence_id:"EVD-1",payload_hash:"a".repeat(64)};
+        evidence_id:"EVD-"+"1".repeat(16),payload_hash:"a".repeat(64)};
       const phases=[1,0,1].map((value,i)=>({value,observed_at:1700000000+i*30,oldest_sample_at:1699999999+i*30}));
       renderOverviewContextSummary({evidence:[binding],affected:[{depth:0},{node_id,depth:1}],
         novashop_observation:{...binding,...phases[1],classification:"PROMETHEUS_LAB_OBSERVATION",
           production_authorized:false,action_authorized:false,causality_established:false,
           operational_decision:"DENY",triggered:true,potential_capabilities:[{node_id}]}},{},{},root);
-      return {schema:"novashop.recovery.v1",source_sha:"b".repeat(40),worker_executions:0,
+      return {schema:"novashop.recovery.v1",active:"sha256:"+"c".repeat(64),source_sha:"b".repeat(40),worker_executions:0,
         production_authorized:false,operational_decision:"DENY",
         runs:["S3_DOWN","REDIS_DOWN","POSTGRES_DOWN","GATEWAY_DOWN","API_LOSS","S3_LATENCY","HIGH_LOAD"]
         .map((id,i)=>({...binding,scenario_id:"NOVASHOP_"+id,run_id:i?"RUN-"+String(i+1).repeat(16):run,
-          evidence_id:"EVD-"+(i+1),phases,order_after_http:200}))};
+          evidence_id:"EVD-"+String(i+1).repeat(16),archive_sha256:String(i+1).repeat(64),
+          ...(i<4?{phases}:{
+            unit:["replicas","seconds","requests/s"][i-4],threshold:[2,0.5,40][i-4],comparison:i===4?"lt":"gt",
+            phases:phases.map((p,j)=>({...p,value:[[2,1,2],[0.2,0.7,0.2],[15,45,20]][i-4][j]}))
+          }),order_after_http:200}))};
     });
     const importRecovery=data=>page.locator("#gx-novashop-recovery-file").setInputFiles({
       name:"novashop-recovery.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
@@ -417,7 +421,7 @@ const assert = require("node:assert/strict");
     const requests=[];
     page.on("request",request=>requests.push(request.url()));
     await importRecovery(archive);
-    await replay.getByText(/preuve EVD-1 .*Images/).waitFor();
+    await replay.getByText(/preuve EVD-1{16} .*Images/).waitFor();
     assert.equal(await replay.locator('[aria-pressed="true"]').getAttribute("data-recovery-phase"),"1");
     for(const [index,text] of [[0,"Mesure initiale"],[2,"après rétablissement"],[1,"Impact non confirmé"]]){
       await replay.locator('[data-recovery-phase="'+index+'"]').click();
@@ -432,6 +436,43 @@ const assert = require("node:assert/strict");
       await page.getByText(/Rapport incompatible avec ce dossier/).waitFor();
       assert.equal(await replay.count(),0);
     }
+    const library=page.locator("#gx-played");
+    await library.locator("summary").click();
+    const loadFiles=(...reports)=>library.locator("input").setInputFiles(reports.map((data,i)=>({
+      name:"archive-"+i+".json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))})));
+    const second=structuredClone(archive);
+    second.source_sha="d".repeat(40);
+    for(const [i,row] of second.runs.entries()){
+      const key=(i+8).toString(16);
+      row.run_id="RUN-"+key.toUpperCase().repeat(16);
+      row.evidence_id="EVD-"+key.toUpperCase().repeat(16);
+      row.archive_sha256=key.repeat(64);
+    }
+    second.runs.reverse();
+    await loadFiles(archive,second);
+    await library.getByText(/14 exécutions déclarées/).waitFor();
+    assert.equal(await library.locator("option").count(),7);
+    await library.locator("select").selectOption("NOVASHOP_S3_LATENCY");
+    const cards=library.locator("article");
+    assert.equal(await cards.count(),2);
+    assert.match(await cards.nth(0).innerText(),/RUN-6{16}/);
+    assert.match(await cards.nth(1).innerText(),/RUN-D{16}/);
+    await library.getByText("Effacer les rapports").click();
+    assert.equal(await cards.count(),0);
+    await loadFiles(archive,archive);
+    await library.getByText(/Rapport incompatible ou exécutions communes/).waitFor();
+    assert.equal(await cards.count(),0);
+    const invalid=structuredClone(archive);
+    invalid.runs[6].threshold=400;
+    await loadFiles(invalid);
+    await library.getByText(/Rapport incompatible ou exécutions communes/).waitFor();
+    assert.equal(await cards.count(),0);
+    await loadFiles(archive);
+    await library.getByText(/7 exécutions déclarées/).waitFor();
+    assert.deepEqual(requests,[]);
+    await library.getByText("Vérifier dans Core").click();
+    await library.getByText(/dossier non vérifié/).waitFor();
+    assert.deepEqual(requests,["http://127.0.0.1:7777/api/v1/incident-context/dynamic?run_id="+archive.runs[0].run_id]);
   } finally {
     await browser.close();
   }

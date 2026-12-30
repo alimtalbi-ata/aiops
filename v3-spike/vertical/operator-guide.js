@@ -880,6 +880,118 @@ function validGuidedAISelection(active,chosen,items){
 // The persisted measured NovaShop event is displayed within the selected Run,
 // never as proof that all dependent applications failed or as action authority.
 (()=>{
+  const names={NOVASHOP_S3_DOWN:"Stockage objet indisponible",NOVASHOP_REDIS_DOWN:"Cache Redis indisponible",
+   NOVASHOP_POSTGRES_DOWN:"Base PostgreSQL indisponible",NOVASHOP_API_LOSS:"Réplicas API insuffisants",
+   NOVASHOP_LATENCY:"Latence API élevée",NOVASHOP_HTTP_5XX:"Erreurs API",NOVASHOP_HIGH_LOAD:"Charge API élevée",
+   NOVASHOP_S3_LATENCY:"Latence S3 élevée",NOVASHOP_S3_MEDIA_MISSING:"Objet S3 absent",NOVASHOP_GATEWAY_DOWN:"Passerelle indisponible"};
+ const attachReport=new WeakMap();
+ const profiles=new Map([
+  ...["S3_DOWN","REDIS_DOWN","POSTGRES_DOWN","GATEWAY_DOWN"].map(id=>["NOVASHOP_"+id,["boolean","lt",1]]),
+  ["NOVASHOP_API_LOSS",["replicas","lt",2]],["NOVASHOP_S3_LATENCY",["seconds","gt",0.5]],
+  ["NOVASHOP_HIGH_LOAD",["requests/s","gt",40]]
+ ]);
+ const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ function validateArchive(data){
+  const rows=data.runs;
+  if(data.schema!=="novashop.recovery.v1"||data.production_authorized!==false||
+     data.operational_decision!=="DENY"||data.worker_executions!==0||
+     typeof data.source_sha!=="string"||!/^[a-f0-9]{40}$/.test(data.source_sha)||
+     typeof data.active!=="string"||!/^sha256:[a-f0-9]{64}$/.test(data.active)||
+     !Array.isArray(rows)||rows.length!==profiles.size||
+     ["scenario_id","run_id","evidence_id"].some(k=>new Set(rows.map(r=>r[k])).size!==rows.length))throw Error();
+  for(const r of rows){
+   const profile=profiles.get(r.scenario_id);
+   if(!profile||typeof r.run_id!=="string"||!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||
+      typeof r.evidence_id!=="string"||!/^EVD-[A-F0-9]{16}$/.test(r.evidence_id)||
+      !hash(r.archive_sha256)||!hash(r.payload_hash)||r.order_after_http!==200||
+      !["unit","comparison","threshold"].every((key,i)=>r[key]===profile[i])||
+      !Array.isArray(r.phases)||r.phases.length!==3||
+      !r.phases.every(({value:v,observed_at:t,oldest_sample_at:s},i)=>
+       Number.isFinite(v)&&v>=0&&(r.unit!=="boolean"||[0,1].includes(v))&&
+       (r.unit!=="replicas"||(Number.isInteger(v)&&v<=8))&&Number.isInteger(t)&&t>0&&t<=8640000000000&&
+       Number.isFinite(s)&&s>0&&t>=s&&t-s<=20&&(!i||t>r.phases[i-1].observed_at)&&
+       (r.comparison==="lt"?v<r.threshold:v>r.threshold)===(i===1)))throw Error();
+  }
+  return data;
+ }
+ async function readArchive(file){
+  if(file.size>65536)throw Error();
+  return validateArchive(JSON.parse(await file.text()));
+ }
+ const library=document.createElement("details");
+ library.id="gx-played";
+ library.style.cssText="margin:1rem 0;padding:1rem;border:1px solid #bccddd;border-radius:10px;background:white;overflow-wrap:anywhere";
+ library.innerHTML=`<summary>Scénarios joués · NovaShop</summary>
+  <p>Choisissez un ou deux rapports novashop-recovery.json. Comparaison locale en lecture seule. Seule l’ouverture d’un dossier interroge Core.</p>
+  <label>Rapports enregistrés <input type="file" accept=".json" multiple></label>
+  <button type="button">Effacer les rapports</button>
+  <p role="status"></p><select aria-label="Scénario enregistré" hidden></select><div></div>`;
+ $("gx-queue").before(library);
+ const files=library.querySelector("input"),note=library.querySelector("p[role]"),
+       choice=library.querySelector("select"),results=library.querySelector("div");
+ let reports=[],version=0;
+ function clearLibrary(){
+  version++;reports=[];results.replaceChildren();choice.replaceChildren();choice.hidden=true;note.textContent="";
+ }
+ library.querySelector("button").onclick=()=>{files.value="";clearLibrary();};
+ $("clear").addEventListener("click",()=>library.querySelector("button").click());
+ function display(){
+  const ticket=++version;
+  results.replaceChildren();
+  for(const [index,data] of reports.entries()){
+   const row=data.runs.find(r=>r.scenario_id===choice.value);
+   const card=document.createElement("article");
+   card.style.cssText="padding:12px;border-left:3px solid #2464da;background:#f4f8fc;min-width:0";
+   const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.append(el);return el;};
+   add("strong","Rapport "+(index+1)+" · "+row.run_id);
+   add("p",new Date(row.phases[1].observed_at*1000).toISOString()+" · "+row.evidence_id);
+   for(const [i,p] of row.phases.entries()){
+    const value=row.unit==="boolean"?(p.value?"Disponible":"Indisponible"):p.value.toLocaleString("fr-FR",{maximumSignificantDigits:6})+" "+row.unit;
+    add("div",["Avant","Incident","Après"][i]+" · "+value);
+   }
+   add("p","Commande après rétablissement · HTTP "+row.order_after_http);
+   const meta=add("details","");
+   for(const [tag,text] of [["summary","Révision et empreintes"],["p","Git "+data.source_sha],["p","OCI "+data.active],["p","Archive "+row.archive_sha256],["p","Preuve "+row.payload_hash]]){
+    const el=document.createElement(tag);el.textContent=text;meta.append(el);
+   }
+   const open=add("button","Vérifier dans Core"),state=add("p","");
+   open.type="button";state.setAttribute("role","status");
+   open.onclick=async()=>{
+    if(ticket!==version)return;
+    open.disabled=true;state.textContent="Lecture du dossier…";
+    invalidateCatalogueContext();selectDynamicRun(row.run_id);
+    const pending=loadContext(false,row.run_id,[{evidence_id:row.evidence_id,payload_hash:row.payload_hash}]);
+    const generation=contextGeneration;
+    try{
+     await pending;
+     if(ticket!==version||generation!==contextGeneration||selectedDynamicRun!==row.run_id||
+        $("overview-content").hidden||!attachReport.get($("gx-novashop-recovery-file"))?.(data))throw Error();
+     state.textContent="Observation de l’incident concordante. Les autres étapes proviennent du rapport local.";
+     $("gx-novashop-measurement").scrollIntoView({block:"center"});
+    }catch{state.textContent="Sélection modifiée ou dossier non vérifié · DENY";}
+    finally{open.disabled=false;}
+   };
+   results.append(card);
+  }
+ }
+ results.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin-top:12px";
+ choice.onchange=display;
+ files.onchange=async()=>{
+  clearLibrary();
+  const ticket=version,selected=Array.from(files.files);
+  if(!selected.length)return;
+  try{
+   if(selected.length>2)throw Error();
+   const batch=await Promise.all(selected.map(readArchive));
+   if(ticket!==version)return;
+   if(batch.length===2&&batch[0].runs.some(a=>batch[1].runs.some(b=>a.run_id===b.run_id||a.evidence_id===b.evidence_id||a.archive_sha256===b.archive_sha256)))throw Error();
+   reports=batch;
+   for(const id of profiles.keys())choice.add(new Option(names[id],id));
+   choice.hidden=false;
+   note.textContent=(batch.length*profiles.size)+" exécutions déclarées · rapports locaux non authentifiés · PROD DENY · L4 HOLD";
+   display();
+  }catch{if(ticket===version){clearLibrary();note.textContent="Rapport incompatible ou exécutions communes · DENY";}}
+ };
  const base=renderOverviewContextSummary;
  renderOverviewContextSummary=function(c,a,k,root){
   base(c,a,k,root);
@@ -896,10 +1008,6 @@ function validGuidedAISelection(active,chosen,items){
      c.evidence.length!==1||!c.evidence.some(e=>e.evidence_id===o.evidence_id&&e.payload_hash===o.payload_hash))return;
   const panel=document.createElement("span");
   panel.id="gx-novashop-measurement";panel.style.display="block";panel.style.marginTop="0.75rem";
-  const names={NOVASHOP_S3_DOWN:"Stockage objet indisponible",NOVASHOP_REDIS_DOWN:"Cache Redis indisponible",
-   NOVASHOP_POSTGRES_DOWN:"Base PostgreSQL indisponible",NOVASHOP_API_LOSS:"Réplicas API insuffisants",
-   NOVASHOP_LATENCY:"Latence API élevée",NOVASHOP_HTTP_5XX:"Erreurs API",NOVASHOP_HIGH_LOAD:"Charge API élevée",
-   NOVASHOP_S3_LATENCY:"Latence S3 élevée",NOVASHOP_S3_MEDIA_MISSING:"Objet S3 absent",NOVASHOP_GATEWAY_DOWN:"Passerelle indisponible"};
   const labels={"NODE-CI-NOVASHOP-CATALOG":"Catalogue","NODE-CI-NOVASHOP-ORDERS":"Commandes",
    "NODE-CI-NOVASHOP-IMAGES":"Images","NODE-CI-NOVASHOP-TEXTS":"Descriptions","NODE-CI-NOVASHOP-VIDEOS":"Vidéos"};
   const capabilities=o.potential_capabilities;
@@ -973,22 +1081,19 @@ function validGuidedAISelection(active,chosen,items){
    status.replaceChildren();
    if(!file)return;
    try{
-    if(file.size>65536)throw Error();
-    const data=JSON.parse(await file.text()),rows=data.runs;
-    if(ticket!==epoch||!panel.isConnected||identity()!==run)return;
-    if(data.schema!=="novashop.recovery.v1"||data.production_authorized!==false||
-       data.operational_decision!=="DENY"||data.worker_executions!==0||typeof data.source_sha!=="string"||!/^[a-f0-9]{40}$/.test(data.source_sha)||
-       !Array.isArray(rows)||rows.length!==7||!rows.every(r=>typeof r.scenario_id==="string"&&Object.hasOwn(advice,r.scenario_id)&&r.order_after_http===200)||
-       ["scenario_id","run_id","evidence_id"].some(k=>new Set(rows.map(r=>r[k])).size!==7))throw Error();
-    const r=rows.find(x=>x.run_id===run),phases=r.phases;
+    const data=await readArchive(file);
+    if(ticket===epoch)showReport(data,ticket);
+   }catch{
+    if(ticket===epoch)status.textContent="Rapport incompatible avec ce dossier · rétablissement non vérifié";
+   }
+  });
+  attachReport.set(input,data=>showReport(data,++epoch));
+  function showReport(data,ticket){
+   try{
+    if(!panel.isConnected||identity()!==run)return false;
+    const r=data.runs.find(x=>x.run_id===run),phases=r.phases;
     if(!["scenario_id","evidence_id","payload_hash","unit","threshold","comparison"].every(k=>r[k]===o[k])||
-       !Array.isArray(phases)||phases.length!==3||
-       !["value","observed_at","oldest_sample_at"].every(k=>phases[1][k]===o[k])||
-       !phases.every(({value:v,observed_at:t,oldest_sample_at:s},i)=>
-         Number.isFinite(v)&&v>=0&&(o.unit!=="boolean"||[0,1].includes(v))&&
-         (o.unit!=="replicas"||(Number.isInteger(v)&&v<=8))&&Number.isInteger(t)&&t>0&&t<=8640000000000&&
-         Number.isFinite(s)&&t>=s&&t-s<=20&&(!i||t>phases[i-1].observed_at)&&
-         (o.comparison==="lt"?v<o.threshold:v>o.threshold)===(i===1)))throw Error();
+       !["value","observed_at","oldest_sample_at"].every(k=>phases[1][k]===o[k]))throw Error();
     const replay=document.createElement("span"),detail=document.createElement("span"),source=document.createElement("small");
     replay.id="gx-novashop-replay";replay.style.display="block";
     replay.setAttribute("role","group");replay.setAttribute("aria-label","Relecture du scénario enregistré");
@@ -1029,10 +1134,12 @@ function validGuidedAISelection(active,chosen,items){
     replay.append("Scénario joué · sélectionner une étape pour la revoir en lecture seule",grid,detail,source);
     status.replaceChildren(replay,"Selon le rapport local · Mesure revenue dans la plage attendue · Commande relue · HTTP 200");
     inspect(1);
+    return true;
    }catch{
     if(ticket===epoch)status.textContent="Rapport incompatible avec ce dossier · rétablissement non vérifié";
+    return false;
    }
-  });
+  }
  };
 })();
 
