@@ -124,6 +124,7 @@ class EnterpriseClock:
         return {**step,"step_sha256":h,"publication":json.loads(receipt) if receipt is not None else None}
     def status(self):
         with closing(self.connect()) as db:
+            db.execute("BEGIN")
             rows=db.execute("SELECT tick,step,step_hash,receipt FROM journal ORDER BY tick DESC LIMIT 20").fetchall()
             recent=[self.decode(r) for r in reversed(rows)]
             for item in recent:
@@ -135,7 +136,8 @@ class EnterpriseClock:
                     item["technical_capture"]=self.decode_capture(technical)
                 campaign=db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE tick=?",(item["tick"],)).fetchone()
                 if campaign is not None:
-                    item["scenario_capture"]=self.decode_capture(campaign)
+                    if item["publication"] is None: raise ValueError("scenario requires committed tick")
+                    item["scenario_capture"]=self.decode_scenario_capture(item["tick"],campaign)
         latest=recent[-1] if recent else None
         return {"classification":"SYNTHETIC_ENTERPRISE_CLOCK_E2","world_id":WORLD,
                 "current_tick":latest["tick"] if latest else 0,"pending":bool(latest and latest["publication"] is None),
@@ -247,9 +249,16 @@ class EnterpriseClock:
             for tick,raw in db.execute("SELECT tick,receipt FROM journal WHERE receipt IS NOT NULL"):
                 receipt=json.loads(raw)
                 if receipt.get("run_id")==run_id: ticks.add(tick)
-            for table in ("measured","technical","scenarios"):
+            for table in ("measured","technical"):
                 for tick,raw in db.execute("SELECT tick,receipt FROM "+table+" WHERE receipt IS NOT NULL"):
                     if any(r["run_id"]==run_id for r in json.loads(raw)): ticks.add(tick)
+            for tick,batches,batch_hash,receipt,step,step_hash,publication in db.execute(
+                    "SELECT s.tick,s.batches,s.batch_hash,s.receipt,j.step,j.step_hash,j.receipt "
+                    "FROM scenarios s LEFT JOIN journal j ON j.tick=s.tick WHERE s.receipt IS NOT NULL"):
+                if step is None or self.decode((tick,step,step_hash,publication))["publication"] is None:
+                    raise ValueError("scenario requires committed tick")
+                capture=self.decode_scenario_capture(tick,(batches,batch_hash,receipt))
+                if any(r["run_id"]==run_id for r in capture["incidents"]): ticks.add(tick)
             if not ticks:
                 return {"state":"UNBOUND_LEGACY","logical_tick":None,"citations":[]}
             if len(ticks)!=1: raise ValueError("ambiguous run tick")

@@ -77,6 +77,73 @@ class ClockTest(unittest.TestCase):
             clock.advance(4,receipt)
             self.assertEqual(EnterpriseClock(root).status()["recent"][2]["measured_capture"],completed)
 
+    def test_scenario_read_surfaces_validate_restored_campaign(self):
+        import json
+        from contextlib import closing
+        from enterprise_catalog_v2 import batch as expanded_batch
+        from enterprise_context import digest
+        for campaign in ("LEGACY", "SRE_K8S"):
+            with self.subTest(campaign=campaign), tempfile.TemporaryDirectory() as root:
+                clock=EnterpriseClock(root)
+                calls=[]
+                def publish(rows):
+                    key=digest(rows); calls.append(key)
+                    return {"production_authorized":False,"core":{"run":{"mode":"DEMO",
+                            "run_id":"RUN-"+key[:16].upper(),"incident_id":"INC-CI-INGEST-"+key[16:48]}},
+                            "stored_evidence":[{"evidence_id":"EV-"+digest(row)[:24],
+                                                "payload_hash":digest(row)} for row in rows]}
+                for tick in (1,2,3):
+                    step=clock.advance(tick,publish)
+                nominal_run=step["publication"]["run_id"]
+                def unavailable(rows): raise RuntimeError("fixture interrupted")
+                with self.assertRaises(RuntimeError):
+                    clock.capture_scenarios(3,unavailable,campaign=campaign)
+                self.assertEqual(clock.status()["latest"]["scenario_capture"]["state"],"PENDING")
+                self.assertEqual(clock.historical_documents(nominal_run,set(),"")["logical_tick"],3)
+                captured=clock.capture_scenarios(3,publish,campaign=campaign)
+                incident=captured["incidents"][1]
+                def history(c):return c.historical_documents(incident["run_id"],{incident["resource"]},"pod crash loop")
+                before_calls=len(calls)
+                clock.advance(4,publish)
+                self.assertEqual(len(calls),before_calls)
+                original=clock.path.read_bytes()
+                with tempfile.TemporaryDirectory() as restored:
+                    copy=EnterpriseClock(restored)
+                    with closing(clock.connect()) as src,closing(copy.connect()) as dst:
+                        src.backup(dst)
+                    good_status=copy.status()
+                    good_history=history(copy)
+                    self.assertEqual(good_status,clock.status())
+                    self.assertEqual(good_history,history(clock))
+                    self.assertEqual(good_history["logical_tick"],3)
+                    with closing(copy.connect()) as db:
+                        raw,h,receipt=db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE tick=3").fetchone()
+                        publication=db.execute("SELECT receipt FROM journal WHERE tick=3").fetchone()[0]
+                    corrupt_batch=json.loads(raw)
+                    corrupt_batch[1]=expanded_batch("POD_MEMORY_PRESSURE",3,model(3)["simulated_at"])
+                    corrupt_receipt=json.loads(receipt)
+                    corrupt_receipt[1]["scenario_id"]="POD_MEMORY_PRESSURE"
+                    for label,batches,hash_value,refs,journal_receipt in (
+                        ("batch",json.dumps(corrupt_batch),digest(corrupt_batch),receipt,publication),
+                        ("receipt",raw,h,json.dumps(corrupt_receipt),publication),
+                        ("both",json.dumps(corrupt_batch),digest(corrupt_batch),json.dumps(corrupt_receipt),publication),
+                        ("uncommitted",raw,h,receipt,None),
+                    ):
+                        with self.subTest(refusal=label):
+                            with closing(copy.connect()) as db,db:
+                                db.execute("UPDATE scenarios SET batches=?,batch_hash=?,receipt=? WHERE tick=3",(batches,hash_value,refs))
+                                db.execute("UPDATE journal SET receipt=? WHERE tick=3",(journal_receipt,))
+                            before=copy.path.read_bytes()
+                            for name,read in (("status",copy.status),("history",lambda:history(copy))):
+                                with self.subTest(surface=name), self.assertRaises(ValueError):read()
+                                self.assertEqual(copy.path.read_bytes(),before)
+                    with closing(copy.connect()) as db,db:
+                        db.execute("UPDATE scenarios SET batches=?,batch_hash=?,receipt=? WHERE tick=3",(raw,h,receipt))
+                        db.execute("UPDATE journal SET receipt=? WHERE tick=3",(publication,))
+                    self.assertEqual(copy.status(),good_status)
+                    self.assertEqual(history(copy),good_history)
+                self.assertEqual(clock.path.read_bytes(),original)
+
     def test_reject_symlink_directory(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
             (Path(root)/"enterprise-e2").symlink_to(other,target_is_directory=True)
