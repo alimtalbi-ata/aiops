@@ -239,7 +239,8 @@ class Trial:
             verify_catalogue()
             if models:
                 for option, marker in (("--infer", "E36_DIRECT_MODELS_OK"),
-                                       ("--route-qwen35", "E36_ROUTED_MODELS_OK")):
+                                       ("--route-qwen35", "E36_ROUTED_MODELS_OK"),
+                                       ("--simulate-dgx-timeout", "E36_SYNTHETIC_DGX_TIMEOUT_QWEN_PAIR_OK")):
                     try:
                         output = docker("exec", "-e", "AIOPS_INTERNAL_TOKEN=", gamma,
                                         "python", "-E", "-B", "/lab/vertical/e36_isolated_models.py",
@@ -283,7 +284,7 @@ def main(argv=None):
     mode.add_argument("--install", action="store_true")
     mode.add_argument("--remove", metavar="LABEL")
     parser.add_argument("--models", action="store_true",
-                        help="Run standalone direct and routed inference in the isolated candidate")
+                        help="Run standalone direct, routed and simulated DGX timeout inference in the isolated candidate")
     args = parser.parse_args(argv)
     if args.remove is not None and args.models:
         parser.error("--remove cannot run model probes")

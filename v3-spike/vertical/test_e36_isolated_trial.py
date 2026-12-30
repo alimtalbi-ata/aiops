@@ -74,17 +74,19 @@ class TrialTests(unittest.TestCase):
 
     def test_models_in_candidate_only(self):
         def simulate(*args, **kwargs):
-            if args[-1] in ("--infer", "--route-qwen35"):
+            if args[-1] in ("--infer", "--route-qwen35", "--simulate-dgx-timeout"):
                 self.assertEqual(args[3], self.created[-1])
                 self.assertEqual(args[1:3], ("-e", "AIOPS_INTERNAL_TOKEN="))
                 self.assertEqual(kwargs["timeout"], 480)
                 modes.append(args[-1])
+                if args[-1] == "--simulate-dgx-timeout":
+                    return "E36_SYNTHETIC_DGX_TIMEOUT_QWEN_PAIR_OK"
                 return "E36_DIRECT_MODELS_OK" if args[-1] == "--infer" else "E36_ROUTED_MODELS_OK"
             return self.docker(*args, **kwargs)
         modes = []
         m.docker.side_effect = simulate
         self.assertEqual(m.main(["--models"]), 0)
-        self.assertEqual(modes, ["--infer", "--route-qwen35"])
+        self.assertEqual(modes, ["--infer", "--route-qwen35", "--simulate-dgx-timeout"])
         self.assertEqual(sum(k.get("source","").startswith("def catalogue_identity")
                              for _, k in self.calls), 2)
         self.assertFalse(self.active)

@@ -115,6 +115,48 @@ def inventory_qwen():
     return True
 
 
+class TimeoutTrial:
+    """Inject a DGX timeout only in this process. Keep the real Qwen transport."""
+    def __init__(self, pair):
+        from dgx_fallback_router import DGXFallbackRouter
+        self.router = DGXFallbackRouter(*pair)
+        self.verified = []
+
+    def invoke(self, role, transport, *, fallback_timeout):
+        def simulate(provider, seconds):
+            if provider == {"endpoint": DGX_ENDPOINT, "model": DGX_MODEL}:
+                if seconds != 60:
+                    raise ValueError("unexpected DGX deadline")
+                raise TimeoutError("synthetic DGX timeout")
+            if provider != lab_pair("qwen35-9b-shared")[0]:
+                raise ValueError("unexpected fallback")
+            return transport(provider, seconds)
+
+        output, final, attempts = self.router.invoke(
+            role, simulate, fallback_timeout=fallback_timeout)
+        if (len(attempts) == 2 and attempts[0].get("role") == role
+                and attempts[0].get("model") == DGX_MODEL
+                and attempts[0].get("status") == "UNAVAILABLE_OR_INVALID"
+                and attempts[0].get("reason") == "CALLER_DEADLINE_OR_BUSY"
+                and attempts[1] == final and final.get("role") == role
+                and final.get("model") == "qwen3.5:9b"
+                and final.get("status") == "VALIDATED"):
+            self.verified.append(role)
+        return output, final, attempts
+
+
+def fallback_trial():
+    if not inventory_qwen():
+        return 1
+    pair = lab_pair("qwen35-9b-shared")
+    trial = TimeoutTrial(pair)
+    ok = check(pair, trial)
+    if not inventory_qwen() or not ok or trial.verified != ["ANALYST", "CRITIC"]:
+        return 1
+    print("E36_SYNTHETIC_DGX_TIMEOUT_QWEN_PAIR_OK")
+    return 0
+
+
 def main(infer, routed=False):
     catalog = read("http://127.0.0.1:18080/api/v1/incident-catalog")
     print("GAMMA_CATALOG", len(catalog["items"]) if isinstance(catalog.get("items"), list) else "UNVERIFIED")
@@ -163,7 +205,10 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--infer", action="store_true")
     modes.add_argument("--route-qwen35", action="store_true")
+    modes.add_argument("--simulate-dgx-timeout", action="store_true")
     args = parser.parse_args()
+    if args.simulate_dgx_timeout:
+        raise SystemExit(fallback_trial())
     code = main(args.infer, args.route_qwen35)
     if code == 0 and (args.infer or args.route_qwen35):
         print("E36_DIRECT_MODELS_OK" if args.infer else "E36_ROUTED_MODELS_OK")
