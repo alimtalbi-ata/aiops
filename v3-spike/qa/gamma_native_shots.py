@@ -20,9 +20,24 @@ def activate(button):
     button.wait_for(state="visible")
     button.evaluate("""b=>{b.addEventListener('click',()=>b.dataset.clicked="yes",{once:true})}""")
     button.click(delay=90)
+    button.page.wait_for_timeout(250)
     if button.get_attribute("data-clicked")!="yes":
-        print("DOM activation after missed input",button.get_attribute("id"),flush=True)
-        button.evaluate("b=>b.click()")
+        import ctypes
+        page=button.page
+        x,y=button.evaluate("""b=>{let r=b.getBoundingClientRect();return [Math.round(screenX+(outerWidth-innerWidth)/2+r.x+r.width/2),Math.round(screenY+outerHeight-innerHeight+r.y+r.height/2)]}""")
+        lib=ctypes.CDLL("libX11.so.6")
+        lib.XOpenDisplay.restype=ctypes.c_void_p
+        display=ctypes.c_void_p(lib.XOpenDisplay(None))
+        assert display
+        xt=ctypes.CDLL("libXtst.so.6")
+        xt.XTestFakeMotionEvent(display,-1,x,y,0)
+        xt.XTestFakeButtonEvent(display,1,1,0)
+        xt.XTestFakeButtonEvent(display,1,0,50)
+        lib.XSync(display,0)
+        lib.XCloseDisplay(display)
+        page.wait_for_timeout(350)
+        print("Desktop input",button.get_attribute("id"),x,y,page.evaluate("window.inputLog.slice(-8)"),flush=True)
+        assert button.get_attribute("data-clicked")=="yes","Desktop click not delivered"
     button.evaluate("b=>delete b.dataset.clicked")
 
 def launch(p):
@@ -218,6 +233,7 @@ with sync_playwright() as pw:
     ext=str(Path("v3-spike/vertical/copilot").resolve())
     with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",headless=False,args=["--disable-save-password-bubble","--disable-features=PasswordLeakDetection,PasswordManagerOnboarding","--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
         browser.on("weberror",lambda error:print("browser",str(error.error)[:140],flush=True))
+        browser.add_init_script("""window.inputLog=[]; for(const key of ['pointerdown','mousedown','mouseup','click','keydown'])window.addEventListener(key,e=>{if(location.pathname==='/front/ticket.form.php')window.inputLog.push([key,e.target.id,e.composedPath()[0].id,e.isTrusted])},true)""")
         page=browser.new_page()
         page.on("console",lambda msg:print("console",msg.type,msg.text[:120],flush=True) if msg.type=="error" and "TypeError" in msg.text else None)
         page.set_default_timeout(25000)
