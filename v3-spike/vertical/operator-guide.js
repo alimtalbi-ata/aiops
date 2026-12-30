@@ -100,7 +100,7 @@ const demoScreens=(()=>{
  #gx-origin{margin-right:auto;color:#b4f1de}
  #gx-frame{overflow:auto;background:#09172a;border-radius:8px;margin-bottom:14px;height:calc(88vh - 135px);display:grid;place-items:center}
  #gx-frame img{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
- #gx-frame.zoom img{width:1920px;height:1080px;max-width:none}
+ #gx-frame.zoom img{width:auto;height:auto;max-width:none;max-height:none;justify-self:safe center;align-self:safe center}
  </style>
  <dialog id="gx-viewer" aria-labelledby="gx-title" aria-describedby="gx-caption">
   <div class="gx-row"><strong id="gx-title" aria-live="polite"></strong><button id="gx-zoom">Taille réelle</button><button id="gx-close" autofocus>Fermer</button></div>

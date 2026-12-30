@@ -59,11 +59,11 @@ async function check(page,width) {
   });
   const click=id=>page.locator('#'+id).click();
   const fit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
-  async function screen(file) {
+  async function screen(file,dimensions=[1920,1080]) {
     const img=page.locator('#gx-frame img');
     assert.equal(await img.getAttribute('src'),'/demo-shots/'+file+'.png');
     await img.evaluate(el=>el.decode());
-    assert.deepEqual(await img.evaluate(el=>[el.naturalWidth,el.naturalHeight]),[1920,1080]);
+    assert.deepEqual(await img.evaluate(el=>[el.naturalWidth,el.naturalHeight]),dimensions);
   }
   async function stage(n,variant='payment') {
     await page.locator('.gamma-journey [data-ux="'+n+'"][aria-current=step]').waitFor();
@@ -92,11 +92,14 @@ async function check(page,width) {
   assert.ok(await page.locator('#gx-frame.zoom').isVisible());
   await click('gx-close');
   await click('gx-vcenter');
-  await screen('enterprise-proxy-1920x1080');
+  await screen('enterprise-proxy-1920x1080',[1556,512]);
+  await click("gx-zoom");
+  assert.deepEqual(await page.locator("#gx-frame img").evaluate(el=>[el.offsetWidth,el.offsetHeight]),[1556,512]);
+  await click("gx-zoom");
   assert.ok(await page.locator('#gx-ticket').isHidden());
   for(const [id,file] of [['gx-up','recovered'],['gx-down','not-recovered']]){
     await click(id);
-    await screen('enterprise-dossier-'+file+'-1920x1080');
+    await screen('enterprise-dossier-'+file+'-1920x1080',[1556,728]);
     assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true');
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-vcenter-'+file+'.png'});
   }
