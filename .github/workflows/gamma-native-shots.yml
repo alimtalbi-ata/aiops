@@ -1,0 +1,76 @@
+name: GAMMA disposable application screenshots
+on:
+  push:
+    branches: [lab/gamma-native-shots-068034b3]
+    paths: ['.github/workflows/gamma-native-shots.yml', 'v3-spike/qa/gamma_native_shots.py']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [glpi, n8n]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install playwright==1.58.0
+          "$RUNNER_TEMP/venv/bin/python" -m playwright install chromium
+          mkdir -m 700 "$RUNNER_TEMP/approved"
+      - if: matrix.app == 'glpi'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out="$RUNNER_TEMP"
+          export GLPI_LAB_IMAGE=glpi/glpi:12.0.2
+          export GLPI_LAB_PORT=18080
+          export COMPOSE_PROJECT_NAME=v3-glpi-ci
+          export GLPI_LAB_DB_PASSWORD="$(openssl rand -hex 24)"
+          export GLPI_LAB_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          export AIOPS_GLPI_DISPOSABLE=v3-glpi-ci
+          export AIOPS_GLPI_APP_TOKEN="$(openssl rand -hex 24)"
+          export AIOPS_GLPI_USER_TOKEN="$(openssl rand -hex 24)"
+          for token in "$GLPI_LAB_DB_PASSWORD" "$GLPI_LAB_ROOT_PASSWORD" "$AIOPS_GLPI_APP_TOKEN" "$AIOPS_GLPI_USER_TOKEN"; do echo "::add-mask::$token"; done
+          compose() { docker compose -f v3-spike/kit/glpi-native.compose.yml "$@"; }
+          # Do not operate on a pre-existing project.
+          test -z "$(compose ps -aq)"
+          trap 'compose down -v --remove-orphans' EXIT
+          compose config --quiet
+          compose pull
+          compose up -d
+          ready=false
+          for i in $(seq 1 120); do
+            if compose exec -T glpi test -f /var/glpi/config/config_db.php && curl -fsSL --max-time 5 "http://127.0.0.1:$GLPI_LAB_PORT/" -o "$RUNNER_TEMP/novashop-glpi-ready.html" && grep -qi GLPI "$RUNNER_TEMP/novashop-glpi-ready.html"; then ready=true; break; fi
+            sleep 3
+          done
+          test "$ready" = true
+          compose exec -T -u www-data -e AIOPS_GLPI_DISPOSABLE -e AIOPS_GLPI_APP_TOKEN -e AIOPS_GLPI_USER_TOKEN glpi php < v3-spike/kit/glpi-native-fixture.php > "$out/glpi-fixture.json"
+          compose restart glpi
+          ready=false
+          for i in $(seq 1 60); do
+            if curl -fsSL --max-time 5 "http://127.0.0.1:$GLPI_LAB_PORT/" -o /dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          test "$ready" = true
+          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py glpi
+      - if: matrix.app == 'n8n'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cid=$(docker run --rm -d -p 127.0.0.1:15678:5678 -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false -e N8N_TEMPLATES_ENABLED=false -e N8N_PERSONALIZATION_ENABLED=false -e N8N_SECURE_COOKIE=false n8nio/n8n:2.40.6)
+          trap 'docker stop "$cid"' EXIT
+          curl --retry 60 --retry-delay 2 --retry-connrefused --fail -sS http://127.0.0.1:15678/healthz/readiness
+          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py n8n
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.app }}
+          path: ${{ runner.temp }}/approved/
+          if-no-files-found: error
+          retention-days: 7
