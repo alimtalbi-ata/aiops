@@ -154,7 +154,7 @@ jobs:
           python3 "$qa/novashop_twin_campaign.py" readback "${args[@]}" --receipt "$out/twin-publish.json" > "$out/twin-readback.json"
           cmp "$out/twin-publish.json" "$out/twin-readback.json"
           python3 "$qa/gamma_live_noc.py" error
-          sleep 20
+          sleep 45
           .venv/bin/python "$qa/gamma_live_noc.py" verify
       - uses: actions/upload-artifact@v4
         if: always()
