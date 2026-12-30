@@ -415,7 +415,17 @@ class Handler(BaseHTTPRequestHandler):
                 # This profile has no guided publication capability; never load
                 # its launch controls or enlarge the historical GET allowlist.
                 operator = operator.replace(b'<script src="/operator-guide.js"></script>', b'', 1)
+            elif (Path(__file__).parent / "copilot" / "copilot.js").is_file():
+                tag = b'<script src="/operator-guide.js"></script>'
+                operator = operator.replace(tag, tag + b'<script src="/copilot/copilot.js"></script>', 1)
             self.reply(200, operator, "text/html; charset=utf-8")
+        elif self.path == "/copilot/copilot.js" and not isinstance(self, HistoricalLabHandler):
+            try:
+                script = (Path(__file__).parent / "copilot" / "copilot.js").read_bytes()
+            except OSError:
+                self.reply(404, b'{"error":"COPILOT_UNAVAILABLE"}')
+            else:
+                self.reply(200, script, "text/javascript; charset=utf-8")
         elif (self.path in DEMO_SHOTS or self.path in NOC_BOARDS) and not isinstance(self, HistoricalLabHandler):
             from hashlib import sha256
             try:
@@ -429,9 +439,6 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/operator-guide.js":
             try:
                 guide = Path(__file__).with_name("operator-guide.js").read_bytes()
-                widget = Path(__file__).parent / "copilot" / "copilot.js"
-                if not isinstance(self, HistoricalLabHandler) and widget.is_file():
-                    guide += b"\n;" + widget.read_bytes()
             except OSError:
                 self.reply(503, b'{"error":"GUIDE_UNAVAILABLE","policy":"DENY"}')
             else:
