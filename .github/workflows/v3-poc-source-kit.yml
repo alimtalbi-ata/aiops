@@ -1272,7 +1272,18 @@ jobs:
           import json,sys
           r=json.load(open(sys.argv[1]))
           assert r["integrity_pass"] is True and r["post_action_restart_receipt_present"] is True
-          assert r["desktop_png"]==18 and r["mutations_rejected"]==12
+          assert r["desktop_png"]==18 and r["mutations_rejected"]==18
+          quality=r["decision_quality"]
+          assert quality["root_cause"]=="UNKNOWN" and quality["scope"]=="LAB_CAPACITY_PAIRED_CONTROLS"
+          assert quality["verified"]==quality["expected"]==len(quality["chains"])==6
+          assert quality["agreements_recovered"]==quality["challenges_escalated"]==3
+          assert quality["model_abstentions"]==0
+          for family in ("CPU_SATURATION","DISK_CAPACITY","DB_CONNECTION_SATURATION"):
+              pair=[c for c in quality["chains"] if c["incident_type"]==family]
+              assert len(pair)==2 and len({c["run_id"] for c in pair})==2
+              assert {(c["critic"],c["proposal"],c["outcome"]) for c in pair}=={
+                  ("AGREE_CANDIDATE","PROPOSED","RECOVERED"), ("CHALLENGE_CANDIDATE","ESCALATE","ESCALATED")}
+          print("Six paired LAB decisions verified across CPU, disk and SQL")
           worker=r["worker_history"]
           assert worker["strict_pass"] is True and worker["worker_history_bound"]==3
           detection=worker["periodic_detection"]
