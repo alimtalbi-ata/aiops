@@ -113,15 +113,12 @@ class StoredSreTests(unittest.TestCase):
         from urllib.request import Request, urlopen
         from ai_invocation_ledger import InvocationLedger
         from http_demo import server
-        from test_historical_analyst_critic import HistoricalAnalystCriticTest
         from test_dual_model_advisory import provider
 
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as restored:
             source = InvocationLedger(root)
-            history = HistoricalAnalystCriticTest().history()
+            history = seed_scope(source.clock)
             ids = history["run_ids"]
-            with closing(source.clock.connect()) as src:
-                seed_scope(src, ids)
             with provider("fixture-a", "ANALYST") as (a, _), provider("fixture-c", "CRITIC") as (c, _):
                 result = source.execute(history, a, c)
             key = result["review_id"]
@@ -146,8 +143,12 @@ class StoredSreTests(unittest.TestCase):
                                 owners.pop()
                             if case == "both_rehashed":
                                 d = deepcopy(valid)
-                                d["observed_evidence"][0]["payload_hash"] = "f"*64
-                                owners[0]["evidence"][0]["payload_hash"] = "f"*64
+                                item = d["observed_evidence"][0]
+                                owner = next(o for o in owners if o["run_id"] == item["run_id"])
+                                ref = next(e for e in owner["evidence"]
+                                           if e["evidence_id"] == item["evidence_id"])
+                                self.assertEqual(ref["payload_hash"], item["payload_hash"])
+                                item["payload_hash"] = ref["payload_hash"] = "f"*64
                                 db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=?",
                                            (json.dumps(d), digest(d)))
                             if case in ("partial", "both_rehashed"):
@@ -182,17 +183,14 @@ class StoredSreTests(unittest.TestCase):
         from ai_invocation_ledger import InvocationLedger
         from http_demo import server
         from test_dual_model_advisory import change, provider
-        from test_historical_analyst_critic import HistoricalAnalystCriticTest
 
         def abstain(payload, result):
             change(payload, result, verdict="ABSTAIN", candidate_id=None, evidence_ids=[])
 
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as restored:
             writer, reader = InvocationLedger(source), InvocationLedger(restored)
-            history = HistoricalAnalystCriticTest().history()
+            history = seed_scope(writer.clock)
             ids = history["run_ids"]
-            with closing(writer.clock.connect()) as src:
-                seed_scope(src, ids)
             with provider("fixture-a", "ANALYST", abstain) as (a, _), provider("fixture-c", "CRITIC") as (c, calls):
                 review_id = writer.execute(history, a, c)["review_id"]
                 self.assertEqual(len(calls), 0)
@@ -213,9 +211,10 @@ class StoredSreTests(unittest.TestCase):
                                 decision = json.loads(db.execute(
                                     "SELECT payload FROM ai_decision_handoffs WHERE review_id=?", (review_id,)
                                 ).fetchone()[0])
+                                owner = json.loads(db.execute("SELECT receipt FROM scenarios").fetchone()[0])[0]
                                 decision["observed_evidence"] = [dict(
-                                    evidence_id="E1", payload_hash="a"*64, run_id=ids[0],
-                                    incident_id="INC-CI-INGEST-" + ids[0][-1].lower()*32)]
+                                    owner["evidence"][0], run_id=owner["run_id"],
+                                    incident_id=owner["incident_id"])]
                                 db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
                                            (json.dumps(decision), digest(decision), review_id))
                             db.commit()
@@ -258,27 +257,16 @@ class StoredSreTests(unittest.TestCase):
         from urllib.request import Request, urlopen
         from ai_invocation_ledger import InvocationLedger
         from http_demo import server
-        from test_historical_analyst_critic import HistoricalAnalystCriticTest
-        from test_dual_model_advisory import provider
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as restored:
             source = InvocationLedger(root)
-            if not disputed:
-                from test_gamma_ai_telemetry import fixture
-                ids, review = fixture(source)
-            else:
-                history = HistoricalAnalystCriticTest().history(dep_at="2026-01-01T09:00:02Z")
-                ids = history["run_ids"]
-                # AGREE remains legitimately DISPUTED when the dependency is late.
-                first = next(signal for group in history["groups"] for signal in group["signals"]
-                             if signal["evidence_refs"][0]["run_id"] == ids[0])
-                first["evidence_refs"].append(dict(first["evidence_refs"][0], evidence_id="E3", payload_hash="b"*64))
-                with provider("fixture-a","ANALYST") as (a,_), provider("fixture-c","CRITIC") as (c,_):
-                    review = source.execute(history, a, c)["review_id"]
+            # This readback fixture starts without scenario ownership, as the
+            # original historical handoff did. Restore a real campaign below.
+            ids, review = scenario_fixture(source, disputed=disputed)
             ledger = InvocationLedger(restored)
             valid = source.read_decision(review)["decision"]
+            self.assertEqual(valid["state"], "DISPUTED" if disputed else "CANDIDATE_ONLY")
+            self.assertEqual(valid["critic"]["verdict"], "AGREE_CANDIDATE")
             if disputed:
-                self.assertEqual(valid["state"], "DISPUTED")
-                self.assertEqual(valid["critic"]["verdict"], "AGREE_CANDIDATE")
                 self.ref["model_reviews"]["CRITIC"] = "NOT_APPLICABLE"
             valid["sre_references"] = [self.ref]
             def bind(d, run):
@@ -288,7 +276,7 @@ class StoredSreTests(unittest.TestCase):
                 d["analyst"]["reference_ids"] = [ref["citation_id"]]
             bind(valid, ids[0])
             with closing(source.clock.connect()) as src, closing(ledger.clock.connect()) as dst:
-                seed_scope(src, ids, extra=disputed)
+                self.assertEqual(seed_scope(source.clock, order="dependent_first" if disputed else "dependency_first")["run_ids"], ids)
                 src.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
                             (json.dumps(valid), digest(valid), review))
                 src.commit()
@@ -410,18 +398,82 @@ class StoredSreTests(unittest.TestCase):
                     thread.join(5)
 
 
-def seed_scope(db, ids, *, extra=False):
-    import json
-    from enterprise_clock import model
-    step = model(1)
-    db.execute("INSERT INTO journal(tick,step,step_hash) VALUES(1,?,?)", (json.dumps(step),digest(step)))
-    owners = [dict(run_id=rid,resource="NODE-CI-ENT-"+name,scenario_id=scenario)
-              for rid,name,scenario in zip(ids,("K8S-PAR","POD-PAY"),("K8S_CAPACITY","POD_CRASH_LOOP"))]
-    for index, owner in enumerate(owners, 1):
-        owner["incident_id"] = "INC-CI-INGEST-" + owner["run_id"][-1].lower()*32
-        owner["evidence"] = [dict(evidence_id=f"E{index}", payload_hash="a"*64)]
-    if extra:
-        owners[0]["evidence"].append(dict(evidence_id="E3", payload_hash="b"*64))
-    batches = [[dict(resource=x["resource"])] for x in owners]
-    db.execute("INSERT INTO scenarios VALUES(1,?,?,?)", (json.dumps(batches),digest(batches),json.dumps(owners)))
-    db.commit()
+def seed_scope(clock, *, order="overlap"):
+    """Publish deterministic modeled K8s receipts through the production clock.
+
+    The publisher is a synthetic Core/Evidence transport fixture. All four
+    normalized signals are retained; no measured telemetry or causal claim.
+    """
+    from enterprise_context import Graph, P
+    from enterprise_catalog_v2 import ASSETS, EDGES
+    from enterprise_historical_correlation import historical_preview
+    from ingestion_demo import ingest
+    from test_enterprise_context import graph
+
+    published = {}
+
+    def publish(rows):
+        signals = [ingest([row])["incidents"][0]["evidence"][0] for row in rows]
+        key = digest(rows)
+        prefix = "A" if rows[0]["resource"] == P+"K8S-PAR" else "B"
+        run = dict(mode="DEMO", run_id="RUN-" + prefix + key[:15].upper(),
+                   incident_id="INC-CI-INGEST-" + key[16:48])
+        refs = [dict(evidence_id="EV-" + digest(row)[:24], payload_hash=digest(signal))
+                for row, signal in zip(rows, signals, strict=True)]
+        published[run["run_id"]] = ({"run": run}, dict(
+            run_id=run["run_id"], root=rows[0]["resource"],
+            classification="SYNTHETIC_LAB_CONTEXT", production_authorized=False,
+            evidence=refs, verified_signals=[dict(ref, signal=signal)
+                for ref, signal in zip(refs, signals, strict=True)]))
+        return dict(production_authorized=False, core={"run": run}, stored_evidence=refs)
+
+    captures = []
+    if order not in ("overlap", "dependency_first", "dependent_first"):
+        raise ValueError("invalid fixture ordering")
+    for expected in range(1, 2 if order == "overlap" else 3):
+        tick = clock.advance(expected, publish)
+        if tick["publication"] is None:
+            raise AssertionError("fixture tick not committed")
+        capture = clock.capture_scenarios(expected, publish, campaign="SRE_K8S")
+        if capture["state"] != "PUBLISHED" or len(capture["incidents"]) != 2:
+            raise AssertionError("fixture campaign not published")
+        captures.append(capture)
+    # Use the exact catalogue relationships and existing seed topology.
+    base = graph()
+    nodes = list(base.nodes.values()) + [
+        dict(node_id=P+ident, type=kind, name=name, site=site)
+        for ident, kind, name, site in ASSETS if P+ident not in base.nodes]
+    edges = set(base.edges) | {(P+a, P+b, r) for a, b, r in EDGES}
+    topology = Graph(dict(nodes=nodes, edges=[
+        dict(source_id=a, target_id=b, relation_type=r) for a, b, r in sorted(edges)]))
+    # Two committed ticks preserve both precedence and reverse-order witnesses
+    # without editing timestamps, evidence, or the real campaign definition.
+    dep, pod = (captures[-1], captures[0]) if order == "dependent_first" else (captures[0], captures[-1])
+    ids = [dep["incidents"][0]["run_id"], pod["incidents"][1]["run_id"]]
+    history = historical_preview(ids, 120, topology, published.__getitem__)
+    if history["run_ids"] != ids or history["verified_evidence_count"] != 8:
+        raise AssertionError("fixture Run/Evidence binding mismatch")
+    from historical_analyst_critic import analyze
+    hypotheses = analyze(history)["hypotheses"]
+    temporal = {"overlap": "OVERLAPPING_OR_SIMULTANEOUS",
+                "dependency_first": "DEPENDENCY_OBSERVED_FIRST",
+                "dependent_first": "DEPENDENT_OBSERVED_FIRST"}
+    if len(hypotheses) != 1 or hypotheses[0]["temporal_order"] != temporal[order]:
+        raise AssertionError("fixture temporal ordering mismatch")
+    return history
+
+
+def scenario_fixture(ledger, *, disputed=False):
+    """Historical handoff with no owner at write time, before campaign restore."""
+    from tempfile import TemporaryDirectory
+    from enterprise_clock import EnterpriseClock
+    from test_dual_model_advisory import provider
+    with TemporaryDirectory() as root:
+        history = seed_scope(EnterpriseClock(root), order="dependent_first" if disputed else "dependency_first")
+    with provider("fixture-a", "ANALYST") as (a, _), provider(
+            "fixture-c", "CRITIC", lambda p, r: p.pop("usage")) as (c, _):
+        result = ledger.execute(history, a, c)
+    expected = "DISPUTED" if disputed else "CANDIDATE_ONLY"
+    if ledger.read_decision(result["review_id"])["decision"]["state"] != expected:
+        raise AssertionError("fixture decision state mismatch")
+    return history["run_ids"], result["review_id"]

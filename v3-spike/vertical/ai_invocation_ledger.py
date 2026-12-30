@@ -178,9 +178,13 @@ def _scenario_evidence(db, run_ids):
     wanted = set(run_ids)
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scenarios'").fetchone():
         return owners, expected
-    for row in db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE receipt IS NOT NULL"):
-        incidents = EnterpriseClock.decode_capture(row)["incidents"]
-        batches = json.loads(row[0])
+    for tick, raw, batch_hash, receipt, step, step_hash, publication in db.execute(
+            "SELECT s.tick,s.batches,s.batch_hash,s.receipt,j.step,j.step_hash,j.receipt "
+            "FROM scenarios s LEFT JOIN journal j ON j.tick=s.tick WHERE s.receipt IS NOT NULL"):
+        if EnterpriseClock.decode((tick, step, step_hash, publication))["publication"] is None:
+            raise ValueError("scenario requires committed tick")
+        incidents = EnterpriseClock.decode_scenario_capture(tick, (raw, batch_hash, receipt))["incidents"]
+        batches = json.loads(raw)
         for incident, batch in zip(incidents, batches, strict=True):
             run = incident["run_id"]
             if run not in wanted:

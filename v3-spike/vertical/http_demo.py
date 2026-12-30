@@ -255,7 +255,9 @@ class Handler(BaseHTTPRequestHandler):
                         graph.validate_signal(row["resource"],normalize(row["enterprise"],row["kind"]))
                     return create_and_persist(rows,port,token,evidence)
                 if self.path.endswith("/capture-scenarios"):
-                    result=self.server.enterprise_clock.capture_scenarios(data["expected_tick"],publish)
+                    result=self.server.enterprise_clock.capture_scenarios(
+                        data["expected_tick"], publish,
+                        campaign="SRE_K8S" if self.server.include_sre else "LEGACY")
                 elif self.path.endswith("/capture-technical"):
                     if self.server.technical_collector is None:
                         raise ValueError("technical collector not configured")
@@ -848,7 +850,12 @@ class HistoricalLabHandler(Handler):
         super().do_POST()
 
 
-def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None):
+def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, enterprise_proxy_history=None, historical_container_lab=False, e32_archive_html=None, enterprise_status_enabled=False, n8n_evidence_readback=None, include_sre=False):
+    if type(include_sre) is not bool or (include_sre and (
+            container_lab or historical_container_lab or enterprise_proxy_history is not None
+            or enterprise_clock is None or ai_providers is None or port != 0
+            or getattr(enterprise_clock,"_historical_read_only",False))):
+        raise ValueError("SRE requires explicit isolated advisory LAB")
     if n8n_evidence_readback is not None:
         from n8n_guarded_evidence import N8nEvidenceReadback
         if (type(n8n_evidence_readback) is not N8nEvidenceReadback or core_config is None
@@ -941,13 +948,14 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
     http.enterprise_clock = enterprise_clock
     http.enterprise_collector = enterprise_collector
     http.technical_collector = technical_collector
+    http.include_sre = include_sre
     http.ai_runtime = None
     if ai_providers is not None:
         try:
             from ai_runtime import AdvisoryRuntime
             if core_config is None or context_config is None:raise ValueError("verified service configuration required")
             forbidden=(http.server_port,core_config[0],context_config[0],context_config[1],policy_port)
-            http.ai_runtime=AdvisoryRuntime(enterprise_clock,ai_providers,forbidden)
+            http.ai_runtime=AdvisoryRuntime(enterprise_clock,ai_providers,forbidden,include_sre=include_sre)
         except Exception:
             http.server_close()
             raise

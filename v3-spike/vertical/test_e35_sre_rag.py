@@ -83,20 +83,18 @@ class SreRagIntegrationTests(unittest.TestCase):
     def test_sre_sqlite_readback(self):
         import tempfile,json
         from contextlib import closing
-        from test_e35_sre_readback import seed_scope
-        from test_gamma_ai_telemetry import fixture
+        from test_e35_sre_readback import seed_scope, scenario_fixture
         from ai_invocation_ledger import InvocationLedger
         with tempfile.TemporaryDirectory() as root,tempfile.TemporaryDirectory() as restored:
             ledger=InvocationLedger(root)
             # Start from validated synthetic HTTP calls, retaining only the Analyst.
-            ids, original = fixture(ledger)
+            ids, original = scenario_fixture(ledger)
             rid = ids[0]
             review_id = "AI-"+"a"*32
             record = ledger.read(original)["record"]
             record.update(review_id=review_id, state="UNKNOWN", invocations=record["invocations"][:1])
             decision = ledger.read_decision(original)["decision"]
-            with closing(ledger.clock.connect()) as db:
-                seed_scope(db, ids)
+            self.assertEqual(seed_scope(ledger.clock, order="dependency_first")["run_ids"], ids)
             doc=candidate("NODE-CI-ENT-K8S-PAR")
             cid="REF-"+digest({"run_id":rid,"reference_id":doc["id"],"sha256":doc["sha256"]})
             ref={"citation_id":cid,"reference_id":doc["id"],"run_id":rid,"resource":"NODE-CI-ENT-K8S-PAR",

@@ -2552,7 +2552,7 @@ async function showStoredReview(run,incident){
   if(!/^AI-[a-f0-9]{32}$/.test(r.review_id)||!/^[a-f0-9]{64}$/.test(r.receipt_sha256)||
      !Array.isArray(r.run_ids)||!r.run_ids.includes(run)||r.run_ids.length<2||r.run_ids.length>5||
      !r.run_ids.every(id=>/^RUN-[A-F0-9]{16}$/.test(id))||!Array.isArray(r.roles)||r.roles.length>2||
-     !["CANDIDATE_ONLY","DISPUTED","UNKNOWN"].includes(r.state)||!Number.isInteger(r.evidence_count))throw Error();
+     !["CANDIDATE_ONLY","DISPUTED","UNKNOWN"].includes(r.state)||!Number.isInteger(r.evidence_count)||r.evidence_count<0||new Set(r.run_ids).size!==r.run_ids.length)throw Error();
   const box=document.createDocumentFragment();
   function line(parent,tag,value){const n=document.createElement(tag);n.textContent=value;parent.append(n);return n;}
   const states={CANDIDATE_ONLY:"Hypothèse retenue, cause à confirmer",DISPUTED:"Hypothèse contestée",UNKNOWN:"Diagnostic indéterminé"};
@@ -2564,7 +2564,26 @@ async function showStoredReview(run,incident){
   });
   line(box,"div",r.run_ids.length+" Runs · "+r.evidence_count+" éléments de preuve · DENY · Aucune action autorisée");
   const detail=document.createElement("details");
-  line(detail,"summary","Modèles, Runs et reçu");
+  if(Object.hasOwn(r,"sre_reference")||Object.hasOwn(r,"incident_evidence_ids")){
+   const ref=r.sre_reference,ids=r.incident_evidence_ids;
+   const reviews={APPLICABLE_CHECK:"Vérification pertinente",NOT_APPLICABLE:"Non applicable",UNCERTAIN:"Pertinence incertaine"};
+   if(!ref||ref.run_id!==run||ref.reference_id!=="SRE-K8S-TRIAGE-001"||ref.version!==1||
+      ref.observed_evidence!==false||!["NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY"].includes(ref.resource)||
+      !/^REF-[a-f0-9]{64}$/.test(ref.citation_id)||!/^[a-f0-9]{64}$/.test(ref.sha256)||
+      !Array.isArray(ids)||!ids.length||ids.length>=r.evidence_count||new Set(ids).size!==ids.length||
+      !ids.every(id=>typeof id==="string"&&id.trim()&&id.length<=256))throw Error();
+   const roles=r.roles.filter(c=>!["ABSTAIN","UNKNOWN"].includes(c.verdict));
+   if(!roles.length||Object.keys(ref.model_reviews).length!==roles.length||
+      !roles.every(c=>Object.hasOwn(reviews,ref.model_reviews[c.role])))throw Error();
+   line(box,"strong","Fiche SRE Kubernetes · "+ref.resource);
+   for(const c of roles)line(box,"div",c.role+" · "+reviews[ref.model_reviews[c.role]]);
+   if(roles.every(c=>ref.model_reviews[c.role]==="APPLICABLE_CHECK"))
+    line(box,"p","Vérification proposée · Comparer les motifs d’arrêt, les redémarrages et les événements Kubernetes. La cause reste à confirmer.");
+   else line(box,"p","Pertinence à revoir avant de retenir cette piste.");
+   line(detail,"summary","Preuves de cet incident, référence SRE et reçu");
+   line(detail,"div","Preuves observées · "+ids.join(" · "));
+   line(detail,"div","Référence documentaire · "+ref.reference_id+" · "+ref.citation_id);
+  }else line(detail,"summary","Modèles, Runs et reçu");
   for(const c of r.roles)line(detail,"div",c.role+" · "+c.model);
   for(const value of [r.recorded_at,r.review_id,...r.run_ids,r.receipt_sha256])line(detail,"div",value);
   box.append(detail);panel.replaceChildren(box);

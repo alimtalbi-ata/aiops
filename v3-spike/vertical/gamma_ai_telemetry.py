@@ -144,4 +144,12 @@ def latest_for_incident(clock, catalogue, run, incident):
         roles=[dict(role=c["role"], model=c["model"], latency_ms=c["latency_ms"],
                     verdict=(decision[c["role"].lower()] or {}).get("verdict","UNKNOWN"))
                for c in record["invocations"]])
+    # Only expose citations owned by this incident after full SQLite validation.
+    refs = [ref for ref in decision.get("sre_references", []) if ref["run_id"] == run]
+    if refs:
+        if len(refs) != 1:
+            raise ValueError("ambiguous SRE reference")
+        result["review"]["sre_reference"] = refs[0]
+        result["review"]["incident_evidence_ids"] = [
+            e["evidence_id"] for e in evidence if e["run_id"] == run]
     return result

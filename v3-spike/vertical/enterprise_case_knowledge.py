@@ -1,12 +1,11 @@
-"""Historical modeled case reports across the entire E10 campaign.
+"""Historical modeled case reports across supported durable campaigns.
 
 The report becomes available on the following logical tick, not on the
 incident tick. No report asserts a root cause, executed fix or recovery.
 """
 import json
-import re
 from enterprise_context import digest
-from enterprise_scenarios import BY_ID, batches, root_of, VERSION
+from enterprise_scenarios import BY_ID, VERSION
 
 TRIAGE={
     "network":"Check path-specific loss, interface errors and site reachability; compare unaffected paths.",
@@ -23,33 +22,36 @@ def generated(step,previous,snapshot):
     if snapshot is None: return []
     if not previous or previous["tick"]!=step["tick"]-1:
         raise ValueError("invalid case source tick")
+    from enterprise_clock import EnterpriseClock
+    from enterprise_catalog_v2 import BY_ID as EXPANDED, VERSION as EXPANDED_VERSION
     raw,h,receipt=snapshot
     prior_tick=previous["tick"]
-    rows=json.loads(raw)
-    expected=batches(previous)
-    if rows!=expected or digest(rows)!=h or receipt is None:
+    capture=EnterpriseClock.decode_scenario_capture(prior_tick,snapshot)
+    if capture["state"]!="PUBLISHED":
         raise ValueError("invalid case source snapshot")
-    refs=json.loads(receipt)
-    if len(refs)!=len(rows) or len({r["run_id"] for r in refs})!=len(rows):
-        raise ValueError("invalid case receipt count")
+    rows=json.loads(raw)
+    refs=capture["incidents"]
     result=[]
     for signals,source in zip(rows,refs):
         meta=signals[0]["enterprise"]["scenario"]
         ident=meta["scenario_id"]
-        definition=BY_ID[ident]
-        if (source["scenario_id"]!=ident or source["resource"]!=root_of(definition)
-            or not re.fullmatch(r"RUN-[A-F0-9]{16}",source["run_id"])
-            or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",source["incident_id"])
-            or len(source["evidence"])!=4 or len({r["evidence_id"] for r in source["evidence"]})!=4
-            or any(not re.fullmatch(r"[a-f0-9]{64}",r["payload_hash"]) for r in source["evidence"])):
-            raise ValueError("invalid case receipt")
+        campaign=meta["campaign"]
+        if campaign==VERSION:
+            definition=BY_ID[ident]
+            family=definition[1]
+            text=f"{definition[10]}. {definition[11]}. Modeled {definition[6]} changed from {definition[8]} to {definition[9]} {definition[7]}. "+TRIAGE[family]
+        elif campaign==EXPANDED_VERSION:
+            _,_,family,metric,unit,nominal,abnormal,_,diagnostic,_=EXPANDED[ident]
+            text=f"Modeled {metric} changed from {nominal} to {abnormal} {unit}. {diagnostic}."
+        else:
+            raise ValueError("invalid case campaign")
         subjects={k:v for k,v in signals[0]["enterprise"].items() if k in ("asset_id","application_id","group_id","user_id")}
         scope=sorted(set(subjects.values())|{source["resource"]})
         result.append({"id":f"ENT-CASE-{prior_tick:05d}-{ident}","version":1,"kind":"MODELED_CASE_REPORT",
             "valid_from_tick":step["tick"],"scope":scope,"subjects":subjects,
-            "resource":source["resource"],"scenario_id":ident,"family":definition[1],"campaign":VERSION,
+            "resource":source["resource"],"scenario_id":ident,"family":family,"campaign":campaign,
             "tenant":"synthetic-demo","title":ident.replace("_"," ").title()+" — modeled incident report",
-            "text":f"{definition[10]}. {definition[11]}. Modeled {definition[6]} changed from {definition[8]} to {definition[9]} {definition[7]}. "+TRIAGE[definition[1]]+" Root cause UNKNOWN; no observed outage or recovery established; no action executed.",
+            "text":text+" Root cause UNKNOWN; no observed outage or recovery established; no action executed.",
             "source":{"logical_tick":prior_tick,"run_id":source["run_id"],"incident_id":source["incident_id"],"batch_sha256":h,"evidence_refs":source["evidence"]},
             "provenance":"MODEL_GENERATED_CASE_REFERENCE","observed_evidence":False,"production_authorized":False})
     return result

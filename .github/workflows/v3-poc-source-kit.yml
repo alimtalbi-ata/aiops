@@ -28,6 +28,11 @@ jobs:
       - name: Verify exact event and checkout parents
         run: python3 .github/scripts/verify_v3_ci_checkout.py
       - run: python3 -m unittest discover -s .github/scripts -p test_verify_v3_ci_checkout.py -v
+      - name: Verify isolated SRE, DGX routing and SQLite replay offline
+        working-directory: v3-spike/vertical
+        env:
+          PYTHONPATH: tests:.
+        run: python3 -m unittest -v test_dgx_runtime test_dgx_fallback_router test_dgx_qwen35_probe test_sre_rag_integration
       - run: bash -n v3-spike/kit/poc-start.sh
       - run: bash -n .github/scripts/retry-rootless-compose-port.sh .github/scripts/test_retry_rootless_compose_port.sh
       - run: bash .github/scripts/test_retry_rootless_compose_port.sh

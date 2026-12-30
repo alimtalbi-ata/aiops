@@ -272,3 +272,238 @@ class RuntimeTests(unittest.TestCase):
                 release.set()
             self.assertTrue(finished.wait(1))
             self.assertEqual(self.runtime.ledger.read(self.review_id)["record"], row)
+
+    def test_shared_qwen_only_replaces_the_unavailable_role(self):
+        with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "qwen35-9b-shared"}):
+            self.runtime = AdvisoryRuntime(self.clock, self.providers)
+            for failed in (0, 1):
+                with self.subTest(failed=failed):
+                    self.calls.clear()
+                    answers = ["SELECT_CANDIDATE", "CHALLENGE_CANDIDATE"]
+                    answers.insert(failed, "offline")
+                    row = self.review(*answers)
+                    self.assertEqual(row["state"], "DISPUTED")
+                    expected = [DGX_MODEL, DGX_MODEL]
+                    expected[failed] = "qwen3.5:9b"
+                    self.assertEqual([x["model"] for x in row["invocations"]], expected)
+                    self.assertEqual(["dgx_attempt" in x for x in row["invocations"]],
+                                     [failed == 0, failed == 1])
+                    calls = [(DGX_MODEL, 60)] * 2
+                    calls.insert(failed + 1, ("qwen3.5:9b", 120))
+                    self.assertEqual(self.calls, calls)
+
+    def test_legacy_campaign_abstention_readback(self):
+        from ai_invocation_ledger import InvocationLedger
+        from contextlib import closing
+        from gamma_ai_telemetry import latest_for_incident
+        calls=[]
+        def publish(rows):
+            calls.append(rows)
+            number=len(calls)
+            return {"production_authorized":False,
+                    "core":{"run":{"mode":"DEMO","run_id":f"RUN-{number:016X}",
+                                   "incident_id":f"INC-CI-INGEST-{number:032x}"}},
+                    "stored_evidence":[{"evidence_id":f"E{number}-{i}","payload_hash":str(i)*64}
+                                       for i in range(4)]}
+        for tick in (1,2,3):
+            self.clock.advance(tick,publish)
+        receipt=self.clock.capture_scenarios(3,publish)
+        self.assertEqual([r["scenario_id"] for r in receipt["incidents"]],
+                         ["CPU_SATURATION","HR_HTTP_ERRORS"])
+        count=len(calls)
+        self.assertEqual(self.clock.capture_scenarios(3,publish),receipt)
+        self.assertEqual(len(calls),count)
+        incidents=receipt["incidents"]
+        runs=[i["run_id"] for i in incidents]
+        self.answers=iter(["ABSTAIN"])
+        baseline={"analyst":{"run_ids":runs,"correlation_sha256":"a"*64,"hypotheses":[]}}
+        context={"rag_sha256":"a"*64,"production_authorized":False,"candidates":[{
+            "candidate_id":"h","evidence_ids":["x","y"],"reference_context":[],
+            "temporal_order":"DEPENDENCY_OBSERVED_FIRST","dependent_resource":"app",
+            "dependency_resource":"db"}]}
+        ledger=self.runtime.ledger
+        primary=dict(endpoint=DGX_ENDPOINT,model=DGX_MODEL)
+        with patch("ai_invocation_ledger.assess",return_value=baseline), \
+                patch("rag_model_advisory.prepare",return_value=context):
+            review=ledger.execute_rag({},primary,primary,router=self.runtime.router,timeout_seconds=120)
+        key=review["review_id"]
+        saved=ledger.read_decision(key)
+        self.assertEqual(saved["decision"]["state"],"UNKNOWN")
+        self.assertEqual(saved["decision"]["observed_evidence"],[])
+        self.assertEqual(self.calls,[(DGX_MODEL,60)])
+        catalogue={"items":[dict(mode="DEMO",run_id=i["run_id"],incident_id=i["incident_id"])
+                            for i in incidents]}
+        def read(clock):
+            return latest_for_incident(clock,catalogue,runs[0],incidents[0]["incident_id"])
+        self.assertEqual(read(self.clock)["review"]["state"],"UNKNOWN")
+        with tempfile.TemporaryDirectory() as restored:
+            backup=InvocationLedger(restored)
+            with closing(self.clock.connect()) as src, closing(backup.clock.connect()) as dst:
+                src.backup(dst)
+            before=backup.clock.path.read_bytes()
+            self.assertEqual(backup.read_decision(key),saved)
+            self.assertEqual(read(backup.clock),read(self.clock))
+            self.assertEqual(backup.clock.path.read_bytes(),before)
+
+    def test_kubernetes_durable_campaign(self):
+        from enterprise_clock import EnterpriseClock
+        from sre_catalog_activation import persist_candidate,record_approval
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            clock=EnterpriseClock(root)
+            calls=[]
+            def publish(rows):
+                calls.append(rows)
+                number=len(calls)
+                return {"production_authorized":False,
+                        "core":{"run":{"mode":"DEMO","run_id":f"RUN-{number:016X}",
+                                       "incident_id":f"INC-CI-INGEST-{number:032x}"}},
+                        "stored_evidence":[{"evidence_id":f"E{number}-{i}","payload_hash":str(i)*64}
+                                           for i in range(4)]}
+            resources=("NODE-CI-ENT-K8S-PAR","NODE-CI-ENT-POD-PAY")
+            clock.advance(1,publish)
+            for resource in resources: persist_candidate(clock,resource)
+            clock.advance(2,publish)
+            for resource in resources: record_approval(clock,resource)
+            clock.advance(3,publish)
+            result=clock.capture_scenarios(3,publish,campaign="SRE_K8S")
+            self.assertEqual(result["state"],"PUBLISHED")
+            self.assertEqual([r["scenario_id"] for r in result["incidents"]],
+                             ["K8S_CAPACITY","POD_CRASH_LOOP"])
+            self.assertEqual([r["resource"] for r in result["incidents"]],list(resources))
+            self.assertEqual(sum(len(r["evidence"]) for r in result["incidents"]),8)
+            self.assertEqual(len({r["run_id"] for r in result["incidents"]}),2)
+            count=len(calls)
+            clock=EnterpriseClock(root)
+            self.assertEqual(clock.capture_scenarios(3,publish,campaign="SRE_K8S"),result)
+            self.assertEqual(clock.status()["latest"]["scenario_capture"],result)
+            with self.assertRaises(ValueError): clock.capture_scenarios(3,publish)
+            with self.assertRaises(ValueError): clock.capture_scenarios(3,publish,campaign="unknown")
+            self.assertEqual(len(calls),count)
+            from ai_invocation_ledger import InvocationLedger
+            from enterprise_context import digest
+            from sre_skill_candidate import candidate
+            from contextlib import closing
+
+            # Synthetic candidate and provider replies. Keep real campaign receipts,
+            # RAG alias resolution, role validation and the SQLite writer/reader.
+            incidents = result["incidents"]
+            runs = [i["run_id"] for i in incidents]
+            groups = [[dict(e, run_id=i["run_id"], incident_id=i["incident_id"])
+                       for e in i["evidence"]] for i in incidents]
+            hypothesis = dict(hypothesis_id="h", dependency_evidence=groups[0],
+                              dependent_evidence=groups[1])
+            baseline = dict(analyst=dict(run_ids=runs, correlation_sha256="a"*64,
+                                         hypotheses=[hypothesis]))
+            doc = candidate(resources[0])
+            identity = dict(run_id=runs[0], reference_id=doc["id"], sha256=doc["sha256"])
+            cid = "REF-" + digest(identity)
+            ref = dict(identity, citation_id=cid, resource=resources[0], excerpt=doc["text"],
+                       observed_evidence=False, version=1)
+            ids = sorted(e["evidence_id"] for group in groups for e in group)
+            context = dict(rag_sha256="a"*64, production_authorized=False, candidates=[
+                dict(candidate_id="h", evidence_ids=ids, reference_context=[ref],
+                     temporal_order="DEPENDENCY_OBSERVED_FIRST", dependent_resource=resources[1],
+                     dependency_resource=resources[0])])
+            def respond(request, timeout):
+                answer = json.loads(self.respond(request, timeout).read())
+                message = answer["choices"][0]["message"]
+                output = json.loads(message["content"])
+                output["evidence_ids"] = [f"E{i:03}" for i in range(1, 9)]
+                output["reference_reviews"] = {"R001": "APPLICABLE_CHECK"}
+                message["content"] = json.dumps(output)
+                return io.BytesIO(json.dumps(answer).encode())
+
+            self.answers = iter(["offline", "SELECT_CANDIDATE", "CHALLENGE_CANDIDATE"])
+            ledger = InvocationLedger(root)
+            primary = dict(endpoint=DGX_ENDPOINT, model=DGX_MODEL)
+            with patch.dict(os.environ, {"AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE": "qwen35-9b-shared"}), \
+                    patch("ai_invocation_ledger.assess", return_value=baseline), \
+                    patch("rag_model_advisory.prepare", return_value=context), \
+                    patch("rag_model_advisory.build_opener") as opener:
+                opener.return_value.open.side_effect = respond
+                router = AdvisoryRuntime(clock, self.providers).router
+                review = ledger.execute_rag({}, primary, primary, include_sre=True, router=router,
+                                            timeout_seconds=120)
+            key = review["review_id"]
+            reopened = InvocationLedger(root)
+            decision = reopened.read_decision(key)["decision"]
+            self.assertEqual(self.calls, [(DGX_MODEL, 60), ("qwen3.5:9b", 120), (DGX_MODEL, 60)])
+            self.assertEqual(decision["state"], "DISPUTED")
+            self.assertEqual(decision["operational_decision"], "DENY")
+            self.assertFalse(decision["action_authorized"])
+            self.assertEqual(sorted(e["evidence_id"] for e in decision["observed_evidence"]), ids)
+            self.assertEqual(decision["sre_references"][0]["citation_id"], cid)
+            self.assertFalse(decision["sre_references"][0]["observed_evidence"])
+            from gamma_ai_telemetry import latest_for_incident
+            catalogue = {"items": [dict(mode="DEMO", run_id=i["run_id"], incident_id=i["incident_id"])
+                                    for i in incidents]}
+            def stored(i):
+                return latest_for_incident(clock, catalogue, runs[i], incidents[i]["incident_id"])["review"]
+            selected = stored(0)
+            self.assertEqual(selected["sre_reference"]["citation_id"], cid)
+            self.assertEqual(selected["incident_evidence_ids"], sorted(e["evidence_id"] for e in groups[0]))
+            other = stored(1)
+            self.assertNotIn("sre_reference", other)
+            self.assertNotIn("incident_evidence_ids", other)
+            with self.assertRaises(ValueError):
+                latest_for_incident(clock, catalogue, runs[0], incidents[1]["incident_id"])
+            # Restore into a separate database and reject a reference relabelled
+            # as observed evidence even when its outer payload hash is updated.
+            with tempfile.TemporaryDirectory() as restored:
+                backup = InvocationLedger(restored)
+                with closing(clock.connect()) as src, closing(backup.clock.connect()) as dst:
+                    src.backup(dst)
+                copied = backup.read_decision(key)["decision"]
+                self.assertEqual(copied, decision)
+                copied["sre_references"][0]["observed_evidence"] = True
+                with closing(backup.clock.connect()) as db, db:
+                    db.execute("UPDATE ai_decision_handoffs SET payload=?,payload_hash=? WHERE review_id=?",
+                               (json.dumps(copied), digest(copied), key))
+                with self.assertRaises(ValueError):
+                    backup.read_decision(key)
+            # Restore again: a valid catalogue scenario on the same resource
+            # is not the previously published campaign, even if rehashed.
+            from enterprise_catalog_v2 import batch
+            from enterprise_clock import model
+            with tempfile.TemporaryDirectory() as restored:
+                backup = InvocationLedger(restored)
+                with closing(clock.connect()) as src, closing(backup.clock.connect()) as dst:
+                    src.backup(dst)
+                def read_restored():
+                    return latest_for_incident(backup.clock, catalogue, runs[1], incidents[1]["incident_id"])
+                witness = read_restored()
+                with closing(backup.clock.connect()) as db:
+                    raw, batch_hash, receipt = db.execute(
+                        "SELECT batches,batch_hash,receipt FROM scenarios WHERE tick=3").fetchone()
+                altered = json.loads(raw)
+                altered[1] = batch("POD_MEMORY_PRESSURE", 3, model(3)["simulated_at"])
+                self.assertEqual(altered[1][0]["resource"], incidents[1]["resource"])
+                wrong_receipt = json.loads(receipt)
+                wrong_receipt[1]["scenario_id"] = "POD_MEMORY_PRESSURE"
+                for label, bad_batches, bad_hash, bad_receipt in (
+                        ("same resource swap", json.dumps(altered), digest(altered), receipt),
+                        ("receipt relabel", raw, batch_hash, json.dumps(wrong_receipt)),
+                        ("both relabelled", json.dumps(altered), digest(altered), json.dumps(wrong_receipt))):
+                    with self.subTest(label=label):
+                        with closing(backup.clock.connect()) as db, db:
+                            db.execute("UPDATE scenarios SET batches=?,batch_hash=?,receipt=? WHERE tick=3",
+                                       (bad_batches, bad_hash, bad_receipt))
+                        before = backup.clock.path.read_bytes()
+                        with self.assertRaises(ValueError):
+                            backup.read_decision(key)
+                        with self.assertRaises(ValueError):
+                            read_restored()
+                        self.assertEqual(backup.clock.path.read_bytes(), before)
+                with closing(backup.clock.connect()) as db, db:
+                    db.execute("UPDATE scenarios SET batches=?,batch_hash=?,receipt=? WHERE tick=3",
+                               (raw, batch_hash, receipt))
+                self.assertEqual(backup.read_decision(key)["decision"], decision)
+                self.assertEqual(read_restored(), witness)
+            self.assertEqual(reopened.read_decision(key)["decision"], decision)
+            with closing(clock.connect()) as db, db:
+                db.execute("DELETE FROM scenarios WHERE tick=3")
+            with self.assertRaises(ValueError):
+                reopened.read_decision(key)
+            with self.assertRaises(ValueError):
+                stored(0)
