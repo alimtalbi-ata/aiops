@@ -19,7 +19,7 @@ origin = {"mattermost":"http://127.0.0.1:18065","glpi":"http://127.0.0.1:18080",
 def activate(button):
     button.wait_for(state="visible")
     button.evaluate("""b=>{b.addEventListener('click',()=>b.dataset.clicked="yes",{once:true})}""")
-    button.click()
+    button.click(delay=90)
     if button.get_attribute("data-clicked")!="yes":
         print("DOM activation after missed input",button.get_attribute("id"),flush=True)
         button.evaluate("b=>b.click()")
@@ -67,6 +67,9 @@ def relay(page):
     assert control(page,"reason").input_value()=="" and control(page,"review").is_hidden()
     capture(page,"03-glpi-retour")
     page.reload()
+    page.wait_for_function("""()=>['RUN-AA9E10DF0C1BDAC1','EVD-C22B5DAF901ED1D5','POLICY=DENY','NOVASHOP_S3_LAB_HISTORICAL'].every(x=>document.body.innerText.includes(x))""")
+    page.evaluate("document.fonts.ready")
+    page.wait_for_timeout(1400)
     launch(page)
     state(page,"Décision enregistrée")
     assert control(page,"propose").is_hidden()
