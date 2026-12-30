@@ -23,12 +23,6 @@ def activate(button):
     assert button.get_attribute("data-clicked")=="true",button.page.evaluate("window.inputLog.slice(-8)")
     button.evaluate("b=>delete b.dataset.clicked")
 
-def fresh_ticket(page,tid):
-    new=page.context.new_page()
-    new.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
-    new.goto(origin+"/front/ticket.form.php?id="+str(tid))
-    return new
-
 def launch(p):
     activate(p.locator("#gamma-assistant #launch"))
     p.locator("#gamma-assistant #panel").wait_for(state="visible",timeout=6000)
@@ -94,10 +88,12 @@ def s3_tickets(page):
         assert publish(client,canonical,allow_create=False)==result
         assert result["tickets"]==stored["tickets"]
     page.evaluate("document.fonts.ready")
-    for ticket in result["tickets"]:
-        tid=ticket["ticket_id"]
-        assert tid in (2,3,4)
-        page=fresh_ticket(page,tid)
+    tickets={row["ticket_id"]:row for row in result["tickets"]}
+    original=page
+    for index,tid in enumerate((2,3,4,3,2,4)):
+        ticket=tickets[tid]
+        assert page is original
+        page.goto(origin+"/front/ticket.form.php?id="+str(tid))
         page.get_by_text(ticket["binding"]["run"],exact=False).first.wait_for(state="attached")
         page.evaluate("document.fonts.ready")
         page.wait_for_timeout(1400)
@@ -110,6 +106,22 @@ def s3_tickets(page):
         launch(page)
         page.locator("#gamma-assistant #panel").wait_for(state="visible")
         print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
+        status=page.locator("#gamma-assistant #status")
+        feed=page.locator("#gamma-assistant #feed")
+        assert "GLPI nº "+str(tid) in page.locator("#gamma-assistant #scope").inner_text()
+        assert page.locator("#gamma-assistant #reason").input_value()==""
+        if index>=3:
+            status.filter(has_text="Décision enregistrée").wait_for()
+            text=feed.inner_text()
+            assert ticket["binding"]["run"] in text
+            assert not any(t["binding"]["run"] in text for k,t in tickets.items() if k!=tid)
+            assert ("Proposition refusée" if tid==3 else "Simulation validée") in text
+            assert ("Décision dans Mattermost" if tid==2 else "Décision dans GLPI") in text
+            assert "Motif" not in text and "Brouillon privé" not in text
+            assert page.locator("#gamma-assistant #propose").is_hidden()
+            page.screenshot(path=str(root/"approved"/f"decision-{tid}.png"),animations="disabled")
+            continue
+        status.filter(has_text="À examiner").wait_for()
         activate(page.locator("#gamma-assistant #propose"))
         if tid==2:
             relay(page)
@@ -121,6 +133,7 @@ def s3_tickets(page):
         assert "Production DENY" in page.locator("#gamma-assistant").evaluate("e=>e.shadowRoot.getElementById('feed').innerText")
     with DisposableTicketWriter(18080,os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
         assert publish(client,canonical,allow_create=False)==result
+    print("GAMMA_TRUSTED_SAME_TAB_PASS 2 3 4 3 2 4",flush=True)
     print("GLPI_INVENTORY_UNCHANGED_PASS",flush=True)
     (root/"approved"/"readback.json").write_text(json.dumps(result))
 
@@ -235,7 +248,7 @@ with sync_playwright() as pw:
             assert not page.locator("input[type=password]:visible").count()
             assert marker in page.locator("body").inner_text()
             assert not page.locator('[role="dialog"]:visible').count()
-            raw=page.screenshot(animations="disabled",style="#gamma-assistant{visibility:hidden!important}")
+            raw=page.screenshot()
             out=root/"approved"
             (out/(app+".png")).write_bytes(raw)
             (out/"receipt.json").write_text(json.dumps(dict(app=app,marker=marker,subject=subject,
