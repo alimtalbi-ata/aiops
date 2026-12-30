@@ -16,7 +16,51 @@ if (os.environ["RUNNER_ENVIRONMENT"] != "github-hosted"
 origin = {"mattermost":"http://127.0.0.1:18065","glpi":"http://127.0.0.1:18080", "n8n":"http://127.0.0.1:15678"}[app]
 
 
-def s3_tickets(page):
+def relay(page, chat):
+    def control(p, name):
+        return p.locator("#gamma-assistant #"+name)
+    def state(p, text):
+        control(p,"status").filter(has_text=text).wait_for(state="visible")
+    def capture(p, name):
+        p.screenshot(path=str(root/"approved"/(name+".png")),animations="disabled")
+    def posts():
+        binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
+        response=chat.request.get("http://127.0.0.1:18065/api/v4/channels/"+binding["channel_id"]+"/posts",
+                                  headers={"Authorization":"Bearer "+binding["auth"]})
+        assert response.ok
+        return sorted(response.json()["posts"].keys())
+    initial=posts()
+    assert len(initial)>=4
+    page.bring_to_front()
+    state(page,"En attente")
+    control(page,"reason").fill("Brouillon privé GLPI")
+    capture(page,"01-glpi")
+    chat.bring_to_front()
+    control(chat,"launch").click()
+    state(chat,"En attente · GLPI")
+    control(chat,"propose").click()
+    assert control(chat,"reason").input_value()==""
+    control(chat,"reason").fill("Vérifier les sondes S3")
+    capture(chat,"02-mattermost")
+    control(chat,"yes").click()
+    state(chat,"Décision enregistrée")
+    assert "Vérifier les sondes S3" in control(chat,"feed").inner_text()
+    page.bring_to_front()
+    state(page,"Décision enregistrée")
+    text=control(page,"feed").inner_text()
+    assert "Décision dans Mattermost" in text and "Simulation validée" in text
+    assert "Vérifier les sondes S3" not in text and "Brouillon privé" not in text
+    assert control(page,"reason").input_value()=="" and control(page,"review").is_hidden()
+    capture(page,"03-glpi-retour")
+    page.reload()
+    control(page,"launch").click()
+    state(page,"Décision enregistrée")
+    assert control(page,"propose").is_hidden()
+    assert posts()==initial
+    print("GAMMA_NATIVE_RELAY_PASS",flush=True)
+
+
+def s3_tickets(page,chat):
     from novashop_glpi_campaign import DisposableTicketWriter, publish
     def archive(name, expected):
         content=(Path(__file__).parent/"archives"/name).read_bytes()
@@ -44,10 +88,17 @@ def s3_tickets(page):
         page.locator("#gamma-assistant #launch").click()
         print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
         page.locator("#gamma-assistant #propose").click()
+        if tid==2:
+            relay(page,chat)
+            continue
         page.locator("#reason").fill("Relecture des sondes uniquement")
         page.screenshot(path=str(root/"approved"/f"hitl-glpi-{tid}.png"),animations="disabled")
         page.locator("#yes" if tid!=3 else "#no").click()
+        page.locator("#gamma-assistant #status").filter(has_text="Décision enregistrée").wait_for()
         assert "Production DENY" in page.locator("#gamma-assistant").evaluate("e=>e.shadowRoot.getElementById('feed').innerText")
+    with DisposableTicketWriter(18080,os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
+        assert publish(client,canonical,allow_create=False)==result
+    print("GLPI_INVENTORY_UNCHANGED_PASS",flush=True)
     (root/"approved"/"readback.json").write_text(json.dumps(result))
 
 def glpi(page):
@@ -65,6 +116,7 @@ def glpi(page):
 
 
 def mattermost(page):
+    origin="http://127.0.0.1:18065"
     import re,runpy
     lab=runpy.run_path("v3-spike/kit/mattermost-native-smoke.py")
     binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
@@ -163,7 +215,11 @@ with sync_playwright() as pw:
             (out/"receipt.json").write_text(json.dumps(dict(app=app,marker=marker,subject=subject,
                 sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
                 synthetic=True,production_authorized=False)))
-            if app=="glpi": s3_tickets(page)
+            if app=="glpi":
+                chat=browser.new_page()
+                chat.route("**/*",lambda route:route.continue_() if route.request.url.startswith("http://127.0.0.1:18065/") else route.abort())
+                mattermost(chat)
+                s3_tickets(page,chat)
             if app=="mattermost":
                 page.locator("#launch").click()
                 page.locator("#propose").click()

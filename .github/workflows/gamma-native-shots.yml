@@ -8,11 +8,11 @@ permissions:
 jobs:
   capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
-        app: [mattermost]
+        app: [relay]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +22,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install PyYAML playwright==1.58.0
           "$RUNNER_TEMP/venv/bin/python" -m playwright install chromium
           mkdir -m 700 "$RUNNER_TEMP/approved"
-      - if: matrix.app == 'glpi'
+      - if: matrix.app == 'relay'
         shell: bash
         run: |
           set -euo pipefail
@@ -58,24 +58,9 @@ jobs:
             sleep 2
           done
           test "$ready" = true
-          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py glpi
-      - if: matrix.app == 'n8n'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          cid=$(docker run --rm -d -p 127.0.0.1:15678:5678 -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false -e N8N_TEMPLATES_ENABLED=false -e N8N_PERSONALIZATION_ENABLED=false -e N8N_SECURE_COOKIE=false n8nio/n8n@sha256:9c7871d5cc4fc2565bb905e4df5bf7d6a5a4bf2f4313fb99a2b3fa380f331d7c)
-          trap 'docker stop "$cid"' EXIT
-          curl --retry 60 --retry-delay 2 --retry-all-errors --max-time 6 --fail -sS http://127.0.0.1:15678/healthz/readiness
-          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py n8n
-      - if: matrix.app == 'mattermost'
-        env:
-          MM_LAB_IMAGE: mattermost/mattermost-team-edition:12.1.0
-          MM_LAB_PORT: "18065"
-          MM_LAB_COMMAND_URL: http://callback:8777/api/v1/mattermost/command
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
+          export MM_LAB_IMAGE=mattermost/mattermost-team-edition:12.1.0
+          export MM_LAB_PORT=18065
+          export MM_LAB_COMMAND_URL=http://callback:8777/api/v1/mattermost/command
           export MM_DB_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$MM_DB_PASSWORD"
           export MM_LAB_BINDING_DIR="$RUNNER_TEMP/mm"
@@ -83,10 +68,10 @@ jobs:
           mkdir -m700 "$MM_LAB_BINDING_DIR"
           mm() { docker compose -p gamma-mm-capture -f v3-spike/kit/mattermost-native.compose.yml "$@"; }
           test -z "$(mm ps -aq)"
-          trap 'mm down -v; rm -f "$MM_LAB_BINDING_FILE"' EXIT
+          trap 'compose down -v --remove-orphans; mm down -v; rm -f "$MM_LAB_BINDING_FILE"' EXIT
           mm up -d mattermost
           curl --retry 65 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:18065/api/v4/system/ping
-          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py mattermost
+          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py glpi
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.app }}
