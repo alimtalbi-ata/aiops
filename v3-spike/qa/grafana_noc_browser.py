@@ -33,3 +33,15 @@ with sync_playwright() as pw:
         p.screenshot(path="shots/grafana-guided.png")
         assert all(term in t for term in ("40 ms","160 ms","120 ms","Preuves vérifiées","Nœuds potentiels"))
         assert "No data" not in t and "Panel plugin not found" not in t
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    ext=str(Path("v3-spike/vertical/copilot").resolve())
+    with TemporaryDirectory() as tmp, pw.chromium.launch_persistent_context(tmp,channel="chromium",args=["--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080}) as ctx:
+        p=ctx.new_page()
+        p.goto(base+"/d/gamma-guided/noc?theme=dark&kiosk")
+        p.wait_for_timeout(5000)
+        p.locator("#gamma-assistant #launch").click()
+        p.locator("#gamma-assistant #ask").fill("Quel tableau Grafana ?")
+        p.locator("#gamma-assistant #send").click()
+        assert p.locator("#gamma-assistant #propose").is_hidden()
+        p.screenshot(path="shots/copilot-grafana.png")
