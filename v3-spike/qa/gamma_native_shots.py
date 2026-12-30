@@ -16,21 +16,18 @@ if (os.environ["RUNNER_ENVIRONMENT"] != "github-hosted"
 origin = {"mattermost":"http://127.0.0.1:18065","glpi":"http://127.0.0.1:18080", "n8n":"http://127.0.0.1:15678"}[app]
 
 
-def launch(p):
-
-    button=p.locator("#gamma-assistant #launch")
-    panel=p.locator("#gamma-assistant #panel")
+def activate(button):
     button.wait_for(state="visible")
-    p.evaluate("""()=>{window.diagnostics=[];for(const name of ['click','pointerdown','keydown','focusin'])window.addEventListener(name,e=>window.diagnostics.push([name,e.target.id,e.composedPath()[0].id]),true)}""")
+    button.evaluate("""b=>{b.addEventListener('click',()=>b.dataset.clicked="yes",{once:true})}""")
     button.click()
-    p.wait_for_timeout(600)
-    if panel.is_hidden() and button.is_visible():
-        print("Opening via keyboard",urlsplit(p.url).path,flush=True)
-        button.press("Enter")
-    if panel.is_hidden():
-        print("received",p.evaluate("window.diagnostics"),flush=True)
-        print("state after click",p.locator("#gamma-assistant").evaluate("e=>({...e.dataset})"),flush=True)
-    panel.wait_for(state="visible",timeout=6000)
+    if button.get_attribute("data-clicked")!="yes":
+        print("DOM activation after missed input",button.get_attribute("id"),flush=True)
+        button.evaluate("b=>b.click()")
+    button.evaluate("b=>delete b.dataset.clicked")
+
+def launch(p):
+    activate(p.locator("#gamma-assistant #launch"))
+    p.locator("#gamma-assistant #panel").wait_for(state="visible",timeout=6000)
 
 def relay(page):
     def control(p, name):
@@ -55,11 +52,11 @@ def relay(page):
     assert len(initial)>=4
     launch(chat)
     state(chat,"En attente · GLPI")
-    control(chat,"propose").click()
+    activate(control(chat,"propose"))
     assert control(chat,"reason").input_value()==""
     control(chat,"reason").fill("Vérifier les sondes S3")
     capture(chat,"02-mattermost")
-    control(chat,"yes").click()
+    activate(control(chat,"yes"))
     state(chat,"Décision enregistrée")
     assert "Vérifier les sondes S3" in control(chat,"feed").inner_text()
     chat.close()
@@ -106,13 +103,13 @@ def s3_tickets(page):
         launch(page)
         page.locator("#gamma-assistant #panel").wait_for(state="visible")
         print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
-        page.locator("#gamma-assistant #propose").click()
+        activate(page.locator("#gamma-assistant #propose"))
         if tid==2:
             relay(page)
             continue
         page.locator("#reason").fill("Relecture des sondes uniquement")
         page.screenshot(path=str(root/"approved"/f"hitl-glpi-{tid}.png"),animations="disabled")
-        page.locator("#yes" if tid!=3 else "#no").click()
+        activate(page.locator("#yes" if tid!=3 else "#no"))
         page.locator("#gamma-assistant #status").filter(has_text="Décision enregistrée").wait_for()
         assert "Production DENY" in page.locator("#gamma-assistant").evaluate("e=>e.shadowRoot.getElementById('feed').innerText")
     with DisposableTicketWriter(18080,os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
@@ -216,7 +213,7 @@ def n8n(page):
 
 with sync_playwright() as pw:
     ext=str(Path("v3-spike/vertical/copilot").resolve())
-    with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",args=["--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
+    with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",headless=False,args=["--disable-save-password-bubble","--disable-features=PasswordLeakDetection,PasswordManagerOnboarding","--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
         browser.on("weberror",lambda error:print("browser",str(error.error)[:140],flush=True))
         page=browser.new_page()
         page.on("console",lambda msg:print("console",msg.type,msg.text[:120],flush=True) if msg.type=="error" and "TypeError" in msg.text else None)

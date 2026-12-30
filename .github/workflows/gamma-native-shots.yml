@@ -71,7 +71,7 @@ jobs:
           trap 'compose down -v --remove-orphans; mm down -v; rm -f "$MM_LAB_BINDING_FILE"' EXIT
           mm up -d mattermost
           curl --retry 65 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:18065/api/v4/system/ping
-          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py glpi
+          xvfb-run -a -s "-screen 0 2048x1280x24" "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py glpi
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.app }}

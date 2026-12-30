@@ -98,7 +98,6 @@
   const target=!embedded?document.body:by("wall")?.open?by("wall"):by("gx-viewer")?.open?by("gx-viewer"):document.body;
   if(host.parentNode!==target)target.append(host);
   const c=context(),id=JSON.stringify(c);
-  host.dataset.scope=c?c[0]+"/"+c[1]:"inactive";
   if(id===active)return true;
   active=id;close();host.hidden=!c;
   [app,ticket,detail]=c||["",0,""];
@@ -206,9 +205,7 @@
   complete(state,app,reason);
  }
  function launch(){
-  host.dataset.started="yes";
   refresh();if(host.hidden)return;
-  host.dataset.launch="active";
   el("launch").hidden=true;el("launch").setAttribute("aria-expanded","true");
   el("panel").hidden=false;
   el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
@@ -241,8 +238,7 @@
   else if(/latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
   else say("Je peux résumer l’incident, citer les preuves ou expliquer la revue Critic. Aucun modèle distant n’est appelé.");
  };
- host.dataset.ready="yes";
- root.addEventListener("click",e=>{host.dataset.last=e.target.id;e.stopPropagation();});
+ root.addEventListener("click",e=>e.stopPropagation());
  refresh();
  if(embedded){
   new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket"],childList:true});
