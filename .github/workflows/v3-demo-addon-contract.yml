@@ -38,7 +38,7 @@ jobs:
       - name: Read pinned Enterprise candidate for SRE compatibility
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 077328de1b4ae9cfdab93e0097d0c0468a3680c9
+          ref: 69de514c70defa75fc9a68cfa1efd7fb67fcbe08
           path: enterprise-candidate
           persist-credentials: false
           sparse-checkout: |
@@ -52,7 +52,14 @@ jobs:
           active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$RUNNER_TEMP/addon-install.json")
           python3 v3-spike/kit/release-lab/demo_addon_install.py sre-active "$RUNNER_TEMP/aiops-addon-store" "$PWD/enterprise-candidate" --expected "$active" > "$RUNNER_TEMP/sre-active.json"
           cd enterprise-candidate/v3-spike/vertical
-          PYTHONPATH=tests:. python3 -m unittest -v test_dgx_runtime.RuntimeTests.test_kubernetes_durable_campaign
+          test "$(git rev-parse HEAD)" = "69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
+          PYTHONPATH=tests:. python3 -B -m unittest -v \
+            test_dgx_runtime.RuntimeTests.test_kubernetes_durable_campaign \
+            test_dgx_runtime.RuntimeTests.test_shared_qwen_fallback_and_persisted_critic_challenge \
+            test_dgx_runtime.RuntimeTests.test_shared_qwen_only_replaces_the_unavailable_role \
+            test_e35_sre_rag.SreRagIntegrationTests.test_sre_sqlite_readback \
+            test_e35_sre_readback.StoredSreTests.test_sqlite_readback_rejects_rehashed_invalid_reference
+          test -z "$(git status --porcelain)"
           git rev-parse HEAD > "$RUNNER_TEMP/enterprise-revision.txt"
       - name: Retain OCI contract evidence (no image layers)
         uses: actions/upload-artifact@v4

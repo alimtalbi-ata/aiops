@@ -103,6 +103,80 @@ def sre_evidence(rows, *, hr=False):
                 failed_inputs=failures, production_authorized=False)
 
 
+def incident_chains(rows, hr, *, tick=1):
+    """Join two distinct modeled windows by scenario, asset, metric and value."""
+    from enterprise_context import digest, normalize
+    from enterprise_correlation import dependency_path
+    from enterprise_observation_correlation import correlate_observations
+    from enterprise_datacenter_scenarios import batch, SCENARIOS
+    from enterprise_catalog_v2 import batch as kubernetes
+    from blind_enterprise_lab import catalog, observation
+    from ingestion_demo import ingest
+    from test_enterprise_datacenter_scenarios import graph
+    twin = graph()
+    topology = digest([twin.nodes, sorted(twin.edges)])
+    cases = {c[0]: c for c in catalog()}
+    generators = {c[0]: batch for c in SCENARIOS}
+    generators.update(K8S_CAPACITY=kubernetes, POD_CRASH_LOOP=kubernetes)
+    chains = {}
+    for name, generate in generators.items():
+        case = cases[name]
+        asset, metric, unit, nominal, abnormal = case[1:6]
+        row, = [r for r in rows + hr if r["scenario"] == name and r["variant"] == "fault" and r["checks"]]
+        check, = row["checks"]
+        paths = {}
+        for app in (("HR",) if row in hr else ("CRM", "PAY")):
+            node = "NODE-CI-ENT-APP-" + app
+            path = dependency_path(twin, node, asset)
+            if path:
+                paths[node] = path
+        review = correlate_observations([observation(case, abnormal)], twin, through_tick=2)
+        assessment, = [x for x in review["detection_review"]["assessments"]
+                       if (x["resource"], x["metric"]) == (asset, metric)]
+        if (row["topology_sha256"] != topology or not paths or check["possible_paths"] != paths
+                or (check["resource"], check["metric"]) != (asset, metric)
+                or check["signal_refs"] != assessment["signal_refs"]
+                or assessment["disposition"] != "UNCORROBORATED_ALERT"
+                or row["guidance_match"] is not True or row["root_cause"] != "UNKNOWN"):
+            raise ValueError("SRE and Twin mismatch: " + name)
+        records = generate(name, tick, "2026-01-01T10:00:00Z")
+        phases = ("baseline", "incident", "log", "event")
+        if len(records) != 4:
+            raise ValueError("incomplete incident window")
+        for record, phase, value in zip(records, phases, (nominal, abnormal, None, None)):
+            meta = record["enterprise"]
+            item = meta["scenario"]
+            kind = "metric" if phase in phases[:2] else phase
+            if (record["resource"] != asset or record["kind"] != kind or
+                    (item["scenario_id"], item["phase"], item["metric"], item["unit"], item["value"])
+                    != (name, phase, metric, unit, value)
+                    or (kind != "metric" and not meta.get("message", "").strip())):
+                raise ValueError("inconsistent modeled phase: " + name)
+            twin.validate_signal(asset, normalize(meta, kind))
+        incident, = ingest(records)["incidents"]
+        signals = incident["evidence"]
+        if len(signals) != 4 or {x["event_id"] for x in signals} != {x["id"] for x in records}:
+            raise ValueError("lost incident evidence")
+        # Local handles only, never persisted Core receipts.
+        key = digest(records)
+        refs = [dict(evidence_id="E-"+digest(sig)[:24], payload_hash=digest(sig)) for sig in signals]
+        details = dict(root=asset, run_id="RUN-"+key[:16].upper(), policy="DENY",
+                       production_authorized=False, evidence=refs,
+                       verified_signals=[dict(ref, signal=sig) for ref, sig in zip(refs, signals)])
+        run = dict(run_id=details["run_id"], incident_id=incident["id"])
+        binding, = twin.project(details, run)["scenario_bindings"]
+        if (binding["state"] != "COMPLETE_MODELED_WINDOW" or binding["scenario_id"] != name
+                or binding["measurement_performed"] or binding["observed_outage_established"]
+                or binding["production_authorized"] or [p["phase"] for p in binding["phases"]] != list(phases)
+                or {p["payload_hash"] for p in binding["phases"]} != {r["payload_hash"] for r in refs}):
+            raise ValueError("invalid Twin incident binding")
+        chains[name] = dict(asset=asset, metric=metric, batch_sha256=key, input_sha256=row["input_sha256"],
+                            binding_sha256=binding["binding_sha256"], topology_sha256=topology,
+                            phases={p["phase"]: p["payload_hash"] for p in binding["phases"]})
+    return dict(scope="OFFLINE_MODELED_WINDOWS", cases=chains, production_authorized=False,
+                inference_performed=False, operational_decision="DENY")
+
+
 def snapshot(sha):
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("checked out revision required")
@@ -119,7 +193,7 @@ def snapshot(sha):
         if r["scenario"] in SRE_SCOPE:
             rows[-1]["sre_only"] = True
     hr = list(campaign(scope="HR"))
-    return dict(hr_controls=hr, hr_evidence=sre_evidence(hr, hr=True),
+    return dict(incident_chains=incident_chains(rows, hr), hr_controls=hr, hr_evidence=sre_evidence(hr, hr=True),
                 format="GAMMA-LAB-1", sha=sha, rows=rows, sql=list(sql_campaign()),
                 sre_evidence=sre_evidence(rows))
 

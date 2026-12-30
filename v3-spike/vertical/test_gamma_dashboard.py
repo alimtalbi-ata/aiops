@@ -123,6 +123,30 @@ class Dashboard(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "RAG reference differs"):
             replay(answers)
 
+    def test_incident_chains(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+        from gamma_qualification import incident_chains
+        from enterprise_catalog_v2 import batch
+        data = snapshot("0"*40)
+        rows, hr = data["rows"], data["hr_controls"]
+        cases = data["incident_chains"]["cases"]
+        self.assertEqual(len(cases), 29)
+        self.assertEqual(len({h for c in cases.values() for h in c["phases"].values()}), 116)
+        self.assertEqual(set(cases["K8S_CAPACITY"]["phases"]), {"baseline", "incident", "log", "event"})
+        def broken(*args):
+            records = batch(*args)
+            records[2]["enterprise"]["message"] = ""
+            return records
+        with patch("enterprise_catalog_v2.batch", side_effect=broken), self.assertRaises(ValueError):
+            incident_chains(rows, hr)
+        for field in ("signal_refs", "possible_paths"):
+            changed = deepcopy(hr)
+            target = next(r for r in changed if r["scenario"] == "OBJECT_AUTH_FAILURE" and r["variant"] == "fault")
+            target["checks"][0][field] = {}
+            with self.assertRaisesRegex(ValueError, "SRE and Twin mismatch"):
+                incident_chains(rows, changed)
+
     def test_bindings(self):
         base = snapshot("0"*40)
         cases = [r for r in base["rows"] if r["expected_checks"] and not r.get("sre_only")]

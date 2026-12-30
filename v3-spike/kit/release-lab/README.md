@@ -41,3 +41,9 @@ From v3-spike/vertical, run `python3 gamma_rag_score.py --export > contexts.json
 Run `python3 gamma_dashboard.py --rag-answers answers.json > dashboard.json` with GITHUB_SHA set to the checked-out revision. Alternatively add `--rag-answers /absolute/path/answers.json` to the existing offline demo_addon_qualify.py command. With --lab-receipts the operator receipt carries the same rag_comparison as the dashboard. The file must be a regular file of at most 1 MiB. Replay is incompatible with --live-lab. Raw replies are not copied to the report. The SHA-256 binds input bytes but does not attest their origin.
 
 Alignment divides matching answers by all submissions including abstentions and malformed answers. With zero submissions the ratio is null. Each reply receives one outcome, so a signal error may mask a citation error. Unsupported causal claims are a specific error class, not an estimate of all hallucinations. These 24 reference checks are separate from the 413 campaign probes. CI supplies an empty object to verify absence of measurements.
+
+## Enterprise and incident evidence
+
+The operator and both OCI workflows use the merged #1197 revision 69de514c70defa75fc9a68cfa1efd7fb67fcbe08. The add-on workflow replays the Kubernetes campaign, partial DGX failure, shared Qwen fallback and SQLite readback using test providers. No model is contacted by these tests.
+
+The dashboard links 27 datacenter and two Kubernetes batches to the SRE controls by scenario, asset, metric, values and topology. Each generated batch passes through ingestion and Twin projection. The four phase hashes cover baseline, incident, log and event. The operator report binds each case to its active module digest and canonical case hash. The observations and scenario batches are separate modeled windows. Local evidence handles do not attest a persisted Core Run, real telemetry or a causal diagnosis.

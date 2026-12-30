@@ -1327,6 +1327,26 @@ function validGuidedAISelection(active,chosen,items){
             JSON.stringify(x.alerts)===JSON.stringify(r.alerts))))throw Error();
      validateScore(hr,data.hr_evidence);
    }
+   const chains=data.incident_chains;
+   if(chains!==undefined){
+     const hashes=new Set(), candidates=[...rows,...(hr||[])];
+     if(chains.scope!=="OFFLINE_MODELED_WINDOWS"||chains.production_authorized!==false||
+        chains.inference_performed!==false||chains.operational_decision!=="DENY"||
+        Object.keys(chains.cases).length!==29)throw Error();
+     for(const [name,c] of Object.entries(chains.cases)){
+       const hits=candidates.filter(r=>r.scenario===name&&r.variant==="fault"&&r.input_sha256===c.input_sha256);
+       const row=hits[0];
+       if(hits.length!==1||!hash(c.input_sha256)||!hash(c.binding_sha256)||!hash(c.batch_sha256)||
+          !hash(c.topology_sha256)||row.topology_sha256!==c.topology_sha256||row.checks.length!==1||
+          row.checks[0].resource!==c.asset||row.checks[0].metric!==c.metric||row.guidance_match!==true||
+          Object.keys(c.phases).length!==4)throw Error();
+       for(const phase of ["baseline","incident","log","event"]){
+         const h=c.phases[phase];
+         if(!hash(h)||hashes.has(h))throw Error();
+         hashes.add(h);
+       }
+     }
+   }
    const mismatch=r=>bad(r)||failed.has(r.input_sha256);
    const all=[...rows,...sql], errors=all.filter(mismatch);
    status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s) de référence";
@@ -1354,6 +1374,20 @@ function validGuidedAISelection(active,chosen,items){
      for(const r of hr.filter(r=>r.variant==="fault"||mismatch(r))){
        add(details,"strong",r.scenario+" · "+labels[r.variant]+(mismatch(r)?" · Écart à examiner":""));
        for(const c of r.checks)add(details,"p",c.resource+" · "+c.next_check);
+     }
+   }
+   if(chains){
+     const details=add(body,"details","");
+     add(details,"summary","29 scénarios · 116 signaux reliés au jumeau numérique");
+     add(details,"p","Contrôles hors ligne sur données modélisées. Les deux fenêtres partagent la ressource et la métrique.");
+     for(const [name,c] of Object.entries(chains.cases).sort()){
+       const item=add(details,"details","");
+       add(item,"summary",name+" · "+c.asset+" · "+c.metric);
+       const row=[...rows,...(hr||[])].find(r=>r.input_sha256===c.input_sha256);
+       add(item,"p",row.checks[0].next_check);
+       for(const [key,label] of [["baseline","Référence"],["incident","Anomalie"],["log","Journal"],["event","Événement"]]){
+         add(item,"p",label+" · "+c.phases[key]).style.overflowWrap="anywhere";
+       }
      }
    }
    if(data.campaigns && Object.keys(data.campaigns).length){

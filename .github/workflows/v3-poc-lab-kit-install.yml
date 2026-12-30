@@ -204,7 +204,7 @@ jobs:
       - name: Read pinned Enterprise routing candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 077328de1b4ae9cfdab93e0097d0c0468a3680c9
+          ref: 69de514c70defa75fc9a68cfa1efd7fb67fcbe08
           persist-credentials: false
           path: candidate
           sparse-checkout: |
@@ -235,6 +235,12 @@ jobs:
           for name,n in (("recommend",32),("withhold",48),("conflict",16),("stale",16)):
               assert hr["groups"][name]==dict(total=n,matched=n)
           dashboard=json.loads((root/"dashboard.json").read_bytes())
+          assert report["candidate_revision"]=="69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
+          chains=dashboard["incident_chains"]["cases"]
+          assert len(chains)==29 and chains.keys()==report["incident_modules"].keys()
+          assert len({h for c in chains.values() for h in c["phases"].values()})==116
+          assert all(set(c["phases"])=={"baseline","incident","log","event"} for c in chains.values())
+          print("29 OCI modules linked to 116 modeled signals and SRE checks")
           replay=report["rag_comparison"]
           assert replay==dashboard["rag_comparison"] and replay["outcomes"]=={"NOT_RUN":24}
           assert replay["submitted"]==0 and replay["aligned_per_submission"] is None

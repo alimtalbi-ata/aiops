@@ -24,7 +24,7 @@ def verify(root, expected, names):
                               "missing or incompatible qualification module: " + name)
 
 
-ENTERPRISE_CANDIDATE = "077328de1b4ae9cfdab93e0097d0c0468a3680c9"
+ENTERPRISE_CANDIDATE = "69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
 
 
 def installation_evidence(root, revision):
@@ -146,7 +146,8 @@ def main():
     stage("OCI_ACTIVE")
     verify(args.store, args.expected, names)
     result["sre"] = store.sre_active(args.store, args.expected, enterprise)
-    result["datacenter_modules"] = len(store.datacenter_active(args.store, args.expected)["cases"])
+    dc = store.datacenter_active(args.store, args.expected)["cases"]
+    result["datacenter_modules"] = len(dc)
     stage("DGX_ROUTING_OFFLINE")
     subprocess.run([sys.executable, "-I", str(addon.ROOT / "v3-spike/vertical/check_gamma_dgx_contract.py"),
                     str(candidate), "Routed"], check=True)
@@ -161,6 +162,17 @@ def main():
     stage("DASHBOARD")
     raw = (out / "dashboard.json").read_bytes()
     report = json.loads(raw)
+    stage("INCIDENT_CHAINS")
+    chains = report["incident_chains"]
+    modules = {name: item["digest"] for name, item in dc.items()}
+    for name in ("K8S_CAPACITY", "POD_CRASH_LOOP"):
+        modules[name] = result["sre"]["modules"]["scenario-" + name.lower().replace("_", "-")]
+    addon.require(chains["scope"] == "OFFLINE_MODELED_WINDOWS" and chains["production_authorized"] is False
+                  and chains["inference_performed"] is False and chains["operational_decision"] == "DENY"
+                  and chains["cases"].keys() == modules.keys() and len(modules) == 29,
+                  "inconsistent incident modules")
+    result["incident_modules"] = {name: dict(module_sha256=sha256,
+        chain_sha256=addon.digest(addon.encode(chains["cases"][name]))) for name, sha256 in modules.items()}
     if "rag_comparison" in report:
         result["rag_comparison"] = report["rag_comparison"]
     result.update(hr_evidence=report["hr_evidence"], sre_evidence=report["sre_evidence"], dashboard_sha256=addon.digest(raw), groups=report["campaigns"],
