@@ -81,8 +81,12 @@ def mattermost(page):
     prefs=[{"user_id":uid,"category":"tutorial_step","name":uid,"value":"999"},
            {"user_id":uid,"category":"onboarding_task_list","name":"show","value":"false"}]
     assert api.put(origin+"/api/v4/users/me/preferences",headers=header,data=prefs).ok
-    assert api.post(origin+"/api/v4/users/login",data={"login_id":lab["user"]["email"],"password":lab["password"]}).ok
-    assert api.get(origin+"/api/v4/users/me").ok
+    page.goto(origin+"/login")
+    page.locator("#input_loginId, input[name=loginId], input[autocomplete=username]").first.fill(lab["user"]["email"])
+    page.locator("input[type=password]").first.fill(lab["password"])
+    page.locator("#saveSetting, button[type=submit]").first.click()
+    page.wait_for_timeout(5000)
+    print("post-login path",urlsplit(page.url).path,flush=True)
     page.goto(origin+"/aiops-lab/channels/incident-lab")
     page.wait_for_timeout(5000)
     for _ in range(4):
