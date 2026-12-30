@@ -2684,8 +2684,12 @@ const renderRecordedWindow=(()=>{
    <a id="record-download" hidden>Télécharger la vidéo</a>
    <a id="gx-marks-download" hidden>Exporter les repères</a>
   </div>
+  <label>Rouvrir une capture de ce dossier · sélectionnez ensemble la vidéo et ses repères JSON
+   <input type="file" id="gx-archive" multiple accept=".webm,.mp4,.json" disabled>
+  </label>
   <p id="recording-status" role="status"></p>
   <video id="record-preview" hidden controls playsinline muted></video>
+  <p id="gx-position"></p>
   <div id="gx-clip-marks"></div>
  </div>
  <button id="record-stop" type="button" hidden>Arrêter la capture</button>`;
@@ -2711,14 +2715,80 @@ const renderRecordedWindow=(()=>{
    handle=token;
   }catch{ /* Unsupported context retains the manual tab picker. */ }
  }
+ // A marker can move the local playhead only. Never dispatch archived clicks.
+ let generation=0,activeMark=null,loading=false;
+ const archive=$("gx-archive"),position=$("gx-position");
+ const nocLabels=new Map([["wall-open","NOC"],["wall-ticket","NOC · GLPI"],
+  ["wall-mm","NOC · Mattermost"],["link-relay","NOC · Relais HITL"],["wall-close","Retour du NOC"]]);
+ const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer())),
+  n=>n.toString(16).padStart(2,"0")).join("");
+ function timeline(rows){
+  const buttons=rows.map(m=>{
+   const b=document.createElement("button");b.type="button";b.textContent=(m.offset_ms/1000).toFixed(1)+" s · "+m.label;
+   b.onclick=()=>{preview.currentTime=m.offset_ms/1000;preview.focus();};
+   return b;
+  });
+  marks.replaceChildren(...buttons);
+  function update(){
+   let i=rows.length-1;
+   while(i>=0&&rows[i].offset_ms>preview.currentTime*1000)i--;
+   const next=buttons[i]||null;
+   if(activeMark===next)return;
+   activeMark?.removeAttribute("aria-current");activeMark=next;
+   activeMark?.setAttribute("aria-current","time");
+   position.textContent=next?"Repère actif · "+next.textContent:"";
+  }
+  preview.ontimeupdate=preview.onseeked=preview.onloadedmetadata=update;
+  update();
+ }
+ archive.onchange=async()=>{
+  sync();
+  if(archive.disabled||!archive.files.length)return;
+  const files=Array.from(archive.files),token=++generation,owner=current;
+  const valid=()=>token===generation&&owner===scope();
+  archive.value="";loading=true;refresh();
+  status.textContent="Vérification locale du dossier et des repères…";
+  try{
+   const index=files.find(f=>/\.json$/i.test(f.name)),video=files.find(f=>/\.(webm|mp4)$/i.test(f.name));
+   if(files.length!==2||!index||!video||!video.size||video.size>100*1024*1024||index.size>256*1024)throw Error();
+   const r=JSON.parse(await index.text());
+   if(!valid())return;
+   const stamp=new Date(r.started_at).toISOString();
+   if(stamp!==r.started_at||r.run_id!==selectedDynamicRun||r.incident_id!==overviewIncident||
+     r.classification!=="LOCAL_NAVIGATION_ONLY"||r.production_authorized!==false||
+     r.video!==video.name||r.video!=="GAMMA-"+r.run_id+"-"+stamp.replace(/[:.]/g,"-")+video.name.slice(video.name.lastIndexOf("."))||
+     !Array.isArray(r.markers)||!r.markers.length||r.markers.length>200||
+     !r.markers.every((m,i)=>Number.isSafeInteger(m.offset_ms)&&m.offset_ms>=0&&m.offset_ms<=300000&&
+       (!i||m.offset_ms>=r.markers[i-1].offset_ms)&&typeof m.label==="string"&&m.label.length<=90&&m.label.trim()))throw Error();
+   const legacy=!Object.hasOwn(r,"video_sha256");
+   if(!legacy&&r.video_sha256!==await digest(video))throw Error();
+   if(!valid())return;
+   loading=false;clip=true;
+   preview.onerror=()=>{if(valid())cancel("Vidéo illisible · archive fermée.");};
+   preview.onloadeddata=()=>{
+    if(!valid())return;
+    preview.hidden=false;timeline(r.markers);
+    status.textContent="Relecture locale · "+stamp+(legacy?" · ancienne archive sans empreinte vidéo":" · empreinte vidéo concordante")+
+     " · navigation seule, sans action ni valeur de preuve.";
+   };
+   preview.src=URL.createObjectURL(video);refresh();
+  }catch{if(valid())cancel("Archive refusée · vérifiez le dossier, la vidéo et ses repères JSON.");}
+ };
+ for(const b of studio.querySelectorAll("[data-to]")){
+  if(b.dataset.to!=="replay"&&!$(b.dataset.to))b.hidden=true;
+ }
  function refresh(){
+  archive.disabled=!current||!!session||clip||loading;
   $("gx-clip-scope").textContent=current||"Ouvrez d’abord un dossier vérifié.";
   consent.disabled=!current||!supported();
-  start.disabled=consent.disabled||!consent.checked||!!session||clip;
+  start.disabled=loading||consent.disabled||!consent.checked||!!session||clip;
   stop.hidden=!session?.recorder;stop.disabled=session?.recorder?.state!=="recording";
   for(const key of ["gx-relations","replay"])studio.querySelector('[data-to="'+key+'"]').disabled=!current;
  }
  function discardVideo(){
+  generation++;loading=false;archive.value="";activeMark=null;position.textContent="";
+  preview.onerror=preview.onloadeddata=preview.ontimeupdate=preview.onseeked=preview.onloadedmetadata=null;
+  if(preview.hasAttribute("src")&&!download.hasAttribute("href"))URL.revokeObjectURL(preview.src);
   preview.pause();preview.removeAttribute("src");preview.hidden=true;preview.load();marks.replaceChildren();
   for(const link of [download,metadata]){
    if(link.hasAttribute("href"))URL.revokeObjectURL(link.href);
@@ -2742,7 +2812,7 @@ const renderRecordedWindow=(()=>{
    current=next;
    cancel("Dossier modifié · capture réinitialisée.");
   }
-  if(!supported())status.textContent="Capture indisponible. Utilisez un navigateur compatible sur HTTPS ou localhost.";
+  if(!supported()&&!clip&&!loading)status.textContent="Capture indisponible. Utilisez un navigateur compatible sur HTTPS ou localhost.";
   refresh();
  }
  const observer=new MutationObserver(sync);
@@ -2751,7 +2821,7 @@ const renderRecordedWindow=(()=>{
  function mark(label){
   const s=session;
   if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
-  s.markers.push({offset_ms:Math.round(performance.now()-s.began),label});
+  s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
  }
  function show(target){
   if(!target)return;
@@ -2772,25 +2842,28 @@ const renderRecordedWindow=(()=>{
  document.addEventListener("click",event=>{
   if(!session)return;
   const btn=event.target.closest?.("#gx-cmdb-phases button, #gx-novashop-replay button, .gamma-journey button, #overview-timeline-open");
-  if(btn)mark(btn.textContent.trim().slice(0,90));
+  const noc=nocLabels.get(event.target.closest?.("button")?.id);
+  if(noc)mark(noc);
+  else if(btn&&btn.textContent.trim())mark(btn.textContent.trim().slice(0,90));
  });
- function finish(s){
+ async function finish(s){
   if(session!==s)return;
   clearTimeout(s.timer);release(s.stream);
   if(scope()!==s.scope||!consent.checked||!s.bytes){cancel("Capture vide ou dossier modifié · vidéo effacée.");return;}
-  session=null;
   const blob=new Blob(s.parts,{type:s.recorder.mimeType||"video/webm"});
+  let video_sha256;
+  try{video_sha256=await digest(blob);}
+  catch{if(session===s)cancel("Impossible de vérifier la vidéo locale.");return;}
+  if(session!==s||scope()!==s.scope)return;
+  session=null;
   const name="GAMMA-"+s.run+"-"+s.started.replace(/[:.]/g,"-");
   download.href=URL.createObjectURL(blob);download.download=name+(blob.type.includes("mp4")?".mp4":".webm");
   preview.src=download.href;preview.hidden=download.hidden=false;
   const record={run_id:s.run,incident_id:s.incident,started_at:s.started,video:download.download,
-   markers:s.markers,classification:"LOCAL_NAVIGATION_ONLY",production_authorized:false};
+   video_sha256,markers:s.markers,classification:"LOCAL_NAVIGATION_ONLY",production_authorized:false};
   metadata.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
   metadata.download=name+".json";metadata.hidden=false;
-  for(const m of s.markers){
-   const b=document.createElement("button");b.type="button";b.textContent=(m.offset_ms/1000).toFixed(1)+" s · "+m.label;
-   b.onclick=()=>{preview.currentTime=m.offset_ms/1000;preview.focus();};marks.append(b);
-  }
+  timeline(s.markers);
   clip=true;status.textContent="Vidéo locale · exportez-la avant de changer de dossier. Les repères ne constituent pas une preuve.";
   capture.hidden=false;toggle.setAttribute("aria-expanded","true");refresh();show(capture);
  }

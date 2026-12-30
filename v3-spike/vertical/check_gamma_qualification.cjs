@@ -631,6 +631,15 @@ const assert = require("node:assert/strict");
       }
     }
     await studio.locator("#record-stop").waitFor();
+    // PR #1198 contract. Its NOC owns the buttons and all their actions.
+    await page.evaluate(()=>{
+      window.nocClicks=0;
+      for(const id of ["wall-open","wall-ticket","wall-mm","link-relay","wall-close"]){
+        const button=document.createElement("button");button.id=id;
+        button.onclick=()=>window.nocClicks++;document.body.append(button);button.click();button.remove();
+      }
+    });
+    await page.waitForTimeout(300);
     await studio.locator('[data-to="gx-relations"]').click();
     await page.waitForTimeout(1250);
     await studio.locator("#record-stop").click();
@@ -646,8 +655,42 @@ const assert = require("node:assert/strict");
     assert.equal(clipIndex.run_id,"RUN-AAAAAAAAAAAAAAAA");
     assert.equal(clipIndex.incident_id,"INC-A");
     assert.equal(clipIndex.markers.at(-1).label,"Twin");
+    assert.deepEqual(clipIndex.markers.slice(1,-1).map(m=>m.label),
+      ["NOC","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","Retour du NOC"]);
+    assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
+    const clipBytes=Buffer.from(await clip.evaluate(async a=>Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))));
     await consent.uncheck();
     assert.equal(await clip.getAttribute("href"),null);
+    const reopen=async(record,buffer=clipBytes)=>studio.locator("#gx-archive").setInputFiles([
+      {name:clipIndex.video,mimeType:"video/webm",buffer},
+      {name:"repères.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(record))}
+    ]);
+    const clipStatus=studio.locator("#recording-status");
+    for(const bad of [{incident_id:"INC-B"},{run_id:"RUN-BBBBBBBBBBBBBBBB"},{production_authorized:true},
+      {markers:[{offset_ms:20,label:"Twin"},{offset_ms:5,label:"IA"}]},{markers:[{offset_ms:300001,label:"Hors limite"}]}]){
+      await reopen({...clipIndex,...bad});
+      await clipStatus.filter({hasText:/Archive refusée/}).waitFor();
+      assert.ok(await studio.locator("#record-preview").isHidden());
+    }
+    await reopen(clipIndex,clipBytes.subarray(1));
+    await clipStatus.filter({hasText:/Archive refusée/}).waitFor();
+    await reopen(clipIndex);
+    await clipStatus.filter({hasText:/empreinte vidéo concordante/}).waitFor();
+    assert.ok(await start.isDisabled());
+    await studio.locator("#gx-clip-marks").getByText(/Relais HITL/).click();
+    assert.equal(await page.evaluate(()=>window.nocClicks),5);
+    await studio.locator("#gx-clip-marks").getByText(/Twin/).click();
+    await studio.locator('#gx-clip-marks [aria-current="time"]').filter({hasText:/Twin/}).waitFor();
+    await studio.locator("#record-preview").evaluate(v=>v.currentTime=0);
+    await studio.locator("#gx-position").filter({hasText:/Dossier ouvert/}).waitFor();
+    await studio.locator("#record-clear").click();
+    await reopen({...clipIndex,video_sha256:undefined});
+    await clipStatus.filter({hasText:/ancienne archive sans empreinte/}).waitFor();
+    assert.deepEqual(requests.slice(beforeCapture).filter(url=>!url.startsWith("blob:")),[]);
+    await page.evaluate(()=>document.getElementById("overview-identity").textContent="");
+    await page.waitForFunction(()=>!document.getElementById("record-preview").hasAttribute("src"));
+    assert.equal(await studio.locator("#gx-clip-marks button").count(),0);
+    await page.evaluate(()=>document.getElementById("overview-identity").textContent=selectedDynamicRun+" · "+overviewIncident);
     await consent.check();await start.click();
     await studio.locator("#record-stop").waitFor();
     await page.evaluate(()=>selectDynamicRun("RUN-BBBBBBBBBBBBBBBB"));
