@@ -57,3 +57,15 @@ Dans la phase Incident, le bouton GLPI ouvre le ticket lié au scénario. Dans *
 Les captures GLPI proviennent du [rejeu isolé](https://github.com/alimtalbi-ata/aiops/actions/runs/52809755289/artifacts/18263963879) du [dossier historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561/artifacts/16647206897). Les dates à l’écran sont celles du rejeu. Le [script de capture](https://github.com/alimtalbi-ata/aiops/blob/7a01c2a2c45ab99336f26e0864c6d974e030fffa/v3-spike/qa/gamma_native_shots.py) vérifie les empreintes des archives, réutilise le client GLPI jetable et compare les trois tickets relus aux originaux. Les reçus n8n historiques confirment quatre références, aucun nouveau Run et aucune intervention soumise. L’éditeur n8n inactif est une illustration distincte. Redis et la chronologie Prometheus de la seconde campagne n’ont aucune liaison avec ces tickets. Le ticket de latence générique nº 1 reste dans Parcours.
 
 [Keep #1162](https://github.com/alimtalbi-ata/aiops/actions/runs/51573391357/artifacts/17762949322) présente trois fournisseurs et trois aperçus locaux. La consultation n’active aucun connecteur.
+
+## Chatbot IA et revue humaine
+
+**Intégrations → S3 → GLPI → Chatbot IA → Revue HITL** ouvre l’avis du dossier sélectionné. Saisir un motif puis choisir la validation simulée ou le refus. **Mattermost** montre le canal LAB du ticket nº 2. Essayer `/aiops evidence` dans le chatbot. Les avis archivés sont issus du registre IA, pas d’une inférence en direct. Voir le [mode d’emploi](../copilot/README.md) et les limites de la simulation.
+
+Les trois avis de [#1042](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561/artifacts/16647206897) sont comparés aux preuves de chaque ticket par `copilot/check_archive.py`. Le parcours s’inspire des travaux #192, #193 et #444 sans activer de proposition serveur ni de suivi public. Les commandes Mattermost de #871 et #891 restent indépendantes du lecteur de démonstration.
+
+Validation sur applications jetables avec une extension Chromium chargée dans un profil de test. [GLPI 12.0.2, job de validation des trois tickets](https://github.com/alimtalbi-ata/aiops/actions/runs/52811917970/job/163475581720) et [Grafana 12.1.1](https://github.com/alimtalbi-ata/aiops/actions/runs/52811557624). Les avis de démonstration sont en lecture seule. La production reste DENY.
+
+Pour exporter une démo hors ligne depuis v3-spike/vertical avec les images, les tableaux et le widget locaux, lancer `python3 copilot/export_demo.py demo.html`.
+
+[Rejeu Mattermost 12.1.0 et capture du canal](https://github.com/alimtalbi-ata/aiops/actions/runs/52852942369/artifacts/18282554624). Messages synthétiques créés uniquement sur un serveur CI jetable, avec le ticket nº 2, le Run et la preuve de #1042.

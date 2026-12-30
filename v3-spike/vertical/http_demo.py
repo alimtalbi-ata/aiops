@@ -53,6 +53,7 @@ NOC_BOARDS = {
 }
 
 DEMO_SHOTS = {
+    "/demo-shots/mattermost.png": "437df2d7078234ee6cf2e16451447890bb452394fb3eacb57b1b0e082a0e2b46",
     "/demo-shots/glpi-s3-2.png": "f75f17e0b4f82ca65a6d870b95f2e93caef486b6326439cbfb509f6573b3a5c4",
     "/demo-shots/glpi-s3-3.png": "eb729bdca6b120785716041a1c2c9cc7694acfd376393ab4ab470ac676214598",
     "/demo-shots/glpi-s3-4.png": "1f30548c87170bf8de09d6c3102db6d34702bdcbc0f427db362346f76a7b05db",
@@ -428,6 +429,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/operator-guide.js":
             try:
                 guide = Path(__file__).with_name("operator-guide.js").read_bytes()
+                widget = Path(__file__).parent / "copilot" / "copilot.js"
+                if not isinstance(self, HistoricalLabHandler) and widget.is_file():
+                    guide += b"\n;" + widget.read_bytes()
             except OSError:
                 self.reply(503, b'{"error":"GUIDE_UNAVAILABLE","policy":"DENY"}')
             else:

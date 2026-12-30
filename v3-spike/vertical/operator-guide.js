@@ -501,7 +501,7 @@ function setGuidedModels(index){
     <div><div class="mono">GAMMA &nbsp; / &nbsp; CENTRE DE CONDUITE</div><div class="brand" id="wall-brand">NovaShop · Supervision</div></div>
     <span class="pill">ARCHIVE LAB</span>
    </div>
-   <div class="tools"><button id="wall-integrations">Intégrations</button><button id="wall-guide">Parcours</button><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+   <div class="tools"><button id="wall-mm">Mattermost</button><button id="wall-integrations">Intégrations</button><button id="wall-guide">Parcours</button><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
   </div>
   <div id="wall-links" hidden>
    <div class="bar switch"><div class="tools" role="group" aria-label="Dossier de démonstration">
@@ -862,6 +862,7 @@ function setGuidedModels(index){
     ["Grafana · Mesures","/demo-shots/grafana-noc.png",findings[k],"Grafana · Comparaison CSV de la campagne 49044515561"]
    ];
    if(k===0)views.push(
+    ["Mattermost · Incident","/demo-shots/mattermost.png","Ouvrez le chatbot et saisissez /aiops evidence pour lire la preuve. La revue HITL de ce canal et du ticket nº 2 est commune dans cette démo.","Mattermost 12.1 · Canal simulé · CI 52852942369"],
     ["NovaShop · Catalogue","/demo-shots/novashop-1920x1080.png","Les produits utilisent des images, du texte et des vidéos stockés sur S3.","NovaShop · CI 49044515561"],
     ["Grafana · Santé S3","/demo-shots/grafana-s3-1920x1080.png","Le signal de santé passe de 1 à 0 puis revient à 1. Le ticket historique reste ouvert.","Grafana · CI 49044515561"]
    );
@@ -870,6 +871,7 @@ function setGuidedModels(index){
   function select(index){
    const [name,path,note,origin]=views[index];
    $("link-title").textContent=name;
+   $("link-image").dataset.ticket=keep?"":String(tickets[k][0]);
    $("link-image").alt=name;
    $("link-image").src=path;
    $("link-source").textContent=origin;
@@ -882,6 +884,7 @@ function setGuidedModels(index){
  }
  for(const k of [0,3,1,4])$("link-"+k).onclick=()=>linkOpen(k);
  $("link-zoom").onclick=()=>linkZoom($("link-frame").className!=="zoom");
+ $("wall-mm").onclick=()=>linkOpen(0,3);
  $("wall-integrations").onclick=()=>$("wall-links").hidden?linkOpen(tickets[scene]?scene:4):vcenterView(false);
  function vcenterView(on,n=3){
   $("wall-links").hidden=true;

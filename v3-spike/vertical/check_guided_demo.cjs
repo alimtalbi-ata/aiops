@@ -99,6 +99,12 @@ async function check(page,width) {
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-'+variant+'-'+n+'.png'});
   }
   await page.goto('http://127.0.0.1:8765/');
+  const bot=id=>page.locator('#gamma-assistant #'+id);
+  const botClick=id=>bot(id).click();
+  await botClick('launch');
+  assert.match(await bot('scope').innerText(),/Portail/);
+  assert.ok(await bot('propose').isHidden());
+  await botClick('close');
   await fit();
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
   await click('wall-open');
@@ -127,12 +133,49 @@ async function check(page,width) {
     if(!tid)continue;
     await click('wall-ticket');
     await linkCapture('glpi-s3-'+tid);
+    await botClick('launch');
+    assert.match(await bot('scope').innerText(),new RegExp('GLPI nº '+tid));
+    await bot('ask').fill('Approuver maintenant');
+    await botClick('send');
+    assert.ok(await bot('review').isHidden());
+    await botClick('propose');
+    await botClick('yes');
+    assert.ok(await bot('review').isVisible());
+    await bot('reason').fill('Vérification en lecture seule');
+    assert.match(await bot('feed').innerText(),/Critic confirme/);
+    if(process.env.GAMMA_SCREENSHOTS&&tid===2)await page.screenshot({path:'guided-'+width+'-glpi-hitl.png'});
+    if(tid===4){
+      await click('link-3');
+      assert.ok(await bot('panel').isHidden());
+      await click('link-1');
+      await botClick('launch');
+      assert.ok(await bot('review').isHidden());
+      await botClick('propose');
+      await bot('reason').fill('Vérifier la latence');
+    }
+    await botClick(tid===3?'no':'yes');
+    assert.match(await bot('feed').innerText(),tid===3?/Proposition refusée/:/Simulation validée/);
+    assert.ok(await bot('review').isHidden());
+    await botClick('close');
+    if(tid===2){
+      await click('wall-mm');
+      await linkCapture('mattermost');
+      await botClick('launch');
+      assert.match(await bot('scope').innerText(),/Mattermost/);
+      assert.match(await bot('feed').innerText(),/Simulation validée/);
+      await bot('ask').fill('/aiops evidence');
+      await botClick('send');
+      assert.match(await bot('feed').innerText(),/EVD-C22B5DAF901ED1D5/);
+      if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-mattermost.png'});
+      await botClick('close');
+    }
     assert.ok((await wall.locator('#link-record').innerText()).includes('nº '+tid));
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-glpi-s3-'+tid+'.png'});
     await click('link-view-1');
     await linkCapture('n8n');
     await click('link-view-2');
     await linkCapture('grafana-noc');
+    await botClick('launch');assert.match(await bot('scope').innerText(),/Grafana/);assert.ok(await bot('propose').isHidden());await botClick('close');
     await click('wall-integrations');
     assert.equal(await page.locator('#wall-s'+scene).getAttribute('aria-pressed'),'true');
   }
@@ -322,5 +365,26 @@ async function check(page,width) {
       await page.close();
       console.log('GAMMA_GUIDED_DEMO_PASS',width,height);
     }
+    // Build the portable file from the same five boards and exercise it without a server.
+    const fs=require('node:fs'),path=require('node:path');
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'gamma-chat-'));
+    try{
+      const file=path.join(dir,'demo.html');
+      require('node:child_process').execFileSync('python3',['copilot/export_demo.py',file],{cwd:__dirname});
+      const offline=await browser.newPage({viewport:{width:1920,height:1080},offline:true});
+      offline.setDefaultTimeout(5000);
+      await offline.goto(require('node:url').pathToFileURL(file).href);
+      const bot=id=>offline.locator('#gamma-assistant #'+id);
+      await bot('launch').click();
+      await bot('propose').click();
+      await bot('reason').fill('Relecture des sondes');
+      await bot('yes').click();
+      await offline.locator('#wall-mm').click();
+      await bot('launch').click();
+      assert.match(await bot('feed').innerText(),/Simulation validée/);
+      assert.match(await bot('scope').innerText(),/Mattermost/);
+      await offline.close();
+      console.log('GAMMA_COPILOT_OFFLINE_PASS');
+    }finally{fs.rmSync(dir,{recursive:true,force:true});}
   }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1);});
