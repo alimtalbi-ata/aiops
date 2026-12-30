@@ -89,8 +89,6 @@ def s3_tickets(page):
         assert result["tickets"]==stored["tickets"]
     page.evaluate("document.fonts.ready")
     tickets={row["ticket_id"]:row for row in result["tickets"]}
-    page=page.context.new_page()
-    page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
     original=page
     for index,tid in enumerate((2,3,4,3,2,4)):
         ticket=tickets[tid]
@@ -146,7 +144,10 @@ def glpi(page):
     page.locator("input[name=login_name],input[autocomplete=username],#login_name").first.fill("glpi")
     page.locator("input[type=password]").first.fill("glpi")
     page.locator("button[type=submit],input[type=submit]").first.click()
-    page.wait_for_load_state("domcontentloaded")
+    page.wait_for_url("**/front/**",wait_until="load")
+    page.wait_for_function("!document.querySelector('input[type=password]:not([hidden])') || !document.querySelector('input[type=password]').offsetWidth")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(800)
     page.goto(origin + "/front/ticket.form.php?id=" + str(tid))
     page.get_by_text("AIOPS-V3-CI-TICKET", exact=False).first.wait_for(state="attached")
     assert str(tid) == page.url.split("id=")[-1].split("&")[0]
@@ -257,7 +258,11 @@ with sync_playwright() as pw:
                 sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
                 synthetic=True,production_authorized=False)))
             if app=="glpi":
+                # Settle the initial login view before navigating the same tab.
+                page.keyboard.press("Escape")
+                page.wait_for_function("document.hasFocus()")
                 s3_tickets(page)
+                print("GAMMA_LOGIN_TAB_PASS",flush=True)
             if app=="mattermost":
                 page.locator("#launch").click()
                 page.locator("#propose").click()
