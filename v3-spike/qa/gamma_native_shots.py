@@ -89,6 +89,8 @@ def s3_tickets(page):
         assert result["tickets"]==stored["tickets"]
     page.evaluate("document.fonts.ready")
     tickets={row["ticket_id"]:row for row in result["tickets"]}
+    page=page.context.new_page()
+    page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
     original=page
     for index,tid in enumerate((2,3,4,3,2,4)):
         ticket=tickets[tid]
