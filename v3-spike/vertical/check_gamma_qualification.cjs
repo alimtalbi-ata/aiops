@@ -473,6 +473,43 @@ const assert = require("node:assert/strict");
     await library.getByText("Vérifier dans Core").click();
     await library.getByText(/dossier non vérifié/).waitFor();
     assert.deepEqual(requests,["http://127.0.0.1:7777/api/v1/incident-context/dynamic?run_id="+archive.runs[0].run_id]);
+    // Use real browser directory handles inside isolated origin storage. No host files.
+    await page.evaluate(async ([first,second,invalid])=>{
+      const root=await navigator.storage.getDirectory();
+      const write=async (folder,data)=>{
+        const file=await folder.getFileHandle("novashop-recovery.json",{create:true});
+        const writer=await file.createWritable();
+        await writer.write(JSON.stringify(data));await writer.close();
+      };
+      for(const row of second.runs)for(const p of row.phases){p.observed_at+=120;p.oldest_sample_at+=120;}
+      await write(root,first);
+      await write(await root.getDirectoryHandle("duplicate",{create:true}),first);
+      await write(await root.getDirectoryHandle("later",{create:true}),second);
+      await write(await root.getDirectoryHandle("bad",{create:true}),invalid);
+      const deep=await root.getDirectoryHandle("nested",{create:true});
+      await write(await deep.getDirectoryHandle("ignored",{create:true}),first);
+      window.showDirectoryPicker=async options=>{
+        if(options.mode!=="read")throw Error();
+        return root;
+      };
+    },[archive,second,invalid]);
+    const indexed=library.getByText(/Campagnes disponibles 2 · Rapports incompatibles 1 · Doublons ou campagnes partagées 1/);
+    await library.getByText("Indexer un dossier").click();
+    await indexed.waitFor();
+    assert.match(await cards.first().innerText(),/RUN-8{16}/);
+    await library.locator("li").nth(1).getByText("Comparer").click();
+    assert.equal(await cards.count(),2);
+    assert.deepEqual(requests,["http://127.0.0.1:7777/api/v1/incident-context/dynamic?run_id="+archive.runs[0].run_id]);
+    await page.reload();
+    await library.locator("summary").click();
+    await indexed.waitFor();
+    await library.getByText("Oublier le dossier").click();
+    await library.getByText(/Dossier oublié/).waitFor();
+    assert.equal(await cards.count(),0);
+    await page.reload();
+    await library.locator("summary").click();
+    assert.equal(await library.locator("li").count(),0);
+    assert.equal(await page.evaluate(async()=>!!await (await navigator.storage.getDirectory()).getFileHandle("novashop-recovery.json")),true);
   } finally {
     await browser.close();
   }

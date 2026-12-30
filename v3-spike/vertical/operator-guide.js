@@ -933,7 +933,7 @@ function validGuidedAISelection(active,chosen,items){
  function clearLibrary(){
   version++;reports=[];results.replaceChildren();choice.replaceChildren();choice.hidden=true;note.textContent="";
  }
- library.querySelector("button").onclick=()=>{files.value="";clearLibrary();};
+ library.querySelector("button").onclick=()=>discardIndex();
  $("clear").addEventListener("click",()=>library.querySelector("button").click());
  function display(){
   const ticket=++version;
@@ -976,7 +976,147 @@ function validGuidedAISelection(active,chosen,items){
  }
  results.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin-top:12px";
  choice.onchange=display;
+ // Keep only the selected directory handle. Revalidate every report on each scan.
+ const folders=document.createElement("section");
+ folders.innerHTML=`<h3>Historique local</h3>
+  <p>Choisissez le répertoire des campagnes. GAMMA mémorise son accès dans ce navigateur et lit uniquement novashop-recovery.json à la racine et dans les sous-dossiers directs.</p>
+  <button type="button">Indexer un dossier</button>
+  <button type="button" disabled>Actualiser l’historique local</button>
+  <button type="button" disabled>Oublier le dossier</button>
+  <p role="status"></p><ol></ol>`;
+ library.append(folders);
+ const [pick,refresh,forget]=folders.querySelectorAll("button");
+ const summary=folders.querySelector("p[role]"),list=folders.querySelector("ol");
+ let directory=null,scan=0,restored=false;
+ function storedDirectory(mode,value){
+  return new Promise((resolve,reject)=>{
+   const request=indexedDB.open("gamma-novashop-folders",1);
+   request.onupgradeneeded=()=>request.result.createObjectStore("directories");
+   request.onerror=()=>reject(request.error);
+   request.onsuccess=()=>{
+    const db=request.result;
+    try{
+     const tx=db.transaction("directories",mode==="get"?"readonly":"readwrite");
+     const store=tx.objectStore("directories");
+     const op=mode==="put"?store.put(value,"history"):store[mode]("history");
+     tx.oncomplete=()=>resolve(op.result);
+     tx.onabort=()=>reject(tx.error);
+    }catch(error){reject(error);}
+    finally{db.close();}
+   };
+  });
+ }
+ function discardIndex(){
+  scan++;list.replaceChildren();summary.textContent="";files.value="";clearLibrary();
+ }
+ function overlaps(a,b){
+  return a.runs.some(x=>b.runs.some(y=>x.run_id===y.run_id||x.evidence_id===y.evidence_id||x.archive_sha256===y.archive_sha256));
+ }
+ function present(batch,scenario){
+  clearLibrary();
+  if(batch.length===2&&overlaps(...batch))throw Error();
+  reports=batch;
+  for(const id of profiles.keys())choice.add(new Option(names[id],id));
+  if(profiles.has(scenario))choice.value=scenario;
+  choice.hidden=false;
+  note.textContent=(batch.length*profiles.size)+" exécutions déclarées · rapports locaux non authentifiés · PROD DENY · L4 HOLD";
+  display();
+ }
+ async function indexFolder(explicit){
+  discardIndex();
+  const ticket=scan,root=directory;
+  refresh.disabled=forget.disabled=!root;
+  if(!root)return;
+  summary.textContent="Lecture des campagnes…";
+  try{
+   const options={mode:"read"};
+   let permission=await root.queryPermission(options);
+   if(ticket!==scan)return;
+   if(permission==="prompt"&&explicit)permission=await root.requestPermission(options);
+   if(ticket!==scan)return;
+   if(permission!=="granted"){summary.textContent="Accès requis. Actualisez l’historique local pour autoriser la lecture.";return;}
+   const records=[];
+   let rejected=0,duplicates=0,visited=0,limited=false;
+   async function read(folder){
+    let file;
+    try{file=await folder.getFileHandle("novashop-recovery.json");}
+    catch(e){if(e.name==="NotFoundError")return;throw e;}
+    if(ticket!==scan)return;
+    const raw=await file.getFile();
+    let data;
+    try{data=await readArchive(raw);}
+    catch{rejected++;return;}
+    const timestamp=Math.max(...data.runs.map(r=>r.phases[1].observed_at));
+    records.push({data,timestamp});
+   }
+   await read(root);
+   if(ticket!==scan)return;
+   for await(const entry of root.values()){
+    if(ticket!==scan)return;
+    if(++visited>512){limited=true;break;}
+    if(entry.kind==="directory")await read(entry);
+    if(records.length>=64){limited=true;break;}
+   }
+   if(ticket!==scan)return;
+   records.sort((a,b)=>b.timestamp-a.timestamp||a.data.source_sha.localeCompare(b.data.source_sha));
+   const unique=[];
+   for(const record of records){
+    if(unique.some(other=>overlaps(record.data,other.data))){duplicates++;continue;}
+    unique.push(record);
+    const line=document.createElement("li"),view=document.createElement("button"),compare=document.createElement("button");
+    view.type=compare.type="button";
+    view.textContent="Consulter";compare.textContent="Comparer";
+    view.onclick=()=>{if(ticket===scan){files.value="";present([record.data],choice.value);}};
+    compare.onclick=()=>{
+     if(ticket!==scan)return;
+     if(!reports.length||overlaps(reports[0],record.data)){
+      note.textContent="Choisissez d’abord une autre campagne de référence.";return;
+     }
+     present([reports[0],record.data],choice.value);
+    };
+    line.append(new Date(record.timestamp*1000).toISOString()+" · "+record.data.source_sha.slice(0,8)+" · "+record.data.runs[0].run_id+" ",view,compare);
+    list.append(line);
+   }
+   summary.textContent="Campagnes disponibles "+unique.length+" · Rapports incompatibles "+rejected+" · Doublons ou campagnes partagées "+duplicates+
+    (limited?" · Index partiel, limite de 512 entrées ou 64 rapports atteinte":"");
+   if(unique.length)present([unique[0].data]);
+  }catch{if(ticket===scan){list.replaceChildren();summary.textContent="Dossier inaccessible. Vérifiez son emplacement et son autorisation de lecture.";}}
+ }
+ pick.disabled=typeof window.showDirectoryPicker!=="function";
+ if(pick.disabled)summary.textContent="Sélection de dossier indisponible. Utilisez l’import de fichiers.";
+ pick.onclick=async()=>{
+  let root;
+  try{root=await window.showDirectoryPicker({mode:"read"});}
+  catch(e){if(e.name!=="AbortError")summary.textContent="Sélection du dossier impossible.";return;}
+  restored=true;directory=root;
+  const pending=indexFolder(true),ticket=scan;
+  let saved=true;
+  try{await storedDirectory("put",root);}catch{saved=false;}
+  await pending;
+  if(ticket===scan&&!saved)summary.textContent+=" · Accès non mémorisé";
+ };
+ refresh.onclick=()=>indexFolder(true);
+ forget.onclick=async()=>{
+  directory=null;restored=true;discardIndex();refresh.disabled=true;
+  const ticket=scan;
+  try{await storedDirectory("delete");if(ticket===scan){forget.disabled=true;summary.textContent="Dossier oublié. Fichiers conservés sur disque.";}}
+  catch{if(ticket===scan)summary.textContent="Suppression de l’accès mémorisé impossible. Réessayez.";}
+ };
+ library.addEventListener("toggle",async()=>{
+  if(!library.open||pick.disabled)return;
+  if(!restored){
+   restored=true;
+   const ticket=scan;
+   try{
+    const saved=await storedDirectory("get");
+    if(ticket!==scan||!saved)return;
+    directory=saved;refresh.disabled=forget.disabled=false;
+   }catch{return;}
+  }
+  if(directory&&library.open&&!files.files.length)indexFolder(false);
+ });
  files.onchange=async()=>{
+  scan++;list.replaceChildren();if(directory)summary.textContent="Actualisez pour revenir au dossier.";
   clearLibrary();
   const ticket=version,selected=Array.from(files.files);
   if(!selected.length)return;
@@ -984,12 +1124,7 @@ function validGuidedAISelection(active,chosen,items){
    if(selected.length>2)throw Error();
    const batch=await Promise.all(selected.map(readArchive));
    if(ticket!==version)return;
-   if(batch.length===2&&batch[0].runs.some(a=>batch[1].runs.some(b=>a.run_id===b.run_id||a.evidence_id===b.evidence_id||a.archive_sha256===b.archive_sha256)))throw Error();
-   reports=batch;
-   for(const id of profiles.keys())choice.add(new Option(names[id],id));
-   choice.hidden=false;
-   note.textContent=(batch.length*profiles.size)+" exécutions déclarées · rapports locaux non authentifiés · PROD DENY · L4 HOLD";
-   display();
+   present(batch);
   }catch{if(ticket===version){clearLibrary();note.textContent="Rapport incompatible ou exécutions communes · DENY";}}
  };
  const base=renderOverviewContextSummary;
