@@ -137,6 +137,8 @@ const demoScreens=(()=>{
   $("gx-caption").textContent=caption;
   $("gx-origin").textContent=origin;
   $("wall-from").hidden=list!==nova||n>2;
+  $("wall-from").value=String(n);
+  $("wall-from").textContent=n===0?"NOC · Avant la panne":"NOC · Incident S3";
   $("probe-strip").hidden=list!==vcenter||n===0;
   if(list===vcenter&&n>0){
    $("probe-strip").replaceChildren();
@@ -429,8 +431,11 @@ function setGuidedModels(index){
 #wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
 #wall .foot a{font-size:.96em;padding:.42em .68em}
 #wall #wall-replay{margin:1em 0}
+#wall #trace-speed{font:inherit;color:#b8ede7;background:#132339;border:1px solid #344d6a;border-radius:9px;padding:.5em}
+#wall #trace-play{min-width:6em;color:var(--a)}
+#wall #trace-reading{border-left:3px solid var(--a);padding-left:.8em}
 #wall .trace{display:grid;grid-template-columns:12em 1fr 8em;align-items:center;gap:1em;padding:.35em 1em;border-bottom:1px solid var(--edge)}
-#wall .trace svg{display:block;width:100%;height:clamp(42px,6.25vh,92px);overflow:hidden;cursor:crosshair}
+#wall .trace svg{display:block;width:100%;height:clamp(42px,5.8vh,92px);overflow:hidden;cursor:crosshair}
 #wall .trace b{text-align:right;font-size:1.15em}
 #wall .trace small{color:var(--sub);display:block}
 #wall .trace input{width:100%;margin:.7em 0;accent-color:var(--a);cursor:ew-resize}
@@ -550,7 +555,36 @@ function setGuidedModels(index){
    '<path d="'+path+' V58H0Z" fill="'+c+'" opacity=".12"/><path d="'+path+'" stroke="'+c+'" fill="none" stroke-width="2.3" vector-effect="non-scaling-stroke"/>'+
    '<line class="cursor" y1="0" y2="60" stroke="white" opacity=".75" vector-effect="non-scaling-stroke"/></svg><b id="read-'+id+'"></b></div>';
  }
+ let cursor=null,timer=null;
+ function stop(){
+  if(timer===null)return;
+  clearInterval(timer);
+  timer=null;
+  $("trace-play").textContent="▶ Lire";
+ }
+ function play(){
+  if(timer!==null)return stop();
+  if(cursor===last)seek(0);
+  $("trace-play").textContent="Ⅱ Pause";
+  timer=setInterval(()=>{
+   seek(cursor+1);
+   if(cursor===last)stop();
+  },3000/Number($("trace-speed").value));
+ }
+ function reading(i){
+  if(!replay.Redis[i])return "Redis indisponible · La sonde médias répond HTTP "+replay.Media[i]+".";
+  if(!replay.S3[i])return "Stockage S3 indisponible · Réponse maximale des sondes médias HTTP "+replay.Media[i]+".";
+  if(replay.Media[i]===404)return "HTTP 404 · Une ressource manque alors que la sonde S3 reste disponible.";
+  if(replay.Media[i]===504)return "HTTP 504 · Délai dépassé sur les médias. La sonde S3 reste disponible.";
+  if(replay.API[i])return "Test API distinct · Injection d’erreur active sur une réplique.";
+  if(replay.Runs[i]===3)return "Core · Trois Runs S3 publiés ensemble et "+replay.Evidence[i]+" preuves enregistrées.";
+  return "Redis et S3 accessibles · Les sondes médias répondent HTTP "+replay.Media[i]+".";
+ }
  function seek(i){
+  cursor=i;
+  $("trace-reading").textContent=reading(i);
+  $("trace-board").textContent="Grafana · "+(replay.Runs[i]===3&&!replay.API[i]?"Core":"NovaShop");
+  $("trace-slider").setAttribute("aria-valuetext",elapsed(i)+" · "+reading(i));
   $("trace-slider").value=i;
   $("trace-clock").textContent=elapsed(i);
   for(const line of document.querySelectorAll("#wall-replay .cursor")){
@@ -565,23 +599,33 @@ function setGuidedModels(index){
   $("trace-runs").hidden=replay.Runs[i]!==3;
   points.forEach(([,pos],n)=>$("jump-"+n).setAttribute("aria-pressed",String(pos===i)));
  }
+ function selectInstant(i){
+  stop();
+  seek(i);
+ }
  function timeline(){
   const target=$("wall-replay");
-  target.innerHTML='<div class="bar"><span class="title">De l’incident aux preuves</span><span class="mono">PROMETHEUS · PAS DE 3 S · '+elapsed(last)+'</span></div>'+
+  target.innerHTML='<div class="bar"><span class="title">De l’incident aux preuves</span><div class="tools"><button id="trace-start" aria-label="Retour au début">↤ Début</button><button id="trace-play">▶ Lire</button><select id="trace-speed" aria-label="Vitesse de lecture"><option value="1">×1</option><option value="3">×3</option><option value="6" selected>×6</option></select><span class="mono">PROMETHEUS · PAS DE 3 S · '+elapsed(last)+'</span></div></div>'+
    '<div class="jump tools">'+points.map(([name,pos],n)=>'<button id="jump-'+n+'">'+name+' &nbsp; '+elapsed(pos)+'</button>').join("")+'</div>'+
    '<div class="timeline">'+lanes.map(lane).join("")+
    '<div class="trace"><label for="trace-slider">Instant sélectionné</label><input id="trace-slider" type="range" min="0" step="1" max="'+last+'"><b id="trace-clock"></b></div></div>'+
-   '<div class="measure">Les bandes rouges indiquent les anomalies. Les trois Runs S3 sont publiés après les essais. Redis et l’erreur API sont des tests distincts.</div>'+
+   '<div class="bar measure"><strong id="trace-reading"></strong><button id="trace-board"></button></div>'+
    '<div id="trace-runs" class="bar mono">'+incidentRuns.map(([label,id])=>'<span>'+label+' · '+id+'</span>').join("")+'</div>';
   for(const plot of target.querySelectorAll("svg")){
    plot.onclick=e=>{
     const rect=plot.getBoundingClientRect();
-    seek(Math.max(0,Math.min(last,Math.round(last*(e.clientX-rect.left)/rect.width))));
+    selectInstant(Math.max(0,Math.min(last,Math.round(last*(e.clientX-rect.left)/rect.width))));
    };
   }
-  points.forEach(([,pos],n)=>$("jump-"+n).onclick=()=>seek(pos));
-  $("trace-slider").oninput=e=>seek(Number(e.target.value));
-  seek(replay.S3.indexOf(0));
+  points.forEach(([,pos],n)=>$("jump-"+n).onclick=()=>selectInstant(pos));
+  $("trace-slider").oninput=e=>selectInstant(Number(e.target.value));
+  $("trace-start").onclick=()=>selectInstant(0);
+  $("trace-play").onclick=play;
+  $("trace-speed").onchange=()=>{if(timer!==null){stop();play();}};
+  $("trace-board").onclick=()=>native(true,false,replay.Runs[cursor]===3&&!replay.API[cursor]?2:1);
+  // Separate campaign. Match the first observed signal, never copy a Run or timestamp.
+  const signals=[replay.S3.indexOf(0),replay.Media.indexOf(504),replay.Redis.indexOf(0),replay.Media.indexOf(404)];
+  seek(cursor??(phase===0?0:phase===2?last:signals[scene]));
  }
 
  const shots=[
@@ -598,26 +642,29 @@ function setGuidedModels(index){
   $("wall-image").src=shots[n][1];
   shots.forEach((_,i)=>$("shot-"+i).setAttribute("aria-pressed",String(n===i)));
  }
- function native(on,history=false){
+ wall.addEventListener("close",stop);
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+ function native(on,history=false,board=0){
+  stop();
   $("wall-explore").hidden=on||history;
   $("wall-native").hidden=!on;
   $("wall-replay").hidden=!history;
   $("wall-grafana").textContent=on?"← Scénarios":"◉  Vue Grafana";
   $("wall-history").textContent=history?"← Scénarios":"Chronologie";
   source(history);
-  if(on)picture(0);
+  if(on)picture(board);
   if(history)timeline();
   wall.scrollTop=0;
  }
- function open(i){
-  scene=i;phase=1;native(false);render();wall.showModal();wall.scrollTop=0;
+ function open(i,stage=1){
+  scene=i;phase=stage;cursor=null;native(false);render();wall.showModal();wall.scrollTop=0;
  }
  $("wall-open").onclick=()=>open(1);
- $("wall-from").onclick=()=>open(0);
+ $("wall-from").onclick=()=>open(0,$("wall-from").value==="0"?0:1);
  $("wall-close").onclick=()=>wall.close();
  $("wall-grafana").onclick=()=>native($("wall-native").hidden);
  $("wall-history").onclick=()=>native(false,$("wall-replay").hidden);
  shots.forEach((_,i)=>$("shot-"+i).onclick=()=>picture(i));
- data.forEach((d,i)=>$("wall-s"+i).onclick=()=>{scene=i;phase=1;render();});
- phases.forEach((d,i)=>$("wall-p"+i).onclick=()=>{if(data[scene].rows[i]){phase=i;render();}});
+ data.forEach((d,i)=>$("wall-s"+i).onclick=()=>{scene=i;phase=1;cursor=null;render();});
+ phases.forEach((d,i)=>$("wall-p"+i).onclick=()=>{if(data[scene].rows[i]){phase=i;cursor=null;render();}});
 })();

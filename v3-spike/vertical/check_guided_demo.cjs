@@ -98,6 +98,7 @@ async function check(page,width) {
       assert.equal(await wall.locator('.metric b').first().innerText(),i===2?'2 / 2':'3 / 3');
     }
   }
+  await click('wall-s0');
   await click('wall-grafana');
   await wall.locator('img').evaluate(el=>el.decode());
   assert.equal(await wall.locator('img').evaluate(el=>el.naturalWidth),1920);
@@ -111,10 +112,22 @@ async function check(page,width) {
   assert.equal(await page.locator('#read-S3').innerText(),'En panne');
   assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-history.png'});
+  await click('trace-board');
+  assert.match(await wall.locator('img').getAttribute('src'),/gamma-shop-noc/);
+  await click('wall-history');
+  assert.equal(await page.locator('#trace-clock').innerText(),'+00:42');
+  await click('trace-play');
+  await page.waitForFunction(()=>Number(document.getElementById('trace-slider').value)>14);
+  await click('trace-play');
+  assert.match(await page.locator('#trace-play').innerText(),/Lire/);
   await click('jump-1');
   assert.equal(await page.locator('#read-Redis').innerText(),'En panne');
   await wall.locator('.jump button').last().click();
   assert.equal(await wall.locator('#trace-runs span').count(),3);
+  assert.equal(await page.locator('#read-Runs').innerText(),'3');
+  await click('trace-board');
+  assert.match(await wall.locator('img').getAttribute('src'),/gamma-core-noc/);
+  await click('wall-history');
   assert.equal(await page.locator('#read-Runs').innerText(),'3');
   await page.locator('#trace-slider').press('Home');
   assert.equal(await page.locator('#read-Runs').innerText(),'0');
@@ -124,14 +137,20 @@ async function check(page,width) {
     const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
     assert.equal((await board.json()).panels.length,count);
   }
+  for(const [index,stamp] of ['+00:42','+01:21','+00:24','+00:57'].entries()){
+    await click('wall-s'+index);
+    await click('wall-history');
+    assert.equal(await page.locator('#trace-clock').innerText(),stamp);
+    await click('wall-history');
+  }
   await click('wall-close');
   await click('gx-nova');
   for(const [i,name] of ['novashop','grafana-novashop','grafana-s3','n8n','gamma-live-run'].entries()){
     if(i)await click('gx-forward');
     await screen(name==='n8n'?name:name+'-1920x1080');
-    if(i===2){
+    if(i<=2){
       await click('wall-from');
-      assert.equal(await wall.locator('.metric b').first().innerText(),'0 / 3');
+      assert.equal(await wall.locator('.metric b').first().innerText(),i===0?'3 / 3':'0 / 3');
       await click('wall-close');
     }
     if(name==='n8n')assert.match(await page.locator('#gx-origin').innerText(),/Workflow inactif/);
