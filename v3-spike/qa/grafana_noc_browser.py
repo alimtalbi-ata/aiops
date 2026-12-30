@@ -12,3 +12,13 @@ with sync_playwright() as pw:
         print(t[:1200])
         p.screenshot(path="shots/grafana-noc.png")
         assert "812.891" in t and "200" in t and "No data" not in t and "Panel plugin not found" not in t
+        uid="gamma-vcenter"
+        r=p.request.get(base+"/api/dashboards/uid/"+uid)
+        assert r.ok and len(r.json()['dashboard']['panels'])==6
+        p.goto(base+"/d/"+uid+"/noc?theme=dark&kiosk")
+        p.wait_for_timeout(5000)
+        t=p.locator('body').inner_text()
+        print(t[:900])
+        p.screenshot(path="shots/grafana-vcenter.png")
+        assert all(term in t for term in ("NOT_RECOVERED","Rétablissement","Réponses","Échecs"))
+        assert "No data" not in t and "Panel plugin not found" not in t

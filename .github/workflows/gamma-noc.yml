@@ -44,6 +44,7 @@ jobs:
           name: grafana-noc
           path: shots/*.png
   live:
+    if: "!contains(github.event.head_commit.message, '[archive-only]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     env:
