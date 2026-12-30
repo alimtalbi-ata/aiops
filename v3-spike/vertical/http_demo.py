@@ -45,12 +45,14 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
     return result
 
 NOC_BOARDS = {
+    "/noc/gamma-vcenter.json": "7ae50de9228ff75ee010d0a35b60e1145ed6fe7ebb23f5fa60f627ad6273e28a",
     "/noc/gamma-archive.json": "a8263c15e7d0802dd78cbfc22894bd5033619768fb800c4660763c49b55edbd7",
     "/noc/gamma-core-noc.json": "fc73336f1bd60e29814f4e17d280633ecaef35413b3930539f25ad5da3771917",
     "/noc/gamma-shop-noc.json": "c18fad6d9a7e330a3235bb3b1df7532101569c694a7f968f5548288d71f1e926",
 }
 
 DEMO_SHOTS = {
+    "/demo-shots/grafana-vcenter.png": "7c60b5aff91fefd0105b7ecfe6d2ba7b9313c1916b63355268bcf9887e21a9b7",
     "/demo-shots/gamma-core-noc-0.png": "2ff01b6a068ae937cb234862f157e049143d73aaec4bb39c90acc9e5025dc508",
     "/demo-shots/gamma-shop-noc-0.png": "8bccd827bb01e5ac6684ad69bc688fbf8fc2d4984546fb197c45b2a85da9675a",
     "/demo-shots/grafana-noc.png": "fbba129d200c901edbc89ea874d8a1cbb3534f7701edb1d261193d7f685a1b07",

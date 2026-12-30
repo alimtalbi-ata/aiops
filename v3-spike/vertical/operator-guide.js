@@ -136,9 +136,9 @@ const demoScreens=(()=>{
   $("gx-title").textContent=(n+1)+" / "+list.length+" · "+app+" · "+title;
   $("gx-caption").textContent=caption;
   $("gx-origin").textContent=origin;
-  $("wall-from").hidden=list!==nova||n>2;
-  $("wall-from").value=String(n);
-  $("wall-from").textContent=n===0?"NOC · Avant la panne":"NOC · Incident S3";
+  $("wall-from").hidden=list!==vcenter&&(list!==nova||n>2);
+  $("wall-from").value=(list===vcenter?"vc":"")+n;
+  $("wall-from").textContent=list===vcenter?"NOC · vCenter":n===0?"NOC · Avant la panne":"NOC · Incident S3";
   $("probe-strip").hidden=list!==vcenter||n===0;
   if(list===vcenter&&n>0){
    $("probe-strip").replaceChildren();
@@ -430,6 +430,17 @@ function setGuidedModels(index){
 #wall .rail{border-left:3px solid var(--a);padding-left:1em}
 #wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
 #wall .foot a{font-size:.96em;padding:.42em .68em}
+#wall #vc-cases{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1em 0}
+#wall .vc-case{white-space:normal;text-align:left;padding:.9em 1.25em}
+#wall .vc-case[aria-pressed=true]{border-color:#5acff9;background:linear-gradient(110deg,#133954,#11273e);color:white}
+#wall .vc-result{display:grid;grid-template-columns:1fr 5.3em;gap:2em;align-items:center;margin-top:.7em}
+#wall .vc-row,#wall .vc-leds{display:grid;align-items:center;gap:.45em}
+#wall .vc-row{grid-template-columns:5em 1fr 2.4em;font-size:.95em;line-height:1.75}
+#wall .vc-leds{grid-template-columns:repeat(5,1fr)}
+#wall .vc-leds i{height:.68em;border-radius:4px}
+#wall .vc-row b{text-align:right}
+#wall #vc-image{display:block;max-height:49vh;max-width:100%;margin:.8em auto;border-radius:10px}
+#wall #vc-caption{max-width:54vw}
 #wall #wall-replay{margin:1em 0}
 #wall #trace-speed{font:inherit;color:#b8ede7;background:#132339;border:1px solid #344d6a;border-radius:9px;padding:.5em}
 #wall #trace-play{min-width:6em;color:var(--a)}
@@ -458,14 +469,23 @@ function setGuidedModels(index){
 #probe-strip i{height:9px;flex:1;border-radius:3px}
 #gx-viewer:has(#probe-strip:not([hidden])) #gx-frame{height:calc(88vh - 200px)}
 </style>
- <dialog id="wall" aria-label="NOC des scénarios NovaShop">
+ <dialog id="wall" aria-label="NOC des scénarios NovaShop et vCenter">
   <div class="bar">
    <div class="pair"><svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="14" fill="#144355"/><path d="M6 25H15L20 12 27 36 32 21 35 25H42" stroke="#55eed4" fill="none" stroke-width="3" stroke-linejoin="round"/></svg>
-    <div><div class="mono">GAMMA &nbsp; / &nbsp; CENTRE DE CONDUITE</div><div class="brand">NovaShop · Supervision</div></div>
+    <div><div class="mono">GAMMA &nbsp; / &nbsp; CENTRE DE CONDUITE</div><div class="brand" id="wall-brand">NovaShop · Supervision</div></div>
     <span class="pill">ARCHIVE LAB</span>
    </div>
-   <div class="tools"><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+   <div class="tools"><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
   </div>
+  <div id="wall-vc" hidden>
+   <div id="vc-cases"></div>
+   <div class="bar"><span id="vc-caption" class="rail" aria-live="polite"></span>
+    <div class="tools"><button id="vc-0">Diagnostic IA</button><button id="vc-3">Vue Grafana</button><a download href="/noc/gamma-vcenter.json">↓ JSON Grafana</a></div>
+   </div>
+   <img id="vc-image" alt="Dossier vCenter">
+   <div class="bar foot"><span>E36 · 52752640208 · Simulations indépendantes · Production DENY</span><span>Par dossier · 4 preuves initiales + 3 de comparaison · Cause inconnue · Learn inéligible</span></div>
+  </div>
+  <div id="wall-shop">
   <div id="wall-explore">
    <div class="bar switch"><div class="tools" role="group" aria-label="Scénario">${data.map((d,i)=>`<button id="wall-s${i}">${d.name}</button>`).join("")}</div>
     <div class="tools" role="group" aria-label="Phase">${phases.map((d,i)=>`<button id="wall-p${i}">${d}</button>`).join("")}</div></div>
@@ -480,6 +500,7 @@ function setGuidedModels(index){
    <div class="tools">Télécharger pour Grafana
     <a download href="/noc/gamma-archive.json">Archive</a><a download href="/noc/gamma-shop-noc.json">NovaShop · Prometheus</a><a download href="/noc/gamma-core-noc.json">Core · Prometheus</a>
    </div></div>
+  </div>
  </dialog>`);
  const wall=$("wall");
  function render(){
@@ -656,11 +677,59 @@ function setGuidedModels(index){
   if(history)timeline();
   wall.scrollTop=0;
  }
+ // E36 fixtures are independent. The diagnostic is not a trace of either dossier.
+ const vcShots=[
+  ["Diagnostic IA","/demo-shots/enterprise-proxy-1920x1080.png"],
+  ["Cas A · Panne persistante","/demo-shots/enterprise-dossier-not-recovered-1920x1080.png"],
+  ["Cas B · API rétablie","/demo-shots/enterprise-dossier-recovered-1920x1080.png"],
+  ["Grafana · Comparaison","/demo-shots/grafana-vcenter.png"]
+ ];
+ function vcCase(n){
+  const final=n===1?0:5,c=final?green:red;
+  const rows=[5,0,final].map((hits,i)=>
+   '<span class="vc-row"><span>'+["Avant","Incident","Après"][i]+'</span><span class="vc-leds" aria-hidden="true">'+
+   ('<i style="background:'+(hits?green:red)+'"></i>').repeat(5)+'</span><b>'+hits+'/5</b></span>').join("");
+  return '<button class="tile vc-case" id="vc-'+n+'"><span class="bar"><span class="title">'+vcShots[n][0]+'</span><span class="mono" style="color:'+c+'">'+(final?"RECOVERED":"NOT_RECOVERED")+'</span></span>'+
+   '<span class="vc-result"><span>'+rows+'</span>'+ratio(final,5,c)+'</span></button>';
+ }
+ function vcShow(n){
+  const labels=[
+   "Diagnostic indépendant · Analyst et Critic ont examiné le candidat. La cause reste inconnue.",
+   "Cas A · Aucune réponse après l’action simulée sur le proxy de gestion.",
+   "Cas B · Les cinq sondes répondent après l’action simulée. Learn reste inéligible.",
+   "Graphique des deux simulations · Chaque groupe représente cinq sondes par phase."
+  ];
+  for(let i=0;i<4;i++)$("vc-"+i).setAttribute("aria-pressed",String(i===n));
+  $("vc-caption").textContent=labels[n];
+  $("vc-image").alt=vcShots[n][0];
+  $("vc-image").src=vcShots[n][1];
+ }
+ function vcenterView(on,n=3){
+  stop();
+  $("wall-vc").hidden=!on;
+  $("wall-shop").hidden=on;
+  $("wall-history").hidden=on;
+  $("wall-grafana").hidden=on;
+  $("wall-switch").textContent=on?"← NovaShop":"vCenter";
+  $("wall-brand").textContent=on?"vCenter · API de gestion":"NovaShop · Supervision";
+  if(on){
+   $("vc-cases").innerHTML=vcCase(1)+vcCase(2);
+   for(let i=0;i<4;i++)$("vc-"+i).onclick=()=>vcShow(i);
+   vcShow(n);
+  }
+  wall.scrollTop=0;
+ }
+ $("wall-switch").onclick=()=>vcenterView($("wall-vc").hidden);
  function open(i,stage=1){
+  vcenterView(false);
   scene=i;phase=stage;cursor=null;native(false);render();wall.showModal();wall.scrollTop=0;
  }
  $("wall-open").onclick=()=>open(1);
- $("wall-from").onclick=()=>open(0,$("wall-from").value==="0"?0:1);
+ $("wall-from").onclick=()=>{
+  const entry=$("wall-from").value;
+  open(0,entry==="0"?0:1);
+  if(entry.startsWith("vc"))vcenterView(true,Number(entry.slice(2)));
+ };
  $("wall-close").onclick=()=>wall.close();
  $("wall-grafana").onclick=()=>native($("wall-native").hidden);
  $("wall-history").onclick=()=>native(false,$("wall-replay").hidden);

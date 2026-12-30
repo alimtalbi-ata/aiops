@@ -1,6 +1,6 @@
 # Supervision GAMMA en démonstration HD
 
-Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les trois vues sont des archives en lecture seule. La navigation ne modifie aucun service.
+Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les vues sont des archives en lecture seule. La navigation ne modifie aucun service.
 
 * **Scénarios** utilise la [campagne historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561) pour comparer les phases de Redis et S3. Une phase sans échantillon reste désactivée.
 * **Chronologie** rejoue la [campagne isolée 52804505439](https://github.com/alimtalbi-ata/aiops/actions/runs/52804505439). Sélectionner un repère, cliquer sur une courbe ou utiliser le curseur au clavier. Chaque ligne affiche la valeur au même instant. Les trois identifiants Core apparaissent après publication groupée des observations S3. Redis et l’injection d’erreur API sont des expériences distinctes. Les codes HTTP sont les maxima des sondes médias. Le chevauchement temporel ne prouve aucune causalité.
@@ -9,6 +9,7 @@ Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les trois vues sont des arc
 | Fichier | Type et UID de la source | Panneaux |
 |---|---|---:|
 | gamma-archive.json | TestData `gamma-archive` | 8 |
+| gamma-vcenter.json | TestData `gamma-archive` | 6 |
 | gamma-shop-noc.json | Prometheus `novashop-prom` | 22 |
 | gamma-core-noc.json | Prometheus `v3-lab-prometheus` | 16 |
 
@@ -25,3 +26,11 @@ Depuis le catalogue NovaShop, le NOC s’ouvre sur **Avant**. Les deux captures 
 La chronologie associe chaque scénario à un repère de la campagne Prometheus distincte. Redis ouvre +00:24, la panne S3 +00:42, l’objet absent +00:57 et la latence le premier délai dépassé à +01:21. Ce dernier repère est une comparaison avec les lectures lentes HTTP 200 de l’archive. Avant et Après ouvrent le début et la fin de la campagne.
 
 Cliquer sur **Début**, puis **Lire** pour dérouler la campagne en vitesse ×1, ×3 ou ×6. Le bouton Grafana sous les courbes ouvre la capture NovaShop ou Core de la campagne entière. Revenir à **Chronologie** conserve l’instant. Changer de scénario ou de phase réinitialise ce choix. Le lecteur s’arrête en quittant la vue ou en masquant l’onglet.
+
+## VCENTER_API_DOWN
+
+Dans **Tableaux NOC**, choisir **vCenter**. Cliquer sur la carte A ou B pour afficher le dossier correspondant. Le diagnostic historique est une simulation indépendante. Le bouton NOC dans le guide vCenter ouvre la capture sélectionnée. Revenir à NovaShop conserve la position du lecteur en pause.
+
+Les [captures E36](https://github.com/alimtalbi-ata/aiops/actions/runs/52752640208/artifacts/18241377650) documentent deux simulations. Les réponses passent de 5 à 0 sur 5 dans les deux cas, puis restent à 0 dans A et reviennent à 5 dans B. Chaque dossier présente quatre preuves initiales et trois de comparaison. Le graphique utilise des effectifs agrégés par phase, sans extrapolation temporelle ni attribution de cause. Le résultat de B ne confère aucun droit à Learn ou à une action en production.
+
+[Validation Grafana 12.1.1 en LAB isolé](https://github.com/alimtalbi-ata/aiops/actions/runs/52807774500) et [captures Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/52807774500/artifacts/18265310146). Le JSON utilise la source TestData de l’archive et un UID de tableau indépendant.

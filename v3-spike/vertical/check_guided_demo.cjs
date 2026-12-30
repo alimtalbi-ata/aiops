@@ -98,14 +98,28 @@ async function check(page,width) {
       assert.equal(await wall.locator('.metric b').first().innerText(),i===2?'2 / 2':'3 / 3');
     }
   }
+  await click('wall-switch');
+  async function checkVC(i,widthExpected){
+    const vc=page.locator('#vc-image');
+    await vc.evaluate(el=>el.decode());
+    assert.equal(await vc.evaluate(el=>el.naturalWidth),widthExpected);
+    assert.equal(await page.locator('#vc-'+i).getAttribute('aria-pressed'),'true');
+    assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight),true);
+  }
+  await checkVC(3,1920);
+  assert.deepEqual(await page.locator('.vc-row b').allTextContents(),['5/5','0/5','0/5','5/5','0/5','5/5']);
+  if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-vcenter.png'});
+  await click('vc-0');
+  await checkVC(0,1556);
+  await click('wall-switch');
   await click('wall-s0');
   await click('wall-grafana');
-  await wall.locator('img').evaluate(el=>el.decode());
-  assert.equal(await wall.locator('img').evaluate(el=>el.naturalWidth),1920);
+  await wall.locator('#wall-image').evaluate(el=>el.decode());
+  assert.equal(await wall.locator('#wall-image').evaluate(el=>el.naturalWidth),1920);
   for(const i of [1,2]){
     await click('shot-'+i);
-    await wall.locator('img').evaluate(el=>el.decode());
-    assert.equal(await wall.locator('img').evaluate(el=>el.naturalWidth),1920);
+    await wall.locator('#wall-image').evaluate(el=>el.decode());
+    assert.equal(await wall.locator('#wall-image').evaluate(el=>el.naturalWidth),1920);
   }
   await click('wall-history');
   assert.equal(await wall.locator('.cursor').count(),7);
@@ -113,7 +127,7 @@ async function check(page,width) {
   assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-history.png'});
   await click('trace-board');
-  assert.match(await wall.locator('img').getAttribute('src'),/gamma-shop-noc/);
+  assert.match(await wall.locator('#wall-image').getAttribute('src'),/gamma-shop-noc/);
   await click('wall-history');
   assert.equal(await page.locator('#trace-clock').innerText(),'+00:42');
   await click('trace-play');
@@ -126,14 +140,14 @@ async function check(page,width) {
   assert.equal(await wall.locator('#trace-runs span').count(),3);
   assert.equal(await page.locator('#read-Runs').innerText(),'3');
   await click('trace-board');
-  assert.match(await wall.locator('img').getAttribute('src'),/gamma-core-noc/);
+  assert.match(await wall.locator('#wall-image').getAttribute('src'),/gamma-core-noc/);
   await click('wall-history');
   assert.equal(await page.locator('#read-Runs').innerText(),'3');
   await page.locator('#trace-slider').press('Home');
   assert.equal(await page.locator('#read-Runs').innerText(),'0');
   await click('wall-history');
   assert.equal(await page.locator('#wall-explore').isVisible(),true);
-  for(const [id,count] of [['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
+  for(const [id,count] of [['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
     const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
     assert.equal((await board.json()).panels.length,count);
   }
@@ -174,6 +188,10 @@ async function check(page,width) {
   for(const [id,file] of [['gx-up','recovered'],['gx-down','not-recovered']]){
     await click(id);
     await screen('enterprise-dossier-'+file+'-1920x1080',[1556,728]);
+    await click('wall-from');
+    await checkVC(id==='gx-up'?2:1,1556);
+    assert.ok((await page.locator('#vc-image').getAttribute('src')).endsWith('/enterprise-dossier-'+file+'-1920x1080.png'));
+    await click('wall-close');
     assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true');
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-vcenter-'+file+'.png'});
   }
