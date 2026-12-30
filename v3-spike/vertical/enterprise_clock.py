@@ -437,25 +437,55 @@ class EnterpriseClock:
             db.execute("UPDATE technical SET receipt=? WHERE tick=?",(json.dumps(receipts,sort_keys=True),expected_tick))
             return {"batch_sha256":result["batch_sha256"],"state":"PUBLISHED","incidents":receipts}
 
-    def capture_scenarios(self, expected_tick, publish, *, campaign='LEGACY'):
-        """Explicit campaign, orthogonal to nominal activity and actual measured workloads."""
+    @staticmethod
+    def scenario_batches(tick, campaign):
+        """One deterministic campaign definition for publication and readback."""
         from enterprise_scenarios import batches
         if type(campaign) is not str or campaign not in ('LEGACY','SRE_K8S'):
             raise ValueError('unknown scenario campaign')
-        if type(expected_tick) is not int or not 1<=expected_tick<=MAX_TICK:
+        if type(tick) is not int or not 1<=tick<=MAX_TICK:
             raise ValueError("invalid campaign tick")
+        step=model(tick)
+        if campaign=='SRE_K8S':
+            from enterprise_catalog_v2 import batch
+            return [batch(s,tick,step["simulated_at"])
+                    for s in ("K8S_CAPACITY","POD_CRASH_LOOP")]
+        return batches(step)
+
+    @classmethod
+    def decode_scenario_capture(cls, tick, row):
+        """Read a saved campaign without inferring a new publication or modifying it."""
+        result=cls.decode_capture(row)
+        saved=json.loads(row[0])
+        if not any(saved==cls.scenario_batches(tick,campaign)
+                   for campaign in ('LEGACY','SRE_K8S')):
+            raise ValueError("campaign snapshot mismatch")
+        if result["state"]=="PUBLISHED":
+            incidents=result["incidents"]
+            if type(incidents) is not list or len(incidents)!=len(saved):
+                raise ValueError("invalid scenario receipts")
+            for incident, batch in zip(incidents,saved,strict=True):
+                if (incident["resource"]!=batch[0]["resource"]
+                    or incident["scenario_id"]!=batch[0]["enterprise"]["scenario"]["scenario_id"]
+                    or not re.fullmatch(r"RUN-[A-F0-9]{16}",incident["run_id"])
+                    or not re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",incident["incident_id"])
+                    or len(incident["evidence"])!=4
+                    or len({e["evidence_id"] for e in incident["evidence"]})!=4
+                    or any(not re.fullmatch(r"[a-f0-9]{64}",e["payload_hash"])
+                           for e in incident["evidence"])):
+                    raise ValueError("invalid scenario receipt binding")
+            if len({r["run_id"] for r in incidents})!=len(saved):
+                raise ValueError("distinct scenario runs required")
+        return result
+
+    def capture_scenarios(self, expected_tick, publish, *, campaign='LEGACY'):
+        """Explicit campaign, orthogonal to nominal activity and actual measured workloads."""
+        expected=self.scenario_batches(expected_tick,campaign)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             latest=db.execute("SELECT tick,step,step_hash,receipt FROM journal ORDER BY tick DESC LIMIT 1").fetchone()
             if latest is None or latest[0]!=expected_tick or self.decode(latest)["publication"] is None:
                 raise ValueError("current committed tick required")
-            step=model(expected_tick)
-            if campaign=='SRE_K8S':
-                from enterprise_catalog_v2 import batch
-                expected=[batch(s,expected_tick,step["simulated_at"])
-                          for s in ("K8S_CAPACITY","POD_CRASH_LOOP")]
-            else:
-                expected=batches(step)
             row=db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE tick=?",(expected_tick,)).fetchone()
             if row is None:
                 db.execute("INSERT INTO scenarios(tick,batches,batch_hash) VALUES(?,?,?)",
@@ -465,7 +495,7 @@ class EnterpriseClock:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT batches,batch_hash,receipt FROM scenarios WHERE tick=?",(expected_tick,)).fetchone()
-            result=self.decode_capture(row)
+            result=self.decode_scenario_capture(expected_tick,row)
             if json.loads(row[0])!=expected:
                 raise ValueError("campaign snapshot mismatch")
             if result["state"]=="PUBLISHED":
