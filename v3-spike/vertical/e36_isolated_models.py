@@ -164,4 +164,7 @@ if __name__ == "__main__":
     modes.add_argument("--infer", action="store_true")
     modes.add_argument("--route-qwen35", action="store_true")
     args = parser.parse_args()
-    raise SystemExit(main(args.infer, args.route_qwen35))
+    code = main(args.infer, args.route_qwen35)
+    if code == 0 and (args.infer or args.route_qwen35):
+        print("E36_DIRECT_MODELS_OK" if args.infer else "E36_ROUTED_MODELS_OK")
+    raise SystemExit(code)

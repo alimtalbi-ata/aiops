@@ -1,7 +1,7 @@
 name: E36.1 DGX advisory LAB
 on:
   push:
-    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a', 'lab/e36-core-gamma-hd-36b5d440', 'lab/e36-dossier-c856fdb8', 'lab/e36-vcenter-8bd90e5f', 'lab/e36-vcenter-hd-ee10a218', 'lab/e36-learn-pair-a6c4981b', 'lab/e36-qwen-pin-6ec57fb2']
+    branches: ['lab/e36-1-dgx-advisory-0ceeb781', 'lab/e36-isolated-auto-provision-20261229', 'lab/e36-isolated-install-b58e073a', 'lab/e36-core-gamma-hd-36b5d440', 'lab/e36-dossier-c856fdb8', 'lab/e36-vcenter-8bd90e5f', 'lab/e36-vcenter-hd-ee10a218', 'lab/e36-learn-pair-a6c4981b', 'lab/e36-qwen-pin-6ec57fb2', 'lab/e36-candidate-6e2df2f4']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - working-directory: v3-spike/vertical
         run: |
           python3 -B -m unittest discover -s tests -p 'test_dgx_*.py' -v
-          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-isolated-install-b58e073a" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" || "$GITHUB_REF_NAME" == "lab/e36-candidate-6e2df2f4" ]]; then
             python3 -B -m unittest -v test_e36_isolated_trial
           fi
           python3 -B -m unittest test_dependency_ai_review test_dependency_ai_ledger test_ai_runtime test_e35_sre_rag test_e36_ledger test_e36_model_integration test_e36_rag_projection test_learned_rag_references test_e35_sre_readback
@@ -52,7 +52,7 @@ jobs:
           if-no-files-found: error
 
   core-postgres-source:
-    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229' || github.ref_name == 'lab/e36-core-gamma-hd-36b5d440' || github.ref_name == 'lab/e36-dossier-c856fdb8' || github.ref_name == 'lab/e36-vcenter-8bd90e5f' || github.ref_name == 'lab/e36-vcenter-hd-ee10a218' || github.ref_name == 'lab/e36-learn-pair-a6c4981b' || github.ref_name == 'lab/e36-qwen-pin-6ec57fb2'
+    if: github.ref_name == 'lab/e36-isolated-auto-provision-20261229' || github.ref_name == 'lab/e36-core-gamma-hd-36b5d440' || github.ref_name == 'lab/e36-dossier-c856fdb8' || github.ref_name == 'lab/e36-vcenter-8bd90e5f' || github.ref_name == 'lab/e36-vcenter-hd-ee10a218' || github.ref_name == 'lab/e36-learn-pair-a6c4981b' || github.ref_name == 'lab/e36-qwen-pin-6ec57fb2' || github.ref_name == 'lab/e36-candidate-6e2df2f4'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY" = alimtalbi-ata/aiops
-          [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" ]]
+          [[ "$GITHUB_REF_NAME" == "lab/e36-isolated-auto-provision-20261229" || "$GITHUB_REF_NAME" == "lab/e36-core-gamma-hd-36b5d440" || "$GITHUB_REF_NAME" == "lab/e36-dossier-c856fdb8" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-8bd90e5f" || "$GITHUB_REF_NAME" == "lab/e36-vcenter-hd-ee10a218" || "$GITHUB_REF_NAME" == "lab/e36-learn-pair-a6c4981b" || "$GITHUB_REF_NAME" == "lab/e36-qwen-pin-6ec57fb2" || "$GITHUB_REF_NAME" == "lab/e36-candidate-6e2df2f4" ]]
           sudo systemctl start postgresql
           sudo -u postgres createuser "$USER"
           sudo -u postgres createdb -O "$USER" aiops_e36_ci
@@ -86,3 +86,39 @@ jobs:
           "$py" -m pip install playwright==1.58.0
           "$py" -m playwright install chromium --only-shell
           "$py" -B v3-spike/vertical/e36_core_postgres_ci.py
+
+  candidate:
+    if: github.ref_name == 'lab/e36-candidate-6e2df2f4'
+    needs: [advisory, chromium, core-postgres-source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Package and test extracted LAB source
+        run: |
+          set -euo pipefail
+          mkdir dist
+          git archive --prefix=e36/ --format=tar.gz -o dist/e36-lab.tar.gz "$GITHUB_SHA" -- \
+            v3-spike/vertical v3-spike/kit/gamma-container.py \
+            db/migrations/{001_schema,004_operational_model,008_event_idempotency}.sql
+          cd dist
+          echo "$GITHUB_SHA" > SOURCE_SHA
+          sha256sum e36-lab.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tmp=$(mktemp -d)
+          tar xzf e36-lab.tar.gz -C "$tmp"
+          cd "$tmp/e36/v3-spike/vertical"
+          test -s ../kit/gamma-container.py
+          for sql in ../../db/migrations/{001_schema,004_operational_model,008_event_idempotency}.sql; do test -s "$sql"; done
+          python3 -B e36_isolated_trial.py --help
+          python3 -B e36_isolated_models.py --help
+          python3 -B -m unittest -v test_e36_isolated_trial test_e36_pair_guard test_autonomous_resolution_memory
+          python3 -B -m unittest discover -s tests -p test_dgx_inventory_pin.py -v
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: e36-lab-source
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error

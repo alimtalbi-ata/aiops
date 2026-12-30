@@ -164,7 +164,7 @@ class Trial:
         require(not failed, "E36_CLEANUP_FAILED")
         print("E36_ISOLATED_TRIAL_REMOVED")
 
-    def run(self, *, install=False):
+    def run(self, *, install=False, models=False):
         security = json.loads(docker("info", "--format", "{{json .SecurityOptions}}"))
         require(isinstance(security, list) and "name=rootless" in security,
                 "E36_ROOTLESS_REQUIRED")
@@ -231,9 +231,26 @@ class Trial:
             while not qualified():
                 require(time.monotonic() < deadline, "E36_QUALIFICATION_TIMEOUT")
                 time.sleep(2)
-            result = docker("exec", "-i", gamma, "python", "-I", "-B", "-",
-                            source=inspect.getsource(catalogue_identity) + "\ncatalogue_identity()\n")
-            require(result == "PASS", "E36_CATALOG_IDENTITY_MISMATCH")
+            def verify_catalogue():
+                result = docker("exec", "-i", gamma, "python", "-I", "-B", "-",
+                                source=inspect.getsource(catalogue_identity) + "\ncatalogue_identity()\n")
+                require(result == "PASS", "E36_CATALOG_IDENTITY_MISMATCH")
+
+            verify_catalogue()
+            if models:
+                for option, marker in (("--infer", "E36_DIRECT_MODELS_OK"),
+                                       ("--route-qwen35", "E36_ROUTED_MODELS_OK")):
+                    try:
+                        output = docker("exec", "-e", "AIOPS_INTERNAL_TOKEN=", gamma,
+                                        "python", "-E", "-B", "/lab/vertical/e36_isolated_models.py",
+                                        option, timeout=480)
+                    except TrialError:
+                        raise TrialError("E36_MODEL_PROBE_FAILED " + option) from None
+                    require(output.splitlines()[-1:] == [marker], "E36_MODEL_RESULT_MISSING")
+                    print(marker, flush=True)
+                require(qualified(), "E36_RUNTIME_CHANGED_AFTER_PROBES")
+                verify_catalogue()
+                print("E36_CANDIDATE_PROBES_PASS standalone_only=true", flush=True)
             if install:
                 require(healthy(probe(REFERENCE)), "E36_REFERENCE_UNHEALTHY_AFTER")
                 print("E36_ISOLATED_INSTALLED", self.label,
@@ -265,12 +282,16 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true")
     mode.add_argument("--remove", metavar="LABEL")
+    parser.add_argument("--models", action="store_true",
+                        help="Run standalone direct and routed inference in the isolated candidate")
     args = parser.parse_args(argv)
+    if args.remove is not None and args.models:
+        parser.error("--remove cannot run model probes")
     try:
         if args.remove is not None:
             remove(args.remove)
         else:
-            Trial().run(install=args.install)
+            Trial().run(install=args.install, models=args.models)
     except TrialError as exc:
         print(str(exc))
         return 2

@@ -72,9 +72,48 @@ class TrialTests(unittest.TestCase):
         return dict(dns="OK", tcp="OK", relay=200, gamma=200,
                     items=1, relay_items=1, dgx=True, qwen=True, runtime=True)
 
+    def test_models_in_candidate_only(self):
+        def simulate(*args, **kwargs):
+            if args[-1] in ("--infer", "--route-qwen35"):
+                self.assertEqual(args[3], self.created[-1])
+                self.assertEqual(args[1:3], ("-e", "AIOPS_INTERNAL_TOKEN="))
+                self.assertEqual(kwargs["timeout"], 480)
+                modes.append(args[-1])
+                return "E36_DIRECT_MODELS_OK" if args[-1] == "--infer" else "E36_ROUTED_MODELS_OK"
+            return self.docker(*args, **kwargs)
+        modes = []
+        m.docker.side_effect = simulate
+        self.assertEqual(m.main(["--models"]), 0)
+        self.assertEqual(modes, ["--infer", "--route-qwen35"])
+        self.assertEqual(sum(k.get("source","").startswith("def catalogue_identity")
+                             for _, k in self.calls), 2)
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
+
+    def test_failed_route_rolls_back_install(self):
+        def simulate(*args, **kwargs):
+            if args[-1] == "--infer":
+                return "E36_DIRECT_MODELS_OK"
+            if args[-1] == "--route-qwen35":
+                raise m.TrialError("transport")
+            return self.docker(*args, **kwargs)
+        m.docker.side_effect = simulate
+        with self.assertRaisesRegex(m.TrialError, "E36_MODEL_PROBE_FAILED"):
+            self.trial.run(install=True, models=True)
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
+
+    def test_missing_model_marker_aborts_before_routing(self):
+        with self.assertRaisesRegex(m.TrialError, "E36_MODEL_RESULT_MISSING"):
+            self.trial.run(install=True, models=True)
+        self.assertFalse(any("--route-qwen35" in a for a, _ in self.calls))
+        self.assertFalse(self.active)
+        self.assertFalse(self.net_present)
+
     def test_install_then_remove(self):
         with patch.object(m, "Trial", return_value=self.trial), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(m.main(["--install"]), 0)
+        self.assertFalse(any("--infer" in a or "--route-qwen35" in a for a, _ in self.calls))
         self.assertIn(self.trial.label, out.getvalue())
         self.assertNotIn(self.trial.token, out.getvalue())
         self.assertNotIn(self.trial.password, out.getvalue())

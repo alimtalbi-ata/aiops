@@ -131,7 +131,7 @@ def main():
             and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.getenv("GITHUB_REPOSITORY") == "alimtalbi-ata/aiops"
             and os.getenv("GITHUB_REF_NAME") in ("lab/e36-isolated-auto-provision-20261229",
-                                                  "lab/e36-core-gamma-hd-36b5d440", "lab/e36-dossier-c856fdb8", "lab/e36-vcenter-8bd90e5f", "lab/e36-vcenter-hd-ee10a218", "lab/e36-learn-pair-a6c4981b", "lab/e36-qwen-pin-6ec57fb2")
+                                                  "lab/e36-core-gamma-hd-36b5d440", "lab/e36-dossier-c856fdb8", "lab/e36-vcenter-8bd90e5f", "lab/e36-vcenter-hd-ee10a218", "lab/e36-learn-pair-a6c4981b", "lab/e36-qwen-pin-6ec57fb2", "lab/e36-candidate-6e2df2f4")
             and os.getenv("DATABASE_URL") == DB_URL, "E36_DISPOSABLE_CI_ONLY")
     # New independent credentials for this process; never emit them.
     token, denied_token = secrets.token_hex(32), secrets.token_hex(32)
