@@ -892,6 +892,118 @@ function validGuidedAISelection(active,chosen,items){
  paint();sync();
 })();
 
+// The local CMDB export is an index only. Replay comes from the verified Core/Twin read.
+const renderRecordedWindow=(()=>{
+ const box=document.createElement("details");
+ box.id="gx-cmdb-history";
+ box.style.cssText="margin:1rem 0;padding:1rem;background:white;border:1px solid #bccddd;border-radius:10px";
+ box.innerHTML=`<summary>Scénarios joués · Infrastructure et applications</summary>
+  <p>Importez le fichier readback.json du kit OCI. La consultation interroge le dossier existant en lecture seule. Aucune injection de panne.</p>
+  <label>Campagne CMDB <input type="file" accept=".json"></label>
+  <button type="button">Effacer la campagne</button>
+  <p role="status"></p><select aria-label="Scénario CMDB" hidden></select>
+  <button type="button" disabled>Ouvrir le dossier enregistré</button>`;
+ $("gx-queue").before(box);
+ const input=box.querySelector("input"),select=box.querySelector("select"),note=box.querySelector("p[role]");
+ const [clear,open]=box.querySelectorAll("button");
+ const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ const matches=(value,re)=>typeof value==="string"&&re.test(value);
+ let rows=new Map(),generation=0;
+ function reset(){
+  generation++;rows.clear();select.replaceChildren();select.hidden=open.disabled=true;
+  note.textContent="";$("gx-cmdb-match")?.remove();
+ }
+ clear.onclick=()=>{input.value="";reset();};
+ $("clear").addEventListener("click",()=>clear.click());
+ function validate(data){
+  const dc=data.classification==="V3_DATACENTER_CMDB_PERSISTENCE";
+  const n=dc?27:16;
+  if((!dc&&data.classification!=="V3_EXPANDED_CMDB_PERSISTENCE")||data.result!=="PASS"||
+     data.production_authorized!==false||data.operational_decision!=="DENY"||data.worker_executions!==0||
+     data.real_ai!=="NOT_RUN"||data.independent_verify!=="NOT_RUN"||
+     !matches(data.source_sha,/^[a-f0-9]{40}$/)||!hash(data.catalog_sha256)||
+     data.distinct_runs!==n||data.distinct_evidence!==4*n||data.idempotent_replays!==n||
+     (dc&&data.gamma_context_readbacks!==n)||!Array.isArray(data.scenarios)||data.scenarios.length!==n)throw Error();
+  const ids=new Set(),proofs=new Set(),result=new Map();
+  for(const row of data.scenarios){
+   if(row.classification!=="MODEL_GENERATED_PERSISTED"||row.qualification!=="PASS_MODELED_PERSISTENCE"||
+      row.actual_recovery!=="N/M"||row.action_executed!==false||row.production_authorized!==false||
+      !matches(row.scenario_id,/^[A-Z0-9_]{1,100}$/)||!matches(row.asset_id,/^NODE-CI-ENT-[A-Z0-9-]{1,100}$/)||
+      !matches(row.run_id,/^RUN-[A-F0-9]{16}$/)||!matches(row.incident_id,/^INC-CI-INGEST-[a-f0-9]{32}$/)||
+      !matches(row.unit,/^[a-zA-Z0-9_]{1,50}$/)||!hash(row.projection_sha256)||!hash(row.batch_sha256)||
+      ((dc||row.binding_sha256!==undefined)&&!hash(row.binding_sha256))||
+      ![row.modeled_baseline,row.modeled_incident].every(v=>Number.isFinite(v)&&v>=0)||
+      row.signals!==4||!Array.isArray(row.evidence)||row.evidence.length!==4||
+      result.has(row.run_id)||ids.has(row.incident_id)||ids.has(row.scenario_id))throw Error();
+   for(const e of row.evidence){
+    if(!matches(e.evidence_id,/^EVD-[A-F0-9]{16}$/)||!hash(e.payload_hash)||proofs.has(e.evidence_id))throw Error();
+    proofs.add(e.evidence_id);
+   }
+   ids.add(row.incident_id);ids.add(row.scenario_id);result.set(row.run_id,row);
+  }
+  return result;
+ }
+ input.onchange=async()=>{
+  reset();
+  const ticket=generation,file=input.files[0];
+  if(!file)return;
+  try{
+   if(file.size>524288)throw Error();
+   const data=JSON.parse(await file.text());
+   if(ticket!==generation)return;
+   rows=validate(data);
+   for(const r of rows.values())select.add(new Option(r.scenario_id+" · "+r.asset_id,r.run_id));
+   select.hidden=open.disabled=false;
+   note.textContent=rows.size+" scénarios modélisés · "+data.distinct_evidence+" références · archive locale non authentifiée · "+data.source_sha;
+  }catch{if(ticket===generation){reset();note.textContent="Campagne incompatible ou incomplète · DENY";}}
+ };
+ open.onclick=async()=>{
+  const row=rows.get(select.value);
+  if(!row)return;
+  const ticket=generation;
+  invalidateCatalogueContext();selectDynamicRun(row.run_id,row.incident_id);resetDynamicApproval();
+  $("enterprise-run-id").value=row.run_id;
+  $("overview-status").textContent="Vérification du dossier CMDB…";
+  const pending=loadContext(false,row.run_id,row.evidence);
+  const scope=contextGeneration;
+  await pending;
+  if(ticket!==generation||scope!==contextGeneration||selectedDynamicRun!==row.run_id)return;
+  if(!$("overview-content").hidden)$("overview-identity").scrollIntoView({block:"center"});
+ };
+ return function render(binding,context){
+  const target=$("overview-modeled-values"),saved=rows.get(binding.run_id);
+  if(saved){
+   const match=document.createElement("p");
+   match.id="gx-cmdb-match";
+   const phases=binding.phases;
+   const ok=saved.incident_id===binding.incident_id&&saved.scenario_id===binding.scenario_id&&
+    saved.asset_id===binding.root&&saved.unit===binding.unit&&sameEvidenceSet(saved.evidence,context.evidence)&&
+    (saved.binding_sha256===undefined||saved.binding_sha256===binding.binding_sha256)&&
+    phases.find(p=>p.phase==="baseline").value===saved.modeled_baseline&&
+    phases.find(p=>p.phase==="incident").value===saved.modeled_incident;
+   match.textContent=ok?"Archive et dossier concordants · 4 preuves vérifiées":"Archive discordante · seules les données Core et Twin sont affichées · DENY";
+   target.append(match);
+  }
+  const group=document.createElement("div"),detail=document.createElement("p");
+  group.id="gx-cmdb-phases";group.setAttribute("role","group");group.setAttribute("aria-label","Relecture des preuves CMDB");
+  detail.id="gx-cmdb-proof";detail.setAttribute("aria-live","polite");detail.style.overflowWrap="anywhere";
+  for(const [phase,label] of [["baseline","Référence"],["incident","Incident"],["log","Journal"],["event","Événement"]]){
+   const item=binding.phases.find(p=>p.phase===phase);
+   const button=document.createElement("button");button.type="button";button.textContent=label;
+   button.dataset.phase=phase;
+   button.onclick=()=>{
+    if(!group.isConnected||selectedDynamicRun!==binding.run_id||overviewIncident!==binding.incident_id)return;
+    for(const node of group.children)node.setAttribute("aria-pressed",String(node===button));
+    const metric=item.value===null?"":binding.metric+" "+item.value+" "+binding.unit+" · ";
+    detail.textContent=label+" · "+item.occurred_at+" · "+binding.root+" · "+metric+item.evidence_id+" · "+item.payload_hash+" · Rétablissement non mesuré";
+   };
+   group.append(button);
+  }
+  target.append(group,detail);
+  group.children[1].click();
+ };
+})();
+
 // The persisted measured NovaShop event is displayed within the selected Run,
 // never as proof that all dependent applications failed or as action authority.
 (()=>{

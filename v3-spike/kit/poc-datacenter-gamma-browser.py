@@ -54,11 +54,34 @@ def run(report,out,dns=None):
                         expect(page.locator("#overview-persisted option[value='"+rid+"']")).to_have_count(1)
                     page.locator("#operator-overview").scroll_into_view_if_needed()
                     capture("00-persisted-catalogue")
+                    library=page.locator("#gx-cmdb-history")
+                    library.locator(":scope > summary").click()
+                    def upload(data):
+                        library.locator("input").set_input_files({"name":"readback.json","mimeType":"application/json",
+                            "buffer":json.dumps(data).encode()})
+                    duplicate=json.loads(json.dumps(report))
+                    duplicate["scenarios"][0]["evidence"][0]=rows[1]["evidence"][0]
+                    upload(duplicate)
+                    expect(library).to_contain_text("Campagne incompatible")
+                    expect(library.locator("option")).to_have_count(0)
+                    mismatch=json.loads(json.dumps(report))
+                    mismatch["scenarios"][0]["modeled_incident"]+=1
+                    upload(mismatch)
+                    expect(library.locator("option")).to_have_count(len(rows))
+                    library.get_by_text("Ouvrir le dossier enregistré",exact=True).click()
+                    expect(page.locator("#gx-cmdb-match")).to_contain_text("Archive discordante",timeout=15000)
+                    upload(report)
+                    expect(library.locator("option")).to_have_count(len(rows))
+                    expect(page.locator("#gx-cmdb-match")).to_have_count(0)
                     for i,saved in enumerate(rows,1):
                         ident=saved["scenario_id"];rid=saved["run_id"];iid=saved["incident_id"]
                         prefix=f"{i:02d}-{ident.lower()}"
-                        page.locator("#overview-persisted").select_option(rid)
-                        page.locator("#overview-persisted-open").click()
+                        if i==1:
+                            library.locator("select").select_option(rid)
+                            library.get_by_text("Ouvrir le dossier enregistré",exact=True).click()
+                        else:
+                            page.locator("#overview-persisted").select_option(rid)
+                            page.locator("#overview-persisted-open").click()
                         expect(page.locator("#overview-status")).to_have_text("Contexte du dossier vérifié · DENY",timeout=15000)
                         expect(page.locator("#overview-identity")).to_contain_text(rid)
                         expect(page.locator("#overview-identity")).to_contain_text(iid)
@@ -66,6 +89,17 @@ def run(report,out,dns=None):
                         expect(page.locator("#overview-context-summary")).to_contain_text("Cause racine inconnue (UNKNOWN)")
                         expect(page.locator("#overview-modeled-scenario")).to_be_visible(timeout=15000)
                         expect(page.locator("#overview-modeled-title")).to_contain_text(ident)
+                        expect(page.locator("#gx-cmdb-match")).to_contain_text("4 preuves vérifiées")
+                        observed=set()
+                        for phase in ("baseline","incident","log","event"):
+                            button=page.locator("#gx-cmdb-phases [data-phase='"+phase+"']")
+                            button.click()
+                            expect(button).to_have_attribute("aria-pressed","true")
+                            text=page.locator("#gx-cmdb-proof").inner_text()
+                            assert saved["asset_id"] in text and "Rétablissement non mesuré" in text
+                            observed.update(e["evidence_id"] for e in saved["evidence"]
+                                            if e["evidence_id"] in text and e["payload_hash"] in text)
+                        assert observed=={e["evidence_id"] for e in saved["evidence"]}
                         expect(page.locator("#overview-modeled-hash")).to_have_text(saved["binding_sha256"])
                         expect(page.locator("#overview-modeled-safety")).to_contain_text("Aucune panne attestée")
                         expect(page.locator("#overview-modeled-safety")).to_contain_text("Aucune autorisation · DENY")
