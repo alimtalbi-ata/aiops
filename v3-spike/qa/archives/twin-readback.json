@@ -1,0 +1,350 @@
+{
+  "action_authorized": false,
+  "aiops_worker_executed": false,
+  "archive_sha256_by_campaign": {
+    "s3": "de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78",
+    "s3_latency": "ad7831a10c954e024fada281a7c80b03f84f8d40df0da925f820da8e6dfe07fe"
+  },
+  "cases": [
+    {
+      "evidence": [
+        {
+          "evidence_id": "EVD-C22B5DAF901ED1D5",
+          "payload_hash": "1af1a74b3b70d45c25a49ce7fa6928ba60a3f9317c65bf93d873d011b218f5f6"
+        }
+      ],
+      "impact": {
+        "action_authorized": false,
+        "causality_established": false,
+        "classification": "POTENTIAL_EXPOSURE_ONLY",
+        "evidence_asset_id": "NODE-CI-ENT-NOVASHOP-S3",
+        "incident_type": "DEPENDENCY_UNAVAILABLE",
+        "observed_outage_established": false,
+        "potential_capabilities": [
+          {
+            "node_id": "NODE-CI-NOVASHOP-IMAGES",
+            "relation_type": "supports"
+          },
+          {
+            "node_id": "NODE-CI-NOVASHOP-TEXTS",
+            "relation_type": "supports"
+          },
+          {
+            "node_id": "NODE-CI-NOVASHOP-VIDEOS",
+            "relation_type": "supports"
+          }
+        ],
+        "production_authorized": false,
+        "resource": "novashop-s3",
+        "scenario_id": "NOVASHOP_S3_DOWN",
+        "twin_root": "NODE-CI-NOVASHOP-S3"
+      },
+      "observation": {
+        "classification": "PROMETHEUS_LAB_OBSERVATION",
+        "comparison": "lt",
+        "incident_type": "DEPENDENCY_UNAVAILABLE",
+        "observed_at": 1797120988,
+        "oldest_sample_at": 1797120983.193,
+        "production_authorized": false,
+        "resource": "novashop-s3",
+        "scenario_id": "NOVASHOP_S3_DOWN",
+        "threshold": 1,
+        "triggered": true,
+        "unit": "boolean",
+        "value": 0.0
+      },
+      "policy": "DENY",
+      "rca": "UNKNOWN",
+      "run": {
+        "incident_id": "INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39",
+        "mode": "DEMO",
+        "run_id": "RUN-AA9E10DF0C1BDAC1",
+        "status": "CREATED"
+      }
+    },
+    {
+      "evidence": [
+        {
+          "evidence_id": "EVD-DD01C92922FACC73",
+          "payload_hash": "402737ca6f65dd39a65b474a0d507f9514fc76f7a707d20a998863b857808460"
+        }
+      ],
+      "impact": {
+        "action_authorized": false,
+        "causality_established": false,
+        "classification": "POTENTIAL_EXPOSURE_ONLY",
+        "evidence_asset_id": "NODE-CI-ENT-NOVASHOP-S3",
+        "incident_type": "OBJECT_API_ERRORS",
+        "observed_outage_established": false,
+        "potential_capabilities": [
+          {
+            "node_id": "NODE-CI-NOVASHOP-IMAGES",
+            "relation_type": "supports"
+          },
+          {
+            "node_id": "NODE-CI-NOVASHOP-TEXTS",
+            "relation_type": "supports"
+          },
+          {
+            "node_id": "NODE-CI-NOVASHOP-VIDEOS",
+            "relation_type": "supports"
+          }
+        ],
+        "production_authorized": false,
+        "resource": "novashop-s3",
+        "scenario_id": "NOVASHOP_S3_MEDIA_MISSING",
+        "twin_root": "NODE-CI-NOVASHOP-S3"
+      },
+      "observation": {
+        "classification": "PROMETHEUS_LAB_OBSERVATION",
+        "comparison": "gt",
+        "incident_type": "OBJECT_API_ERRORS",
+        "observed_at": 1797121012,
+        "oldest_sample_at": 1797121007.575,
+        "production_authorized": false,
+        "resource": "novashop-s3",
+        "scenario_id": "NOVASHOP_S3_MEDIA_MISSING",
+        "threshold": 0,
+        "triggered": true,
+        "unit": "boolean",
+        "value": 1.0
+      },
+      "policy": "DENY",
+      "rca": "UNKNOWN",
+      "run": {
+        "incident_id": "INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97",
+        "mode": "DEMO",
+        "run_id": "RUN-AA13C79BD7899E99",
+        "status": "CREATED"
+      }
+    },
+    {
+      "evidence": [
+        {
+          "evidence_id": "EVD-7FBF4F0DE2791545",
+          "payload_hash": "8bc9b9a64494e2f73e780bd8ab6ccab7486eed2b44c3e2ddbc5553c28ce3b6ae"
+        }
+      ],
+      "impact": {
+        "action_authorized": false,
+        "causality_established": false,
+        "classification": "POTENTIAL_EXPOSURE_ONLY",
+        "evidence_asset_id": "NODE-CI-ENT-NOVASHOP-S3",
+        "incident_type": "HTTP_LATENCY",
+        "observed_outage_established": false,
+        "potential_capabilities": [
+          {
+            "node_id": "NODE-CI-NOVASHOP-IMAGES",
+            "relation_type": "supports"
+          },
+          {
+            "node_id": "NODE-CI-NOVASHOP-TEXTS",
+            "relation_type": "supports"
+          },
+          {
+            "node_id": "NODE-CI-NOVASHOP-VIDEOS",
+            "relation_type": "supports"
+          }
+        ],
+        "production_authorized": false,
+        "resource": "novashop-s3",
+        "scenario_id": "NOVASHOP_S3_LATENCY",
+        "twin_root": "NODE-CI-NOVASHOP-S3"
+      },
+      "observation": {
+        "classification": "PROMETHEUS_LAB_OBSERVATION",
+        "comparison": "gt",
+        "incident_type": "HTTP_LATENCY",
+        "observed_at": 1797121038,
+        "oldest_sample_at": 1797121037.122,
+        "production_authorized": false,
+        "resource": "novashop-s3",
+        "scenario_id": "NOVASHOP_S3_LATENCY",
+        "threshold": 0.5,
+        "triggered": true,
+        "unit": "seconds",
+        "value": 0.8106765540000254
+      },
+      "policy": "DENY",
+      "rca": "UNKNOWN",
+      "run": {
+        "incident_id": "INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f",
+        "mode": "DEMO",
+        "run_id": "RUN-7D7467F3E5D1AB57",
+        "status": "CREATED"
+      }
+    }
+  ],
+  "classification": "NOVASHOP_HISTORICAL_PHYSICAL_EVIDENCE_AND_MODELED_TWIN",
+  "live_recovery_attested": false,
+  "production_authorized": false,
+  "source_sha": "2b10c54015701e4ab85e4ebf6f376e5d2e5703a5",
+  "topology": {
+    "action_authorized": false,
+    "classification": "NOVASHOP_LAB_MODELED_TOPOLOGY",
+    "edges": [
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-01",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-NGINX",
+        "target_id": "NODE-CI-NOVASHOP-CATALOG"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-02",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-NGINX",
+        "target_id": "NODE-CI-NOVASHOP-ORDERS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-03",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-NGINX",
+        "target_id": "NODE-CI-NOVASHOP-IMAGES"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-04",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-NGINX",
+        "target_id": "NODE-CI-NOVASHOP-TEXTS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-05",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-NGINX",
+        "target_id": "NODE-CI-NOVASHOP-VIDEOS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-06",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-API",
+        "target_id": "NODE-CI-NOVASHOP-CATALOG"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-07",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-API",
+        "target_id": "NODE-CI-NOVASHOP-ORDERS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-08",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-API",
+        "target_id": "NODE-CI-NOVASHOP-IMAGES"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-09",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-API",
+        "target_id": "NODE-CI-NOVASHOP-TEXTS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-10",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-API",
+        "target_id": "NODE-CI-NOVASHOP-VIDEOS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-11",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-POSTGRES",
+        "target_id": "NODE-CI-NOVASHOP-CATALOG"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-12",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-POSTGRES",
+        "target_id": "NODE-CI-NOVASHOP-ORDERS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-13",
+        "relation_type": "accelerates",
+        "source_id": "NODE-CI-NOVASHOP-REDIS",
+        "target_id": "NODE-CI-NOVASHOP-CATALOG"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-14",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-S3",
+        "target_id": "NODE-CI-NOVASHOP-IMAGES"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-15",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-S3",
+        "target_id": "NODE-CI-NOVASHOP-TEXTS"
+      },
+      {
+        "edge_id": "EDGE-CI-NOVASHOP-16",
+        "relation_type": "supports",
+        "source_id": "NODE-CI-NOVASHOP-S3",
+        "target_id": "NODE-CI-NOVASHOP-VIDEOS"
+      }
+    ],
+    "inventory_authority": false,
+    "nodes": [
+      {
+        "name": "NovaShop Nginx",
+        "node_id": "NODE-CI-NOVASHOP-NGINX",
+        "site": "NOVASHOP-LAB",
+        "type": "load_balancer"
+      },
+      {
+        "name": "NovaShop API replicas",
+        "node_id": "NODE-CI-NOVASHOP-API",
+        "site": "NOVASHOP-LAB",
+        "type": "container_platform"
+      },
+      {
+        "name": "NovaShop PostgreSQL",
+        "node_id": "NODE-CI-NOVASHOP-POSTGRES",
+        "site": "NOVASHOP-LAB",
+        "type": "database"
+      },
+      {
+        "name": "NovaShop Redis",
+        "node_id": "NODE-CI-NOVASHOP-REDIS",
+        "site": "NOVASHOP-LAB",
+        "type": "cache"
+      },
+      {
+        "name": "NovaShop SeaweedFS S3",
+        "node_id": "NODE-CI-NOVASHOP-S3",
+        "site": "NOVASHOP-LAB",
+        "type": "object_storage"
+      },
+      {
+        "name": "NovaShop catalogue",
+        "node_id": "NODE-CI-NOVASHOP-CATALOG",
+        "site": "NOVASHOP-LAB",
+        "type": "application"
+      },
+      {
+        "name": "NovaShop commandes",
+        "node_id": "NODE-CI-NOVASHOP-ORDERS",
+        "site": "NOVASHOP-LAB",
+        "type": "application"
+      },
+      {
+        "name": "NovaShop images",
+        "node_id": "NODE-CI-NOVASHOP-IMAGES",
+        "site": "NOVASHOP-LAB",
+        "type": "application"
+      },
+      {
+        "name": "NovaShop descriptions",
+        "node_id": "NODE-CI-NOVASHOP-TEXTS",
+        "site": "NOVASHOP-LAB",
+        "type": "application"
+      },
+      {
+        "name": "NovaShop videos",
+        "node_id": "NODE-CI-NOVASHOP-VIDEOS",
+        "site": "NOVASHOP-LAB",
+        "type": "application"
+      }
+    ],
+    "observed_outage_established": false,
+    "production_authorized": false,
+    "site": "NOVASHOP-LAB"
+  }
+}

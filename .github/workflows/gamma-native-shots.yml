@@ -12,14 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [n8n]
+        app: [glpi]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install playwright==1.58.0
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML playwright==1.58.0
           "$RUNNER_TEMP/venv/bin/python" -m playwright install chromium
           mkdir -m 700 "$RUNNER_TEMP/approved"
       - if: matrix.app == 'glpi'

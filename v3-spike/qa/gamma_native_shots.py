@@ -16,6 +16,33 @@ if (os.environ["RUNNER_ENVIRONMENT"] != "github-hosted"
 origin = {"glpi":"http://127.0.0.1:18080", "n8n":"http://127.0.0.1:15678"}[app]
 
 
+def s3_tickets(page):
+    from novashop_glpi_campaign import DisposableTicketWriter, publish
+    def archive(name, expected):
+        content=(Path(__file__).parent/"archives"/name).read_bytes()
+        assert hashlib.sha256(content).hexdigest()==expected
+        return json.loads(content)
+    canonical=archive("twin-readback.json","2eec76452ba7e56a0bf989d003859e4d2a0f4119cef6440deb28384dcb186b6b")
+    stored=archive("glpi-readback.json","f3a554720990e5fc29cbc6fd03a47cb3e65c44b24f4084d63e1ea018ac7c0acb")
+    with DisposableTicketWriter(18080,os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
+        result=publish(client,canonical,allow_create=True)
+        assert publish(client,canonical,allow_create=False)==result
+        assert result["tickets"]==stored["tickets"]
+    page.evaluate("document.fonts.ready")
+    for ticket in result["tickets"]:
+        tid=ticket["ticket_id"]
+        assert tid in (2,3,4)
+        page.goto(origin+"/front/ticket.form.php?id="+str(tid))
+        page.get_by_text(ticket["binding"]["run"],exact=False).first.wait_for(state="attached")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(1400)
+        body=page.locator("body").inner_text()
+        assert ticket["binding"]["scenario"] in body and ticket["binding"]["evidence"] in body
+        assert not page.locator("input[type=password]:visible").count()
+        assert page.url.startswith(origin+"/front/ticket.form.php?id="+str(tid))
+        page.screenshot(path=str(root/"approved"/f"glpi-s3-{tid}.png"),animations="disabled")
+    (root/"approved"/"readback.json").write_text(json.dumps(result))
+
 def glpi(page):
     tid = json.loads((root / "glpi-fixture.json").read_text())["ticket_id"]
     assert type(tid) is int and tid > 0
@@ -70,6 +97,7 @@ with sync_playwright() as pw:
             (out/"receipt.json").write_text(json.dumps(dict(app=app,marker=marker,subject=subject,
                 sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
                 synthetic=True,production_authorized=False)))
+            if app=="glpi": s3_tickets(page)
         except Exception:
             print("page", urlsplit(page.url).path.split("/")[1][:24], "dialogs",
                   page.locator('[role="dialog"]:visible').count(),flush=True)

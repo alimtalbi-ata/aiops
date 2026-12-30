@@ -1,0 +1,74 @@
+{
+  "action_authorized": false,
+  "classification": "NOVASHOP_GLPI_HISTORICAL_LAB_HANDOFF",
+  "operational_decision": "DENY",
+  "production_authorized": false,
+  "readback_sha256": "f7fc8b6eb13fd3004942a1fb357d7ad00cb5f64cefee34473b86afe3270aca04",
+  "root_cause": "UNKNOWN",
+  "source_sha": "2b10c54015701e4ab85e4ebf6f376e5d2e5703a5",
+  "ticket_inventory_ids": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "tickets": [
+    {
+      "binding": {
+        "case_sha256": "8954213124c9711c6061376adac6365b3ef74ca5935f744881e74936df08de5c",
+        "comparison": "LT",
+        "evidence": "EVD-C22B5DAF901ED1D5",
+        "evidence_sha256": "1af1a74b3b70d45c25a49ce7fa6928ba60a3f9317c65bf93d873d011b218f5f6",
+        "incident": "INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39",
+        "run": "RUN-AA9E10DF0C1BDAC1",
+        "sample": 0.0,
+        "scenario": "NOVASHOP_S3_DOWN",
+        "threshold": 1,
+        "unit": "boolean"
+      },
+      "content_sha256": "4bde8ce1149554e2e5c7b4fccf223577610288673c880da74fa4b54d502e5f5e",
+      "followup_count": 0,
+      "status": "OPEN",
+      "ticket_id": 2,
+      "title": "[SYNTHETIC] RUN-AA9E10DF0C1BDAC1"
+    },
+    {
+      "binding": {
+        "case_sha256": "c85e5af87bd198b2bb9ec27d7830b56b6d922150a7e6993605c1308e76df46f7",
+        "comparison": "GT",
+        "evidence": "EVD-DD01C92922FACC73",
+        "evidence_sha256": "402737ca6f65dd39a65b474a0d507f9514fc76f7a707d20a998863b857808460",
+        "incident": "INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97",
+        "run": "RUN-AA13C79BD7899E99",
+        "sample": 1.0,
+        "scenario": "NOVASHOP_S3_MEDIA_MISSING",
+        "threshold": 0,
+        "unit": "boolean"
+      },
+      "content_sha256": "eeb5ad34bcd4fecf626102c3f0e699f11a234b0617322743941c504f9dd8c93e",
+      "followup_count": 0,
+      "status": "OPEN",
+      "ticket_id": 3,
+      "title": "[SYNTHETIC] RUN-AA13C79BD7899E99"
+    },
+    {
+      "binding": {
+        "case_sha256": "e5af01d178907908cdbf3f59c9c1dd0f20996885b8a410fc78b5b6954fb57754",
+        "comparison": "GT",
+        "evidence": "EVD-7FBF4F0DE2791545",
+        "evidence_sha256": "8bc9b9a64494e2f73e780bd8ab6ccab7486eed2b44c3e2ddbc5553c28ce3b6ae",
+        "incident": "INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f",
+        "run": "RUN-7D7467F3E5D1AB57",
+        "sample": 0.8106765540000254,
+        "scenario": "NOVASHOP_S3_LATENCY",
+        "threshold": 0.5,
+        "unit": "seconds"
+      },
+      "content_sha256": "a589cc4c85b16a08919fcbcac5ad3353152d66fadf9ce43c384a2c85de3cbc1d",
+      "followup_count": 0,
+      "status": "OPEN",
+      "ticket_id": 4,
+      "title": "[SYNTHETIC] RUN-7D7467F3E5D1AB57"
+    }
+  ]
+}
