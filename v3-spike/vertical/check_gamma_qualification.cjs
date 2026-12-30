@@ -391,6 +391,46 @@ const assert = require("node:assert/strict");
     await panel.getByText("Effacer").click();
     assert.equal(await panel.getByRole("status").innerText(), "");
     assert.equal(await exportButton.isDisabled(),true);
+    // Exercise the real renderer with a persisted observation and a local recovery file.
+    const archive=await page.evaluate(()=>{
+      const run="RUN-1111111111111111";
+      document.getElementById("overview-identity").textContent=run+" · incident";
+      const root=document.createElement("div");document.body.prepend(root);
+      const node_id="NODE-CI-NOVASHOP-IMAGES";
+      const binding={scenario_id:"NOVASHOP_S3_DOWN",unit:"boolean",threshold:1,comparison:"lt",
+        evidence_id:"EVD-1",payload_hash:"a".repeat(64)};
+      const phases=[1,0,1].map((value,i)=>({value,observed_at:1700000000+i*30,oldest_sample_at:1699999999+i*30}));
+      renderOverviewContextSummary({evidence:[binding],affected:[{depth:0},{node_id,depth:1}],
+        novashop_observation:{...binding,...phases[1],classification:"PROMETHEUS_LAB_OBSERVATION",
+          production_authorized:false,action_authorized:false,causality_established:false,
+          operational_decision:"DENY",triggered:true,potential_capabilities:[{node_id}]}},{},{},root);
+      return {schema:"novashop.recovery.v1",source_sha:"b".repeat(40),worker_executions:0,
+        production_authorized:false,operational_decision:"DENY",
+        runs:["S3_DOWN","REDIS_DOWN","POSTGRES_DOWN","GATEWAY_DOWN","API_LOSS","S3_LATENCY","HIGH_LOAD"]
+        .map((id,i)=>({...binding,scenario_id:"NOVASHOP_"+id,run_id:i?"RUN-"+String(i+1).repeat(16):run,
+          evidence_id:"EVD-"+(i+1),phases,order_after_http:200}))};
+    });
+    const importRecovery=data=>page.locator("#gx-novashop-recovery-file").setInputFiles({
+      name:"novashop-recovery.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
+    const replay=page.locator("#gx-novashop-replay");
+    const requests=[];
+    page.on("request",request=>requests.push(request.url()));
+    await importRecovery(archive);
+    await replay.getByText(/preuve EVD-1 .*Images/).waitFor();
+    assert.equal(await replay.locator('[aria-pressed="true"]').getAttribute("data-recovery-phase"),"1");
+    for(const [index,text] of [[0,"Mesure initiale"],[2,"après rétablissement"],[1,"Impact non confirmé"]]){
+      await replay.locator('[data-recovery-phase="'+index+'"]').click();
+      assert.ok((await replay.innerText()).includes(text));
+      assert.equal(await replay.locator('[aria-pressed="true"]').count(),1);
+    }
+    assert.deepEqual(requests,[]);
+    for(const corrupt of [d=>d.runs[0].payload_hash="wrong",d=>d.runs[0].order_after_http=503,
+      d=>d.runs[0].phases[2].observed_at=1,d=>d.production_authorized=true,d=>d.runs[0].run_id=d.runs[1].run_id]){
+      const copy=structuredClone(archive);corrupt(copy);
+      await importRecovery(copy);
+      await page.getByText(/Rapport incompatible avec ce dossier/).waitFor();
+      assert.equal(await replay.count(),0);
+    }
   } finally {
     await browser.close();
   }

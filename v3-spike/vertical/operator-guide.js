@@ -977,8 +977,8 @@ function validGuidedAISelection(active,chosen,items){
     const data=JSON.parse(await file.text()),rows=data.runs;
     if(ticket!==epoch||!panel.isConnected||identity()!==run)return;
     if(data.schema!=="novashop.recovery.v1"||data.production_authorized!==false||
-       data.operational_decision!=="DENY"||data.worker_executions!==0||!/^[a-f0-9]{40}$/.test(data.source_sha)||
-       !Array.isArray(rows)||rows.length!==7||!rows.every(r=>Object.hasOwn(advice,r.scenario_id)&&r.order_after_http===200)||
+       data.operational_decision!=="DENY"||data.worker_executions!==0||typeof data.source_sha!=="string"||!/^[a-f0-9]{40}$/.test(data.source_sha)||
+       !Array.isArray(rows)||rows.length!==7||!rows.every(r=>typeof r.scenario_id==="string"&&Object.hasOwn(advice,r.scenario_id)&&r.order_after_http===200)||
        ["scenario_id","run_id","evidence_id"].some(k=>new Set(rows.map(r=>r[k])).size!==7))throw Error();
     const r=rows.find(x=>x.run_id===run),phases=r.phases;
     if(!["scenario_id","evidence_id","payload_hash","unit","threshold","comparison"].every(k=>r[k]===o[k])||
@@ -986,21 +986,49 @@ function validGuidedAISelection(active,chosen,items){
        !["value","observed_at","oldest_sample_at"].every(k=>phases[1][k]===o[k])||
        !phases.every(({value:v,observed_at:t,oldest_sample_at:s},i)=>
          Number.isFinite(v)&&v>=0&&(o.unit!=="boolean"||[0,1].includes(v))&&
-         (o.unit!=="replicas"||(Number.isInteger(v)&&v<=8))&&Number.isInteger(t)&&t>0&&
+         (o.unit!=="replicas"||(Number.isInteger(v)&&v<=8))&&Number.isInteger(t)&&t>0&&t<=8640000000000&&
          Number.isFinite(s)&&t>=s&&t-s<=20&&(!i||t>phases[i-1].observed_at)&&
          (o.comparison==="lt"?v<o.threshold:v>o.threshold)===(i===1)))throw Error();
+    const replay=document.createElement("span"),detail=document.createElement("span"),source=document.createElement("small");
+    replay.id="gx-novashop-replay";replay.style.display="block";
+    replay.setAttribute("role","group");replay.setAttribute("aria-label","Relecture du scénario enregistré");
+    detail.style.display=source.style.display="block";
+    source.style.overflowWrap="anywhere";
+    source.textContent="Rapport local non authentifié · "+run+" · révision déclarée "+data.source_sha;
+    const steps=["Avant","Incident","Après"];
     const grid=document.createElement("span");
+    function inspect(index){
+     if(ticket!==epoch||!panel.isConnected)return;
+     if(identity()!==run){status.replaceChildren();return;}
+     const phase=phases[index];
+     for(const [i,button] of Array.from(grid.children).entries()){
+      button.setAttribute("aria-pressed",String(index===i));
+      button.style.outline=index===i?"2px solid currentColor":"";
+     }
+     const instant=new Date(phase.observed_at*1000).toISOString();
+     const description=[
+      "Mesure initiale dans la plage attendue.",
+      "Seuil franchi · preuve "+o.evidence_id+" · dépendances potentielles du Twin — "+
+       (capabilities.map(x=>labels[x.node_id]).join(", ")||"aucune référencée")+". Impact non confirmé.",
+      "Contrôle de commande effectué après rétablissement."
+     ][index];
+     detail.textContent=steps[index]+" · "+instant+" · "+description+
+      (index===2?"":" Contrôle de commande non documenté pour cette étape.");
+    }
     grid.style.cssText="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin:.5rem 0";
     phases.forEach(({value,observed_at},i)=>{
-     const cell=document.createElement("span"),metric=document.createElement("strong");
+     const cell=document.createElement("button"),metric=document.createElement("strong");
+     cell.type="button";cell.addEventListener("click",()=>inspect(i));
      cell.dataset.recoveryPhase=String(i);metric.style.display="block";
      cell.style.cssText="border-left:3px solid "+(i===1?"#d97706":"#0d9488")+";padding-left:.5rem;overflow-wrap:anywhere";
      metric.textContent=o.unit==="boolean"?(value?"Disponible":"Indisponible"):
        value.toLocaleString("fr-FR",{maximumSignificantDigits:6})+" "+({seconds:"s",replicas:"réplicas","requests/s":"req/s"}[o.unit]||o.unit);
-     cell.append(["Avant","Incident","Après"][i],metric,new Date(observed_at*1000).toISOString().slice(11,19)+" UTC");
+     cell.append(steps[i],metric,new Date(observed_at*1000).toISOString().slice(11,19)+" UTC");
      grid.append(cell);
     });
-    status.replaceChildren(grid,"Selon le rapport local · Mesure revenue dans la plage attendue · Commande relue · HTTP 200");
+    replay.append("Scénario joué · sélectionner une étape pour la revoir en lecture seule",grid,detail,source);
+    status.replaceChildren(replay,"Selon le rapport local · Mesure revenue dans la plage attendue · Commande relue · HTTP 200");
+    inspect(1);
    }catch{
     if(ticket===epoch)status.textContent="Rapport incompatible avec ce dossier · rétablissement non vérifié";
    }
