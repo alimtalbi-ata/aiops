@@ -23,3 +23,13 @@ with sync_playwright() as pw:
         assert all(term in t for term in ("NOT_RECOVERED","Rétablissement","Réponses","Échecs"))
         assert "No data" not in t and "Panel plugin not found" not in t
         assert " ms" not in t and {"0","5","4","3"}.issubset(t.split()),t
+        uid="gamma-guided"
+        r=p.request.get(base+"/api/dashboards/uid/"+uid)
+        assert r.ok and len(r.json()['dashboard']['panels'])==6
+        p.goto(base+"/d/"+uid+"/noc?theme=dark&kiosk")
+        p.wait_for_timeout(5000)
+        t=p.locator('body').inner_text()
+        print(t[:900])
+        p.screenshot(path="shots/grafana-guided.png")
+        assert all(term in t for term in ("40 ms","160 ms","120 ms","Preuves vérifiées","Nœuds potentiels"))
+        assert "No data" not in t and "Panel plugin not found" not in t
