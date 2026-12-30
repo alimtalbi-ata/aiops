@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [mattermost]
+        app: [mattermost, glpi]
     steps:
       - uses: actions/checkout@v4
         with:

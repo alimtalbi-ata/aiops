@@ -40,7 +40,12 @@ def s3_tickets(page):
         assert ticket["binding"]["scenario"] in body and ticket["binding"]["evidence"] in body
         assert not page.locator("input[type=password]:visible").count()
         assert page.url.startswith(origin+"/front/ticket.form.php?id="+str(tid))
-        page.screenshot(path=str(root/"approved"/f"glpi-s3-{tid}.png"),animations="disabled")
+        page.locator("#launch").click()
+        page.locator("#propose").click()
+        page.locator("#reason").fill("Relecture des sondes uniquement")
+        page.screenshot(path=str(root/"approved"/f"hitl-glpi-{tid}.png"),animations="disabled")
+        page.locator("#yes" if tid!=3 else "#no").click()
+        assert "Production DENY" in page.locator("#gamma-assistant").evaluate("e=>e.shadowRoot.getElementById('feed').innerText")
     (root/"approved"/"readback.json").write_text(json.dumps(result))
 
 def glpi(page):
@@ -64,13 +69,13 @@ def mattermost(page):
     me=api.get(origin+"/api/v4/users/me",headers=header)
     assert me.ok
     uid=me.json()["id"]
-    page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
-        ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
     for msg in ["**LAB · NovaShop / S3** — Simulation historique, aucune action en production.",
                 "Ticket GLPI #2 · RUN-AA9E10DF0C1BDAC1 · EVD-C22B5DAF901ED1D5",
                 "Image, description et vidéo en HTTP 503. Le catalogue répond en HTTP 200.",
                 "Revue Analyst et Critic disponible · Cause inconnue · Décision humaine requise pour la simulation."]:
         assert api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":binding["channel_id"],"message":msg}).ok
+    page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
+        ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
     page.goto(origin+"/aiops-lab/channels/incident-lab")
     page.get_by_text("RUN-AA9E10DF0C1BDAC1",exact=False).first.wait_for(state="attached")
     page.wait_for_timeout(3000)
@@ -102,8 +107,9 @@ def n8n(page):
 
 
 with sync_playwright() as pw:
-    with pw.chromium.launch() as browser:
-        page=browser.new_page(viewport={"width":1920,"height":1080},service_workers="block")
+    ext=str(Path("v3-spike/vertical/copilot").resolve())
+    with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",args=["--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="block") as browser:
+        page=browser.new_page()
         page.set_default_timeout(25000)
         page.route("**/*",lambda route: route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
         try:
@@ -121,7 +127,12 @@ with sync_playwright() as pw:
                 sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
                 synthetic=True,production_authorized=False)))
             if app=="glpi": s3_tickets(page)
+            if app=="mattermost":
+                page.locator("#launch").click()
+                page.locator("#propose").click()
+                page.locator("#reason").fill("Vérifier le stockage sans modifier le ticket")
+                page.screenshot(path=str(out/"hitl-mattermost.png"),animations="disabled")
         except Exception:
-            print("page", urlsplit(page.url).path.split("/")[1][:24], "dialogs",
+            print("page", urlsplit(page.url).path[:20], "dialogs",
                   page.locator('[role="dialog"]:visible').count(),flush=True)
             raise
