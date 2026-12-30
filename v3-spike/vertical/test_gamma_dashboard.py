@@ -8,9 +8,9 @@ class Dashboard(unittest.TestCase):
         from gamma_qualification import sre_evidence
         data = snapshot("0"*40)
         score = data["sre_evidence"]
-        self.assertEqual(score["unscored"], 245)
+        self.assertEqual(score["unscored"], 40)
         self.assertEqual(score["failed_inputs"], [])
-        for name, n in (("recommend", 24), ("withhold", 32), ("conflict", 10), ("stale", 10)):
+        for name, n in (("recommend", 74), ("withhold", 187), ("conflict", 51), ("stale", 51)):
             self.assertEqual(score["groups"][name], dict(total=n, matched=n))
         row = next(r for r in data["rows"] if r["expected_checks"])
         for field in ("signal_refs", "possible_paths", "next_check"):
@@ -26,9 +26,33 @@ class Dashboard(unittest.TestCase):
         with self.assertRaises(ValueError):
             sre_evidence([row, row])
 
+    def test_same_fault_requires_the_right_application(self):
+        from copy import deepcopy
+        from gamma_qualification import sre_evidence
+        data = snapshot("0"*40)
+        root = {(r["scenario"], r["variant"]): r for r in data["rows"]}
+        hr = data["hr_controls"]
+        self.assertEqual(len(hr), 80)
+        self.assertEqual(data["hr_evidence"]["failed_inputs"], [])
+        self.assertEqual(data["hr_evidence"]["groups"]["recommend"], dict(total=32, matched=32))
+        for row in hr:
+            other = root[row["scenario"], row["variant"]]
+            self.assertEqual(other["alerts"], row["alerts"])
+            self.assertEqual(other["checks"], [])
+            self.assertEqual(bool(row["checks"]), row["variant"] in {"fault", "duplicate"})
+        row = next(r for r in hr if r["scenario"] == "OBJECT_AUTH_FAILURE" and r["variant"] == "fault")
+        for field in ("path", "citation", "application"):
+            changed = deepcopy(row)
+            if field == "path":
+                changed["checks"][0]["possible_paths"]["NODE-CI-ENT-APP-HR"][0]["target_id"] = "wrong"
+            if field == "citation":
+                changed["citations"] = [(asset, doc, ver, "0"*64) for asset, doc, ver, _ in row["citations"]]
+            self.assertEqual(sre_evidence([changed], hr=field != "application")["failed_inputs"],
+                             [row["input_sha256"]])
+
     def test_bindings(self):
         base = snapshot("0"*40)
-        cases = [r for r in base["rows"] if r["expected_checks"]]
+        cases = [r for r in base["rows"] if r["expected_checks"] and not r.get("sre_only")]
         binding = {str(i): r["input_sha256"] for i, r in enumerate(cases)}
         report = dict(root_cause="UNKNOWN", operational_decision="DENY",
                       input_by_context=binding, results={k: dict(status="NOT_RUN") for k in reversed(binding)})

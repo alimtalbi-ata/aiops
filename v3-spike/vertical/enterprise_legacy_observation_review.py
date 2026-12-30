@@ -129,7 +129,7 @@ _CHECKS = {
 }
 
 
-def differential_checks(legacy, projection, graph):
+def differential_checks(legacy, projection, graph, *, lab_rules=None):
     """Use only the two reviews computed from the same clock snapshot."""
     from enterprise_correlation import dependency_path
     tick = legacy["through_tick"]
@@ -142,7 +142,7 @@ def differential_checks(legacy, projection, graph):
         checks = []
         apps = symptom["topology_reference"]["associated_application_ids"]
         for item in projection["detection_review"]["assessments"]:
-            rule = _CHECKS.get(item["metric"])
+            rule = (lab_rules or {}).get((item["resource"], item["metric"]), _CHECKS.get(item["metric"]))
             if not rule or item["latest_tick"] != tick or item["disposition"] != "UNCORROBORATED_ALERT":
                 continue
             paths = {}

@@ -35,7 +35,60 @@ RUBRIC = {
 }
 
 
-def supported(check, citations):
+# Expected family, reference terms and application context are independent
+# of the lookup rules and the paths returned by the graph.
+SRE_SCOPE = {
+    "BROKER_BACKLOG": ("MESSAGING", "partition", "consommation", "ROOT"),
+    "BROKER_CONSUMER_FAILURE": ("MESSAGING", "consommateurs", "rééquilibrage", "ROOT"),
+    "CACHE_EVICTION": ("APP_DEPENDENCY", "évictions", "mémoire", "ROOT"),
+    "COOLING_FAILURE": ("FACILITIES", "température", "climatisation", "ROOT"),
+    "CPU_SATURATION": ("COMPUTE", "processus", "hyperviseur", "ROOT"),
+    "DB_LOCK": ("DATABASE", "bloquantes", "verrous", "ROOT"),
+    "ESXI_HOST_DOWN": ("COMPUTE", "pulsation", "virtuelles", "ROOT"),
+    "FIREWALL_DENIAL": ("NETWORK", "refus", "flux", "ROOT"),
+    "FIREWALL_SESSION_FULL": ("NETWORK", "sessions", "expirations", "ROOT"),
+    "K8S_CAPACITY": ("KUBERNETES", "failedscheduling", "placement", "ROOT"),
+    "LB_SATURATION": ("NETWORK", "connexions", "répartiteur", "ROOT"),
+    "LB_UNHEALTHY": ("NETWORK", "sondes", "journaux", "ROOT"),
+    "PDU_OUTLET_FAILURE": ("POWER", "puissance", "prise", "ROOT"),
+    "POD_CRASH_LOOP": ("KUBERNETES", "terminaison", "journaux", "ROOT"),
+    "POD_MEMORY_PRESSURE": ("KUBERNETES", "mémoire", "oomkilled", "ROOT"),
+    "PSU_REDUNDANCY_LOSS": ("POWER", "alimentations", "circuits", "ROOT"),
+    "REGISTRY_PULL_FAILURE": ("KUBERNETES", "image", "registre", "ROOT"),
+    "SAN_CAPACITY": ("STORAGE", "allocations", "instantanés", "ROOT"),
+    "SAN_CONTROLLER_DOWN": ("STORAGE", "contrôleurs", "propriétaire", "ROOT"),
+    "SAN_FABRIC_FAULT": ("STORAGE", "crc", "signal", "ROOT"),
+    "SAN_MULTIPATH_DEGRADED": ("STORAGE", "lun", "adaptateurs", "ROOT"),
+    "SAN_REPLICATION_LAG": ("STORAGE", "répliqué", "interbaies", "ROOT"),
+    "SITE_POWER_LOSS": ("POWER", "onduleurs", "pdu", "ROOT"),
+    "UPS_BATTERY_DEGRADED": ("POWER", "autotest", "autonomie", "ROOT"),
+    "UPS_ON_BATTERY": ("POWER", "batterie", "tension", "ROOT"),
+    "DB_REPLICA_LAG": ("DATABASE", "journal", "rejeu", "HR"),
+    "IO_STALL": ("STORAGE", "disque", "volume", "HR"),
+    "MEMORY_PRESSURE": ("COMPUTE", "pagination", "résidente", "HR"),
+    "NAS_LATENCY": ("STORAGE", "nfs", "latence", "HR"),
+    "NAS_NODE_FAILURE": ("STORAGE", "pulsations", "bascule", "HR"),
+    "NAS_PROTOCOL_UNAVAILABLE": ("STORAGE", "nfs", "partage", "HR"),
+    "NAS_QUOTA_EXHAUSTION": ("STORAGE", "quota", "libre", "HR"),
+    "NAS_SNAPSHOT_FAILURE": ("STORAGE", "snapshot", "rétention", "HR"),
+    "NEUTRON_NETWORK_FAILURE": ("NETWORK", "neutron", "virtuels", "HR"),
+    "NOVA_COMPUTE_DOWN": ("COMPUTE", "nova-compute", "messagerie", "HR"),
+    "OBJECT_API_ERRORS": ("STORAGE", "5xx", "internes", "HR"),
+    "OBJECT_AUTH_FAILURE": ("STORAGE", "403", "politique", "HR"),
+    "OBJECT_CAPACITY": ("STORAGE", "redondance", "répartition", "HR"),
+    "OBJECT_REDUNDANCY_LOSS": ("STORAGE", "répliques", "reconstruction", "HR"),
+    "OBJECT_REPLICATION_LAG": ("STORAGE", "réplication", "destination", "HR"),
+    "VPN_TUNNEL_LOSS": ("NETWORK", "tunnel", "extrémités", "HR"),
+}
+
+
+def supported(check, citations, scenario=None):
+    if scenario in SRE_SCOPE:
+        family, first, second, _ = SRE_SCOPE[scenario]
+        text = check["next_check"].lower()
+        return (check["family"] == family and first in text and second in text
+                and any(asset == check["resource"] and ident == "LAB-CHECK-"+scenario
+                        for asset, ident, _, _ in citations))
     doc, *terms = RUBRIC[check["metric"]]
     return (any(asset == check["resource"] and ident == doc for asset,ident,_,_ in citations)
             and all(t in check["next_check"].lower() for t in terms))
@@ -48,10 +101,10 @@ METRICS = {"packet_loss", "auth_failure_rate", "dns_failure_rate",
            "remaining_validity_days", "connection_failure_rate", "io_latency_ms"}
 
 
-def compare(rows, twin, docs, providers=None):
+def compare(rows, twin, docs, providers=None, *, rules=None):
     projection = correlate_observations(rows, twin, through_tick=2)
     legacy = review_legacy(rows, twin, through_tick=2)
-    reports = differential_checks(legacy, projection, twin)
+    reports = differential_checks(legacy, projection, twin, lab_rules=rules)
     report, = [r for r in reports if r["sample_sha256"] == [digest(rows[0])]]
     if (report["root_cause"] != "UNKNOWN" or report["causality_established"]
             or report["production_authorized"] or report["action_authorized"]
@@ -81,7 +134,7 @@ def compare(rows, twin, docs, providers=None):
                 advisory=advisory, rag_generation="NOT_RUN", root_cause=report["root_cause"])
 
 
-def campaign(providers=None):
+def campaign(providers=None, *, scope=None):
     twin = graph()
     topology = digest([twin.nodes, sorted(twin.edges)])
     cases = sorted(catalog())
@@ -90,6 +143,17 @@ def campaign(providers=None):
     noise, = [c for c in cases if c[1:3] == (P+"NET-LYO", "packet_loss")]
     remote = observation(noise, noise[5])
     docs = initial_rows(1) + list(guides())
+    rules = None
+    if scope is not None:
+        from gamma_lab_guides import scoped_guidance
+        if scope not in ("ROOT", "HR") or providers is not None:
+            raise ValueError("offline SRE controls only")
+        rules, references = scoped_guidance()
+        docs.extend(references)
+        if scope == "HR":
+            anchor_case, = [c for c in cases if c[0] == "HR_HTTP_ERRORS"]
+            symptom = observation(anchor_case, anchor_case[5])
+            cases = [c for c in cases if c[0] in SRE_SCOPE and SRE_SCOPE[c[0]][3] == "HR"]
     for c in cases:
         fault, normal = observation(c,c[5]), observation(c,c[4])
         family = TARGETS.get(c[1][len(P):]) if c[2] in METRICS else None
@@ -103,12 +167,16 @@ def campaign(providers=None):
             anchor = symptom
             if c == timeout:
                 anchor = dict(symptom, metric="http_error_rate", value=41)
-            out = compare([anchor,*context], twin, docs, providers)
+            out = compare([anchor,*context], twin, docs, providers, rules=rules)
             wanted = variant in ("fault","duplicate","offsite_noise")
             actual = [(x["resource"],x["metric"],x["family"]) for x in out["checks"]]
             family_expected = family or EXTRA.get(c[0])
+            extra = scope is not None and c[0] in SRE_SCOPE
+            if extra:
+                category, _, _, application = SRE_SCOPE[c[0]]
+                family_expected = category if application == scope else None
             expected = [(c[1],c[2],family_expected)] if wanted and family_expected else []
-            scored = bool(family_expected or c == noise)
+            scored = bool(family_expected or c == noise or extra)
             detected = set(out["alerts"] + out["legacy_alerts"])
             expected_alerts = {(anchor["resource"],anchor["metric"])}
             if wanted:
@@ -116,7 +184,7 @@ def campaign(providers=None):
             if variant == "offsite_noise":
                 expected_alerts.add(noise[1:3])
             yield dict(guidance_match=(bool(actual) and actual == expected and
-                       all(supported(x,out["citations"]) for x in out["checks"])) if expected else None,
+                       all(supported(x,out["citations"],c[0]) for x in out["checks"])) if expected else None,
                        expected_alerts=sorted(expected_alerts), detection_match=detected==expected_alerts,
                        scenario=c[0],variant=variant,topology_sha256=topology,
                        expected_checks=expected if scored else None,

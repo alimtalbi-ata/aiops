@@ -159,7 +159,7 @@ def main():
     stage("DASHBOARD")
     raw = (out / "dashboard.json").read_bytes()
     report = json.loads(raw)
-    result.update(sre_evidence=report["sre_evidence"], dashboard_sha256=addon.digest(raw), groups=report["campaigns"],
+    result.update(hr_evidence=report["hr_evidence"], sre_evidence=report["sre_evidence"], dashboard_sha256=addon.digest(raw), groups=report["campaigns"],
                   incomplete=report["addon"]["incomplete"],
                   status="INCOMPLETE" if code else ("COLLECTED" if args.live_lab else "OFFLINE_ONLY"))
     stage("COMPLETE" if not code else "CAMPAIGNS")

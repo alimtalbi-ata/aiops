@@ -1285,8 +1285,7 @@ function validGuidedAISelection(active,chosen,items){
       ||!sql.every(r=>typeof r.match==="boolean"&&hash(r.input_sha256)&&typeof r.case==="string"&&typeof r.next_check==="string"))
      throw Error();
    const failed=new Set();
-   if(data.sre_evidence!==undefined){
-     const s=data.sre_evidence;
+   function validateScore(rows,s){
      if(s.scope!=="DETERMINISTIC_LAB"||s.production_authorized!==false||!Array.isArray(s.failed_inputs)
        ||new Set(rows.map(r=>r.input_sha256)).size!==rows.length
        ||s.unscored!==rows.filter(r=>r.expected_checks===null).length)throw Error();
@@ -1306,6 +1305,18 @@ function validGuidedAISelection(active,chosen,items){
        if(g.total!==subset.length||g.matched!==subset.filter(r=>!failed.has(r.input_sha256)).length)throw Error();
      }
    }
+   if(data.sre_evidence!==undefined)validateScore(rows,data.sre_evidence);
+   const hr=data.hr_controls;
+   if(hr!==undefined||data.hr_evidence!==undefined){
+     if(!Array.isArray(hr)||hr.length!==80||new Set(hr.map(r=>r.scenario)).size!==16||
+        new Set(hr.map(r=>r.scenario+"/"+r.variant)).size!==80||
+        !hr.every(r=>hash(r.input_sha256)&&r.root_cause==="UNKNOWN"&&r.detection_match===true&&
+          valid(r.expected_checks)&&Array.isArray(r.checks)&&
+          rows.some(x=>x.scenario===r.scenario&&x.variant===r.variant&&x.sre_only===true&&
+            x.expected_checks?.length===0&&x.topology_sha256===r.topology_sha256&&
+            JSON.stringify(x.alerts)===JSON.stringify(r.alerts))))throw Error();
+     validateScore(hr,data.hr_evidence);
+   }
    const mismatch=r=>bad(r)||failed.has(r.input_sha256);
    const all=[...rows,...sql], errors=all.filter(mismatch);
    status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s) de référence";
@@ -1323,6 +1334,17 @@ function validGuidedAISelection(active,chosen,items){
      add(body,"p","Recommandations étayées "+score("recommend")+" · Abstentions attendues respectées "+score("withhold"));
      add(body,"p","Parmi les abstentions, signaux contradictoires "+score("conflict")+" · Données périmées "+score("stale"));
      add(body,"p",s.unscored+" cas sans barème SRE. Ces contrôles ne mesurent pas les réponses du modèle.");
+   }
+   if(hr){
+     const details=add(body,"details","");
+     const {recommend,withhold}=data.hr_evidence.groups;
+     add(details,"summary","Application RH · "+recommend.matched+"/"+recommend.total+" recommandations · "+
+       withhold.matched+"/"+withhold.total+" abstentions");
+     add(details,"p","Même anomalie, autre application. Ces 80 contrôles sont comptés séparément.");
+     for(const r of hr.filter(r=>r.variant==="fault"||mismatch(r))){
+       add(details,"strong",r.scenario+" · "+labels[r.variant]+(mismatch(r)?" · Écart à examiner":""));
+       for(const c of r.checks)add(details,"p",c.resource+" · "+c.next_check);
+     }
    }
    if(data.campaigns && Object.keys(data.campaigns).length){
      const groups=[
@@ -1398,7 +1420,7 @@ function validGuidedAISelection(active,chosen,items){
        }
      }
    }
-   const targets=rows.filter(r=>r.expected_checks?.length);
+   const targets=rows.filter(r=>r.expected_checks?.length&&!r.sre_only);
    const channels=["IA","RAG","E25"], reports=data.evaluations||{};
    const categories=["Conformes","Écarts","Abstentions","Incomplets","Non exécutés"];
    const groups=categories.map(()=>new Set());
@@ -1453,7 +1475,7 @@ function validGuidedAISelection(active,chosen,items){
          line("Attendu",r.expected+" / "+(r.expected_asset||"—"));line("Hypothèse",r.actual+" / "+(r.actual_asset||"—"));
          line("Vérification",r.next_check);line("Événements",r.evidence_ids);
        }else{
-         if(data.evaluations&&r.expected_checks?.length){
+         if(data.evaluations&&r.expected_checks?.length&&!r.sre_only){
            for(const name of channels){
              const x=reports[name]?.[r.input_sha256];
              if(!x)continue;
@@ -1472,7 +1494,7 @@ function validGuidedAISelection(active,chosen,items){
          if(!r.checks.length)line("Piste obtenue","Aucune");
          for(const c of r.checks){
            line(c.family,c.resource+" · "+c.metric);line("Vérification",c.next_check);
-           for(const [app,path] of Object.entries(c.possible_paths))line("Chemin possible",app+path.map(e=>" → "+e.target_id).join(""));
+           for(const [app,path] of Object.entries(c.possible_paths))line("Chemin possible",app+path.map(e=>" → "+(e.relation_type==="hosts"?e.source_id:e.target_id)).join(""));
            for(const ref of c.signal_refs)line("Signal",ref.event_id+" · "+ref.sha256);
          }
          line("Références documentaires",pair(r.citations));line("Projection",r.projection_sha256);line("CMDB",r.topology_sha256);

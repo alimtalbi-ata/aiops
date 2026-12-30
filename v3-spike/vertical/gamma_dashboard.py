@@ -39,7 +39,7 @@ def domain_results(kind, data, revision):
 
 
 def combine(data, advisory=None, rag=None, e25=None):
-    cases = {r["input_sha256"]: r for r in data["rows"] if r["expected_checks"]}
+    cases = {r["input_sha256"]: r for r in data["rows"] if r["expected_checks"] and not r.get("sre_only")}
     if len(cases) != 24:
         raise ValueError("unexpected campaign")
     reports = {}

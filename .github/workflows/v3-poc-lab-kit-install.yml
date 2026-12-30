@@ -226,8 +226,13 @@ jobs:
           sre=report["sre_evidence"]
           assert sre==json.loads((root/"dashboard.json").read_bytes())["sre_evidence"]
           assert sre["scope"]=="DETERMINISTIC_LAB" and sre["production_authorized"] is False
-          assert sre["unscored"]==245 and not sre["failed_inputs"]
-          for name,n in (("recommend",24),("withhold",32),("conflict",10),("stale",10)):
+          hr=report["hr_evidence"]
+          assert hr==json.loads((root/"dashboard.json").read_bytes())["hr_evidence"]
+          assert not hr["failed_inputs"] and hr["unscored"]==0 and hr["production_authorized"] is False
+          for name,n in (("recommend",32),("withhold",48),("conflict",16),("stale",16)):
+              assert hr["groups"][name]==dict(total=n,matched=n)
+          assert sre["unscored"]==40 and not sre["failed_inputs"]
+          for name,n in (("recommend",74),("withhold",187),("conflict",51),("stale",51)):
               assert sre["groups"][name]==dict(total=n,matched=n)
           assert report["kit"]["update"]["rollback"]=="PASS"
           assert report["kit"]["restore"]["result"]=="PASS"

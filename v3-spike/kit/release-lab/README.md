@@ -28,4 +28,8 @@ For a DEMO update, run the target release's demo_addon_install.py install LAYOUT
 
 ## GAMMA SRE controls
 
-The dashboard and operator receipt share sre_evidence. Of 301 detection cases, 24 require a matching asset, metric, check family, signal, dependency path and cited guide with expected terms. Another 32 require withholding a check. Conflict and stale counts are subsets of those 32. The 245 cases without a reference recommendation are excluded. Failed input hashes link to dashboard rows. The six SQL controls and 413 model probes remain separate. These deterministic checks do not certify an LLM, confirm causality or authorize actions.
+The dashboard and operator receipt share sre_evidence. Of 301 detection cases, 74 require a matching asset, metric, check family, signal, dependency path and cited guide with expected terms. Another 187 require withholding a check. Conflict and stale counts are subsets of those 187. The 40 cases without a reference recommendation are excluded. Failed input hashes link to dashboard rows. The six SQL controls and 413 model probes remain separate. These deterministic checks do not certify an LLM, confirm causality or authorize actions.
+
+The 41 additional scenarios use existing guides with resource and metric scope. The 24 IA/RAG/E25 targets are unchanged. The separate hr_controls and hr_evidence compare 16 anomalies across five variants with an HR symptom instead of the payment/CRM symptom. Only a current fault or its duplicate on a linked resource warrants a check. Unrelated alerts, conflicting or stale samples cannot independently justify it. These 80 controls do not increase the denominator of 301.
+
+Remaining unscored groups are application symptoms (CRM_TIMEOUT, PAY_DIRECT_ERROR, HR_HTTP_ERRORS), endpoint failures (FIN, HR, SALES), BACKUP_FAILURE and OBJECT_STORAGE_ERRORS. The last two have no matching technical path for either tested application context.

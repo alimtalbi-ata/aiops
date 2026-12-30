@@ -146,9 +146,13 @@ const assert = require("node:assert/strict");
     await input.setInputFiles(file);
     await panel.getByText("Signal ·", {exact:false}).first().waitFor();
     assert.match(await panel.innerText(), /301\/301/);
-    assert.match(await panel.innerText(), /Recommandations étayées 24\/24 · Abstentions attendues respectées 32\/32/);
-    assert.match(await panel.innerText(), /signaux contradictoires 10\/10 · Données périmées 10\/10/);
-    assert.match(await panel.innerText(), /245 cas sans barème SRE/);
+    assert.match(await panel.innerText(), /Recommandations étayées 74\/74 · Abstentions attendues respectées 187\/187/);
+    assert.match(await panel.innerText(), /signaux contradictoires 51\/51 · Données périmées 51\/51/);
+    assert.match(await panel.innerText(), /40 cas sans barème SRE/);
+    const hr=panel.getByText("Application RH · 32/32 recommandations · 48/48 abstentions",{exact:true});
+    await hr.click();
+    await panel.getByText(/Comparer les refus S3 403/).first().waitFor();
+    await hr.click();
     await mode.selectOption({index:2});
     assert.equal(await panel.locator("select").last().locator("option").count(), 6);
     assert.doesNotMatch(await panel.innerText(), /Signal ·/);
@@ -158,7 +162,7 @@ const assert = require("node:assert/strict");
     await panel.getByText(/1 écart/).waitFor();
     await mode.selectOption({index:3});
     await panel.getByText("Écart à examiner").waitFor();
-    const keys = report.rows.filter(r=>r.expected_checks?.length).map(r=>r.input_sha256);
+    const keys = report.rows.filter(r=>r.expected_checks?.length&&!r.sre_only).map(r=>r.input_sha256);
     const empty = () => Object.fromEntries(keys.map(k=>[k,{status:"NOT_RUN"}]));
     report.campaigns = {
       extended:{total:203,idle:203,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0},
