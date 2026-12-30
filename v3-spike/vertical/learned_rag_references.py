@@ -1,6 +1,8 @@
 """Bounded read-only historical LAB references, never observed Evidence."""
 from contextlib import closing
 from datetime import datetime,timezone
+import re
+from model_attestation import SPECS
 from autonomous_resolution_memory import load
 from enterprise_context import digest
 from enterprise_correlation import timestamp
@@ -10,14 +12,36 @@ SCOPES={
     "NODE-CI-ENT-STORAGE-PAR":("DISK_CAPACITY","REMOVE_LAB_FIXTURE_FILES","LAB_LOGICAL_QUOTA","storage logical quota; check current available quota against baseline"),
     "NODE-CI-ENT-DB-PAY":("DB_CONNECTION_SATURATION","RELEASE_LAB_CONNECTIONS","LAB_SIMULATED_POOL","database simulated pool; check current connection count and query availability"),
 }
+NOVASHOP="NODE-CI-ENT-NOVASHOP-S3"
+NOVASHOP_SCOPE=("NOVASHOP_S3_DOWN","RESTORE_LAB_S3_SINGLE_REPLICA","NOVASHOP_PHYSICAL_LAB_MEASUREMENT",
+               "NovaShop object storage; independently compare current S3 availability, media HTTP status, and object integrity")
 LIMIT=3
 
+def novashop_prior_runs(case):
+    """Two persisted runs: BASELINE/FAULT/REFRESH share the source Run.
+    No extra refresh Run is invented. Learn is historical only."""
+    from evidence_retrieval import index_references
+    expected=[{"model":name,"manifest_sha256":sha,"expected_digest":sha,
+               "full_digest_preconfigured":True,"engine_version":"0.11.4"} for name,sha in SPECS]
+    prior={case["source_run_id"],case["comparison_run_id"]}
+    if (len(prior)!=2 or not all(isinstance(x,str) and re.fullmatch(r"RUN-[A-F0-9]{16}",x) for x in prior)
+            or "refresh_run_id" in case or case.get("model_attestations")!=expected
+            or not all(isinstance(case.get(k),str) and re.fullmatch(r"[a-f0-9]{64}",case[k]) for k in
+                ("plan_sha256","review_receipt_sha256","action_receipt_sha256","policy_readback_sha256",
+                 "verification_sha256","temporal_history_sha256"))):
+        raise ValueError("unverified NovaShop learned source")
+    old=index_references(case["original_evidence"])
+    new=index_references(case["comparison_evidence"])
+    if len(old)!=3 or len(new)!=1 or set(old)&set(new):
+        raise ValueError("ambiguous NovaShop learned evidence")
+    return prior
+
 def references(clock,resource,history_run_ids,evidence):
-    if resource not in SCOPES:return []
+    if resource not in SCOPES and resource!=NOVASHOP:return []
     if not evidence or not history_run_ids:raise ValueError("missing current context")
     cutoff=min(timestamp(e["occurred_at"]) for e in evidence).replace(tzinfo=timezone.utc)
     current=set(history_run_ids)
-    kind,action,measurement,label=SCOPES[resource]
+    kind,action,measurement,label=NOVASHOP_SCOPE if resource==NOVASHOP else SCOPES[resource]
     with closing(clock.connect()) as db:
         exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measured_resolution_memory'").fetchone()
         if not exists:return []
@@ -37,8 +61,11 @@ def references(clock,resource,history_run_ids,evidence):
             or any(case[k] is not False for k in ("observed_evidence","production_authorized","action_authorized","causality_established"))
             or case["operational_decision"]!="DENY"):
             raise ValueError("invalid historical learned reference")
-        prior={case["source_run_id"],case["comparison_run_id"],case["refresh_run_id"]}
-        if len(prior)!=3:raise ValueError("ambiguous learned runs")
+        if resource==NOVASHOP:
+            prior=novashop_prior_runs(case)
+        else:
+            prior={case["source_run_id"],case["comparison_run_id"],case["refresh_run_id"]}
+            if len(prior)!=3:raise ValueError("ambiguous learned runs")
         if learned>=cutoff or prior&current:continue
         result.append({"citation_id":"REF-"+digest({"learned_case":ident,"sha256":sha,"resource":resource}),
             "run_id":case["source_run_id"],"reference_id":ident,"version":1,"sha256":sha,"resource":resource,

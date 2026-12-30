@@ -3,7 +3,8 @@ from pathlib import Path
 from unittest.mock import patch
 from autonomous_resolution_memory import _remember_reference
 from enterprise_context import digest
-from learned_rag_references import references,SCOPES
+from learned_rag_references import references,SCOPES,NOVASHOP,NOVASHOP_SCOPE
+from model_attestation import SPECS
 from rag_model_advisory import prepare,wire_projection
 import test_rag_model_advisory as rag_tests
 
@@ -46,6 +47,38 @@ class LearnedRagTest(unittest.TestCase):
         with self.assertRaises(ValueError):references(self,resource,self.current,self.evidence)
         with self.connect() as db:db.execute("UPDATE measured_resolution_memory SET payload_hash=?",("0"*64,))
         with self.assertRaises(ValueError):references(self,resource,self.current,self.evidence)
+    def save_novashop(self,**changes):
+        kind,action,measurement,_=NOVASHOP_SCOPE
+        content={"source_run_id":"RUN-"+"A"*16,"comparison_run_id":"RUN-"+"B"*16,
+                 "scope":NOVASHOP,"incident_type":kind,"action":action,"measurement_classification":measurement,
+                 "classification":"SYNTHETIC_MEASURED_RESOLUTION_REFERENCE","outcome":"RECOVERED","root_cause":"UNKNOWN",
+                 "observed_evidence":False,"production_authorized":False,"action_authorized":False,
+                 "causality_established":False,"operational_decision":"DENY",
+                 "model_attestations":[{"model":name,"manifest_sha256":sha,"expected_digest":sha,
+                     "full_digest_preconfigured":True,"engine_version":"0.11.4"} for name,sha in SPECS],
+                 **{k:"a"*64 for k in ("plan_sha256","review_receipt_sha256","action_receipt_sha256",
+                      "policy_readback_sha256","verification_sha256","temporal_history_sha256")},
+                 "original_evidence":[{"evidence_id":f"EVD-{i:016X}","payload_hash":"b"*64} for i in (1,2,3)],
+                 "comparison_evidence":[{"evidence_id":"EVD-0000000000000004","payload_hash":"c"*64}],
+                 **changes}
+        row=_remember_reference(self,content)
+        row["learned_at"]="2026-01-01T00:00:00+00:00"
+        with self.connect() as db:
+            db.execute("UPDATE measured_resolution_memory SET payload=?,payload_hash=? WHERE case_id=?",(json.dumps(row),digest(row),row["case_id"]))
+        return row
+    def test_novashop_historical_scope(self):
+        row=self.save_novashop()
+        out=references(self,NOVASHOP,self.current,self.evidence)
+        self.assertEqual(len(out),1)
+        self.assertEqual(out[0]["reference_id"],row["case_id"])
+        self.assertFalse(out[0]["observed_evidence"])
+        self.assertNotIn(row["action"],out[0]["excerpt"])
+        for rid in (row["source_run_id"],row["comparison_run_id"]):
+            self.assertEqual(references(self,NOVASHOP,[rid],self.evidence),[])
+        self.assertEqual(references(self,NOVASHOP,self.current,[{"occurred_at":"2025-01-01T00:00:00Z"}]),[])
+    def test_novashop_unattested_rejected(self):
+        self.save_novashop(model_attestations=[])
+        with self.assertRaises(ValueError):references(self,NOVASHOP,self.current,self.evidence)
     def test_prepare_and_wire_reference_namespace(self):
         fixture=rag_tests.RagModelTest();fixture.setUp()
         ref={"citation_id":"REF-"+"f"*64,"run_id":"RUN-"+"A"*16,"reference_id":"LEARN-"+"a"*64,

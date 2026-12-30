@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: NovaShop LAB
+    orgId: 1
+    folder: NovaShop
+    type: file
+    disableDeletion: true
+    editable: false
+    updateIntervalSeconds: 10
+    options:
+      path: /etc/grafana/provisioning/dashboards

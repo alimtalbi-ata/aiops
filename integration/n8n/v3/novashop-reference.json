@@ -1,0 +1,58 @@
+{
+  "name": "AIOPS V3 LAB — NovaShop historical reference",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1a000000-0000-4000-8000-000000000001",
+      "name": "Manual LAB trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://n8n-reference:8188/v3/lab/novashop/reference",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {run_id:'RUN-0000000000000000',synthetic:true,tenant:'synthetic-demo'} }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "1a000000-0000-4000-8000-000000000002",
+      "name": "Read existing NovaShop Run and GLPI binding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual LAB trigger": {
+      "main": [
+        [
+          {
+            "node": "Read existing NovaShop Run and GLPI binding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

@@ -1,0 +1,102 @@
+version: '3.8'
+services:
+  api:
+    image: novashop-api:lab
+    environment:
+      DATABASE_URL: postgresql://shop:shop-lab-only@postgres:5432/shop
+      REDIS_URL: redis://redis:6379/0
+      LAB_FAULTS: '1'
+      S3_ENDPOINT: http://s3:8333
+      S3_BUCKET: novashop-media
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: novashop-lab-only-secret
+    networks: [shop]
+    deploy:
+      replicas: 2
+      endpoint_mode: dnsrr
+      restart_policy: {condition: any, delay: 2s}
+      update_config: {parallelism: 1, order: start-first}
+      resources:
+        limits: {cpus: '1.0', memory: 512M}
+  nginx:
+    image: nginx:1.28-alpine
+    configs: [{source: nginx_conf, target: /etc/nginx/conf.d/default.conf}]
+    networks: [shop]
+    ports: ['8080:8080']
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8080/nginx-health || exit 1']
+      interval: 5s
+      timeout: 2s
+      retries: 3
+    deploy: {replicas: 2}
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: shop, POSTGRES_PASSWORD: shop-lab-only, POSTGRES_DB: shop}
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    networks: [shop]
+    deploy: {replicas: 1}
+  redis:
+    image: redis:7.4-alpine
+    command: ['redis-server', '--maxmemory', '128mb', '--maxmemory-policy', 'allkeys-lru']
+    networks: [shop]
+    deploy: {replicas: 1}
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    configs: [{source: prom_conf, target: /etc/prometheus/prometheus.yml}]
+    networks: [shop]
+    ports: ['9090:9090']
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    configs: [{source: bb_conf, target: /etc/blackbox_exporter/config.yml}]
+    networks: [shop]
+  s3:
+    image: chrislusf/seaweedfs:4.54
+    environment:
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: novashop-lab-only-secret
+      S3_BUCKET: novashop-media
+    command: ['mini', '-dir=/data']
+    volumes: ['s3data:/data']
+    networks: [shop]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ['node.role == manager']
+  s3-latency:
+    image: novashop-api:lab
+    entrypoint: ['python']
+    command: ['/app/s3_latency_proxy.py']
+    healthcheck: {disable: true}
+    networks: [shop]
+    deploy:
+      replicas: 1
+      resources:
+        limits: {cpus: '0.5', memory: 128M}
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_USERS_DEFAULT_LANGUAGE: en-US
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_SECURITY_ADMIN_PASSWORD: lab-only-not-production
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    configs:
+      - {source: grafana_datasource, target: /etc/grafana/provisioning/datasources/novashop.yml}
+      - {source: grafana_provider, target: /etc/grafana/provisioning/dashboards/novashop.yml}
+      - {source: grafana_dashboard, target: /etc/grafana/provisioning/dashboards/novashop.json}
+    networks: [shop]
+    ports: ['3000:3000']
+networks:
+  shop: {driver: overlay, attachable: true}
+volumes:
+  pgdata:
+  s3data:
+configs:
+  nginx_conf: {file: ./nginx/default.conf}
+  prom_conf: {file: ./prometheus.yml}
+  bb_conf: {file: ./blackbox.yml}
+  grafana_datasource: {file: ./grafana/datasource.yml}
+  grafana_provider: {file: ./grafana/provider.yml}
+  grafana_dashboard: {file: ./grafana/dashboard.json}

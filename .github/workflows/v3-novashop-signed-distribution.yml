@@ -1,0 +1,89 @@
+name: V3 NovaShop signed OCI distribution LAB
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212]
+    paths:
+      - 'v3-spike/kit/release-lab/novashop_signed_distribution.py'
+      - '.github/workflows/v3-novashop-signed-distribution.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  produce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      producer: ${{ steps.export.outputs.producer }}
+      key_sha: ${{ steps.export.outputs.key_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify unchanged E17 signature and explicit NovaShop transport contracts
+        working-directory: v3-spike/kit/release-lab
+        run: python3 -O -m unittest -v test_distribution_manifest test_novashop_oci_transport
+      - name: Build eight image references
+        run: python3 v3-spike/qa/novashop_oci_candidate.py build "$RUNNER_TEMP/nova-support" "$GITHUB_SHA"
+      - name: Export exact OCI bytes and bootstrap, sign LAB statement
+        id: export
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/release-lab/novashop_signed_distribution.py produce "$RUNNER_TEMP/nova-support" "$RUNNER_TEMP/nova-distribution" "$GITHUB_SHA" | tee "$RUNNER_TEMP/nova-export.json"
+          python3 - "$RUNNER_TEMP/nova-export.json" <<'PY'
+          import json,os,sys
+          d=json.load(open(sys.argv[1]))
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("producer="+d["producer_daemon_id"],file=out)
+              print("key_sha="+d["key_sha"],file=out)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: novashop-signed-distribution-${{ github.run_id }}
+          path: ${{ runner.temp }}/nova-distribution/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Remove disposable registry
+        if: always()
+        run: docker rm -f novashop-oci-registry || true
+  consume:
+    needs: produce
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: novashop-signed-distribution-${{ github.run_id }}
+          path: ${{ runner.temp }}/nova-distribution
+      - name: Verify signature, restore to independent local registry and read back
+        env:
+          PRODUCER: ${{ needs.produce.outputs.producer }}
+          KEY_SHA: ${{ needs.produce.outputs.key_sha }}
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/release-lab/novashop_signed_distribution.py consume "$RUNNER_TEMP/nova-distribution" "$RUNNER_TEMP/nova-consumer" "$GITHUB_SHA" "$PRODUCER" "$KEY_SHA"
+      - name: Install only from transported support and image references
+        run: |
+          set -euo pipefail
+          docker swarm init --advertise-addr 127.0.0.1
+          cd "$RUNNER_TEMP/nova-consumer/support"
+          docker stack deploy --resolve-image never -c stack.yml -c stack.pinned.json novashop
+      - name: Verify actual installed business and task identities
+        env:
+          PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+        run: python3 v3-spike/qa/novashop_oci_candidate.py verify "$RUNNER_TEMP/nova-consumer/support" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-signed-install-proof-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nova-consumer/import-receipt.json
+            ${{ runner.temp }}/nova-consumer/support/pinned-start.json
+          if-no-files-found: warn
+      - name: Remove disposable services
+        if: always()
+        run: |
+          docker stack rm novashop || true
+          docker rm -f novashop-oci-registry || true

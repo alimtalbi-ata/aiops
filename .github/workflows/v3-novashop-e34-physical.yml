@@ -1,0 +1,95 @@
+name: V3 NovaShop E34 physical live preaction
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212]
+    paths:
+      - 'v3-spike/qa/novashop_e34_physical.py'
+      - '.github/workflows/v3-novashop-e34-physical.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e34:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      V3_ROOT: /tmp/aiops-v3-novashop-e34-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deploy exact-source disposable NovaShop and Core Evidence
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p "$RUNNER_TEMP/novashop-e34"
+          git rev-parse HEAD > "$RUNNER_TEMP/novashop-e34/sha.txt"
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          docker build -t novashop-api:lab v3-spike/qa/novashop/app
+          docker stack deploy --resolve-image never -c v3-spike/qa/novashop/stack.yml novashop
+          test ! -e "$V3_ROOT"
+          mkdir -p "$V3_ROOT/data/postgres"
+          docker compose -f v3-spike/kit/compose.poc-source.yml up --build --wait --wait-timeout 300 postgres core evidence twin policy
+      - name: Seed media and check availability
+        run: |
+          python3 - <<'PY'
+          from novashop_swarm_campaign import wait_healthy
+          from novashop_redis_campaign import wait_dependency
+          from novashop_s3_campaign import wait_state,exec_media,wait_media
+          wait_healthy(2,timeout=200)
+          wait_dependency(False,9090,timeout=120)
+          wait_state("NOVASHOP_S3_DOWN",False)
+          exec_media(["seed"])
+          wait_media(200)
+          PY
+      - name: Preload both pinned models before fault injection
+        run: |
+          set -euo pipefail
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          for role in a c; do
+            docker run -d --name "nova-e34-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=10m -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "nova-e34-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec nova-e34-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec nova-e34-c ollama pull qwen2.5:7b-instruct
+          timeout 120s docker exec nova-e34-a ollama run qwen2.5:0.5b-instruct "Reply with OK only." >/dev/null
+          timeout 120s docker exec nova-e34-c ollama run qwen2.5:7b-instruct "Reply with OK only." >/dev/null
+          docker exec nova-e34-a ollama ps
+          docker exec nova-e34-c ollama ps
+      - name: Physical E34 fault publication model review and admission
+        run: |
+          set -euo pipefail
+          a=$(docker port nova-e34-a 11434/tcp)
+          c=$(docker port nova-e34-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          timeout --kill-after=10s 240s python3 v3-spike/qa/novashop_e34_physical.py --analyst-port "${a##*:}" --critic-port "${c##*:}" --report "$RUNNER_TEMP/novashop-e34/e34.json"
+      - name: Record runtime diagnostics
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/novashop-e34"
+          docker stack services novashop > "$RUNNER_TEMP/novashop-e34/services.txt" 2>&1 || true
+          docker stack ps --no-trunc novashop > "$RUNNER_TEMP/novashop-e34/tasks.txt" 2>&1 || true
+          docker logs --tail 60 nova-e34-a > "$RUNNER_TEMP/novashop-e34/model-a.log" 2>&1 || true
+          docker logs --tail 60 nova-e34-c > "$RUNNER_TEMP/novashop-e34/model-c.log" 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-e34-physical-${{ github.run_id }}
+          path: ${{ runner.temp }}/novashop-e34/
+          if-no-files-found: warn
+      - name: Remove disposable services
+        if: always()
+        run: |
+          docker rm -f nova-e34-a nova-e34-c || true
+          docker stack rm novashop || true
+          docker compose -f v3-spike/kit/compose.poc-source.yml down || true

@@ -1,0 +1,60 @@
+name: V3 NovaShop n8n historical reference contract
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212]
+  pull_request:
+    branches: [v3-spike/central-integration]
+    paths:
+      - 'v3-spike/qa/novashop_n8n*'
+      - 'v3-spike/qa/novashop_s3_admission.py'
+      - 'v3-spike/qa/novashop_s3_review.py'
+      - 'v3-spike/qa/novashop_s3_evidence.py'
+      - 'v3-spike/qa/novashop_s3_effect.py'
+      - 'v3-spike/qa/test_novashop_s3_effect.py'
+      - 'v3-spike/qa/test_novashop_s3_evidence.py'
+      - 'v3-spike/qa/test_novashop_s3_review.py'
+      - 'v3-spike/qa/test_novashop_s3_admission.py'
+      - 'v3-spike/qa/test_novashop_n8n_reference.py'
+      - 'integration/n8n/v3/novashop-reference.json'
+      - '.github/workflows/v3-novashop-n8n-reference.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile v3-spike/qa/novashop_n8n_gateway.py v3-spike/qa/novashop_n8n_campaign.py v3-spike/qa/novashop_glpi_campaign.py
+          bash -n v3-spike/qa/novashop_glpi_lab.sh
+          PYTHONPATH=v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_preaction.py -v
+          PYTHONPATH=v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_preaction.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_admission.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_admission.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_review.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_effect.py -v
+          python3 -m py_compile v3-spike/qa/novashop_oci_owner.py v3-spike/qa/novashop_e34_worker.py v3-spike/qa/novashop_worker_lab.py
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_oci_owner.py -v
+          python3 -m py_compile app/worker/v3_novashop_activity.py app/worker/v3_boundary.py app/worker/v3_boundary_workflow.py
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_worker_transport.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_worker_transport.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_verify_freshness.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_verify_freshness.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_verify_evidence.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/qa -p test_novashop_s3_learn.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_s3_learn.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_learned_rag_references.py -v
+          PYTHONPATH=app:v3-spike/vertical python3 -m unittest discover -s v3-spike/vertical -p test_novashop_lab.py -v
+          (cd v3-spike/kit/release-lab && python3 -O -m unittest -v test_novashop_oci_transport.NovaShopTransportTests)
+          python3 -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v
+          python3 -O -m unittest discover -s v3-spike/qa -p test_novashop_n8n_reference.py -v

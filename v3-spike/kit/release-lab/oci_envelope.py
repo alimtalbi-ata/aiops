@@ -49,8 +49,8 @@ class HashedReader:
         return 'sha256:' + self.hash.hexdigest()
 
 
-def pack(root, archive, expected_bom):
-    receipt = verify(root, expected_bom)
+def pack(root, archive, expected_bom, *, novashop=False):
+    receipt = verify(root, expected_bom, novashop=novashop)
     names = ['image-bom.json'] + ['blobs/' + p.name for p in sorted((root / 'blobs').iterdir())]
     require(len(names) <= MAX_MEMBERS, 'too many members')
     fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -74,10 +74,10 @@ def pack(root, archive, expected_bom):
     except BaseException:
         archive.unlink()
         raise
-    return {**receipt, 'classification': 'V3_E17_OCI_ENVELOPE', 'archive_sha256': archive_sha}
+    return {**receipt, 'classification': 'V3_NOVASHOP_OCI_ENVELOPE' if novashop else 'V3_E17_OCI_ENVELOPE', 'archive_sha256': archive_sha}
 
 
-def unpack(archive, root, expected_archive, expected_bom):
+def unpack(archive, root, expected_archive, expected_bom, *, novashop=False):
     require(valid_digest(expected_archive) and valid_digest(expected_bom), 'expected digests required')
     with open_regular(archive) as f:
         require(0 < os.fstat(f.fileno()).st_size <= MAX_ARCHIVE, 'invalid archive size')
@@ -110,11 +110,11 @@ def unpack(archive, root, expected_archive, expected_bom):
                         require(reader.digest() == expected, 'member digest mismatch')
                     seen.add(name)
             require(sha_file(f) == expected_archive, 'archive changed during extraction')
-            receipt = verify(root, expected_bom)
+            receipt = verify(root, expected_bom, novashop=novashop)
         except BaseException:
             shutil.rmtree(root)
             raise
-    return {**receipt, 'classification': 'V3_E17_OCI_ENVELOPE', 'archive_sha256': expected_archive}
+    return {**receipt, 'classification': 'V3_NOVASHOP_OCI_ENVELOPE' if novashop else 'V3_E17_OCI_ENVELOPE', 'archive_sha256': expected_archive}
 
 
 if __name__ == '__main__':

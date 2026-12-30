@@ -17,7 +17,8 @@ E17_SERVICES = GAMMA_SERVICES + ("e17-target",)
 E17_TARGET_ONLY = ("e17-target",)
 CAPACITY_TARGET_ONLY = ("capacity-client",)
 CAPACITY_SERVICES = E17_SERVICES + CAPACITY_TARGET_ONLY
-PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY)
+NOVASHOP_IMAGES = ("nova-api", "nova-nginx", "nova-postgres", "nova-redis", "nova-prometheus", "nova-blackbox", "nova-s3", "nova-grafana")
+PLATFORM_SERVICE_SETS = (ORCHESTRATION_SERVICES, GAMMA_SERVICES, E17_TARGET_ONLY, CAPACITY_TARGET_ONLY, NOVASHOP_IMAGES)
 REGISTRY = "127.0.0.1:15080"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -72,7 +73,7 @@ def platform_config(ref, out):
 
 def registry_manifest(service, expected_config):
     """Read the actual published single-platform manifest, not local RepoDigests."""
-    if service not in CAPACITY_SERVICES or not DIGEST.fullmatch(expected_config):
+    if service not in CAPACITY_SERVICES + NOVASHOP_IMAGES or not DIGEST.fullmatch(expected_config):
         raise ValueError("invalid registry manifest request")
     media=("application/vnd.oci.image.manifest.v1+json",
            "application/vnd.docker.distribution.manifest.v2+json")
@@ -135,7 +136,7 @@ def create(out, source_sha, services=SERVICES):
             images[service] = {"reference": ref, "manifest_digest": ref.split("@")[1],
                                "config_digest": pinned["Id"], "os": pinned["Os"],
                                "architecture": pinned["Architecture"]}
-    bom = {"schema_version": 1, "classification": "DISPOSABLE_POC_IMAGE_BOM",
+    bom = {"schema_version": 1, "classification": "DISPOSABLE_NOVASHOP_IMAGE_BOM" if services == NOVASHOP_IMAGES else "DISPOSABLE_POC_IMAGE_BOM",
            "source_sha": source_sha, "production_authorized": False, "images": images}
     write_json(out / "image-bom.json", bom)
     # JSON is valid YAML; !reset is not required because up is always --no-build.

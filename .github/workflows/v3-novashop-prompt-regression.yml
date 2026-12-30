@@ -1,0 +1,57 @@
+name: V3 NovaShop retained archive IA prompt regression
+on:
+  push:
+    branches: [integration/novashop-n8n-historical-20261212]
+    paths:
+      - 'v3-spike/vertical/novashop_ai_review.py'
+      - 'v3-spike/vertical/dual_model_advisory.py'
+      - 'v3-spike/qa/novashop_prompt_regression.py'
+      - '.github/workflows/v3-novashop-prompt-regression.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prompt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact retained physical archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nova-prompt-input" "$RUNNER_TEMP/nova-prompt-result"
+          gh run download 49029185216 --repo "$GITHUB_REPOSITORY" --name novashop-physical-lab-49029185216 --dir "$RUNNER_TEMP/nova-prompt-input"
+      - name: Test real models without redeploying physical LAB
+        env:
+          OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+        run: |
+          set -euo pipefail
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          for role in a c; do
+            docker run -d --name "nova-prompt-$role" --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=4096 -e OLLAMA_KEEP_ALIVE=0 -p 127.0.0.1::11434 "$OLLAMA_IMAGE"
+            ready=0
+            for i in $(seq 1 60); do
+              if docker exec "nova-prompt-$role" ollama list >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            test "$ready" = 1
+          done
+          timeout 420s docker exec nova-prompt-a ollama pull qwen2.5:0.5b-instruct
+          timeout 420s docker exec nova-prompt-c ollama pull qwen2.5:7b-instruct
+          a=$(docker port nova-prompt-a 11434/tcp)
+          c=$(docker port nova-prompt-c 11434/tcp)
+          [[ "$a" =~ ^127\.0\.0\.1:[0-9]+$ && "$c" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          python3 v3-spike/qa/novashop_prompt_regression.py "$RUNNER_TEMP/nova-prompt-input" "$RUNNER_TEMP/nova-prompt-result/prompt-review.json" "${a##*:}" "${c##*:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: novashop-prompt-regression-${{ github.run_id }}
+          path: ${{ runner.temp }}/nova-prompt-result/
+          if-no-files-found: warn
+      - name: Remove isolated models
+        if: always()
+        run: docker rm -f nova-prompt-a nova-prompt-c || true
