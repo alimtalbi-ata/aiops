@@ -396,8 +396,7 @@ const assert = require("node:assert/strict");
       const run="RUN-1111111111111111";
       document.getElementById("overview-identity").textContent=run+" · incident";
       const root=document.createElement("div");
-      root.style.cssText="margin:160px auto;max-width:900px;padding:20px";
-      document.body.append(root);
+      document.querySelector("main").append(root);
       const node_id="NODE-CI-NOVASHOP-IMAGES";
       const binding={scenario_id:"NOVASHOP_S3_DOWN",unit:"boolean",threshold:1,comparison:"lt",
         evidence_id:"EVD-1",payload_hash:"a".repeat(64)};
