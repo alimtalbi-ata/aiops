@@ -2469,6 +2469,7 @@ $("overview-enterprise-history-read").addEventListener("click",async()=>{
   card("Bound Evidence / Runs",["Original · "+d.run_id,"Comparison · "+d.comparison_run_id,"4 original + 3 comparison Evidence"]);
   const details=node("details",null);details.append(node("summary","Complete historical receipts"),node("pre",JSON.stringify(d,null,2)));
   result.append(heading,verdict,grid,node("p","Historical only · Worker identity not attested · Learn not eligible · Production DENY"),details);
+  window.appendVcenterReference?.(result,d.incident_type,d.verify.verdict,d.verify.measurements.after.successes);
   $("overview-measured-outcome").textContent=d.verify.verdict;result.hidden=false;state.textContent="Verified historical dossier / DENY — no new inference or action";
  }catch(_){if(current()){result.replaceChildren();result.hidden=true;state.textContent="UNKNOWN / DENY — historical dossier unavailable or unverified";}}
  finally{if(current())button.disabled=false;}

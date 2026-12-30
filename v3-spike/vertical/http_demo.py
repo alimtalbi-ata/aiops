@@ -45,6 +45,9 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
     return result
 
 DEMO_SHOTS = {
+    "/demo-shots/enterprise-dossier-not-recovered-1920x1080.png": "a69f23d9d094e4c630f73f09cfba42bc2380c193b2a074e9d88b13959b95866d",
+    "/demo-shots/enterprise-dossier-recovered-1920x1080.png": "005305ddac686f4966436ccde1c65f38e5f096c82dcd344e842885e542693627",
+    "/demo-shots/enterprise-proxy-1920x1080.png": "aec6f6988de82c5f1793a331d3279f51b01dcb5bb9752d9f361d9b338bbe4837",
     "/demo-shots/gamma-live-run-1920x1080.png": "a39ba7c3cb2e3423fe9f38e7ce503f271dc97a2dc8442cac6ff7acf868e007d8",
     "/demo-shots/grafana-novashop-1920x1080.png": "2b594196b1f6b1ecf07c89a77cc475abd7a4089d10f5525fa0e5e6f8b7646d59",
     "/demo-shots/grafana-s3-1920x1080.png": "02366d1572c7dbf585b96032baba24dd06fd31861cbe4b491aa0c76758587f4a",

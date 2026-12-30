@@ -60,6 +60,12 @@ const demoScreens=(()=>{
   ["Grafana","Santé S3","Repérez la chute du signal de santé du stockage et son retour à 1.","grafana-s3-1920x1080",lab],
   ["GAMMA","Chronologie S3","Autre exécution E34. Les trois médias passent de 200 à 503 puis à 200 après intervention du banc LAB.","gamma-live-run-1920x1080","Archive distincte · RUN-19956F5714E403A2 · DENY"]
  ];
+ const fixture="GAMMA · CI 52752640208 · simulation historique · DENY";
+ const vcenter=[
+  ["vCenter","Diagnostic","L’API de gestion est indisponible. Comparez les avis Analyst et Critic. La cause reste inconnue.","enterprise-proxy-1920x1080",fixture],
+  ["vCenter","Cas A · 0/5","Aucune sonde ne répond après l’intervention simulée. La panne persiste.","enterprise-dossier-not-recovered-1920x1080",fixture],
+  ["vCenter","Cas B · 5/5","Dans cette autre simulation, les cinq sondes répondent après l’intervention. Learn reste inéligible.","enterprise-dossier-recovered-1920x1080",fixture]
+ ];
  const hints=["Comparez les signaux et les dépendances touchées.","Examinez la décision Policy avant toute demande.","Comparez les observations avant et après intervention.","Consultez les références historiques disponibles."];
  const refs=new Map([["payment",4],["latency",1],["ENTERPRISE_DATACENTER_V3/NAS_1",1]]);
  function reference(key,i){
@@ -69,12 +75,19 @@ const demoScreens=(()=>{
   return ["GAMMA",title+" · "+stages[i],hints[i-1],"guided-1920-"+variant+"-"+i,"Exemple simulé · CI 52039306350 · indépendant du Run actif"];
  }
  $("gx-launch").insertAdjacentHTML("beforeend",`
- <button type="button" id="gx-nova" aria-haspopup="dialog"><strong>NovaShop · Incident S3</strong> Boutique → Grafana → GAMMA <span>Voir les 4 captures HD →</span></button>`);
+ <div id="gx-stories"><button type="button" id="gx-nova" aria-haspopup="dialog"><strong>NovaShop · Incident S3</strong> Boutique → Grafana → GAMMA <span>4 captures →</span></button>
+ <button type="button" id="gx-vcenter" aria-haspopup="dialog"><strong>vCenter · API indisponible</strong> Diagnostic et deux résultats possibles <span>3 captures →</span></button></div>`);
  $("gx-all").insertAdjacentHTML("beforebegin",'<button type="button" id="gx-shot" aria-haspopup="dialog" hidden>Capture de référence</button>');
  document.body.insertAdjacentHTML("beforeend",`
  <style>
- #operator-overview #gx-nova{display:flex;align-items:center;gap:24px;width:100%;margin:12px 0 0;padding:13px 20px;background:#112d50;color:#dcecff;border:0;border-radius:12px;font-size:15px}
- #gx-nova strong{color:white;font-size:17px}#gx-nova span{margin-left:auto;color:#95f0de;font-weight:650}
+ #gx-stories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #operator-overview #gx-stories button{display:flex;align-items:center;gap:14px;width:100%;margin:12px 0 0;padding:13px 20px;background:#112d50;color:#dcecff;border:0;border-radius:12px;font-size:15px}
+ #operator-overview #gx-stories button:hover{background:#214978}
+ #gx-stories strong{color:white;font-size:17px}#gx-stories span{margin-left:auto;color:#95f0de;font-weight:650}
+ #gx-viewer #gx-choice button[aria-pressed=true]{color:#102441;background:#b4f1de}
+ #gx-choice{display:flex;gap:8px;margin-right:auto}
+ #gx-viewer #gx-ticket{padding:10px 14px;background:#1b3d60;border-radius:8px;margin-bottom:10px;color:#e1efff}
+ #gx-viewer:has(#gx-ticket:not([hidden])) #gx-frame{height:calc(88vh - 200px)}
  #gx-shot[hidden],#gx-viewer [hidden]{display:none!important}
  #gx-viewer{padding:18px 22px;width:min(94vw,1750px);border:0;border-radius:16px;background:#102441;color:white;box-sizing:border-box}
  #gx-viewer::backdrop{background:#051325c9}
@@ -91,8 +104,11 @@ const demoScreens=(()=>{
  </style>
  <dialog id="gx-viewer" aria-labelledby="gx-title" aria-describedby="gx-caption">
   <div class="gx-row"><strong id="gx-title" aria-live="polite"></strong><button id="gx-zoom">Taille réelle</button><button id="gx-close" autofocus>Fermer</button></div>
-  <div id="gx-caption"></div><div id="gx-frame"></div>
-  <div class="gx-row"><span id="gx-origin"></span><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
+  <div id="gx-caption"></div>
+  <div id="gx-ticket" hidden>Reçus historiques distincts · RUN-AA9E10DF0C1BDAC1 · GLPI #2 ouvert · n8n a référencé le ticket sans soumettre d’intervention.</div><div id="gx-frame"></div>
+  <div class="gx-row"><span id="gx-origin"></span><div id="gx-choice" role="group" aria-label="Comparer les cas vCenter" hidden>
+   <button id="gx-diagnosis">Diagnostic</button><button id="gx-down">Cas A · 0/5</button><button id="gx-up">Cas B · 5/5</button>
+  </div><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
  </dialog>`);
  const viewer=$("gx-viewer"),frame=$("gx-frame"),shot=$("gx-shot");
  let key=null,index=0,slides=[];
@@ -108,6 +124,11 @@ const demoScreens=(()=>{
   $("gx-title").textContent=(n+1)+" / "+list.length+" · "+app+" · "+title;
   $("gx-caption").textContent=caption;
   $("gx-origin").textContent=origin;
+  $("gx-ticket").hidden=list!==nova||n!==2;
+  $("gx-choice").hidden=list!==vcenter;
+  for(const [i,id] of ["gx-diagnosis","gx-down","gx-up"].entries()){
+   $(id).setAttribute("aria-pressed",String(list===vcenter&&i===n));
+  }
   $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
   const focused=document.activeElement;
   $("gx-back").disabled=n===0;
@@ -124,6 +145,19 @@ const demoScreens=(()=>{
   img.src="/demo-shots/"+file+".png";
   if(!viewer.open)viewer.showModal();
  }
+ $("gx-vcenter").onclick=$("gx-diagnosis").onclick=()=>show(vcenter,0);
+ $("gx-down").onclick=()=>show(vcenter,1);
+ $("gx-up").onclick=()=>show(vcenter,2);
+ // Called only after enterpriseHistoryView has checked the complete dossier.
+ window.appendVcenterReference=(result,incident,verdict,successes)=>{
+  if(incident!=="VCENTER_API_DOWN"||!((verdict==="RECOVERED"&&successes===5)||(verdict==="NOT_RECOVERED"&&successes===0)))return;
+  const button=document.createElement("button");
+  button.type="button";
+  button.textContent="Comparer avec la capture simulée · "+verdict;
+  button.setAttribute("aria-haspopup","dialog");
+  button.onclick=()=>show(vcenter,verdict==="RECOVERED"?2:1);
+  result.append(button);
+ };
  $("gx-nova").onclick=()=>show(nova,0);
  shot.onclick=()=>show([reference(key,guidedStage)],0);
  $("gx-back").onclick=()=>show(slides,index-1);

@@ -82,6 +82,7 @@ async function check(page,width) {
   for(const [i,name] of ['novashop','grafana-novashop','grafana-s3','gamma-live-run'].entries()){
     if(i)await click('gx-forward');
     await screen(name+'-1920x1080');
+    assert.equal(await page.locator('#gx-ticket').isVisible(),i===2);
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-nova-'+i+'.png'});
   }
   assert.match(await page.locator('#gx-origin').innerText(),/RUN-19956F5714E403A2/);
@@ -89,6 +90,16 @@ async function check(page,width) {
   await screen('grafana-s3-1920x1080');
   await click('gx-zoom');
   assert.ok(await page.locator('#gx-frame.zoom').isVisible());
+  await click('gx-close');
+  await click('gx-vcenter');
+  await screen('enterprise-proxy-1920x1080');
+  assert.ok(await page.locator('#gx-ticket').isHidden());
+  for(const [id,file] of [['gx-up','recovered'],['gx-down','not-recovered']]){
+    await click(id);
+    await screen('enterprise-dossier-'+file+'-1920x1080');
+    assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true');
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-vcenter-'+file+'.png'});
+  }
   await click('gx-close');
   assert.deepEqual(writes,[]);
   await click('overview-create');
