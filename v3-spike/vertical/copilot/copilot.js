@@ -28,6 +28,7 @@
   }
   const wall=by("wall"),viewer=by("gx-viewer");
   if(wall.open||wall.tagName==="DIV"){
+   if(!by("wall-links").hidden&&by("link-image").dataset.ticket==="archive")return null;
    if(!by("wall-links").hidden)return [by("link-title").textContent.split(" · ")[0],Number(by("link-image").dataset.ticket||0),by("link-title").textContent];
    if(!by("wall-guided").hidden)return [by("gd-title").textContent.split(" · ")[0],0,by("gd-title").textContent];
    if(!by("wall-vc").hidden)return [by("vc-image").alt.startsWith("Grafana")?"Grafana":"vCenter",0,by("vc-image").alt];
@@ -94,7 +95,7 @@
   el("feed").replaceChildren();
  }
  function refresh(){
-  const target=by("wall")?.open?by("wall"):by("gx-viewer")?.open?by("gx-viewer"):document.body;
+  const target=!embedded?document.body:by("wall")?.open?by("wall"):by("gx-viewer")?.open?by("gx-viewer"):document.body;
   if(host.parentNode!==target)target.append(host);
   const c=context(),id=JSON.stringify(c);
   if(id===active)return true;
@@ -203,7 +204,7 @@
   if(!embedded)return sync(state,reason);
   complete(state,app,reason);
  }
- el("launch").onclick=()=>{
+ function launch(){
   refresh();if(host.hidden)return;
   el("launch").hidden=true;el("launch").setAttribute("aria-expanded","true");
   el("panel").hidden=false;
@@ -214,6 +215,7 @@
   if(records.has(ticket))say(records.get(ticket),"state");
   el("ask").focus();
  };
+ el("launch").addEventListener("click",launch);
  el("close").onclick=()=>{close();el("launch").focus();};
  root.addEventListener("keydown",e=>{
   if(e.key==="Escape"){e.preventDefault();el("close").click();}
@@ -236,6 +238,7 @@
   else if(/latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
   else say("Je peux résumer l’incident, citer les preuves ou expliquer la revue Critic. Aucun modèle distant n’est appelé.");
  };
+ root.addEventListener("click",e=>e.stopPropagation());
  refresh();
  if(embedded){
   new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket"],childList:true});

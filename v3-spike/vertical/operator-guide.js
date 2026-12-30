@@ -433,6 +433,8 @@ function setGuidedModels(index){
 #wall .rail{border-left:3px solid var(--a);padding-left:1em}
 #wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
 #wall .foot a{font-size:.96em;padding:.42em .68em}
+#wall #link-relay{color:#65f0d7;border-color:#368a84;background:#103d42}
+#wall #link-steps button em{font:600 .8em ui-monospace,monospace;color:#85b6df;margin-right:.8em}
 #wall #link-record strong{display:block;font-size:1.75em;margin:.2em 0;color:var(--warn)}
 #wall #link-record code{display:block;color:#9fdcff;font-size:.94em;margin-top:.36em}
 #wall #link-record small{display:block;color:var(--a);margin-top:.7em}
@@ -510,10 +512,10 @@ function setGuidedModels(index){
    <div class="gd-layout">
     <div class="gd-side">
      <div class="tile" id="link-record"></div>
-     <div class="tile"><div class="mono">ÉCRANS ASSOCIÉS</div><div id="link-steps"></div></div>
+     <div class="tile"><div class="mono" id="link-label">ÉCRANS ASSOCIÉS</div><div id="link-steps"></div></div>
      <div class="tile"><div id="link-note" class="rail" aria-live="polite"></div></div>
     </div>
-    <div class="tile gd-main"><div class="bar"><span class="title" id="link-title"></span><button id="link-zoom">Taille réelle</button></div>
+    <div class="tile gd-main"><div class="bar"><span class="title" id="link-title"></span><div class="tools"><button id="link-relay" hidden>Revoir le relais HITL</button><button id="link-zoom">Taille réelle</button></div></div>
      <div id="link-frame"><img alt="" id="link-image"></div>
      <div class="bar foot"><span id="link-source"></span><span>LAB · Lecture seule · Production DENY</span></div>
     </div>
@@ -867,20 +869,40 @@ function setGuidedModels(index){
     ["Grafana · Santé S3","/demo-shots/grafana-s3-1920x1080.png","Le signal de santé passe de 1 à 0 puis revient à 1. Le ticket historique reste ouvert.","Grafana · CI 49044515561"]
    );
   }
-  $("link-steps").innerHTML=views.map(([name],i)=>'<button id="link-view-'+i+'">'+name+'</button>').join("");
+  const screens=views;
+  const replayScreens=[
+   ["GLPI · Demande","/demo-shots/relay-glpi.png","La revue est ouverte dans GLPI. Le motif reste un brouillon dans cet onglet."],
+   ["Mattermost · Reprise","/demo-shots/relay-mattermost.png","Mattermost retrouve la revue du ticket nº 2, sans le brouillon GLPI. Le relecteur saisit son propre motif avant de confirmer."],
+   ["GLPI · Décision","/demo-shots/relay-return.png","GLPI affiche la décision simulée prise dans Mattermost. Le ticket reste ouvert. Son contenu et la liste des messages sont inchangés."]
+  ];
+  let replaying=false,previous=step;
+  $("link-relay").hidden=k!==0;
+  function showSteps(i){
+   $("link-label").textContent=replaying?"RELAIS HITL · CAPTURES LAB":"ÉCRANS ASSOCIÉS";
+   $("link-relay").textContent=replaying?"Retour à la démo":"Revoir le relais HITL";
+   $("link-steps").innerHTML=views.map(([name],j)=>'<button id="link-view-'+j+'">'+(replaying?'<em>0'+(j+1)+'</em>':"")+name+'</button>').join("");
+   views.forEach((_,j)=>$("link-view-"+j).onclick=()=>select(j));
+   select(i);
+  }
+  $("link-relay").onclick=()=>{
+   if(k!==0)return;
+   replaying=!replaying;
+   views=replaying?replayScreens:screens;
+   showSteps(replaying?0:previous);
+  };
   function select(index){
    const [name,path,note,origin]=views[index];
+   if(!replaying)previous=index;
    $("link-title").textContent=name;
-   $("link-image").dataset.ticket=keep?"":String(tickets[k][0]);
+   $("link-image").dataset.ticket=replaying?"archive":keep?"":String(tickets[k][0]);
    $("link-image").alt=name;
    $("link-image").src=path;
-   $("link-source").textContent=origin;
+   $("link-source").textContent=replaying?"Captures natives · CI 52860786763 · Lecture seule":origin;
    $("link-note").textContent=note;
    views.forEach((_,i)=>$("link-view-"+i).setAttribute("aria-pressed",String(index===i)));
    linkZoom(false);
   }
-  views.forEach((_,i)=>$("link-view-"+i).onclick=()=>select(i));
-  select(step);
+  showSteps(step);
  }
  for(const k of [0,3,1,4])$("link-"+k).onclick=()=>linkOpen(k);
  $("link-zoom").onclick=()=>linkZoom($("link-frame").className!=="zoom");

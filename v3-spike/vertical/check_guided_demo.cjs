@@ -133,6 +133,7 @@ async function check(page,width) {
     if(!tid)continue;
     await click('wall-ticket');
     await linkCapture('glpi-s3-'+tid);
+    assert.equal(await page.locator('#link-relay').isVisible(),tid===2);
     await botClick('launch');
     assert.match(await bot('scope').innerText(),new RegExp('GLPI nº '+tid));
     await bot('ask').fill('Approuver maintenant');
@@ -167,6 +168,18 @@ async function check(page,width) {
       await botClick('send');
       assert.match(await bot('feed').innerText(),/EVD-C22B5DAF901ED1D5/);
       if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-mattermost.png'});
+      await botClick('close');
+      await click('link-relay');
+      for(const [i,name] of ['relay-glpi','relay-mattermost','relay-return'].entries()){
+        await click('link-view-'+i);
+        await linkCapture(name);
+        assert.ok(await bot('launch').isHidden());
+        if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-relay-'+i+'.png'});
+      }
+      await click('link-relay');
+      await linkCapture('mattermost');
+      await botClick('launch');
+      assert.match(await bot('feed').innerText(),/Simulation validée/);
       await botClick('close');
     }
     assert.ok((await wall.locator('#link-record').innerText()).includes('nº '+tid));

@@ -53,6 +53,9 @@ NOC_BOARDS = {
 }
 
 DEMO_SHOTS = {
+    "/demo-shots/relay-glpi.png": "1b4f437a30e72e9669dbfd3d3cb28e0cbe51e289376f72124d3f483da4515243",
+    "/demo-shots/relay-mattermost.png": "f6baf5ddbbfd064e05af214cf54ccc6ed3186cf846aad831764a1db2acf8618f",
+    "/demo-shots/relay-return.png": "7e576be593ced39d11e4a4eca192a6da69e4fd05bb6b7f73e306d8ca74a8ff82",
     "/demo-shots/mattermost.png": "437df2d7078234ee6cf2e16451447890bb452394fb3eacb57b1b0e082a0e2b46",
     "/demo-shots/glpi-s3-2.png": "f75f17e0b4f82ca65a6d870b95f2e93caef486b6326439cbfb509f6573b3a5c4",
     "/demo-shots/glpi-s3-3.png": "eb729bdca6b120785716041a1c2c9cc7694acfd376393ab4ab470ac676214598",

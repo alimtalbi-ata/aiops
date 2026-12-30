@@ -69,3 +69,12 @@ Validation sur applications jetables avec une extension Chromium chargée dans u
 Pour exporter une démo hors ligne depuis v3-spike/vertical avec les images, les tableaux et le widget locaux, lancer `python3 copilot/export_demo.py demo.html`.
 
 [Rejeu Mattermost 12.1.0 et capture du canal](https://github.com/alimtalbi-ata/aiops/actions/runs/52852942369/artifacts/18282554624). Messages synthétiques créés uniquement sur un serveur CI jetable, avec le ticket nº 2, le Run et la preuve de #1042.
+
+## Relais HITL du ticket nº 2
+
+**Revoir le relais HITL** ouvre les trois captures natives du [test Chromium 52860786763](https://github.com/alimtalbi-ata/aiops/actions/runs/52860786763). Sélectionner la demande GLPI, la reprise dans Mattermost puis le résultat dans GLPI. **Retour à la démo** restitue la vue précédente. Le chatbot visible sur une capture est figé. Pour simuler une autre revue, revenir à la démo dans une session neuve.
+
+Le test compare les trois tickets aux enregistrements historiques de la PR #1042 et contrôle les identifiants des messages avant et après la décision. Le brouillon et le motif restent propres à chaque onglet. La décision de simulation survit au rechargement du ticket dans le même profil Chromium. Dans GLPI, Chromium a nécessité une activation DOM des boutons après échec des clics Playwright. Ce test valide la logique et les écrans, sans qualifier la souris sur GLPI natif. Mattermost a reçu les clics Playwright.
+
+Archive native-relay 18285742622 · sha256:49ca2b5a4d635827a3326927e423b100c46b3dc79ac4d1d105e548dbddf1ede1
+

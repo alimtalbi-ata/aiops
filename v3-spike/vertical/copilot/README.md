@@ -25,3 +25,12 @@ Le dialogue reconnaît des sujets prédéfinis et restitue des avis IA existants
 Les trois avis C001 ont été rapprochés des tickets, Runs, incidents et preuves dans l’archive de la campagne 49044515561. La cause reste inconnue. Vérification hors ligne depuis le dossier copilot avec le ZIP de l’artefact 16647206897 de la PR #1042.
 
     python3 check_archive.py 16647206897.zip
+
+## Relais HITL du ticket nº 2
+
+**Revoir le relais HITL** ouvre les trois captures natives du [test Chromium 52860786763](https://github.com/alimtalbi-ata/aiops/actions/runs/52860786763). Sélectionner la demande GLPI, la reprise dans Mattermost puis le résultat dans GLPI. **Retour à la démo** restitue la vue précédente. Le chatbot visible sur une capture est figé. Pour simuler une autre revue, revenir à la démo dans une session neuve.
+
+Le test compare les trois tickets aux enregistrements historiques de la PR #1042 et contrôle les identifiants des messages avant et après la décision. Le brouillon et le motif restent propres à chaque onglet. La décision de simulation survit au rechargement du ticket dans le même profil Chromium. Dans GLPI, Chromium a nécessité une activation DOM des boutons après échec des clics Playwright. Ce test valide la logique et les écrans, sans qualifier la souris sur GLPI natif. Mattermost a reçu les clics Playwright.
+
+Archive native-relay 18285742622 · sha256:49ca2b5a4d635827a3326927e423b100c46b3dc79ac4d1d105e548dbddf1ede1
+
