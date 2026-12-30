@@ -1013,8 +1013,8 @@ function validGuidedAISelection(active,chosen,items){
   return a.runs.some(x=>b.runs.some(y=>x.run_id===y.run_id||x.evidence_id===y.evidence_id||x.archive_sha256===y.archive_sha256));
  }
  function present(batch,scenario){
-  clearLibrary();
   if(batch.length===2&&overlaps(...batch))throw Error();
+  clearLibrary();
   reports=batch;
   for(const id of profiles.keys())choice.add(new Option(names[id],id));
   if(profiles.has(scenario))choice.value=scenario;
