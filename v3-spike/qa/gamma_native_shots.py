@@ -13,7 +13,7 @@ app = sys.argv[1]
 if (os.environ["RUNNER_ENVIRONMENT"] != "github-hosted"
         or os.environ["GITHUB_REF"] != "refs/heads/lab/gamma-native-shots-068034b3"):
     raise RuntimeError("isolated branch required")
-origin = {"glpi":"http://127.0.0.1:18080", "n8n":"http://127.0.0.1:15678"}[app]
+origin = {"mattermost":"http://127.0.0.1:18065","glpi":"http://127.0.0.1:18080", "n8n":"http://127.0.0.1:15678"}[app]
 
 
 def s3_tickets(page):
@@ -57,6 +57,29 @@ def glpi(page):
     return "AIOPS-V3-CI-TICKET", str(tid)
 
 
+def mattermost(page):
+    binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
+    api=page.request
+    header={"Authorization":"Bearer "+binding["auth"]}
+    me=api.get(origin+"/api/v4/users/me",headers=header)
+    assert me.ok
+    uid=me.json()["id"]
+    page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
+        ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
+    for msg in ["**LAB · NovaShop / S3** — Simulation historique, aucune action en production.",
+                "Ticket GLPI #2 · RUN-AA9E10DF0C1BDAC1 · EVD-C22B5DAF901ED1D5",
+                "Image, description et vidéo en HTTP 503. Le catalogue répond en HTTP 200.",
+                "Revue Analyst et Critic disponible · Cause inconnue · Décision humaine requise pour la simulation."]:
+        assert api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":binding["channel_id"],"message":msg}).ok
+    page.goto(origin+"/aiops-lab/channels/incident-lab")
+    page.get_by_text("RUN-AA9E10DF0C1BDAC1",exact=False).first.wait_for(state="attached")
+    page.wait_for_timeout(3000)
+    for _ in range(3):
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
+    assert "EVD-C22B5DAF901ED1D5" in page.locator("body").inner_text()
+    return "RUN-AA9E10DF0C1BDAC1","incident-lab"
+
 def n8n(page):
     api = page.request
     owner = api.post(origin + "/rest/owner/setup",data={
@@ -84,7 +107,7 @@ with sync_playwright() as pw:
         page.set_default_timeout(25000)
         page.route("**/*",lambda route: route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
         try:
-            marker, subject = {"glpi":glpi,"n8n":n8n}[app](page)
+            marker, subject = {"mattermost":mattermost,"glpi":glpi,"n8n":n8n}[app](page)
             page.evaluate("document.fonts.ready")
             page.wait_for_timeout(1200)
             assert page.url.startswith(origin+"/")

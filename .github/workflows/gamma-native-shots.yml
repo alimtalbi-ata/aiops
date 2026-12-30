@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [glpi]
+        app: [mattermost]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,6 +68,26 @@ jobs:
           trap 'docker stop "$cid"' EXIT
           curl --retry 60 --retry-delay 2 --retry-all-errors --max-time 6 --fail -sS http://127.0.0.1:15678/healthz/readiness
           "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py n8n
+      - if: matrix.app == 'mattermost'
+        env:
+          MM_LAB_IMAGE: mattermost/mattermost-team-edition:12.1.0
+          MM_LAB_PORT: "18065"
+          MM_LAB_COMMAND_URL: http://callback:8777/api/v1/mattermost/command
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          export MM_DB_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$MM_DB_PASSWORD"
+          export MM_LAB_BINDING_DIR="$RUNNER_TEMP/mm"
+          export MM_LAB_BINDING_FILE="$MM_LAB_BINDING_DIR/binding.json"
+          mkdir -m700 "$MM_LAB_BINDING_DIR"
+          mm() { docker compose -p gamma-mm-capture -f v3-spike/kit/mattermost-native.compose.yml "$@"; }
+          test -z "$(mm ps -aq)"
+          trap 'mm down -v; rm -f "$MM_LAB_BINDING_FILE"' EXIT
+          mm up -d mattermost
+          curl --retry 65 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:18065/api/v4/system/ping
+          python3 v3-spike/kit/mattermost-native-smoke.py
+          "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py mattermost
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.app }}
