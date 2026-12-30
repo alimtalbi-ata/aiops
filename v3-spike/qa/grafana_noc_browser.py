@@ -1,0 +1,14 @@
+from playwright.sync_api import sync_playwright
+base="http://127.0.0.1:13000"
+with sync_playwright() as pw:
+    with pw.chromium.launch() as browser:
+        p=browser.new_page(viewport={"width":1920,"height":1080})
+        for uid,n in [('gamma-core-noc',16),('gamma-shop-noc',22),('gamma-archive',8)]:
+            r=p.request.get(base+"/api/dashboards/uid/"+uid)
+            assert r.ok and len(r.json()['dashboard']['panels'])==n,uid
+        p.goto(base+"/d/gamma-archive/noc?theme=dark&kiosk")
+        p.wait_for_timeout(6000)
+        t=p.locator('body').inner_text()
+        print(t[:1200])
+        p.screenshot(path="shots/grafana-noc.png")
+        assert "812" in t and "200" in t and "No data" not in t and "Panel plugin not found" not in t

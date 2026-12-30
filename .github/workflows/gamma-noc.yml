@@ -1,0 +1,45 @@
+name: Grafana NOC desktop
+on:
+  push:
+    branches: [lab/gamma-noc-bf740121]
+permissions:
+  contents: read
+jobs:
+  grafana:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -eu
+          mkdir -p board/{datasources,dashboards} shots
+          cat >board/datasources/archive.yaml <<'YAML'
+          apiVersion: 1
+          datasources:
+            - name: Archives
+              type: grafana-testdata-datasource
+              uid: gamma-archive
+              access: proxy
+          YAML
+          cat >board/dashboards/noc.yaml <<'YAML'
+          apiVersion: 1
+          providers:
+            - name: NOC
+              type: file
+              options:
+                path: /data/noc
+          YAML
+          cid=$(docker run --rm -d -p 127.0.0.1:13000:3000 -e GF_AUTH_ANONYMOUS_ENABLED=true -e GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer -e GF_ANALYTICS_REPORTING_ENABLED=false -e GF_PLUGINS_PREINSTALL_DISABLED=true -v "$PWD/board:/etc/grafana/provisioning:ro" -v "$PWD/v3-spike/vertical/noc:/data/noc:ro" grafana/grafana:12.1.1)
+          trap 'docker stop "$cid"' EXIT
+          python3 -m venv .venv
+          .venv/bin/pip install playwright==1.58.0
+          .venv/bin/python -m playwright install chromium
+          curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:13000/api/health
+          .venv/bin/python v3-spike/qa/grafana_noc_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grafana-noc
+          path: shots/*.png
