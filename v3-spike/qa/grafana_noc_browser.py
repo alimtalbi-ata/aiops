@@ -22,3 +22,4 @@ with sync_playwright() as pw:
         p.screenshot(path="shots/grafana-vcenter.png")
         assert all(term in t for term in ("NOT_RECOVERED","Rétablissement","Réponses","Échecs"))
         assert "No data" not in t and "Panel plugin not found" not in t
+        assert " ms" not in t and {"0","5","4","3"}.issubset(t.split()),t

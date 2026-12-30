@@ -37,7 +37,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "#e45371"
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
@@ -84,7 +85,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "#24b995"
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
@@ -127,12 +129,12 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "short",
           "color": {
             "mode": "fixed",
             "fixedColor": "#2989ce"
           },
-          "decimals": 3
+          "decimals": 0
         },
         "overrides": []
       },
@@ -179,7 +181,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "#896ad2"
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
