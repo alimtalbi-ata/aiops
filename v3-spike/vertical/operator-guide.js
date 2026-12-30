@@ -58,7 +58,12 @@ const demoScreens=(()=>{
   ["NovaShop","Catalogue","Repérez les images, descriptions et vidéos des produits qui dépendent du stockage.","novashop-1920x1080",lab],
   ["Grafana","Vue NOC","Comparez la disponibilité de la boutique, le débit et la latence P95.","grafana-novashop-1920x1080",lab],
   ["Grafana","Santé S3","Repérez la chute du signal de santé du stockage et son retour à 1.","grafana-s3-1920x1080",lab],
+  ["n8n","Référence NovaShop","Le déclencheur manuel mène à la lecture du lien Run–GLPI. Le triangle signale une configuration incomplète. Aucun identifiant configuré, aucune exécution.","n8n","Éditeur n8n · Workflow inactif · CI 52759627353"],
   ["GAMMA","Chronologie S3","Autre exécution E34. Les trois médias passent de 200 à 503 puis à 200 après intervention du banc LAB.","gamma-live-run-1920x1080","Archive distincte · RUN-19956F5714E403A2 · DENY"]
+ ];
+ const keep=[
+  ["GAMMA · Keep","Brouillon refusé","L’instance Zabbix contient un espace. Le contrôle local refuse la configuration avant tout envoi.","keep-gamma-desktop","LAB · RUN-097A0EC04559ED33 · CI 51573391357"],
+  ["GAMMA · Keep","Catalogue des connecteurs","La console distingue le brouillon de la configuration enregistrée. Les connecteurs restent désactivés.","keep-named-hd","Session synthétique · CI 51573391357 · DENY"]
  ];
  const fixture="GAMMA · CI 52752640208 · simulation historique · DENY";
  const vcenter=[
@@ -74,16 +79,23 @@ const demoScreens=(()=>{
   const title={payment:"Paiement ralenti",latency:"Pic de latence",twin:"Twin NAS_1"}[variant];
   return ["GAMMA",title+" · "+stages[i],hints[i-1],"guided-1920-"+variant+"-"+i,"Exemple simulé · CI 52039306350 · indépendant du Run actif"];
  }
+ const latency=[
+  reference("latency",1),
+  ["GLPI","Ticket de latence","Consultez le ticket AIOPS-V3-CI-TICKET et son suivi. Cet exemple indépendant n’a pas été créé par le Run affiché.","glpi","GLPI 12.0.2 · Ticket synthétique #1 · CI 52759325327"]
+ ];
  $("gx-launch").insertAdjacentHTML("beforeend",`
- <div id="gx-stories"><button type="button" id="gx-nova" aria-haspopup="dialog"><strong>NovaShop · Incident S3</strong> Boutique → Grafana → GAMMA <span>4 captures →</span></button>
- <button type="button" id="gx-vcenter" aria-haspopup="dialog"><strong>vCenter · API indisponible</strong> Diagnostic et deux résultats possibles <span>3 captures →</span></button></div>`);
+ <div id="gx-stories"><button type="button" id="gx-nova" aria-haspopup="dialog"><strong>NovaShop · Incident S3</strong> Grafana → n8n → GAMMA <span>5 captures →</span></button>
+ <button type="button" id="gx-vcenter" aria-haspopup="dialog"><strong>vCenter · API indisponible</strong> Comparer les deux résultats <span>3 captures →</span></button>
+ <button type="button" id="gx-keep" aria-haspopup="dialog"><strong>Keep · Connecteurs</strong> Brouillon et catalogue <span>2 captures →</span></button>
+ <button type="button" id="gx-itsm" aria-haspopup="dialog"><strong>Latence · Ticket GLPI</strong> Diagnostic et suivi <span>2 captures →</span></button></div>`);
  $("gx-all").insertAdjacentHTML("beforebegin",'<button type="button" id="gx-shot" aria-haspopup="dialog" hidden>Capture de référence</button>');
  document.body.insertAdjacentHTML("beforeend",`
  <style>
- #gx-stories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
- #operator-overview #gx-stories button{display:flex;align-items:center;gap:14px;width:100%;margin:12px 0 0;padding:13px 20px;background:#112d50;color:#dcecff;border:0;border-radius:12px;font-size:15px}
+ #gx-stories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+ #operator-overview #gx-stories button{display:grid;grid-template-columns:1fr auto;text-align:left;align-items:center;gap:6px;width:100%;margin:12px 0 0;padding:13px 20px;background:#112d50;color:#dcecff;border:0;border-radius:12px;font-size:15px}
  #operator-overview #gx-stories button:hover{background:#214978}
- #gx-stories strong{color:white;font-size:17px}#gx-stories span{margin-left:auto;color:#95f0de;font-weight:650}
+ #gx-stories strong{grid-column:1/-1;color:white;font-size:17px}#gx-stories span{margin-left:auto;color:#95f0de;font-weight:650}
+ #gx-stories span{white-space:nowrap}
  #gx-viewer #gx-choice button[aria-pressed=true]{color:#102441;background:#b4f1de}
  #gx-choice{display:flex;gap:8px;margin-right:auto}
  #gx-viewer #gx-ticket{padding:10px 14px;background:#1b3d60;border-radius:8px;margin-bottom:10px;color:#e1efff}
@@ -158,8 +170,15 @@ const demoScreens=(()=>{
   button.onclick=()=>show(vcenter,verdict==="RECOVERED"?2:1);
   result.append(button);
  };
+ $("gx-itsm").onclick=()=>show(latency,0);
+ $("gx-keep").onclick=()=>show(keep,0);
+ const preview=$("keep-config-preview");
+ if(preview){
+  preview.insertAdjacentHTML("beforeend",'<button type="button" id="gx-keep-help" aria-haspopup="dialog">Voir les exemples Keep</button>');
+  $("gx-keep-help").onclick=()=>show(keep,0);
+ }
  $("gx-nova").onclick=()=>show(nova,0);
- shot.onclick=()=>show([reference(key,guidedStage)],0);
+ shot.onclick=()=>show(key==="latency"&&guidedStage===1?latency:[reference(key,guidedStage)],0);
  $("gx-back").onclick=()=>show(slides,index-1);
  $("gx-forward").onclick=()=>show(slides,index+1);
  $("gx-close").onclick=()=>viewer.close();
@@ -175,6 +194,7 @@ const demoScreens=(()=>{
    if(viewer.open)viewer.close();
    frame.replaceChildren();
    shot.hidden=!reference(key,i);
+   shot.textContent=key==="latency"&&i===1?"Voir GAMMA et GLPI":"Capture de référence";
    if(i>0)$("gx-hint").textContent=hints[i-1]+" · DENY";
   }
  };

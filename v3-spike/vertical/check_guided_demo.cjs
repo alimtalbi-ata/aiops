@@ -72,6 +72,12 @@ async function check(page,width) {
     await click('gx-shot');
     await screen('guided-1920-'+variant+'-'+n);
     assert.match(await page.locator('#gx-origin').innerText(),/simulé/);
+    if(variant==='latency'){
+      await click('gx-forward');
+      await screen('glpi');
+      assert.match(await page.locator('#gx-origin').innerText(),/Ticket synthétique #1/);
+      if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-glpi.png'});
+    }else assert.ok(await page.locator('#gx-forward').isHidden());
     await page.keyboard.press('Escape');
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-'+variant+'-'+n+'.png'});
   }
@@ -79,13 +85,16 @@ async function check(page,width) {
   await fit();
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
   await click('gx-nova');
-  for(const [i,name] of ['novashop','grafana-novashop','grafana-s3','gamma-live-run'].entries()){
+  for(const [i,name] of ['novashop','grafana-novashop','grafana-s3','n8n','gamma-live-run'].entries()){
     if(i)await click('gx-forward');
-    await screen(name+'-1920x1080');
+    await screen(name==='n8n'?name:name+'-1920x1080');
+    if(name==='n8n')assert.match(await page.locator('#gx-origin').innerText(),/Workflow inactif/);
     assert.equal(await page.locator('#gx-ticket').isVisible(),i===2);
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-nova-'+i+'.png'});
   }
   assert.match(await page.locator('#gx-origin').innerText(),/RUN-19956F5714E403A2/);
+  await page.keyboard.press('ArrowLeft');
+  await screen('n8n');
   await page.keyboard.press('ArrowLeft');
   await screen('grafana-s3-1920x1080');
   await click('gx-zoom');
@@ -103,6 +112,16 @@ async function check(page,width) {
     assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true');
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-vcenter-'+file+'.png'});
   }
+  await click('gx-close');
+  await click('gx-itsm');
+  await screen('guided-1920-latency-1');
+  await click('gx-close');
+  await click('gx-keep');
+  await screen('keep-gamma-desktop');
+  assert.ok(await page.locator('#gx-choice').isHidden());
+  await click('gx-forward');
+  await screen('keep-named-hd',[1920,1258]);
+  if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-keep.png'});
   await click('gx-close');
   assert.deepEqual(writes,[]);
   await click('overview-create');

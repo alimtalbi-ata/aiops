@@ -45,6 +45,10 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
     return result
 
 DEMO_SHOTS = {
+    "/demo-shots/n8n.png": "2c1e77c2fa2207af3542927a55b456fde1d9300b59f71eae29c8009a20fd1a74",
+    "/demo-shots/glpi.png": "3921ca16bbf1196e69b2218d6b46ee0a10a4b88ec9cb7c384701a696d6a53b68",
+    "/demo-shots/keep-gamma-desktop.png": "c3f108d5394fbbab6391226ec6c340624cfd5f08b9bb8a938a39d4b60feb19b1",
+    "/demo-shots/keep-named-hd.png": "0cce134d2c492a22ab5c5c6c63b6f5e0c1061ea10b5961b2b670e4170566d9ad",
     "/demo-shots/enterprise-dossier-not-recovered-1920x1080.png": "a69f23d9d094e4c630f73f09cfba42bc2380c193b2a074e9d88b13959b95866d",
     "/demo-shots/enterprise-dossier-recovered-1920x1080.png": "005305ddac686f4966436ccde1c65f38e5f096c82dcd344e842885e542693627",
     "/demo-shots/enterprise-proxy-1920x1080.png": "aec6f6988de82c5f1793a331d3279f51b01dcb5bb9752d9f361d9b338bbe4837",
