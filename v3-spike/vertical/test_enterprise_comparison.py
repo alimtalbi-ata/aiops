@@ -116,7 +116,9 @@ def compare(rows, twin, docs, providers=None, *, rules=None):
     checks = report["checks"]
     hits = []
     for c in checks:
-        result = retrieve([d for d in docs if c["resource"] in d["scope"]], {c["resource"]}, c["family"]+" "+c["metric"].replace("_", " "), 2)
+        eligible = [d for d in docs if c["resource"] in d["scope"]
+                    and d.get("metric", c["metric"]) == c["metric"]]
+        result = retrieve(eligible, {c["resource"]}, c["family"]+" "+c["metric"].replace("_", " "), 2)
         hits.extend((c["resource"], d["id"], d["version"], d["sha256"]) for d in result["citations"])
     advisory = None
     if providers is not None:

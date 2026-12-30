@@ -53,6 +53,10 @@ class Dashboard(unittest.TestCase):
     def test_bindings(self):
         base = snapshot("0"*40)
         cases = [r for r in base["rows"] if r["expected_checks"] and not r.get("sre_only")]
+        from test_enterprise_comparison import campaign
+        original = [r for r in campaign() if r["expected_checks"]]
+        for field in ("input_sha256", "projection_sha256", "checks", "citations"):
+            self.assertEqual([r[field] for r in cases], [r[field] for r in original])
         binding = {str(i): r["input_sha256"] for i, r in enumerate(cases)}
         report = dict(root_cause="UNKNOWN", operational_decision="DENY",
                       input_by_context=binding, results={k: dict(status="NOT_RUN") for k in reversed(binding)})

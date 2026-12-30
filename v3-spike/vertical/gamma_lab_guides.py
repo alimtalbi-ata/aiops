@@ -73,5 +73,6 @@ def scoped_guidance():
         rules[asset, metric] = (family, text)
         doc = version_row(dict(id="LAB-CHECK-"+key, scope=[asset],
                                title=family+" "+metric.replace("_", " "), text=text), 1, 1)
+        doc["metric"] = metric
         docs.append(dict(doc, sha256=digest(doc)))
     return rules, docs
