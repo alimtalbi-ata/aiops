@@ -72,9 +72,26 @@ async function check(page,width) {
     await click('gx-shot');
     await screen('guided-1920-'+variant+'-'+n);
     assert.match(await page.locator('#gx-origin').innerText(),/simulé/);
+    await click('wall-from');
+    const capture=page.locator('#gd-image');
+    await capture.evaluate(e=>e.decode());
+    assert.equal(await capture.getAttribute('src'),'/demo-shots/guided-1920-'+variant+'-'+n+'.png');
+    assert.equal(await page.locator('#gd-steps button').count(),{payment:4,latency:2,twin:1}[variant]);
+    assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight),true);
+    if(variant==='payment'&&n===3)assert.match(await page.locator('#gd-note').innerText(),/Rétablissement non vérifié/);
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-'+variant+'-'+n+'.png'});
+    await click('gd-board');
+    await capture.evaluate(e=>e.decode());
+    assert.equal(await capture.getAttribute('src'),'/demo-shots/grafana-guided.png');
+    await click('gd-board');
+    assert.equal(await capture.getAttribute('src'),'/demo-shots/guided-1920-'+variant+'-'+n+'.png');
+    await click('wall-close');
     if(variant==='latency'){
       await click('gx-forward');
       await screen('glpi');
+      await click('wall-from');
+      assert.equal(await capture.getAttribute('src'),'/demo-shots/glpi.png');
+      await click('wall-close');
       assert.match(await page.locator('#gx-origin').innerText(),/Ticket synthétique #1/);
       if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-glpi.png'});
     }else assert.ok(await page.locator('#gx-forward').isHidden());
@@ -147,7 +164,7 @@ async function check(page,width) {
   assert.equal(await page.locator('#read-Runs').innerText(),'0');
   await click('wall-history');
   assert.equal(await page.locator('#wall-explore').isVisible(),true);
-  for(const [id,count] of [['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
+  for(const [id,count] of [['gamma-guided',6],['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
     const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
     assert.equal((await board.json()).panels.length,count);
   }

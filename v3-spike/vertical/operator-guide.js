@@ -136,9 +136,11 @@ const demoScreens=(()=>{
   $("gx-title").textContent=(n+1)+" / "+list.length+" · "+app+" · "+title;
   $("gx-caption").textContent=caption;
   $("gx-origin").textContent=origin;
-  $("wall-from").hidden=list!==vcenter&&(list!==nova||n>2);
-  $("wall-from").value=(list===vcenter?"vc":"")+n;
-  $("wall-from").textContent=list===vcenter?"NOC · vCenter":n===0?"NOC · Avant la panne":"NOC · Incident S3";
+  const guidedEntry=/^guided-1920-(payment|latency|twin)-([1-4])$/.exec(file);
+  const guidedTarget=guidedEntry?guidedEntry[1]+":"+(Number(guidedEntry[2])-1):list===latency&&n===1?"latency:1":"";
+  $("wall-from").hidden=!guidedTarget&&list!==vcenter&&(list!==nova||n>2);
+  $("wall-from").value=guidedTarget||((list===vcenter?"vc":"")+n);
+  $("wall-from").textContent=guidedTarget?"NOC · Parcours":list===vcenter?"NOC · vCenter":n===0?"NOC · Avant la panne":"NOC · Incident S3";
   $("probe-strip").hidden=list!==vcenter||n===0;
   if(list===vcenter&&n>0){
    $("probe-strip").replaceChildren();
@@ -430,6 +432,21 @@ function setGuidedModels(index){
 #wall .rail{border-left:3px solid var(--a);padding-left:1em}
 #wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
 #wall .foot a{font-size:.96em;padding:.42em .68em}
+#wall .gd-layout{display:grid;grid-template-columns:23% minmax(0,1fr);gap:1em}
+#wall .gd-side{display:flex;flex-direction:column;gap:.8em}
+#wall .gd-side .tile{padding:1em}
+#wall .gd-side .note{font-size:.96em;margin-bottom:0}
+#wall #gd-values{margin-top:.7em}
+#wall #gd-values strong{font-size:1.55em;color:var(--warn)}
+#wall #gd-values small{display:block;color:#b9c9de;margin-top:.7em}
+#wall .gd-track{background:#243951;border-radius:.3em;margin:.4em 0 .65em;overflow:hidden}
+#wall .gd-track i{height:.52em;display:block;border-radius:.3em}
+#wall #gd-steps button{margin-top:.6em;display:flex;align-items:center;gap:1em;width:100%;text-align:left}
+#wall #gd-steps button span{font:600 .88em ui-monospace,monospace;color:#85abce}
+#wall .gd-main{align-self:start;padding:.8em}
+#wall #gd-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:68vh}
+#wall #gd-image{width:100%;display:block}
+#wall #gd-frame.zoom #gd-image{width:auto;max-width:none}
 #wall #vc-cases{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1em 0}
 #wall .vc-case{white-space:normal;text-align:left;padding:.9em 1.25em}
 #wall .vc-case[aria-pressed=true]{border-color:#5acff9;background:linear-gradient(110deg,#133954,#11273e);color:white}
@@ -469,13 +486,30 @@ function setGuidedModels(index){
 #probe-strip i{height:9px;flex:1;border-radius:3px}
 #gx-viewer:has(#probe-strip:not([hidden])) #gx-frame{height:calc(88vh - 200px)}
 </style>
- <dialog id="wall" aria-label="NOC des scénarios NovaShop et vCenter">
+ <dialog id="wall" aria-label="NOC des scénarios de démonstration">
   <div class="bar">
    <div class="pair"><svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="14" fill="#144355"/><path d="M6 25H15L20 12 27 36 32 21 35 25H42" stroke="#55eed4" fill="none" stroke-width="3" stroke-linejoin="round"/></svg>
     <div><div class="mono">GAMMA &nbsp; / &nbsp; CENTRE DE CONDUITE</div><div class="brand" id="wall-brand">NovaShop · Supervision</div></div>
     <span class="pill">ARCHIVE LAB</span>
    </div>
-   <div class="tools"><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+   <div class="tools"><button id="wall-guide">Parcours</button><button id="wall-switch">vCenter</button><button id="wall-history">Chronologie</button><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+  </div>
+  <div id="wall-guided" hidden>
+   <div class="bar switch"><div class="tools" aria-label="Parcours" role="group">
+    <button id="gd-payment">Paiement ralenti</button><button id="gd-latency">Pic de latence</button><button id="gd-twin">Twin · NAS_1</button></div>
+    <div class="tools"><button id="gd-board">Comparer dans Grafana</button><a download href="/noc/gamma-guided.json">↓ JSON Grafana</a></div>
+   </div>
+   <div class="gd-layout">
+    <div class="gd-side">
+     <div class="tile"><div class="mono" id="gd-metric"></div><div id="gd-values"></div></div>
+     <div class="tile"><div class="mono">PARCOURS DE DÉMONSTRATION</div><div id="gd-steps"></div></div>
+     <div class="tile"><div class="mono">À RETENIR</div><div class="note rail" aria-live="polite" id="gd-note"></div></div>
+    </div>
+    <div class="tile gd-main"><div class="bar"><span class="title" id="gd-title"></span><button id="gd-zoom">Taille réelle</button></div>
+     <div id="gd-frame"><img alt="" id="gd-image"></div>
+     <div class="bar foot"><span id="gd-source"></span><span>Simulation · Production DENY</span></div>
+    </div>
+   </div>
   </div>
   <div id="wall-vc" hidden>
    <div id="vc-cases"></div>
@@ -704,7 +738,66 @@ function setGuidedModels(index){
   $("vc-image").alt=vcShots[n][0];
   $("vc-image").src=vcShots[n][1];
  }
+ // Only exact captures from the guided fixtures. No selection writes to the live guide.
+ const guidedCases={
+  payment:[
+   ["Diagnostic","/demo-shots/guided-1920-payment-1.png","La latence quadruple. Les trois nœuds sont potentiellement touchés. La cause reste inconnue."],
+   ["Décision","/demo-shots/guided-1920-payment-2.png","Policy affiche UNKNOWN / DENY. Aucune simulation de décision demandée et aucune cible LAB vérifiée."],
+   ["Vérification","/demo-shots/guided-1920-payment-3.png","Rétablissement non vérifié. Aucun suivi autonome consulté et aucune mesure après intervention dans cette capture."],
+   ["Learn","/demo-shots/guided-1920-payment-4.png","Aucun historique consulté dans cet exemple. Une résolution passée ne prouve pas le rétablissement du service."]
+  ],
+  latency:[
+   ["Diagnostic","/demo-shots/guided-1920-latency-1.png","Deux preuves de latence simulée. La topologie seule ne démontre pas une panne."],
+   ["Ticket GLPI","/demo-shots/glpi.png","Le ticket synthétique nº 1 illustre le suivi dans GLPI. Il provient d’une autre campagne et ne correspond pas au Run affiché."]
+  ],
+  twin:[
+   ["Diagnostic","/demo-shots/guided-1920-twin-1.png","Le périmètre initial contient un nœud et deux dépendances sont exposées. Aucune mesure de latence propre à NAS_1 dans cette capture."]
+  ]
+ };
+ const gdBoard=["Comparaison des diagnostics","/demo-shots/grafana-guided.png","Les trois diagnostics sont indépendants. Les barres de latence ne concernent que Paiement et Pic de latence."];
+ let guideKey="payment",guideIndex=0,comparing=false;
+ function gdZoom(on){
+  $("gd-frame").className=on?"zoom":"";
+  $("gd-frame").scrollTop=$("gd-frame").scrollLeft=0;
+  $("gd-zoom").textContent=on?"Ajuster":"Taille réelle";
+ }
+ function gdSelect(i,board=false){
+  guideIndex=i;comparing=board;
+  const [name,path,note]=board?gdBoard:guidedCases[guideKey][i];
+  const ticket=guideKey==="latency"&&i===1&&!board;
+  $("gd-title").textContent=(board?"Grafana":ticket?"GLPI":"GAMMA")+" · "+name;
+  $("gd-image").alt=name;
+  $("gd-image").src=path;
+  $("gd-note").textContent=note;
+  $("gd-source").textContent=ticket?"Ticket indépendant · CI 52759325327":"Données simulées · CI 52039306350";
+  $("gd-board").textContent=board?"Retour à la capture":"Comparer dans Grafana";
+  guidedCases[guideKey].forEach((_,j)=>$("gd-step-"+j).setAttribute("aria-pressed",String(!board&&i===j)));
+  gdZoom(false);
+ }
+ function gdOpen(key,i=0){
+  vcenterView(false);
+  guideKey=key;
+  $("wall-guided").hidden=false;
+  $("wall-shop").hidden=$("wall-history").hidden=$("wall-grafana").hidden=true;
+  $("wall-brand").textContent="Démos · Diagnostic et suivi";
+  $("wall-guide").textContent="← NovaShop";
+  for(const k of Object.keys(guidedCases))$("gd-"+k).setAttribute("aria-pressed",String(k===key));
+  $("gd-metric").textContent=key==="twin"?"TWIN · INSTANT 1":"LATENCE SIMULÉE · DIAGNOSTIC";
+  $("gd-values").innerHTML=(key==="twin"?'<strong>NAS_1</strong><small>1 nœud initial · 2 dépendances</small>':
+   '<div class="bar"><strong>× 4</strong><span>+120 ms</span></div>'+
+   [40,160].map((v,n)=>'<small>'+(n?"Incident":"Référence")+' · '+v+' ms</small><div class="gd-track"><i style="width:'+100*v/160+'%;background:'+(n?red:green)+'"></i></div>').join(""))+
+   '<small>'+(key==="latency"?2:4)+' preuves · 3 nœuds potentiels</small>';
+  $("gd-steps").innerHTML=guidedCases[key].map(([label],n)=>'<button id="gd-step-'+n+'"><span>0'+(n+1)+'</span>'+label+'</button>').join("");
+  guidedCases[key].forEach((_,n)=>$("gd-step-"+n).onclick=()=>gdSelect(n));
+  gdSelect(i);
+ }
+ for(const key of Object.keys(guidedCases))$("gd-"+key).onclick=()=>gdOpen(key);
+ $("gd-zoom").onclick=()=>gdZoom($("gd-frame").className!=="zoom");
+ $("gd-board").onclick=()=>gdSelect(guideIndex,!comparing);
+ $("wall-guide").onclick=()=>$("wall-guided").hidden?gdOpen("payment"):vcenterView(false);
  function vcenterView(on,n=3){
+  $("wall-guided").hidden=true;
+  $("wall-guide").textContent="Parcours";
   stop();
   $("wall-vc").hidden=!on;
   $("wall-shop").hidden=on;
@@ -728,6 +821,8 @@ function setGuidedModels(index){
  $("wall-from").onclick=()=>{
   const entry=$("wall-from").value;
   open(0,entry==="0"?0:1);
+  const [key,index]=entry.split(":");
+  if(Object.hasOwn(guidedCases,key)&&guidedCases[key][Number(index)])gdOpen(key,Number(index));
   if(entry.startsWith("vc"))vcenterView(true,Number(entry.slice(2)));
  };
  $("wall-close").onclick=()=>wall.close();

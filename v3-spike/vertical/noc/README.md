@@ -10,6 +10,7 @@ Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les vues sont des archives 
 |---|---|---:|
 | gamma-archive.json | TestData `gamma-archive` | 8 |
 | gamma-vcenter.json | TestData `gamma-archive` | 6 |
+| gamma-guided.json | TestData `gamma-archive` | 6 |
 | gamma-shop-noc.json | Prometheus `novashop-prom` | 22 |
 | gamma-core-noc.json | Prometheus `v3-lab-prometheus` | 16 |
 
@@ -34,3 +35,11 @@ Dans **Tableaux NOC**, choisir **vCenter**. Cliquer sur la carte A ou B pour aff
 Les [captures E36](https://github.com/alimtalbi-ata/aiops/actions/runs/52752640208/artifacts/18241377650) documentent deux simulations. Les réponses passent de 5 à 0 sur 5 dans les deux cas, puis restent à 0 dans A et reviennent à 5 dans B. Chaque dossier présente quatre preuves initiales et trois de comparaison. Le graphique utilise des effectifs agrégés par phase, sans extrapolation temporelle ni attribution de cause. Le résultat de B ne confère aucun droit à Learn ou à une action en production.
 
 [Validation Grafana 12.1.1 en LAB isolé](https://github.com/alimtalbi-ata/aiops/actions/runs/52807774500) et [captures Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/52807774500/artifacts/18265310146). Le JSON utilise la source TestData de l’archive et un UID de tableau indépendant.
+
+## Parcours guidés
+
+Dans **Tableaux NOC → Parcours**, choisir Paiement ralenti, Pic de latence ou Twin NAS_1. Depuis la capture d’une étape, **NOC · Parcours** sélectionne son écran. Le bouton **Comparer dans Grafana** conserve cette étape au retour. La navigation NOC est indépendante du dossier actif.
+
+Les [écrans de la PR #1193](https://github.com/alimtalbi-ata/aiops/actions/runs/52039306350/artifacts/17947716317) sont des simulations. Les diagnostics de paiement et de latence affichent 40 puis 160 ms, soit +120 ms et un facteur 4. Le Twin ne fournit aucune valeur de latence. Les trois diagnostics présentent respectivement 4, 2 et 4 preuves et chacun 3 nœuds potentiellement touchés. Seul le paiement possède les quatre étapes. La capture Vérification ne confirme aucun rétablissement. Le ticket GLPI nº 1 du parcours de latence est [un exemple indépendant](https://github.com/alimtalbi-ata/aiops/actions/runs/52759325327/artifacts/18245096467).
+
+[Validation Grafana 12.1.1](https://github.com/alimtalbi-ata/aiops/actions/runs/52808596819) et [captures HD](https://github.com/alimtalbi-ata/aiops/actions/runs/52808596819/artifacts/18265810451). Les six panneaux TestData sont des archives CSV fixes.
