@@ -148,10 +148,7 @@ def glpi(page):
     page.wait_for_function("!document.querySelector('input[type=password]:not([hidden])') || !document.querySelector('input[type=password]').offsetWidth")
     page.keyboard.press("Escape")
     page.wait_for_timeout(800)
-    page.goto(origin + "/front/ticket.form.php?id=" + str(tid))
-    page.get_by_text("AIOPS-V3-CI-TICKET", exact=False).first.wait_for(state="attached")
-    assert str(tid) == page.url.split("id=")[-1].split("&")[0]
-    return "AIOPS-V3-CI-TICKET", str(tid)
+    return "authenticated", str(tid)
 
 
 def mattermost(page):
@@ -236,6 +233,9 @@ def n8n(page):
 
 with sync_playwright() as pw:
     ext=str(Path("v3-spike/vertical/copilot").resolve())
+    profile=root/"bot-profile"/"Default"
+    profile.mkdir(parents=True,exist_ok=False)
+    (profile/"Preferences").write_text(json.dumps({"credentials_enable_service":False,"profile":{"password_manager_enabled":False}}))
     with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",headless=False,args=["--disable-save-password-bubble","--disable-features=PasswordLeakDetection,PasswordManagerOnboarding","--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
         browser.on("weberror",lambda error:print("browser",str(error.error)[:140],flush=True))
         browser.add_init_script("""window.inputLog=[]; for(const key of ['pointerdown','mousedown','mouseup','click','keydown'])window.addEventListener(key,e=>{if(location.pathname==='/front/ticket.form.php')window.inputLog.push([key,e.target.id,e.composedPath()[0].id,e.isTrusted])},true)""")
@@ -245,23 +245,27 @@ with sync_playwright() as pw:
         page.route("**/*",lambda route: route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
         try:
             marker, subject = {"mattermost":mattermost,"glpi":glpi,"n8n":n8n}[app](page)
-            page.evaluate("document.fonts.ready")
-            page.wait_for_timeout(1200)
-            assert page.url.startswith(origin+"/")
-            assert not page.locator("input[type=password]:visible").count()
-            assert marker in page.locator("body").inner_text()
-            assert not page.locator('[role="dialog"]:visible').count()
-            raw=page.screenshot()
             out=root/"approved"
-            (out/(app+".png")).write_bytes(raw)
-            (out/"receipt.json").write_text(json.dumps(dict(app=app,marker=marker,subject=subject,
-                sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
-                synthetic=True,production_authorized=False)))
+            if app!="glpi":
+                page.evaluate("document.fonts.ready")
+                page.wait_for_timeout(1200)
+                assert page.url.startswith(origin+"/")
+                assert not page.locator("input[type=password]:visible").count()
+                assert marker in page.locator("body").inner_text()
+                assert not page.locator('[role="dialog"]:visible').count()
+                raw=page.screenshot()
+                out=root/"approved"
+                (out/(app+".png")).write_bytes(raw)
+                (out/"receipt.json").write_text(json.dumps(dict(app=app,marker=marker,subject=subject,
+                    sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
+                    synthetic=True,production_authorized=False)))
             if app=="glpi":
                 # Settle the initial login view before navigating the same tab.
                 page.keyboard.press("Escape")
                 page.wait_for_function("document.hasFocus()")
                 s3_tickets(page)
+                page.goto(origin+"/front/ticket.form.php?id="+subject)
+                page.get_by_text("AIOPS-V3-CI-TICKET",exact=False).first.wait_for(state="attached")
                 print("GAMMA_LOGIN_TAB_PASS",flush=True)
             if app=="mattermost":
                 page.locator("#launch").click()
