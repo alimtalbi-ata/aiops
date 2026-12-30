@@ -1,11 +1,14 @@
 name: V3 OCI archive contract (synthetic)
 on:
   pull_request:
-    branches: [v3-spike/central-integration]
+    branches: [v3-spike/central-integration, integration/v3-e35-gamma-final]
     paths:
-      - 'v3-spike/kit/release-lab/oci_envelope.py'
-      - 'v3-spike/kit/release-lab/test_oci_envelope.py'
-      - 'v3-spike/kit/release-lab/oci_transport.py'
+      - 'v3-spike/kit/release-lab/oci_*.py'
+      - 'v3-spike/kit/release-lab/test_oci_*.py'
+      - 'v3-spike/kit/release-lab/test_gamma_oci_delta.py'
+      - 'v3-spike/kit/release-lab/test_full_enterprise_support_receiver.py'
+      - 'v3-spike/kit/release-lab/distribution_manifest.py'
+      - 'v3-spike/kit/release-lab/aiops'
       - '.github/workflows/v3-oci-envelope-contract.yml'
   workflow_dispatch:
 permissions:
@@ -26,5 +29,6 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 --version
-          python3 -m unittest -v test_oci_envelope
+          bash -n aiops
+          python3 -m unittest -v test_oci_envelope test_oci_transport test_oci_update_plan test_gamma_oci_delta test_full_enterprise_support_receiver
           echo "qualification=synthetic_disk_archive real_oci_payload=NOT_RUN production_authorized=false"

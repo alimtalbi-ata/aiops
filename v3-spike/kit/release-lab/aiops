@@ -22,6 +22,9 @@ Usage:
   bash aiops deploy CONFIG ARCHIVES NEW_RECEIVER --authorized-lab
   bash aiops storage-enable STORAGE_ARCHIVES NEW_MODULE_DIR PROJECT {san|nas|capacity} --source SHA --manifest-sha256 HASH --authorized-lab
   bash aiops preflight
+  bash aiops delta-inventory BASELINE_CONTENT TARGET_CONTENT
+  bash aiops delta-pack BASELINE_CONTENT TARGET_CONTENT NEW_ARCHIVE
+  bash aiops delta-reconstruct BASELINE_CONTENT ARCHIVE NEW_CONTENT STATEMENT SIGNATURE PUBLIC_KEY KEY_SHA SOURCE DAEMON BASE_SHA TARGET_SHA ARCHIVE_SHA DELTA_SHA TARGET_STATEMENT_SHA
   bash aiops qualified-gamma-prepare ARCHIVES RUN_JSON ARTIFACTS_JSON NEW_RECEIVER
   bash aiops qualified-gamma-import RECEIVER --authorized-lab
   bash aiops qualified-gamma-base {install|start|stop|enable-observability|enable-n8n} RECEIVER PROJECT --authorized-lab
@@ -63,6 +66,41 @@ preflight() {
 }
 op="$1"; shift
 case "$op" in
+  delta-reconstruct)
+    [[ $# == 14 ]] || { usage >&2; exit 2; }
+    python3 - "$kit" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_delta_unpack import reconstruct_signed
+paths = list(map(Path, sys.argv[2:8]))
+pins = sys.argv[8:]
+print(json.dumps(reconstruct_signed(*paths, *pins), indent=2, sort_keys=True))
+PY
+    ;;
+  delta-inventory|delta-pack)
+    if [[ "$op" == delta-inventory ]]; then
+      [[ $# == 2 ]] || { usage >&2; exit 2; }
+    else
+      [[ $# == 3 ]] || { usage >&2; exit 2; }
+    fi
+    python3 - "$kit" "$op" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from oci_transport import digest
+from oci_delta_inventory import inventory
+from oci_delta_pack import pack_delta
+op = sys.argv[2]
+base, target = map(Path, sys.argv[3:5])
+pins = [digest((p / "image-bom.json").read_bytes()) for p in (base, target)]
+if op == "delta-inventory":
+    result = inventory(base, target, *pins)
+else:
+    result = pack_delta(base, target, Path(sys.argv[5]), *pins)
+print(json.dumps(result, indent=2, sort_keys=True))
+PY
+    ;;
   qualified-gamma-prepare)
     [[ $# == 4 ]] || { usage >&2; exit 2; }
     archives="$(cd -- "$1" && pwd -P)"
