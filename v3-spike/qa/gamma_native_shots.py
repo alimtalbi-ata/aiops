@@ -61,6 +61,7 @@ def relay(page, chat):
 
 
 def s3_tickets(page,chat):
+    page.bring_to_front()
     from novashop_glpi_campaign import DisposableTicketWriter, publish
     def archive(name, expected):
         content=(Path(__file__).parent/"archives"/name).read_bytes()
@@ -85,7 +86,10 @@ def s3_tickets(page,chat):
         assert not page.locator("input[type=password]:visible").count()
         assert page.url.startswith(origin+"/front/ticket.form.php?id="+str(tid))
         print("replay",tid,[x in body for x in ["NOVASHOP_S3_LAB_HISTORICAL","POLICY=DENY",ticket["binding"]["run"],ticket["binding"]["evidence"]]],flush=True)
+        page.bring_to_front()
+        page.wait_for_function("document.hasFocus()")
         page.locator("#gamma-assistant #launch").click()
+        page.locator("#gamma-assistant #panel").wait_for(state="visible")
         print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
         page.locator("#gamma-assistant #propose").click()
         if tid==2:
@@ -226,6 +230,10 @@ with sync_playwright() as pw:
                 page.locator("#reason").fill("Vérifier le stockage sans modifier le ticket")
                 page.screenshot(path=str(out/"hitl-mattermost.png"),animations="disabled")
         except Exception:
+            for current in browser.pages:
+                if current.locator("#gamma-assistant").count():
+                    print("Widget state",current.locator("#gamma-assistant").evaluate("""e=>['scope','launch','status','propose','review'].map(k=>{
+                        const n=e.shadowRoot.getElementById(k);return [k,n.hidden,n.disabled,k==='review'?'':n.textContent.slice(0,40)]})"""))
             print("page", urlsplit(page.url).path[:20], "dialogs",
                   page.locator('[role="dialog"]:visible').count(),flush=True)
             raise
