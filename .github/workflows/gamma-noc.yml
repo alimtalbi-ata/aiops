@@ -43,3 +43,130 @@ jobs:
         with:
           name: grafana-noc
           path: shots/*.png
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      V3_ROOT: /tmp/aiops-v3-noc-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy exact-source disposable Swarm
+        working-directory: v3-spike/qa/novashop
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          docker build -t novashop-api:lab app
+          docker stack config -c stack.yml > /dev/null
+          docker stack deploy --resolve-image never -c stack.yml novashop
+      - name: Wait for two healthy API tasks and live dependencies
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,"v3-spike/qa")
+          from novashop_swarm_campaign import wait_healthy
+          from novashop_redis_campaign import wait_dependency
+          wait_healthy(2,timeout=200)
+          wait_dependency(False,9090,timeout=120)
+          PY
+      - name: Seed S3 demo media explicitly
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,"v3-spike/qa")
+          from novashop_s3_campaign import wait_state, exec_media, wait_media
+          wait_state("NOVASHOP_S3_DOWN",False)
+          exec_media(["seed"])
+          wait_media(200)
+          PY
+      - name: Start source kit and second Prometheus on the disposable runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          mkdir -p "$V3_ROOT/data/postgres" shots
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" --profile orchestration up --build --wait --wait-timeout 320 postgres core evidence twin policy worker
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-novashop.sql
+          echo 'global: {scrape_interval: 3s}' >core-prom.yml
+          echo 'scrape_configs:' >>core-prom.yml
+          for pair in core:810 twin:811 evidence:812 policy:813 worker:815; do
+            echo "  - job_name: v3-${pair%:*}" >>core-prom.yml
+            echo "    static_configs: [{targets: ['$pair']}]" >>core-prom.yml
+          done
+          docker run -d --name coreprom --network aiops-v3-poc_backend -v "$PWD/core-prom.yml:/etc/prometheus/prometheus.yml:ro" prom/prometheus:v3.5.0
+          mkdir -p board/{datasources,dashboards}
+          cat >board/datasources/live.yaml <<'YAML'
+          apiVersion: 1
+          datasources:
+            - name: NovaShop
+              type: prometheus
+              uid: novashop-prom
+              access: proxy
+              url: http://novashop_prometheus:9090
+              jsonData: {timeInterval: 5s}
+            - name: Enterprise
+              type: prometheus
+              uid: v3-lab-prometheus
+              access: proxy
+              url: http://coreprom:9090
+              jsonData: {timeInterval: 3s}
+          YAML
+          cat >board/dashboards/noc.yaml <<'YAML'
+          apiVersion: 1
+          providers:
+            - name: NOC
+              type: file
+              options:
+                path: /data/noc
+          YAML
+          mkdir dashboards
+          cp v3-spike/vertical/noc/*-noc.json dashboards/
+          docker run -d --name gammanoc --network novashop_shop -p 127.0.0.1:13000:3000 -e GF_AUTH_ANONYMOUS_ENABLED=true -e GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer -e GF_ANALYTICS_REPORTING_ENABLED=false -e GF_PLUGINS_PREINSTALL_DISABLED=true -v "$PWD/board:/etc/grafana/provisioning:ro" -v "$PWD/dashboards:/data/noc:ro" grafana/grafana:12.1.1
+          docker network connect aiops-v3-poc_backend gammanoc
+          python3 -m venv .venv
+          .venv/bin/pip install playwright==1.58.0
+          .venv/bin/python -m playwright install chromium
+          curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:13000/api/health
+      - name: Observe disposable application faults and persist three S3 incidents
+        run: |
+          set -euo pipefail
+          qa=v3-spike/qa
+          out="$RUNNER_TEMP/novashop"
+          mkdir -p "$out"
+          date +%s > shots/start
+          python3 "$qa/gamma_live_noc.py" traffic &
+          load=$!
+          trap 'kill "$load" || true' EXIT
+          sleep 15
+          python3 "$qa/novashop_redis_campaign.py" --execute-lab > "$out/redis.json"
+          python3 "$qa/novashop_s3_campaign.py" --execute-lab > "$out/s3.json"
+          python3 "$qa/novashop_s3_latency_campaign.py" --execute-lab > "$out/s3-latency.json"
+          args=("$out/s3.json" --latency-campaign "$out/s3-latency.json")
+          python3 "$qa/novashop_twin_campaign.py" publish "${args[@]}" > "$out/twin-publish.json"
+          python3 "$qa/novashop_twin_campaign.py" readback "${args[@]}" --receipt "$out/twin-publish.json" > "$out/twin-readback.json"
+          cmp "$out/twin-publish.json" "$out/twin-readback.json"
+          python3 "$qa/gamma_live_noc.py" error
+          sleep 20
+          .venv/bin/python "$qa/gamma_live_noc.py" verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-noc
+          path: |
+            shots/*.png
+            shots/*.json
+          if-no-files-found: warn
+      - name: Remove disposable services
+        if: always()
+        run: |
+          docker rm -f gammanoc coreprom || true
+          docker compose -f v3-spike/kit/compose.poc-source.yml --profile orchestration down -v || true
+          docker stack rm novashop || true
