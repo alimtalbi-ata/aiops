@@ -40,8 +40,10 @@ def s3_tickets(page):
         assert ticket["binding"]["scenario"] in body and ticket["binding"]["evidence"] in body
         assert not page.locator("input[type=password]:visible").count()
         assert page.url.startswith(origin+"/front/ticket.form.php?id="+str(tid))
-        page.locator("#launch").click()
-        page.locator("#propose").click()
+        print("replay",tid,[x in body for x in ["NOVASHOP_S3_LAB_HISTORICAL","POLICY=DENY",ticket["binding"]["run"],ticket["binding"]["evidence"]]],flush=True)
+        page.locator("#gamma-assistant #launch").click()
+        print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
+        page.locator("#gamma-assistant #propose").click()
         page.locator("#reason").fill("Relecture des sondes uniquement")
         page.screenshot(path=str(root/"approved"/f"hitl-glpi-{tid}.png"),animations="disabled")
         page.locator("#yes" if tid!=3 else "#no").click()
@@ -63,6 +65,8 @@ def glpi(page):
 
 
 def mattermost(page):
+    import re,runpy
+    lab=runpy.run_path("v3-spike/kit/mattermost-native-smoke.py")
     binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
     api=page.request
     header={"Authorization":"Bearer "+binding["auth"]}
@@ -74,9 +78,22 @@ def mattermost(page):
                 "Image, description et vidéo en HTTP 503. Le catalogue répond en HTTP 200.",
                 "Revue Analyst et Critic disponible · Cause inconnue · Décision humaine requise pour la simulation."]:
         assert api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":binding["channel_id"],"message":msg}).ok
-    page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
-        ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
+    prefs=[{"user_id":uid,"category":"tutorial_step","name":uid,"value":"999"},
+           {"user_id":uid,"category":"onboarding_task_list","name":"show","value":"false"}]
+    assert api.put(origin+"/api/v4/users/me/preferences",headers=header,data=prefs).ok
+    assert api.post(origin+"/api/v4/users/login",data={"login_id":lab["user"]["email"],"password":lab["password"]}).ok
+    assert api.get(origin+"/api/v4/users/me").ok
     page.goto(origin+"/aiops-lab/channels/incident-lab")
+    page.wait_for_timeout(5000)
+    for _ in range(4):
+        if "RUN-AA9E10DF0C1BDAC1" in page.locator("body").inner_text():break
+        print("LAB path",urlsplit(page.url).path,"controls",page.locator("button,a").all_inner_texts()[:15],flush=True)
+        button=page.get_by_text(re.compile("view in browser|open in browser|continue in browser|skip for now|skip tour|skip setup|use in browser|open in web|continue to browser|view in the browser",re.I)).first
+        if button.is_visible():button.click()
+        else:page.keyboard.press("Escape")
+        page.wait_for_timeout(2200)
+    if "/incident-lab" not in page.url:
+        page.goto(origin+"/aiops-lab/channels/incident-lab")
     page.get_by_text("RUN-AA9E10DF0C1BDAC1",exact=False).first.wait_for(state="attached")
     page.wait_for_timeout(3000)
     for _ in range(3):
@@ -120,7 +137,7 @@ with sync_playwright() as pw:
             assert not page.locator("input[type=password]:visible").count()
             assert marker in page.locator("body").inner_text()
             assert not page.locator('[role="dialog"]:visible').count()
-            raw=page.screenshot(animations="disabled")
+            raw=page.screenshot(animations="disabled",style="#gamma-assistant{visibility:hidden!important}")
             out=root/"approved"
             (out/(app+".png")).write_bytes(raw)
             (out/"receipt.json").write_text(json.dumps(dict(app=app,marker=marker,subject=subject,

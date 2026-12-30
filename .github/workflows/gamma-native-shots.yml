@@ -86,7 +86,6 @@ jobs:
           trap 'mm down -v; rm -f "$MM_LAB_BINDING_FILE"' EXIT
           mm up -d mattermost
           curl --retry 65 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:18065/api/v4/system/ping
-          python3 v3-spike/kit/mattermost-native-smoke.py
           "$RUNNER_TEMP/venv/bin/python" v3-spike/qa/gamma_native_shots.py mattermost
       - uses: actions/upload-artifact@v4
         with:

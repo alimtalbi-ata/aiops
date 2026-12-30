@@ -20,8 +20,8 @@
    const mm=native==="Mattermost";
    if(mm?url.pathname!=="/aiops-lab/channels/incident-lab":url.pathname!=="/front/ticket.form.php")return null;
    const key=mm?"2":url.searchParams.get("id"),d=dossiers[key];
-   const content=document.body.innerText;
-   if(!d||!content.includes(d[1])||!content.includes(d[2])||(!mm&&!content.includes("[SYNTHETIC]")))return [native,0,url.href];
+   const content=document.body.innerText.replace(/[\u200b\u00ad]/g,"");
+   if(!Array.isArray(d)||!content.includes(d[1])||!content.includes(d[2])||(!mm&&(!content.includes("NOVASHOP_S3_LAB_HISTORICAL")||!content.includes("POLICY=DENY"))))return [native,0,url.href];
    return [native,Number(key),url.href];
   }
   const wall=by("wall"),viewer=by("gx-viewer");
