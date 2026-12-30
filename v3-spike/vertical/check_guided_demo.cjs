@@ -133,7 +133,8 @@ async function check(page,width) {
     if(!tid)continue;
     await click('wall-ticket');
     await linkCapture('glpi-s3-'+tid);
-    assert.equal(await page.locator('#link-relay').isVisible(),tid===2);
+    assert.ok(await page.locator('#link-relay').isVisible());
+    assert.ok(await page.locator('#link-next').isHidden());
     await botClick('launch');
     assert.match(await bot('scope').innerText(),new RegExp('GLPI nº '+tid));
     await bot('ask').fill('Approuver maintenant');
@@ -171,8 +172,9 @@ async function check(page,width) {
       await botClick('close');
       await click('link-relay');
       for(const [i,name] of ['relay-glpi','relay-mattermost','relay-return'].entries()){
-        await click('link-view-'+i);
+        if(i)await click('link-next');
         await linkCapture(name);
+        assert.equal(await page.locator('#link-next').isHidden(),i===2);
         assert.ok(await bot('launch').isHidden());
         if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-relay-'+i+'.png'});
       }
@@ -180,6 +182,21 @@ async function check(page,width) {
       await linkCapture('mattermost');
       await botClick('launch');
       assert.match(await bot('feed').innerText(),/Simulation validée/);
+      await botClick('close');
+    }else{
+      await click('link-relay');
+      await linkCapture('review-'+tid);
+      await click('link-next');
+      await linkCapture('decision-'+tid);
+      assert.ok(await bot('launch').isHidden());
+      assert.ok(await page.locator('#link-next').isHidden());
+      if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-decision-'+tid+'.png'});
+      await click('link-view-0');
+      await linkCapture('review-'+tid);
+      await click('link-relay');
+      await linkCapture('glpi-s3-'+tid);
+      await botClick('launch');
+      assert.match(await bot('feed').innerText(),tid===3?/Proposition refusée/:/Simulation validée/);
       await botClick('close');
     }
     assert.ok((await wall.locator('#link-record').innerText()).includes('nº '+tid));
@@ -305,6 +322,8 @@ async function check(page,width) {
   await screen('keep-named-hd',[1920,1258]);
   await click('wall-from');
   await linkCapture('keep-named-hd');
+  assert.ok(await page.locator('#link-relay').isHidden());
+  assert.ok(await page.locator('#link-next').isHidden());
   await click('link-view-0');
   await linkCapture('keep-gamma-desktop');
   await click('wall-close');
@@ -404,6 +423,22 @@ async function check(page,width) {
       await bot('handoff').click();
       assert.match(await bot('feed').innerText(),/Simulation validée/);
       assert.match(await bot('scope').innerText(),/Mattermost/);
+      // An archived refusal must never replace a different local choice.
+      await bot('close').click();
+      await offline.locator('#link-3').click();
+      await bot('launch').click();
+      await bot('propose').click();
+      await bot('reason').fill('Lecture seule');
+      await bot('yes').click();
+      await bot('close').click();
+      await offline.locator('#link-relay').click();
+      await offline.locator('#link-next').click();
+      assert.match(await offline.locator('#link-title').innerText(),/Refus/);
+      await offline.locator('#link-image').evaluate(img=>img.decode());
+      assert.ok(await bot('launch').isHidden());
+      await offline.locator('#link-relay').click();
+      await bot('launch').click();
+      assert.match(await bot('feed').innerText(),/Simulation validée/);
       await offline.close();
       console.log('GAMMA_COPILOT_OFFLINE_PASS');
       await require('./copilot/check_session.cjs')(chromium,dir);

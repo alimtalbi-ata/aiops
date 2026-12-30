@@ -53,6 +53,10 @@ NOC_BOARDS = {
 }
 
 DEMO_SHOTS = {
+    "/demo-shots/decision-3.png": "19b3886cb337a7e864c2329353b4eaae47345c4775a2840d86388ea484956649",
+    "/demo-shots/decision-4.png": "5e555cf25bfaf1c59645069c0bc61d22ac317f8d0ca8f2d02f4ee85669a4857c",
+    "/demo-shots/review-3.png": "f1bf01b754cbb95de8e07430d7025d6dc8b22e57f04709955e50bf23c8076bb3",
+    "/demo-shots/review-4.png": "5229500a057a2e9e71fed493efc2e57d8ca02629bbc1a841953144f360668ce9",
     "/demo-shots/relay-glpi.png": "1b4f437a30e72e9669dbfd3d3cb28e0cbe51e289376f72124d3f483da4515243",
     "/demo-shots/relay-mattermost.png": "f6baf5ddbbfd064e05af214cf54ccc6ed3186cf846aad831764a1db2acf8618f",
     "/demo-shots/relay-return.png": "7e576be593ced39d11e4a4eca192a6da69e4fd05bb6b7f73e306d8ca74a8ff82",

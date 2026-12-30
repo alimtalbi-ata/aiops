@@ -433,6 +433,7 @@ function setGuidedModels(index){
 #wall .rail{border-left:3px solid var(--a);padding-left:1em}
 #wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
 #wall .foot a{font-size:.96em;padding:.42em .68em}
+#wall #link-next{background:#74edcf;color:#07221e;font-weight:700}
 #wall #link-relay{color:#65f0d7;border-color:#368a84;background:#103d42}
 #wall #link-steps button em{font:600 .8em ui-monospace,monospace;color:#85b6df;margin-right:.8em}
 #wall #link-record strong{display:block;font-size:1.75em;margin:.2em 0;color:var(--warn)}
@@ -515,7 +516,7 @@ function setGuidedModels(index){
      <div class="tile"><div class="mono" id="link-label">ÉCRANS ASSOCIÉS</div><div id="link-steps"></div></div>
      <div class="tile"><div id="link-note" class="rail" aria-live="polite"></div></div>
     </div>
-    <div class="tile gd-main"><div class="bar"><span class="title" id="link-title"></span><div class="tools"><button id="link-relay" hidden>Revoir le relais HITL</button><button id="link-zoom">Taille réelle</button></div></div>
+    <div class="tile gd-main"><div class="bar"><span class="title" id="link-title"></span><div class="tools"><button id="link-next" hidden>Étape suivante →</button><button id="link-relay" hidden>Revoir le relais HITL</button><button id="link-zoom">Taille réelle</button></div></div>
      <div id="link-frame"><img alt="" id="link-image"></div>
      <div class="bar foot"><span id="link-source"></span><span>LAB · Lecture seule · Production DENY</span></div>
     </div>
@@ -870,22 +871,28 @@ function setGuidedModels(index){
    );
   }
   const screens=views;
-  const replayScreens=[
+  const replayScreens=keep?[]:k===3?[
+   ["GLPI · Objet absent","/demo-shots/review-3.png","L’image renvoie HTTP 404. La vidéo et la description restent disponibles. La revue propose de vérifier le chemin de l’objet."],
+   ["GLPI · Refus","/demo-shots/decision-3.png","Le relecteur refuse la proposition. À la réouverture, le refus reste associé au ticket nº 3. Aucun objet n’a été modifié."]
+  ]:k===1?[
+   ["GLPI · Latence S3","/demo-shots/review-4.png","Les trois médias répondent HTTP 200. La lecture prend 811 ms pour un seuil de 500 ms. Le relecteur examine la comparaison proposée."],
+   ["GLPI · Validation","/demo-shots/decision-4.png","Le relecteur valide la simulation. Le ticket nº 4 reste ouvert et aucune intervention n’est lancée."]
+  ]:[
    ["GLPI · Demande","/demo-shots/relay-glpi.png","La revue est ouverte dans GLPI. Le motif reste un brouillon dans cet onglet."],
    ["Mattermost · Reprise","/demo-shots/relay-mattermost.png","Mattermost retrouve la revue du ticket nº 2, sans le brouillon GLPI. Le relecteur saisit son propre motif avant de confirmer."],
    ["GLPI · Décision","/demo-shots/relay-return.png","GLPI affiche la décision simulée prise dans Mattermost. Le ticket reste ouvert. Son contenu et la liste des messages sont inchangés."]
   ];
   let replaying=false,previous=step;
-  $("link-relay").hidden=k!==0;
+  $("link-relay").hidden=keep;
   function showSteps(i){
-   $("link-label").textContent=replaying?"RELAIS HITL · CAPTURES LAB":"ÉCRANS ASSOCIÉS";
-   $("link-relay").textContent=replaying?"Retour à la démo":"Revoir le relais HITL";
+   $("link-label").textContent=replaying?"REVUE HITL · CAPTURES LAB":"ÉCRANS ASSOCIÉS";
+   $("link-relay").textContent=replaying?"Retour à la démo":k===0?"Revoir le relais HITL":"Revoir la décision HITL";
    $("link-steps").innerHTML=views.map(([name],j)=>'<button id="link-view-'+j+'">'+(replaying?'<em>0'+(j+1)+'</em>':"")+name+'</button>').join("");
    views.forEach((_,j)=>$("link-view-"+j).onclick=()=>select(j));
    select(i);
   }
   $("link-relay").onclick=()=>{
-   if(k!==0)return;
+   if(keep)return;
    replaying=!replaying;
    views=replaying?replayScreens:screens;
    showSteps(replaying?0:previous);
@@ -897,9 +904,11 @@ function setGuidedModels(index){
    $("link-image").dataset.ticket=replaying?"archive":keep?"":String(tickets[k][0]);
    $("link-image").alt=name;
    $("link-image").src=path;
-   $("link-source").textContent=replaying?"Captures natives · CI 52860786763 · Lecture seule":origin;
+   $("link-source").textContent=replaying?"Lecture seule · CI "+(k===0?"52860786763":"52863946075"):origin;
    $("link-note").textContent=note;
    views.forEach((_,i)=>$("link-view-"+i).setAttribute("aria-pressed",String(index===i)));
+   $("link-next").hidden=!replaying||index===views.length-1;
+   $("link-next").onclick=()=>select(index+1);
    linkZoom(false);
   }
   showSteps(step);

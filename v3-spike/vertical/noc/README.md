@@ -78,3 +78,11 @@ Le test compare les trois tickets aux enregistrements historiques de la PR #1042
 
 Archive native-relay 18285742622 · sha256:49ca2b5a4d635827a3326927e423b100c46b3dc79ac4d1d105e548dbddf1ede1
 
+
+## Décisions S3 dans un même onglet
+
+Depuis **Intégrations**, choisir **S3 · Objet absent** ou **S3 · Latence**, puis **Revoir la décision HITL** et **Étape suivante**. Le ticket nº 3 illustre un refus après un HTTP 404. Le nº 4 montre une validation de simulation après une mesure de 811 ms. **Retour à la démo** conserve le choix local, même s’il diffère de la capture. Le ticket nº 2 conserve son parcours GLPI → Mattermost → GLPI.
+
+[Qualification Chromium 52863946075](https://github.com/alimtalbi-ata/aiops/actions/runs/52863946075) avec l’extension 1.1.1 et des clics vérifiés par isTrusted. Après authentification, ouvrir un nouvel onglet de travail GLPI dans le même profil et le réutiliser. La séquence 2 → 3 → 4 → 3 → 2 → 4 vérifie les décisions, l’origine, la séparation des Runs et l’absence de motifs à la réouverture. Le contrôle final retrouve les tickets archivés à l’identique. Le premier clic échoue dans l’onglet initial de connexion sur le banc de test.
+
+Les images review-3, review-4, decision-3 et decision-4 proviennent de native-relay 18288126144, SHA-256 6883359e0054e38de31c11c1e4a6a0f1cccfd3acdfb0b181267e1f33449d274a. La revue reste une simulation locale sans exécution.
