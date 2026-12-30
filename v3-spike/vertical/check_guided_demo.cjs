@@ -101,6 +101,25 @@ async function check(page,width) {
   await click('wall-grafana');
   await wall.locator('img').evaluate(el=>el.decode());
   assert.equal(await wall.locator('img').evaluate(el=>el.naturalWidth),1920);
+  for(const i of [1,2]){
+    await click('shot-'+i);
+    await wall.locator('img').evaluate(el=>el.decode());
+    assert.equal(await wall.locator('img').evaluate(el=>el.naturalWidth),1920);
+  }
+  await click('wall-history');
+  assert.equal(await wall.locator('.cursor').count(),7);
+  assert.equal(await page.locator('#read-S3').innerText(),'En panne');
+  assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+  if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-history.png'});
+  await click('jump-1');
+  assert.equal(await page.locator('#read-Redis').innerText(),'En panne');
+  await wall.locator('.jump button').last().click();
+  assert.equal(await wall.locator('#trace-runs span').count(),3);
+  assert.equal(await page.locator('#read-Runs').innerText(),'3');
+  await page.locator('#trace-slider').press('Home');
+  assert.equal(await page.locator('#read-Runs').innerText(),'0');
+  await click('wall-history');
+  assert.equal(await page.locator('#wall-explore').isVisible(),true);
   for(const [id,count] of [['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
     const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
     assert.equal((await board.json()).panels.length,count);

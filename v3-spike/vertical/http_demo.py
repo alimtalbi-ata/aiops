@@ -51,6 +51,8 @@ NOC_BOARDS = {
 }
 
 DEMO_SHOTS = {
+    "/demo-shots/gamma-core-noc-0.png": "2ff01b6a068ae937cb234862f157e049143d73aaec4bb39c90acc9e5025dc508",
+    "/demo-shots/gamma-shop-noc-0.png": "8bccd827bb01e5ac6684ad69bc688fbf8fc2d4984546fb197c45b2a85da9675a",
     "/demo-shots/grafana-noc.png": "fbba129d200c901edbc89ea874d8a1cbb3534f7701edb1d261193d7f685a1b07",
     "/demo-shots/n8n.png": "2c1e77c2fa2207af3542927a55b456fde1d9300b59f71eae29c8009a20fd1a74",
     "/demo-shots/glpi.png": "3921ca16bbf1196e69b2218d6b46ee0a10a4b88ec9cb7c384701a696d6a53b68",
