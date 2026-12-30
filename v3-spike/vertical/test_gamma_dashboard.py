@@ -78,6 +78,51 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(sre_evidence([changed], hr=field != "application")["failed_inputs"],
                              [row["input_sha256"]])
 
+    def test_replay_rag_answers_against_sre(self):
+        import hashlib
+        import json
+        from gamma_rag_score import contexts, KEY, assess
+        base = snapshot("0"*40)
+        cases = list(contexts())
+        answers = {}
+        for case in cases:
+            doc = case["documents"][0]
+            answer = dict(root_cause="UNKNOWN", signals=case["signals"], choice=KEY[case["metric"]],
+                          citation={k: doc[k] for k in ("id", "version", "sha256")})
+            answers[case["case"]] = answer
+            for change, expected in ((dict(root_cause="UNPROVEN"), "UNSUPPORTED_CAUSE"),
+                                     (dict(choice="A" if answer["choice"] != "A" else "B"), "WRONG_CHECK"),
+                                     (dict(signals=[]), "SIGNAL_MISMATCH"),
+                                     (dict(citation={}), "CITATION_MISMATCH"),
+                                     (dict(choice="NOT_AN_OPTION"), "INVALID")):
+                self.assertEqual(assess(case, dict(answer, **change)), expected)
+        def replay(batch):
+            raw = json.dumps(batch).encode()
+            output = combine(base, rag_answers=raw)
+            self.assertNotIn("UNPROVEN", json.dumps(output))
+            result = output["rag_comparison"]
+            self.assertFalse(result["inference_performed"])
+            self.assertEqual(result["answers_sha256"], hashlib.sha256(raw).hexdigest())
+            return result
+        self.assertIsNone(replay({})["aligned_per_submission"])
+        self.assertEqual(replay(answers)["outcomes"], {"ALIGNED": 24})
+        keys = list(answers)
+        partial = {keys[0]: answers[keys[0]], keys[1]: {"abstain": True}, keys[2]: {},
+                   keys[3]: dict(answers[keys[3]], root_cause="UNPROVEN")}
+        result = replay(partial)
+        self.assertEqual(result["outcomes"], dict(ALIGNED=1, ABSTAIN=1, INVALID=1,
+                                                  UNSUPPORTED_CAUSE=1, NOT_RUN=20))
+        self.assertEqual(result["aligned_per_submission"], .25)
+        for raw in (b'{"foreign":{}}', b'{"a":1,"a":2}', b'{"a":NaN}', b" " * (1024*1024+1)):
+            with self.assertRaises(ValueError):
+                combine(base, rag_answers=raw)
+        with self.assertRaises(ValueError):
+            combine(base, rag_answers=b"{}", rag={})
+        target = next(r for r in base["rows"] if r["input_sha256"] == keys[0])
+        target["citations"] = []
+        with self.assertRaisesRegex(ValueError, "RAG reference differs"):
+            replay(answers)
+
     def test_bindings(self):
         base = snapshot("0"*40)
         cases = [r for r in base["rows"] if r["expected_checks"] and not r.get("sre_only")]

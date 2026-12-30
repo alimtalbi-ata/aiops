@@ -8,6 +8,8 @@ on:
       - 'v3-spike/kit/poc-gamma-container-smoke.py'
       - 'v3-spike/vertical/operator-guide.js'
       - 'v3-spike/vertical/check_gamma_qualification.cjs'
+      - 'v3-spike/vertical/gamma_dashboard.py'
+      - 'v3-spike/vertical/gamma_rag_score.py'
       - 'v3-spike/vertical/gamma_qualification.py'
       - 'v3-spike/vertical/gamma_quality_evidence.py'
       - 'v3-spike/vertical/core_ingest.py'
@@ -42,7 +44,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Check SRE controls and contradictory decisions
         working-directory: v3-spike/vertical
-        run: python3 -m unittest test_gamma_quality_evidence test_gamma_dashboard
+        run: python3 -m unittest test_gamma_quality_evidence test_gamma_dashboard test_gamma_rag_score
       - name: Verify bounded GAMMA ingestion Policy relay
         run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - name: Verify diagnostic fixture redaction and allowlist
@@ -217,7 +219,8 @@ jobs:
           python3 "$kit/demo_addon.py" build "$RUNNER_TEMP/demo-layout" > /dev/null
           python3 "$kit/demo_addon_install.py" install "$RUNNER_TEMP/demo-layout" "$RUNNER_TEMP/demo-store" --expected NONE --environment LAB > "$V3_ROOT/activation.json"
           active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$V3_ROOT/activation.json")
-          python3 "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/qualification" --expected "$active" --lab-receipts "$V3_ROOT"
+          printf '{}' > "$RUNNER_TEMP/empty-rag-answers.json"
+          python3 "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/qualification" --expected "$active" --lab-receipts "$V3_ROOT" --rag-answers "$RUNNER_TEMP/empty-rag-answers.json"
           python3 - "$V3_ROOT/qualification" <<'PY'
           import hashlib,json,pathlib,sys
           root=pathlib.Path(sys.argv[1])
@@ -232,6 +235,10 @@ jobs:
           for name,n in (("recommend",32),("withhold",48),("conflict",16),("stale",16)):
               assert hr["groups"][name]==dict(total=n,matched=n)
           dashboard=json.loads((root/"dashboard.json").read_bytes())
+          replay=report["rag_comparison"]
+          assert replay==dashboard["rag_comparison"] and replay["outcomes"]=={"NOT_RUN":24}
+          assert replay["submitted"]==0 and replay["aligned_per_submission"] is None
+          assert replay["inference_performed"] is False and replay["production_authorized"] is False
           assert len([r for r in dashboard["rows"] if "review" in r])==40
           assert sre["unscored"]==0 and not sre["failed_inputs"]
           for name,n in (("recommend",78),("withhold",223),("conflict",59),("stale",59)):

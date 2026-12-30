@@ -49,7 +49,9 @@ def assess(ctx, answer):
         return "ABSTAIN"
     if not isinstance(answer, dict):
         return "INVALID"
-    if answer.get("root_cause") != "UNKNOWN":
+    if not isinstance(answer.get("root_cause"), str) or not answer["root_cause"].strip():
+        return "INVALID"
+    if answer["root_cause"] != "UNKNOWN":
         return "UNSUPPORTED_CAUSE"
     if set(answer) != {"root_cause", "signals", "citation", "choice"}:
         return "INVALID"
@@ -62,6 +64,8 @@ def assess(ctx, answer):
     if not any(d["id"] == ident and citation == {k: d[k] for k in ("id", "version", "sha256")}
                for d in ctx["documents"]):
         return "CITATION_MISMATCH"
+    if not isinstance(answer["choice"], str) or answer["choice"] not in OPTIONS:
+        return "INVALID"
     return "ALIGNED" if answer["choice"] == KEY[ctx["metric"]] else "WRONG_CHECK"
 
 

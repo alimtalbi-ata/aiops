@@ -189,6 +189,18 @@ const assert = require("node:assert/strict");
     await panel.getByText("Diagnostics concurrents · détail par domaine",{exact:true}).click();
     await panel.getByText("2/5",{exact:true}).waitFor();
     await panel.getByText(/Chronologie incorrecte × 1/).waitFor();
+    report.evaluations.RAG[keys[0]]={status:"UNSUPPORTED_CAUSE"};
+    report.rag_comparison={scope:"RAG_SRE_REPLAY",total:24,submitted:1,aligned_per_submission:0,
+      answers_sha256:"d".repeat(64),inference_performed:false,provider_identity_attested:false,
+      production_authorized:false,outcomes:{NOT_RUN:23,UNSUPPORTED_CAUSE:1}};
+    await upload(report);
+    await panel.getByText(/Cause non étayée × 1/).waitFor();
+    await panel.getByText(/Réponses fournies 1\/24/).waitFor();
+    report.rag_comparison.submitted=24;
+    await upload(report);
+    await panel.getByText(/Rapport incompatible/).waitFor();
+    delete report.rag_comparison;
+    report.evaluations.RAG=empty();
     report.evaluations.E25 = empty();
     report.evaluations.E25[keys[0]] = {status:"COMPLETE", chronology_match:false,
       ANALYST:{guide_match:true}, CRITIC:{guide_match:true}};

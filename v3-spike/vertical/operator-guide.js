@@ -1447,6 +1447,28 @@ function validGuidedAISelection(active,chosen,items){
      if(["OTHER_ALERT","MODEL_CHALLENGE","REFERENCE_MISMATCH","CITATION_MISMATCH","SIGNAL_MISMATCH","UNSUPPORTED_CAUSE","WRONG_CHECK"].includes(x.status))return 1;
      return 3;
    }
+   if(data.rag_comparison!==undefined){
+     const score=data.rag_comparison;
+     const meanings={ALIGNED:"Conformes",WRONG_CHECK:"Vérification inadaptée",UNSUPPORTED_CAUSE:"Cause non étayée",
+       SIGNAL_MISMATCH:"Signal différent",CITATION_MISMATCH:"Citation incorrecte",ABSTAIN:"Abstentions",
+       INVALID:"Réponses invalides",NOT_RUN:"Sans réponse fournie"};
+     if(score.scope!=="RAG_SRE_REPLAY"||score.inference_performed!==false||score.production_authorized!==false||
+        score.provider_identity_attested!==false||!hash(score.answers_sha256)||score.total!==24||
+        !reports.RAG||targets.length!==24||Object.keys(score.outcomes).some(k=>!Object.hasOwn(meanings,k)))throw Error();
+     const bins=Object.fromEntries(Object.keys(meanings).map(k=>[k,0]));
+     for(const row of targets){
+       const status=reports.RAG[row.input_sha256]?.status;
+       if(!Object.hasOwn(bins,status)||row.guidance_match!==true||row.check_match!==true||row.detection_match!==true)throw Error();
+       bins[status]++;
+     }
+     const n=24-bins.NOT_RUN;
+     if(score.submitted!==n||score.aligned_per_submission!==(n?bins.ALIGNED/n:null)||
+        Object.keys(bins).some(k=>(score.outcomes[k]??0)!==bins[k]))throw Error();
+     add(body,"h3","RAG et SRE · relecture hors ligne");
+     add(body,"p","Réponses fournies "+n+"/24 · Conformité sur réponses fournies "+(n?bins.ALIGNED+"/"+n:"non mesurée"));
+     add(body,"p",Object.keys(bins).filter(k=>bins[k]).map(k=>meanings[k]+" × "+bins[k]).join(" · "));
+     add(body,"p","Aucune inférence lancée. Origine des réponses non attestée.");
+   }
    if(data.evaluations){
      if(targets.length!==24||Object.keys(reports).some(n=>!channels.includes(n)))throw Error();
      add(body,"h3","IA et RAG · 24 variantes");

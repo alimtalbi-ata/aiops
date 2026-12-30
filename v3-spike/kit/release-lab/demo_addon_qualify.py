@@ -111,7 +111,9 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--expected", required=True)
     parser.add_argument("--only", choices=addon.QUALIFICATION)
-    parser.add_argument("--live-lab", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--live-lab", action="store_true")
+    mode.add_argument("--rag-answers", type=Path, help="Local answer JSON for the 24 offline SRE controls")
     parser.add_argument("--lab-receipts", type=Path)
     args = parser.parse_args()
     names = [args.only] if args.only else list(addon.QUALIFICATION)
@@ -159,6 +161,8 @@ def main():
     stage("DASHBOARD")
     raw = (out / "dashboard.json").read_bytes()
     report = json.loads(raw)
+    if "rag_comparison" in report:
+        result["rag_comparison"] = report["rag_comparison"]
     result.update(hr_evidence=report["hr_evidence"], sre_evidence=report["sre_evidence"], dashboard_sha256=addon.digest(raw), groups=report["campaigns"],
                   incomplete=report["addon"]["incomplete"],
                   status="INCOMPLETE" if code else ("COLLECTED" if args.live_lab else "OFFLINE_ONLY"))
@@ -189,10 +193,17 @@ def qualify(args, names, sha, out):
         for option, script, extra in [
             ("advisory", "gamma_advisory_score.py", []), ("rag", "gamma_rag_score.py", []),
             ("e25", "gamma_rag_bridge.py", [candidate])]:
+            if option == "rag" and args.rag_answers is not None:
+                dashboard.extend(["--rag-answers", "-"])
+                continue
             path = out / (option + ".json")
             path.write_bytes(subprocess.check_output([sys.executable, "-E", "-s", str(vertical / script), *extra]))
             dashboard.extend(["--" + option, str(path)])
-    report = json.loads(subprocess.check_output(dashboard))
+    replay = None
+    if args.rag_answers is not None:
+        replay = store.read(args.rag_answers.absolute())
+        addon.require(len(replay) <= 1024 * 1024, "RAG answer file exceeds 1 MiB")
+    report = json.loads(subprocess.check_output(dashboard, input=replay))
     verify(args.store, args.expected, names)
     report["addon"] = dict(active=args.expected, campaigns=names, live_requested=args.live_lab,
                            incomplete=incomplete, revision=sha)
