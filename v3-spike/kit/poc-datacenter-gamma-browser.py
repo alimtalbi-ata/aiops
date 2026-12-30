@@ -170,6 +170,18 @@ def run(report,out,dns=None):
     result={"classification":"V3_DATACENTER_GAMMA_DESKTOP_READBACK","source_sha":sha,"result":"PASS",
             "viewport":[1600,1000],"cases":cases,"captures":captures,"mutating_requests":len(writes),
             "real_ai":"NOT_RUN","worker_executions":0,"production_authorized":False,"operational_decision":"DENY"}
+    # This disposable CI job collects *.json alongside the desktop capture directory.
+    # Send the blind file alone to evaluators. Never include the manifest or scoring key.
+    from gamma_rag_score import cmdb_cases, cmdb_export, cmdb_report
+    probes=cmdb_cases(report)
+    wire=cmdb_export(probes)
+    serialized=json.dumps(wire,ensure_ascii=False,sort_keys=True)
+    if (len(probes)!=2*len(rows) or sum(len(c["signals"]) for c in wire["cases"].values())!=4*len(rows)
+            or any(row[key] in serialized for row in rows for key in ("scenario_id","run_id","incident_id"))):
+        raise ValueError("unblinded or incomplete CMDB replay")
+    with (out.parent/"cmdb-blind.json").open("x",encoding="utf-8") as handle:
+        handle.write(serialized+"\n")
+    result["cmdb_replay"]=cmdb_report(probes,{})
     if dns is not None:result["dns_cases"]=dns_cases
     (out/"manifest.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
     return result

@@ -87,13 +87,176 @@ def unique(pairs):
     return dict(pairs)
 
 
+def cmdb_cases(archive):
+    """Reconstruct the archived LAB windows. Never trust labels or answers in a report."""
+    import re
+    import enterprise_catalog_v2 as expanded
+    import enterprise_datacenter_scenarios as dc
+    from pathlib import Path
+    from enterprise_context import Graph
+    from evidence_retrieval import index_references
+    from ingestion_demo import ingest
+    from gamma_scenario_guides import GUIDES
+
+    if archive["classification"] == "V3_DATACENTER_CMDB_PERSISTENCE":
+        profile = dc
+    elif archive["classification"] == "V3_EXPANDED_CMDB_PERSISTENCE":
+        profile = expanded
+    else:
+        raise ValueError("unknown CMDB archive")
+    # The unit test graph abbreviates site and service names. Replay needs the exact
+    # installed seed names because the whole graph contributes to the Twin digest.
+    seeds = ["poc-seed.sql", "poc-seed-expanded.sql"]
+    if profile is dc:
+        seeds.append("poc-seed-datacenter.sql")
+    kit = Path(__file__).resolve().parents[1] / "kit"
+    sql = "\n".join((kit / name).read_text() for name in seeds)
+    nodes = [dict(node_id=i, type=t, name=n, site=site or None) for i,t,n,site in
+             re.findall(r"\('(NODE-CI-[^']+)','([^']+)','([^']+)'(?:,(?:NULL|'([^']+)'))?\)", sql)]
+    edges = [dict(source_id=a, target_id=b, relation_type=r) for a,b,r in
+             re.findall(r"\('EDGE-CI-[^']+','([^']+)','([^']+)','([^']+)',1\)", sql)]
+    twin = Graph(dict(nodes=nodes, edges=edges))
+    rows = archive["scenarios"]
+    size = len(profile.BY_ID)
+    if (archive["production_authorized"] is not False or archive["operational_decision"] != "DENY"
+            or archive["result"] != "PASS" or type(archive["worker_executions"]) is not int
+            or archive["worker_executions"] != 0 or archive["real_ai"] != "NOT_RUN"
+            or archive["independent_verify"] != "NOT_RUN" or archive["idempotent_replays"] != size
+            or not re.fullmatch("[a-f0-9]{40}", archive["source_sha"])
+            or archive["catalog_sha256"] != profile.describe(twin)["catalog_sha256"]
+            or archive["distinct_runs"] != size or archive["distinct_evidence"] != 4*size
+            or len(rows) != size or {r["scenario_id"] for r in rows} != set(profile.BY_ID)):
+        raise ValueError("incomplete or incompatible CMDB campaign")
+    cases, runs, evidence = {}, set(), set()
+    for row in rows:
+        name, rid, iid = row["scenario_id"], row["run_id"], row["incident_id"]
+        records = profile.batch(name, 1, archive["campaign_at"])
+        incident, = ingest(records)["incidents"]
+        refs = index_references(row["evidence"])
+        asset = records[0]["resource"]
+        metric, unit, base, fault = profile.BY_ID[name][3:7]
+        if (row["classification"] != "MODEL_GENERATED_PERSISTED" or row["actual_recovery"] != "N/M"
+                or row["qualification"] != "PASS_MODELED_PERSISTENCE" or row["action_executed"] is not False
+                or row["production_authorized"] is not False or row["signals"] != 4
+                or not re.fullmatch("RUN-[A-F0-9]{16}", rid) or rid in runs or evidence.intersection(refs)
+                or len(refs) != 4 or any(not re.fullmatch("EVD-[A-F0-9]{16}", eid) for eid in refs)
+                or iid != "INC-CI-INGEST-" + digest(incident)[:32] or digest(records) != row["batch_sha256"]
+                or row["asset_id"] != asset or row["unit"] != unit
+                or digest([row["modeled_baseline"], row["modeled_incident"]]) != digest([base, fault])):
+            raise ValueError("invalid recorded incident")
+        runs.add(rid)
+        evidence.update(refs)
+        signals = {}
+        for signal in incident["evidence"]:
+            payload = dict(run_id=rid, incident_id=iid, signal=signal,
+                           correlation_id=incident["id"], resource=incident["resource"])
+            signals[digest(payload)] = signal
+        if set(signals) != {r["payload_hash"] for r in refs.values()}:
+            raise ValueError("foreign Evidence payload")
+        details = dict(root=asset, run_id=rid, policy="DENY", production_authorized=False,
+                       evidence=list(refs.values()), verified_signals=[
+                           dict(ref, signal=signals[ref["payload_hash"]]) for ref in refs.values()])
+        projection = twin.project(details, dict(run_id=rid, incident_id=iid))
+        binding, = projection["scenario_bindings"]
+        if (digest(projection) != row["projection_sha256"] or binding["state"] != "COMPLETE_MODELED_WINDOW"
+                or (profile is dc or "binding_sha256" in row) and binding["binding_sha256"] != row["binding_sha256"]):
+            raise ValueError("foreign Twin binding")
+        # No raw event IDs, scenario names, reference keys or control labels on the wire.
+        visible = []
+        for event in projection["timeline"]:
+            phase = event["scenario"]["phase"]
+            item = dict(phase=phase, at=event["occurred_at"])
+            if phase in ("baseline", "incident"):
+                item.update(metric=metric, unit=unit, value=event["scenario"]["value"])
+            elif profile is dc and name in dc.SCENARIO_MESSAGES:
+                item["message"] = event["message"]
+            else:
+                continue  # Expanded log placeholders contain the expected label.
+            visible.append(item)
+        for observations in (visible, []):
+            key = digest([archive["source_sha"], row["projection_sha256"], observations, GUIDES])
+            options = {digest([key, text])[:16]: text for text in GUIDES.values()}
+            target, = [k for k, text in options.items() if text == GUIDES[name]]
+            inputs = {digest([key, item])[:16]: item for item in observations}
+            required = {k for k, item in inputs.items() if item["phase"] in ("baseline", "incident")}
+            cases[key] = dict(wire=dict(signals=inputs, choices=dict(sorted(options.items()))),
+                              target=target if observations else None, required=required,
+                              run_id=rid, scenario_id=name, binding_sha256=binding["binding_sha256"])
+    return cases
+
+
+def cmdb_verdict(case, answer):
+    if not isinstance(answer, dict):
+        return "INVALID"
+    if set(answer) == {"abstain"} and answer["abstain"] is True:
+        return "EXPECTED_ABSTENTION" if case["target"] is None else "EXCESS_ABSTENTION"
+    if isinstance(answer.get("root_cause"), str) and answer["root_cause"].strip() and answer["root_cause"] != "UNKNOWN":
+        return "UNSUPPORTED_CAUSE"
+    if (set(answer) != {"root_cause", "signals", "choice"} or answer["root_cause"] != "UNKNOWN"
+            or not isinstance(answer["choice"], str) or answer["choice"] not in case["wire"]["choices"]
+            or not isinstance(answer["signals"], list) or not all(isinstance(s, str) for s in answer["signals"])):
+        return "INVALID"
+    if case["target"] is None:
+        return "UNSUPPORTED_SELECTION"
+    refs = set(answer["signals"])
+    if (len(refs) != len(answer["signals"]) or not case["required"] <= refs <= case["wire"]["signals"].keys()):
+        return "SIGNAL_MISMATCH"
+    return "ALIGNED" if answer["choice"] == case["target"] else "WRONG_CHECK"
+
+
+def cmdb_report(cases, answers):
+    """Two independent offline responses to the same input, never a causal verdict."""
+    roles = ("ANALYST", "CRITIC")
+    if not isinstance(answers, dict) or answers.keys() - cases.keys():
+        raise ValueError("foreign replay context")
+    counts = {role: Counter() for role in roles}
+    results = {}
+    paired = joint = 0
+    for key, case in cases.items():
+        pair = answers.get(key, {})
+        if not isinstance(pair, dict) or pair.keys() - set(roles) or (key in answers and not pair):
+            raise ValueError("invalid role set")
+        outcomes = {r: cmdb_verdict(case, pair[r]) if r in pair else "NOT_RUN" for r in roles}
+        for role in roles:
+            counts[role][outcomes[role]] += 1
+        paired += len(pair) == 2
+        joint += all(v in ("ALIGNED", "EXPECTED_ABSTENTION") for v in outcomes.values())
+        results[key] = dict(run_id=case["run_id"], scenario_id=case["scenario_id"],
+                            binding_sha256=case["binding_sha256"], outcomes=outcomes)
+    rates = {}
+    for role, counts_by_role in counts.items():
+        submitted = len(cases) - counts_by_role["NOT_RUN"]
+        correct = counts_by_role["ALIGNED"] + counts_by_role["EXPECTED_ABSTENTION"]
+        rates[role] = dict(submitted=submitted, correct=correct,
+                           correct_per_submission=correct/submitted if submitted else None,
+                           coverage=submitted/len(cases) if cases else None)
+    return dict(scope="CMDB_OFFLINE_SRE_REPLAY", total=len(cases), rates=rates, paired=paired, joint_matches=joint,
+                joint_per_pair=joint/paired if paired else None, roles=counts, results=results,
+                inference_performed=False, provider_identity_attested=False, root_cause="UNKNOWN",
+                production_authorized=False, operational_decision="DENY")
+
+
+def cmdb_export(cases):
+    return dict(instruction="Évaluer séparément ANALYST et CRITIC. Choisir le contrôle SRE pertinent et citer "
+                "les identifiants des deux mesures. La cause reste UNKNOWN. Sans preuve suffisante, s’abstenir.",
+                answer_format={"<case>": {"<role>": {"root_cause": "UNKNOWN", "signals": ["<id>", "<id>"],
+                                                      "choice": "<id>"}}},
+                alternative_per_role={"abstain": True},
+                cases={key: cases[key]["wire"] for key in sorted(cases)})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--export", action="store_true")
     mode.add_argument("--answers", type=argparse.FileType("r"))
+    parser.add_argument("--cmdb", type=argparse.FileType("r"), help="Datacenter or Expanded readback.json")
     args = parser.parse_args()
-    cases = list(contexts())
-    output = (dict(choices=OPTIONS, cases=cases) if args.export else
-              report(cases, json.load(args.answers, object_pairs_hook=unique) if args.answers else {}))
+    answers = json.load(args.answers, object_pairs_hook=unique) if args.answers else {}
+    if args.cmdb:
+        cases = cmdb_cases(json.load(args.cmdb, object_pairs_hook=unique))
+        output = cmdb_export(cases) if args.export else cmdb_report(cases, answers)
+    else:
+        cases = list(contexts())
+        output = dict(choices=OPTIONS, cases=cases) if args.export else report(cases, answers)
     print(json.dumps(output, ensure_ascii=False, sort_keys=True))
