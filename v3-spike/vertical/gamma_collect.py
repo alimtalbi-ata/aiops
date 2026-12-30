@@ -38,6 +38,7 @@ class Progress:
         self.path = path
         self.summary = summary
         self.total = self.reused = 0
+        self.resumes = []
         self.identity = dict(schema=1, revision=revision, active=active, campaign=path.stem,
                              prompt=rag.PROMPT_VERSION, profile="qwen35-9b-shared",
                              environment="LAB", operational_decision="DENY", production_authorized=False,
@@ -56,7 +57,7 @@ class Progress:
                   "production_authorized","operational_decision","provider_identity_attested","l4")}
         record.update(schema="gamma.progress.v1", status=status, action_authorized=False,
                       recorded_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                      total=self.total, finished=analyst_stop+len(critics),
+                      total=self.total, finished=analyst_stop+len(critics), resumes=self.resumes,
                       pending_analyst=self.total-len(pairs), pending_critic=len(pairs)-analyst_stop-len(critics),
                       abstain_analyst=analyst_stop, abstain_critic=critic_stop,
                       paired=len(critics)-critic_stop, reused_roles=self.reused,
@@ -84,7 +85,10 @@ class Progress:
             raise ValueError("invalid checkpoint file")
         state = json.loads(self.path.read_bytes(), object_pairs_hook=unique)
         saved = state["saved"]
-        if (state["identity"] != self.identity or state["digest"] != fingerprint([self.identity, saved])
+        payload = [self.identity, saved]
+        if "resumes" in state:
+            payload.append(state["resumes"])
+        if (state["identity"] != self.identity or state["digest"] != fingerprint(payload)
                 or not isinstance(saved, dict) or not saved.keys() <= bindings.keys()):
             raise ValueError("checkpoint belongs to another campaign or is damaged")
         for key, wire, _ in cases:
@@ -102,9 +106,24 @@ class Progress:
                 choice, _ = rag.validate_wire(entry["answer"], wire["candidates"], role)
                 if role == "ANALYST" and choice["verdict"] == "ABSTAIN" and "CRITIC" in pair:
                     raise ValueError("critic after abstention")
-        self.saved = saved
+        resumed = state.get("resumes", [])
+        reused = sum(map(len, saved.values()))
+        if not isinstance(resumed, list) or len(resumed) > 10:
+            raise ValueError("invalid resume history")
+        previous = 0
+        for item in resumed:
+            if (not isinstance(item, dict) or set(item) != {"at","roles"}
+                    or type(item["roles"]) is not int or not previous <= item["roles"] <= reused
+                    or not isinstance(item["at"], str)
+                    or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",item["at"])):
+                raise ValueError("invalid resume entry")
+            datetime.strptime(item["at"], "%Y-%m-%dT%H:%M:%SZ")
+            previous = item["roles"]
+        self.resumes = resumed[-9:] + [dict(at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                           roles=reused)]
+        self.persist(saved)
         self.total = len(cases)
-        self.reused = sum(map(len, saved.values()))
+        self.reused = reused
         self.publish("SNAPSHOT")
         print(json.dumps({"campaign": self.path.stem, "validated_roles_reused": sum(map(len, saved.values()))}),
               file=sys.stderr)
@@ -112,10 +131,14 @@ class Progress:
     def save(self, key, role, answer, receipt):
         saved = dict(self.saved)
         saved[key] = {**saved.get(key, {}), role: dict(answer=answer, receipt=receipt)}
-        state = dict(identity=self.identity, saved=saved, digest=fingerprint([self.identity, saved]))
+        self.persist(saved)
+        self.publish("SNAPSHOT")
+
+    def persist(self, saved):
+        state = dict(identity=self.identity, saved=saved, resumes=self.resumes,
+                     digest=fingerprint([self.identity, saved, self.resumes]))
         self.write(self.path, state)
         self.saved = saved
-        self.publish("SNAPSHOT")
 
     @staticmethod
     def write(path, state):

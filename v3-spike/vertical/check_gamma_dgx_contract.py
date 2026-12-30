@@ -126,6 +126,7 @@ class Resume(unittest.TestCase):
             with self.assertRaises(InterruptedError):
                 resume()
             state = read_status()
+            self.assertEqual(state["resumes"], [])
             self.assertEqual((state["status"], state["pending_analyst"], state["pending_critic"],
                               state["finished"], state["reused_roles"]), ("INTERRUPTED",149,1,0,0))
             original = path.read_bytes()
@@ -138,12 +139,15 @@ class Resume(unittest.TestCase):
             path.write_text(json.dumps(corrupt))
             with self.assertRaises(ValueError):
                 resume()
-            corrupt["digest"] = collector.fingerprint([corrupt["identity"], corrupt["saved"]])
+            corrupt["digest"] = collector.fingerprint([corrupt["identity"], corrupt["saved"], corrupt["resumes"]])
             path.write_text(json.dumps(corrupt))
             with self.assertRaises(ValueError):
                 resume()
             self.assertEqual(calls, ["ANALYST","CRITIC"])
-            path.write_bytes(original)
+            legacy = json.loads(original)
+            legacy.pop("resumes")
+            legacy["digest"] = collector.fingerprint([legacy["identity"], legacy["saved"]])
+            path.write_text(json.dumps(legacy))
             self.assertEqual(resume(), 2)
             state = read_status()
             self.assertEqual((state["status"], state["finished"], state["reused_roles"]), ("INCOMPLETE",149,1))
@@ -156,6 +160,13 @@ class Resume(unittest.TestCase):
             self.assertEqual(scores["statuses"], {"COMPLETE":1,"ABSTAIN_ANALYST":149})
             self.assertEqual(resume(), 0)
             self.assertEqual(read_status()["reused_roles"], 151)
+            self.assertEqual([x["roles"] for x in read_status()["resumes"]], [1,150,151])
+            forged = json.loads(path.read_bytes())
+            forged["resumes"][0]["roles"] = 999
+            forged["digest"] = collector.fingerprint([forged["identity"], forged["saved"], forged["resumes"]])
+            path.write_text(json.dumps(forged))
+            with self.assertRaises(ValueError):
+                resume()
             self.assertEqual(json.loads((output / path.name).read_bytes()), scores)
             self.assertEqual((calls.count("ANALYST"),calls.count("CRITIC")), (150,3))
             replay = json.loads((output / "replay.json").read_bytes())

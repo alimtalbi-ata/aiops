@@ -150,7 +150,7 @@ les fichiers locaux successifs. Chaque import remplace la vue précédente.
    réglages manquants sont affichés séparément. La connexion au modèle reste à tester.
 2. Pendant la collecte, importer `progress.json` depuis le sous-répertoire
    de campagne de la destination, par exemple `run-01/uncertainty/progress.json`.
-   Réimporter pour actualiser. Conserver les fichiers de `--checkpoint-dir`
+   Réimporter pour actualiser en mode manuel. Conserver les fichiers de `--checkpoint-dir`
    dans le répertoire privé du collecteur. Ils ne sont pas destinés à GAMMA.
 3. Vérifier la révision, l’empreinte OCI et l’heure UTC. Un dossier terminé
    comporte une abstention validée ou les deux avis. Le nombre de réponses
@@ -165,3 +165,24 @@ les fichiers locaux successifs. Chaque import remplace la vue précédente.
 
 Les relevés ne contiennent ni réponses de modèle ni identifiants de preuves.
 Le navigateur les lit localement et ne déclenche aucune inférence.
+
+### Actualiser automatiquement le suivi local
+
+Dans **Qualification RCA · Rejeu LAB**, choisir **Suivre un dossier de résultats**
+puis la destination d’une collecte IA, par exemple `run-01`. Le navigateur doit
+prendre en charge la sélection de dossier en lecture seule et disposer d’un
+contexte sécurisé. Si l’option est absente, utiliser l’import manuel.
+
+Toutes les trois secondes, GAMMA recherche uniquement `progress.json` dans les
+sous-répertoires des trois campagnes et `dashboard.json` à la racine. Le suivi
+cesse à la fermeture du panneau, sur demande, en cas d’erreur ou d’interruption
+signalée et dès réception du tableau de bord cohérent. Après une reprise, choisir
+la nouvelle destination. Après un arrêt brutal, vérifier l’heure du dernier relevé.
+Le navigateur ne lance aucune collecte et ne conserve pas l’accès au dossier
+dans le stockage de l’application.
+
+Chaque relevé présente jusqu’à dix reprises avec leur heure UTC et le nombre
+de réponses validées réutilisées au démarrage. Les sauvegardes antérieures
+restent lisibles. Seules les reprises enregistrées depuis cette version apparaissent.
+La matrice par domaine sépare les campagnes et distingue les cas non évalués
+des domaines hors périmètre. Les détails donnent les échecs et les cas sans décision.

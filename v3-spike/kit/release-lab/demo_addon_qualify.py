@@ -283,7 +283,7 @@ def qualify(args, names, sha, out):
     verify(args.store, args.expected, names)
     report["addon"] = dict(active=args.expected, campaigns=names, live_requested=args.live_lab,
                            incomplete=incomplete, revision=sha)
-    (out / "dashboard.json").write_bytes(addon.encode(report))
+    store.atomic_write(out / "dashboard.json", addon.encode(report))
     return 2 if incomplete else 0
 
 

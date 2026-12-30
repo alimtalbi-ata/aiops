@@ -1308,7 +1308,7 @@ function validGuidedAISelection(active,chosen,items){
  const input=panel.querySelector("input"), status=panel.querySelector("[role=status]"), body=panel.querySelector("[data-results]");
  const exportButton=panel.querySelector("#gamma-qualification-export");
  let epoch=0, displayedReport=null;
- function clear(){epoch++;body.replaceChildren();status.textContent="";note.textContent="";displayedReport=null;exportButton.disabled=true;}
+ function clear(){epoch++;stopFolder();body.replaceChildren();status.textContent="";note.textContent="";displayedReport=null;exportButton.disabled=true;}
  exportButton.onclick=()=>{
    if(!displayedReport)return;
    const file=new Blob([JSON.stringify(displayedReport,null,2)],{type:"application/json"});
@@ -1613,6 +1613,13 @@ function validGuidedAISelection(active,chosen,items){
        const breakdown=data.domain_results;
        if(!breakdown||Object.keys(breakdown).length!==Object.keys(data.campaigns).length)throw Error();
        add(body,"h3","Résultats par domaine");
+       const overview=add(body,"div","");overview.style.overflowX="auto";
+       const matrix=add(overview,"table",""),columns=groups.filter(([key])=>data.campaigns[key]);
+       matrix.style.width="100%";matrix.id="gamma-domain-summary";
+       add(matrix,"caption","Conformes sur évalués · chaque campagne conserve son propre dénominateur");
+       const header=add(matrix,"tr",""),cells=new Map();
+       add(header,"th","Domaine");
+       for(const [,label] of columns)add(header,"th",label);
        add(body,"p","Pour les deux premières campagnes, un résultat conforme exige le bon guide pour les deux rôles et une chronologie correcte.");
        for(const [key,label,size] of groups){
          const r=data.campaigns[key];if(!r)continue;
@@ -1634,6 +1641,8 @@ function validGuidedAISelection(active,chosen,items){
              if(Object.hasOwn(reasons,outcome)){bad+=n;issues.push(reasons[outcome]+" × "+n);}
              if(["JOINT_MATCH","EXPECTED_ABSTENTION","CORRECT_SELECTION"].includes(outcome))good+=n;
            }
+           if(!cells.has(domain))cells.set(domain,{});
+           cells.get(domain)[key]=good+bad?good+" sur "+(good+bad):"Non évalué";
            const tr=add(table,"tr","");add(tr,"th",domains[domain]);
            for(const value of [good+bad?good+"/"+(good+bad):"—",issues.join(" · ")||"—",
                outcomes.INCOMPLETE||outcomes.NO_VALID_ANALYST||0,outcomes.NOT_RUN||0])add(tr,"td",value);
@@ -1646,6 +1655,10 @@ function validGuidedAISelection(active,chosen,items){
              (sum("EXPECTED_ABSTENTION","CORRECT_SELECTION")!==r.correct||
               sum("EXCESS_ABSTENTION","EXPECTED_ABSTENTION")!==r.abstained||
               size-r.idle-sum("NO_VALID_ANALYST")!==r.assessed)))throw Error();
+       }
+       for(const [domain,values] of [...cells].sort(([a],[b])=>domains[a].localeCompare(domains[b],"fr"))){
+         const tr=add(matrix,"tr","");add(tr,"th",domains[domain]);
+         for(const [key] of columns)add(tr,"td",values[key]||"Hors périmètre");
        }
      }
    }
@@ -1789,7 +1802,7 @@ function validGuidedAISelection(active,chosen,items){
   let historyGeneration=0;
   const validScopes=names=>Array.isArray(names)&&(names.length===1&&scopes.includes(names[0])
     ||JSON.stringify(names)===JSON.stringify(scopes));
-  function localCollection(d){
+  function localCollection(d,automatic=false){
     if(d.environment!=="LAB"||d.operational_decision!=="DENY"||d.production_authorized!==false||
        d.action_authorized!==false||d.l4!=="HOLD"||typeof d.revision!=="string"||
        !/^[a-f0-9]{40}$/.test(d.revision)||typeof d.active!=="string"||!/^sha256:[a-f0-9]{64}$/.test(d.active))throw Error();
@@ -1814,8 +1827,20 @@ function validGuidedAISelection(active,chosen,items){
       add(box,"p","Avis attendus · Analyst "+a+" · Critic "+c);
       add(box,"p","Deux avis obtenus · "+paired+" · Abstentions Analyst "+x+" · Critic "+y);
       add(box,"p","Réponses validées · "+roles+" · Réutilisées à la reprise · "+reused);
-      add(box,"p","Relevé du "+d.recorded_at+" · Importer à nouveau le fichier pour actualiser.");
-      if(d.status==="COMPLETE")add(box,"p","Pour évaluer la justesse, importer dashboard.json après consolidation.");
+      add(box,"p","Relevé du "+d.recorded_at+(automatic?"":" · Importer à nouveau le fichier pour actualiser."));
+      if(d.resumes!==undefined){
+        if(!Array.isArray(d.resumes)||d.resumes.length>10||(d.resumes.at(-1)?.roles??0)!==reused)throw Error();
+        if(d.resumes.length)add(box,"strong","Dernières reprises · réponses réutilisées");
+        let last=0;
+        for(const entry of d.resumes){
+          if(!Number.isInteger(entry.roles)||entry.roles<last||entry.roles>reused||
+             typeof entry.at!=="string"||entry.at.length!==20||
+             new Date(entry.at).toISOString().replace(".000Z","Z")!==entry.at)throw Error();
+          add(box,"p",entry.at+" · "+entry.roles+" réponses");
+          last=entry.roles;
+        }
+      }
+      if(d.status==="COMPLETE"){if(!automatic)add(box,"p","Pour évaluer la justesse, importer dashboard.json après consolidation.");}
       else if(d.status==="SNAPSHOT")add(box,"p","Ce relevé ne confirme pas que le collecteur fonctionne encore.");
       else add(box,"p","Pour reprendre, conserver le même --checkpoint-dir et choisir un nouveau dossier de résultats.");
     }else{
@@ -1839,6 +1864,92 @@ function validGuidedAISelection(active,chosen,items){
     status.textContent="Relevé local · origine non authentifiée · PROD DENY · L4 HOLD";
     add(box,"small","Révision "+d.revision+" · OCI "+d.active);
   }
+  const folderControls=add(panel,"div","");
+  panel.insertBefore(folderControls,status);
+  const choose=add(folderControls,"button","Suivre un dossier de résultats");
+  const stop=add(folderControls,"button","Arrêter le suivi");
+  choose.type=stop.type="button";stop.hidden=true;
+  const canWatch=typeof window.showDirectoryPicker==="function";
+  choose.hidden=!canWatch;
+  add(folderControls,"small",canWatch?" Lecture locale toutes les 3 secondes · choisir la destination de la collecte.":
+    " Suivi automatique indisponible sur ce navigateur. Importer les relevés manuellement.");
+  let timer=null;
+  function stopFolder(){
+    clearTimeout(timer);timer=null;stop.hidden=true;choose.disabled=false;
+  }
+  stop.onclick=()=>{epoch++;stopFolder();note.textContent="Suivi arrêté · dernier relevé conservé.";};
+  async function readLocal(root,name,limit){
+    try{
+      const handle=await root.getFileHandle(name);
+      const file=await handle.getFile();
+      if(file.size>limit)throw Error();
+      return JSON.parse(await file.text());
+    }catch(error){if(error.name==="NotFoundError")return null;throw error;}
+  }
+  choose.onclick=async()=>{
+    if(watching)return;
+    const before=epoch;
+    let root;
+    try{root=await window.showDirectoryPicker({mode:"read"});}
+    catch(e){if(before===epoch&&e.name!=="AbortError")note.textContent="Lecture du dossier indisponible.";return;}
+    if(before!==epoch)return;
+    clear();input.value="";choose.disabled=true;stop.hidden=false;
+    const id=epoch,previous=new Map();
+    let revision,active;
+    async function update(){
+      if(id!==epoch)return;
+      try{
+        const records=[];
+        const report=await readLocal(root,"dashboard.json",2000000);
+        if(id!==epoch)return;
+        for(const name of scopes){
+          let folder;
+          try{folder=await root.getDirectoryHandle(name);}
+          catch(e){if(e.name!=="NotFoundError")throw e;}
+          const d=folder&&await readLocal(folder,"progress.json",16384);
+          if(id!==epoch)return;
+          const prior=previous.get(name);
+          if(!d){if(prior)throw Error();continue;}
+          if(d.schema!=="gamma.progress.v1"||d.campaign!==name||
+             (revision&&(revision!==d.revision||active!==d.active))||
+             (prior&&(d.validated_roles<prior.validated_roles||d.finished<prior.finished)))throw Error();
+          revision=d.revision;active=d.active;
+          records.push(d);
+        }
+        body.replaceChildren();
+        for(const d of records){localCollection(d,true);previous.set(d.campaign,d);}
+        if(report){
+          const meta=report.addon;
+          if(!meta||meta.live_requested!==true||!validScopes(meta.campaigns)||
+             report.sha!==revision||meta.revision!==revision||meta.active!==active||
+             records.some(r=>!["COMPLETE","INCOMPLETE"].includes(r.status))||
+             JSON.stringify(records.map(r=>r.campaign))!==JSON.stringify(meta.campaigns)||
+             JSON.stringify(records.filter(r=>r.status==="INCOMPLETE").map(r=>r.campaign))!==JSON.stringify(meta.incomplete))throw Error();
+          let groups=0;
+          for(const d of records){
+            const uncertain=d.campaign==="uncertainty";
+            const keys=uncertain?["CONTROL","MISSING","CONFLICT","BOTH"]:[d.campaign];
+            groups+=keys.length;
+            const sum=k=>keys.reduce((n,key)=>n+report.campaigns[key][k],0);
+            if(sum("idle")!==0||sum("incomplete")!==d.total-d.finished||
+               sum("assessed")!==(uncertain?d.total-d.pending_analyst:d.paired)||
+               sum("abstained")!==d.abstain_analyst+(uncertain?0:d.abstain_critic))throw Error();
+          }
+          if(!report.domain_results||Object.keys(report.campaigns).length!==groups)throw Error();
+          render(report);stopFolder();note.textContent="Suivi terminé · tableau de bord chargé.";return;
+        }
+        if(records.some(d=>d.status==="INTERRUPTED")){
+          stopFolder();note.textContent="Suivi arrêté · sélectionner la nouvelle destination après reprise.";return;
+        }
+        note.textContent=records.length?"Suivi local · actualisation toutes les 3 secondes.":"En attente du premier relevé de campagne.";
+        timer=setTimeout(update,3000);
+      }catch(e){
+        if(id!==epoch)return;
+        clear();status.textContent="Suivi arrêté · dossier inaccessible ou relevés incompatibles.";
+      }
+    }
+    await update();
+  };
   function validHistory(meta){
     return meta&&typeof meta.job==="string"&&/^[a-f0-9]{24}$/.test(meta.job)
       &&validScopes(meta.campaigns)
@@ -1938,7 +2049,10 @@ function validGuidedAISelection(active,chosen,items){
   }
   function begin(selection){if(watching)return;clear();input.value="";follow(selection);}
   launch.onclick=()=>begin("all");
-  panel.addEventListener("toggle",()=>{if(panel.open&&controls.hidden&&!input.files.length)follow();});
+  panel.addEventListener("toggle",()=>{
+    if(!panel.open&&!stop.hidden)stop.click();
+    if(panel.open&&controls.hidden&&!input.files.length&&stop.hidden)follow();
+  });
  input.onchange=async()=>{
    clear();const id=epoch,file=input.files[0];if(!file)return;
    try{

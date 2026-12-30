@@ -8,6 +8,26 @@ const assert = require("node:assert/strict");
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
   try {
     const page = await browser.newPage();
+    await page.addInitScript(()=>{
+      // Exercise read-only folder selection without granting host filesystem access.
+      window.labFiles={};
+      const handle=prefix=>({
+        async getDirectoryHandle(name){
+          if(!["extended","differential","uncertainty"].includes(name))throw Error();
+          return handle(name+"/");
+        },
+        async getFileHandle(name){
+          if(name!==(prefix?"progress.json":"dashboard.json"))throw Error();
+          const value=window.labFiles[prefix+name];
+          if(!value)throw new DOMException("missing","NotFoundError");
+          return {getFile:async()=>new File([JSON.stringify(value)],name)};
+        }
+      });
+      window.showDirectoryPicker=async options=>{
+        if(options.mode!=="read")throw Error();
+        return handle("");
+      };
+    });
     page.setDefaultTimeout(3000);
     let active = null, serial = 0;
     const groups = {extended:{extended:203}, differential:{differential:60},
@@ -219,6 +239,43 @@ const assert = require("node:assert/strict");
     const meter=panel.getByRole("progressbar",{name:"Dossiers terminés"});
     assert.equal(await meter.getAttribute("value"),"149");
     const done={...partial,status:"COMPLETE",finished:150,pending_critic:0,paired:1,validated_roles:151,reused_roles:150};
+    const selectFolder=panel.getByText("Suivre un dossier de résultats",{exact:true});
+    const populate=files=>page.evaluate(data=>{window.labFiles=data;},files);
+    await populate({"uncertainty/progress.json":snapshot});
+    await selectFolder.click();
+    await panel.getByText("Dernier point de sauvegarde",{exact:true}).waitFor();
+    await populate({"uncertainty/progress.json":{...snapshot,status:"INTERRUPTED"}});
+    await panel.getByText("Collecte interrompue",{exact:true}).waitFor({timeout:8000});
+    await selectFolder.click();
+    await panel.getByText(/Suivi arrêté · sélectionner/).waitFor();
+    await populate({"uncertainty/progress.json":partial});
+    await selectFolder.click();
+    await panel.getByText("Collecte incomplète",{exact:true}).waitFor();
+    await panel.getByText("Arrêter le suivi",{exact:true}).click();
+    await panel.getByText(/Suivi arrêté · dernier relevé/).waitFor();
+    const resumed={...done,resumes:[{at:"2026-01-01T09:00:00Z",roles:1},{at:done.recorded_at,roles:150}]};
+    const finalReport=JSON.parse(JSON.stringify(report));
+    finalReport.addon={live_requested:true,revision:report.sha,active:historical.active,campaigns:["uncertainty"],incomplete:[]};
+    finalReport.campaigns={};finalReport.domain_results={};
+    for(const [key,total] of Object.entries(groups.uncertainty)){
+      const control=key==="CONTROL";
+      finalReport.campaigns[key]={total,assessed:total,correct:control?1:total,chronology:0,
+        abstained:control?59:total,idle:0,incomplete:0};
+      finalReport.domain_results[key]={storage:control?{CORRECT_SELECTION:1,EXCESS_ABSTENTION:59}:{EXPECTED_ABSTENTION:total}};
+    }
+    await populate({"uncertainty/progress.json":resumed,"dashboard.json":finalReport});
+    await selectFolder.click();
+    await panel.getByText("Suivi terminé · tableau de bord chargé.",{exact:true}).waitFor();
+    await panel.getByText("2026-01-01T10:00:00Z · 150 réponses",{exact:true}).waitFor();
+    await panel.locator("#gamma-domain-summary").getByText("1 sur 60",{exact:true}).waitFor();
+    assert.equal(await exportButton.isDisabled(),false);
+    for(const invalid of [{...resumed,active:hash("d")},{...resumed,resumes:[{at:done.recorded_at,roles:151}]},
+                          {...resumed,paired:2,abstain_analyst:148,validated_roles:152}]){
+      await populate({"uncertainty/progress.json":invalid,"dashboard.json":finalReport});
+      await selectFolder.click();
+      await panel.getByText(/dossier inaccessible ou relevés incompatibles/).waitFor();
+      assert.equal(await exportButton.isDisabled(),true);
+    }
     for(const bad of [{...partial,status:"COMPLETE"},{...done,validated_roles:150},
                       {...done,reused_roles:152},{...done,production_authorized:true}]){
       await upload(done);
@@ -248,6 +305,7 @@ const assert = require("node:assert/strict");
     await panel.getByText("Rapport absent").waitFor();
     await panel.getByText("0/203",{exact:true}).waitFor();
     await panel.getByText("3/4",{exact:true}).waitFor();
+    await panel.locator("#gamma-domain-summary").getByText("2 sur 5",{exact:true}).waitFor();
     await panel.getByText("Diagnostics concurrents · détail par domaine",{exact:true}).click();
     await panel.getByText("2/5",{exact:true}).waitFor();
     await panel.getByText(/Chronologie incorrecte × 1/).waitFor();
