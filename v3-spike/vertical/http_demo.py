@@ -44,7 +44,14 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
         result["document_references"]=[]
     return result
 
+NOC_BOARDS = {
+    "/noc/gamma-archive.json": "a8263c15e7d0802dd78cbfc22894bd5033619768fb800c4660763c49b55edbd7",
+    "/noc/gamma-core-noc.json": "fc73336f1bd60e29814f4e17d280633ecaef35413b3930539f25ad5da3771917",
+    "/noc/gamma-shop-noc.json": "c18fad6d9a7e330a3235bb3b1df7532101569c694a7f968f5548288d71f1e926",
+}
+
 DEMO_SHOTS = {
+    "/demo-shots/grafana-noc.png": "fbba129d200c901edbc89ea874d8a1cbb3534f7701edb1d261193d7f685a1b07",
     "/demo-shots/n8n.png": "2c1e77c2fa2207af3542927a55b456fde1d9300b59f71eae29c8009a20fd1a74",
     "/demo-shots/glpi.png": "3921ca16bbf1196e69b2218d6b46ee0a10a4b88ec9cb7c384701a696d6a53b68",
     "/demo-shots/keep-gamma-desktop.png": "c3f108d5394fbbab6391226ec6c340624cfd5f08b9bb8a938a39d4b60feb19b1",
@@ -399,16 +406,16 @@ class Handler(BaseHTTPRequestHandler):
                 # its launch controls or enlarge the historical GET allowlist.
                 operator = operator.replace(b'<script src="/operator-guide.js"></script>', b'', 1)
             self.reply(200, operator, "text/html; charset=utf-8")
-        elif self.path in DEMO_SHOTS and not isinstance(self, HistoricalLabHandler):
+        elif (self.path in DEMO_SHOTS or self.path in NOC_BOARDS) and not isinstance(self, HistoricalLabHandler):
             from hashlib import sha256
             try:
                 image = (Path(__file__).parent / self.path[1:]).read_bytes()
             except OSError:
                 image = b""
-            if sha256(image).hexdigest() != DEMO_SHOTS[self.path]:
+            if sha256(image).hexdigest() != (DEMO_SHOTS.get(self.path) or NOC_BOARDS.get(self.path)):
                 self.reply(404, b'{"error":"CAPTURE_UNAVAILABLE"}')
             else:
-                self.reply(200, image, "image/png")
+                self.reply(200, image, "image/png" if self.path in DEMO_SHOTS else "application/json")
         elif self.path == "/operator-guide.js":
             try:
                 guide = Path(__file__).with_name("operator-guide.js").read_bytes()

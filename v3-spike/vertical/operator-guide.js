@@ -28,7 +28,7 @@ document.querySelector(".gamma-catalogue").insertAdjacentHTML("beforebegin",`<di
  </div>
  <p id="gx-feedback" role="status" hidden></p>
 </div>`);
-$("overview-content").insertAdjacentHTML("beforebegin",`<div id="gx-source" hidden></div><div id="gx-guide" hidden>
+$("overview-content").insertAdjacentHTML("beforebegin",`<div id="gx-source" hidden></div><div id="run-bars" hidden></div><div id="gx-guide" hidden>
  <div><strong id="gx-stage"></strong><p id="gx-hint"></p></div>
  <button type="button" id="gx-all">Vue complète</button>
  <button type="button" id="gx-next"></button>
@@ -47,7 +47,7 @@ $("overview-content").insertAdjacentHTML("beforebegin",`<div id="gx-source" hidd
  for(const item of document.querySelectorAll("i[data-gx]"))item.outerHTML=icons[item.dataset.gx];
 })();
 $("overview-twin-levels").insertAdjacentHTML("afterend",'<div id="gx-tree"></div>');
-window.resetGuidedDemo=()=>{demoScreens.bind(null);demoScreens.sync(0);const source=$("gx-source");source.hidden=true;source.replaceChildren();$("gx-tree").replaceChildren();$("gx-guide").hidden=true;};
+window.resetGuidedDemo=()=>{$("run-bars").hidden=true;$("run-bars").replaceChildren();demoScreens.bind(null);demoScreens.sync(0);const source=$("gx-source");source.hidden=true;source.replaceChildren();$("gx-tree").replaceChildren();$("gx-guide").hidden=true;};
 window.renderGuidedImpact=nodes=>{const tree=$("gx-tree"),initial=nodes.filter(n=>n.depth===0).length;tree.replaceChildren();for(const [label,count] of [["Impact potentiel",nodes.length],["Périmètre initial",initial],["Dépendances",nodes.length-initial]]){const el=document.createElement("div"),value=document.createElement("strong");value.textContent=count+" nœud"+(count===1?"":"s");el.append(label,value);tree.append(el);}};
 const stages=["Démos","Diagnostic","Décision","Vérification","Learn"];
 let guidedStage=0;
@@ -116,7 +116,7 @@ const demoScreens=(()=>{
  </style>
  <dialog id="gx-viewer" aria-labelledby="gx-title" aria-describedby="gx-caption">
   <div class="gx-row"><strong id="gx-title" aria-live="polite"></strong><button id="gx-zoom">Taille réelle</button><button id="gx-close" autofocus>Fermer</button></div>
-  <div id="gx-caption"></div>
+  <div id="gx-caption"></div><div id="probe-strip" hidden></div>
   <div id="gx-ticket" hidden>Reçus historiques distincts · RUN-AA9E10DF0C1BDAC1 · GLPI #2 ouvert · n8n a référencé le ticket sans soumettre d’intervention.</div><div id="gx-frame"></div>
   <div class="gx-row"><span id="gx-origin"></span><div id="gx-choice" role="group" aria-label="Comparer les cas vCenter" hidden>
    <button id="gx-diagnosis">Diagnostic</button><button id="gx-down">Cas A · 0/5</button><button id="gx-up">Cas B · 5/5</button>
@@ -136,6 +136,21 @@ const demoScreens=(()=>{
   $("gx-title").textContent=(n+1)+" / "+list.length+" · "+app+" · "+title;
   $("gx-caption").textContent=caption;
   $("gx-origin").textContent=origin;
+  $("wall-from").hidden=list!==nova||n>2;
+  $("probe-strip").hidden=list!==vcenter||n===0;
+  if(list===vcenter&&n>0){
+   $("probe-strip").replaceChildren();
+   for(const [label,hits] of [["Avant",5],["Incident",0],["Après",n===2?5:0]]){
+    const block=document.createElement("div");
+    block.append(label+" · "+hits+"/5");
+    for(let i=0;i<5;i++){
+     const cell=document.createElement("i");
+     cell.style.background=i<hits?"#54e4c6":"#ff7189";
+     block.append(cell);
+    }
+    $("probe-strip").append(block);
+   }
+  }
   $("gx-ticket").hidden=list!==nova||n!==2;
   $("gx-choice").hidden=list!==vcenter;
   for(const [i,id] of ["gx-diagnosis","gx-down","gx-up"].entries()){
@@ -277,6 +292,23 @@ function setGuidedModels(index){
     const signal=document.createElement("span");signal.textContent=text;source.append(signal);
    }
    demoScreens.bind(model?model.campaign+"/"+model.scenario_id:enterprise?"payment":"latency");
+   const bars=$("run-bars");
+   bars.hidden=true;bars.replaceChildren();
+   if(!model){
+    const pair=["baseline","incident"].map(phase=>receipt.rows.find(r=>r.observation?.metric==="latency_ms"&&r.observation.phase===phase)?.observation.value);
+    if(pair.every(v=>Number.isFinite(v)&&v>0)){
+     const title=document.createElement("strong");
+     title.textContent="Latence simulée · × "+(pair[1]/pair[0]).toLocaleString("fr-FR");
+     bars.append(title);
+     pair.forEach((v,i)=>{
+      const group=document.createElement("div"),track=document.createElement("div"),fill=document.createElement("i");
+      group.append((i?"Incident":"Référence")+" · "+v+" ms");
+      fill.style.width=(100*v/Math.max(...pair))+"%";
+      track.append(fill);group.append(track);bars.append(group);
+     });
+     bars.hidden=false;
+    }
+   }
    source.hidden=false;
    message("");
    window.openGuidedStage(1);
@@ -288,4 +320,195 @@ function setGuidedModels(index){
   const model=guidedModels.get(choices.value);
   if(model)launch(true,model);
  });
+})();
+
+// Only reviewed LAB snapshots and synthetic fixture inputs enter this renderer.
+// No measurements are inferred from the current incident selection.
+(()=>{
+ const data=[{"name": "S3 · Panne", "rows": [[[200, 10.638], [200, 9.569], [200, 8.601]], [[503, 11.088], [503, 6.991], [503, 10.525]], [[200, 9.709], [200, 8.37], [200, 9.443]]]}, {"name": "S3 · Latence", "rows": [[[200, 9.555], [200, 8.741], [200, 8.047]], [[200, 812.787], [200, 812.891], [200, 812.723]], [[200, 10.822], [200, 9.447], [200, 8.505]]]}, {"name": "Redis · Cache", "rows": [[[200, 15.158], [201, 18.175]], [[200, 19.505], [201, 17.905]], [[200, 14.833], [200, 15.335]]]}, {"name": "S3 · Objet absent", "rows": [null, [[404, 10.444], [200, 8.702], [200, 9.621]], null]}];
+ const phases=["Avant","Incident","Après"];
+ const colors=["#54d7ff","#af95ff","#f9bf66"];
+ const green="#54e4c6",red="#ff7189",amber="#ffbe61";
+ const ids=["RUN-AA9E10DF0C1BDAC1","RUN-7D7467F3E5D1AB57","NOVASHOP_REDIS_DOWN","RUN-AA13C79BD7899E99"];
+ const findings=[
+  "Les trois médias renvoient 503. Le catalogue répond 200 et la commande de test est créée avec le code 201. La panne touche la lecture des médias.",
+  "Les trois médias restent accessibles. Chaque lecture dépasse 800 ms pendant le ralentissement, alors que le catalogue répond en 14,55 ms.",
+  "Le signal de santé Redis passe de 1 à 0 puis revient à 1. Le catalogue répond pendant la panne et la commande de test est acceptée. Après le test, la commande est relue.",
+  "Seule l’image manque. La description et la vidéo répondent 200. La sonde du stockage reste disponible. Cette vue ne contient que les mesures de l’incident."
+ ];
+ const label=n=>n.toLocaleString("fr-FR",{maximumFractionDigits:2});
+ const ratio=(n,total,color)=>`<svg viewBox="0 0 82 82" aria-hidden="true">
+  <circle cx="41" cy="41" r="32" fill="none" stroke="#283c54" stroke-width="8"/>
+  <circle cx="41" cy="41" r="32" fill="none" stroke="${color}" stroke-width="8" pathLength="100" stroke-dasharray="${n*100/total} 100" transform="rotate(-90 41 41)"/>
+  <text x="41" y="46" text-anchor="middle" fill="${color}" font-size="16" font-weight="700">${Math.round(100*n/total)}%</text></svg>`;
+ function bars(values,color){
+  const max=Math.max(...values,1);
+  return `<svg viewBox="0 0 92 70" aria-hidden="true">${values.map((v,i)=>{
+   const h=v===null?0:Math.max(3,56*v/max);
+   return `<rect x="${7+30*i}" y="${64-h}" width="19" height="${h}" rx="4" fill="${color}" opacity="${i===phase?1:.4}"/>`;
+  }).join("")}</svg>`;
+ }
+ const metric=(title,val,sub,color,icon)=>`<div class="tile metric"><div><div class="label">${title}</div><b style="color:${color}">${val}</b><div class="muted">${sub}</div></div>${icon}</div>`;
+ const svg=(children,desc,w=780)=>`<svg class="plot" role="img" aria-label="${desc}" viewBox="0 0 ${w} 245">${children}</svg>`;
+ function chart(rows){
+  const max=Math.max(...rows.filter(Boolean).flat().map(x=>x[1]));
+  const cap=[12,15,20,25,50,100,200,500,900,1000].find(x=>x>=max)||max;
+  let s=`<defs>${colors.map((c,i)=>`<linearGradient id="bar-${i}" x2="0" y2="1"><stop stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity=".24"/></linearGradient>`).join("")}</defs>`;
+  for(let i=0;i<=4;i++){
+   const y=202-44*i;
+   s+=`<path d="M56 ${y}H765" stroke="#31435b" stroke-dasharray="4 5"/><text x="46" y="${y+5}" font-size="14" text-anchor="end" fill="#9eb3cd">${label(cap*i/4)}</text>`;
+  }
+  rows.forEach((row,i)=>{
+   const x=172+234*i;
+   if(i===phase)s+=`<rect x="${x-111}" width="222" y="4" height="236" rx="12" fill="#65e5ff" opacity=".055"/>`;
+   s+=`<text x="${x}" y="230" text-anchor="middle" fill="${i===phase?green:'#aac1de'}" font-size="16">${phases[i]}</text>`;
+   if(!row){s+=`<text x="${x}" y="116" fill="#91a2bc" text-anchor="middle">Non mesuré</text>`;return;}
+   row.forEach(([code,v],j)=>{
+    const cx=x+(j-(row.length-1)/2)*67,h=Math.max(v/cap*176,2);
+    s+=`<rect x="${cx-22}" y="${202-h}" width="44" height="${h}" rx="4" fill="url(#bar-${j})"><title>HTTP ${code} · ${v} ms</title></rect><text x="${cx}" y="${194-h}" fill="${colors[j]}" font-size="15" font-weight="600" text-anchor="middle">${label(v)}</text>`;
+   });
+  });
+  return svg(s,"Durées HTTP en millisecondes par phase, erreurs comprises");
+ }
+ function topology(row,names,dependency){
+  const node=(x,y,w,name,detail,c)=>`<g transform="translate(${x},${y})"><rect y="-29" width="${w}" height="58" fill="#101e32" rx="12" stroke="${c}" stroke-opacity=".7"/><circle cx="17" cy="-7" r="4" fill="${c}"/><text x="30" y="-2" font-size="16" font-weight="650" fill="#ecf4ff">${name}</text><text x="30" y="18" font-size="14" fill="${c}">${detail}</text></g>`;
+  const link=(x,y,end,ey,c)=>`<path d="M${x} ${y} C${x+58} ${y} ${end-58} ${ey} ${end} ${ey}" stroke="${c}" stroke-width="2.5" fill="none" opacity=".72"/><circle cx="${end}" cy="${ey}" r="4" fill="${c}"/>`;
+  let s=link(138,121,231,121,dependency[1])+node(2,121,136,"NovaShop","Parcours","#6cccf8")+node(231,121,154,scene===2?"Redis":"Stockage S3",dependency[0],dependency[1]);
+  row.forEach(([code,v],j)=>{
+   const y=121+(j-(row.length-1)/2)*84,c=code>=400?red:v>800?amber:green;
+   s+=link(385,121,487,y,c)+node(487,y,180,names[j],`${code} · ${label(v)} ms`,c);
+  });
+  return svg(s,"Dépendances du scénario et résultats des requêtes",670);
+ }
+
+ let scene=1,phase=1;
+ const toolbar=document.querySelector(".gamma-noc-shortcuts");
+ toolbar.insertAdjacentHTML("afterbegin",'<button type="button" aria-haspopup="dialog" id="wall-open">▥  Tableaux NOC</button>');
+ $("gx-zoom").insertAdjacentHTML("beforebegin",'<button type="button" id="wall-from" hidden>Analyser dans le NOC</button>');
+ document.body.insertAdjacentHTML("beforeend",`<style>#operator-overview .gamma-noc-intro{background:radial-gradient(ellipse at 92% 10%,#134f62,transparent 58%),linear-gradient(110deg,#08162e,#112948);border:1px solid #24415b;border-radius:14px}
+#operator-overview .gamma-noc-shortcuts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#operator-overview #wall-open,#gx-viewer #wall-from{background:#60ebcd;color:#072d36;border:0;margin:0;padding:9px 16px;font-weight:750;border-radius:7px;cursor:pointer}
+#wall{--a:#54e4c6;--sub:#9db1ca;--edge:#283b54;--hot:#ff7189;--warn:#ffbe61;--panel:#101e32;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;margin:0;padding:clamp(16px,2.1vh,28px) 2.3vw;border:0;background:radial-gradient(ellipse at 70% 0,#102d42,transparent 55%),#07111f;color:#f2f6ff;font:clamp(14px,.89vw,18px)/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:auto;color-scheme:dark}
+#wall::backdrop{background:#07111f}
+#wall *{box-sizing:border-box}
+#wall [hidden]{display:none!important}
+#wall .bar,#wall .pair,#wall .tools,#wall .keys{display:flex;align-items:center;gap:.8em}
+#wall .bar{justify-content:space-between}
+#wall .mono{font:600 .8em ui-monospace,monospace;letter-spacing:.07em;color:var(--sub)}
+#wall .brand{font-weight:750;letter-spacing:-.04em;font-size:1.55em}
+#wall .muted{color:var(--sub)}
+#wall button,#wall a{color:#c6d6eb;border:1px solid #344d6a;border-radius:9px;background:#132339;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;padding:.58em .93em;margin:0;white-space:nowrap;min-height:0}
+#wall button:hover:enabled,#wall a:hover{background:#1b3c53;color:white}
+#wall button[aria-pressed=true]{color:var(--a);border-color:#3ba994;background:#10383f}
+#wall button:disabled{opacity:.42;cursor:default}
+#wall button:focus-visible,#wall a:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#wall #wall-grafana{color:#ffc47d;border-color:#805638;background:#35291f}
+#wall .tools{gap:.42em}
+#wall .switch{margin:1.1em 0;flex-wrap:wrap;gap:.55em}
+#wall .switch button{border-radius:24px;padding:.55em 1.15em}
+#wall .pill{color:#8cdde6;background:#0d3445;border-radius:5px;font-size:.78em;letter-spacing:.08em;padding:.46em .7em;font-weight:750}
+#wall .stats,#wall .graphs,#wall .lower{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1em;margin-bottom:1em}
+#wall .graphs{grid-template-columns:1.15fr 1fr}
+#wall .lower{grid-template-columns:1.15fr 1fr;margin-bottom:.6em}
+#wall .tile{min-width:0;background:linear-gradient(125deg,#14274088,transparent 65%),var(--panel);border:1px solid var(--edge);border-radius:16px;padding:1.05em 1.25em;overflow:hidden}
+#wall .metric{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(125deg,#13253c,#101e32)}
+#wall .metric b{display:block;font-size:clamp(29px,2.25vw,48px);letter-spacing:-.05em;line-height:1.22;margin:.07em 0}
+#wall .metric svg{width:26%;max-height:86px}
+#wall .label{font-size:.92em;color:#aac0db;font-weight:550}
+#wall .title{font-weight:700;font-size:1.1em;letter-spacing:-.015em}
+#wall .plot{width:100%;height:clamp(194px,25.2vh,360px);display:block;margin:.5em 0}
+#wall .keys{font-size:.86em;gap:1.25em;color:#ccdaee}
+#wall .keys i{display:inline-block;width:.65em;height:.65em;border-radius:3px;margin-right:.45em}
+#wall .map{background-image:radial-gradient(#29425980 1px,transparent 1px);background-size:18px 18px}
+#wall .cells{display:grid;gap:6px;grid-template-columns:1.2fr repeat(3,1fr);align-items:center;margin-top:.7em}
+#wall .cells>div{padding:.44em .35em;border-radius:6px;text-align:center;font-size:.86em}
+#wall .cells>div:nth-child(4n+1){text-align:left;color:#c9d8eb}
+#wall .focus{box-shadow:inset 0 0 0 1px currentColor}
+#wall .note{font-size:1.04em;line-height:1.48;margin:.75em 0;color:#dbe7fb;max-width:76ch}
+#wall .rail{border-left:3px solid var(--a);padding-left:1em}
+#wall .foot{font-size:.84em;color:var(--sub);flex-wrap:wrap}
+#wall .foot a{font-size:.96em;padding:.42em .68em}
+#wall #wall-image{display:block;max-height:78vh;max-width:100%;margin:auto;border-radius:9px}
+#wall .native{margin:1em 0;text-align:center}
+@media(max-height:940px){#wall .tile{padding:.8em 1em}#wall .switch{margin:.75em 0}#wall .plot{height:23.5vh}}
+#run-bars:not([hidden]),#probe-strip:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;border-radius:10px;background:#102441;color:#d9e8fc;align-items:center;padding:12px 20px;margin:6px 0;font-size:15px}
+#run-bars>div>div{background:#324965;border-radius:5px;margin-top:5px}
+#run-bars i{display:block;height:8px;border-radius:5px;background:#54e4c6}
+#run-bars>div:last-child i{background:#ffbb5e}
+#probe-strip>div{display:flex;align-items:center;gap:6px}
+#probe-strip i{height:9px;flex:1;border-radius:3px}
+#gx-viewer:has(#probe-strip:not([hidden])) #gx-frame{height:calc(88vh - 200px)}
+</style>
+ <dialog id="wall" aria-label="NOC des scénarios NovaShop">
+  <div class="bar">
+   <div class="pair"><svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="14" fill="#144355"/><path d="M6 25H15L20 12 27 36 32 21 35 25H42" stroke="#55eed4" fill="none" stroke-width="3" stroke-linejoin="round"/></svg>
+    <div><div class="mono">GAMMA &nbsp; / &nbsp; CENTRE DE CONDUITE</div><div class="brand">NovaShop · Supervision</div></div>
+    <span class="pill">ARCHIVE LAB</span>
+   </div>
+   <div class="tools"><button id="wall-grafana">◉ &nbsp; Vue Grafana</button><button id="wall-close" autofocus>Fermer &nbsp; ×</button></div>
+  </div>
+  <div id="wall-explore">
+   <div class="bar switch"><div class="tools" role="group" aria-label="Scénario">${data.map((d,i)=>`<button id="wall-s${i}">${d.name}</button>`).join("")}</div>
+    <div class="tools" role="group" aria-label="Phase">${phases.map((d,i)=>`<button id="wall-p${i}">${d}</button>`).join("")}</div></div>
+   <div id="wall-body"></div>
+  </div>
+  <div id="wall-native" class="native" hidden><div class="pair"><span class="pill">CAPTURE GRAFANA 12.1.1</span>Comparaison de trois expériences archivées · Source CSV fixe</div><img id="wall-image" alt="Grafana · mesures NovaShop, latences et codes HTTP"></div>
+  <div class="bar foot"><span>Campagne 49044515561 &nbsp; · &nbsp; Mesures archivées &nbsp; · &nbsp; Production DENY</span>
+   <div class="tools">Télécharger pour Grafana
+    <a download href="/noc/gamma-archive.json">Archive</a><a download href="/noc/gamma-shop-noc.json">NovaShop · Prometheus</a><a download href="/noc/gamma-core-noc.json">Core · Prometheus</a>
+   </div></div>
+ </dialog>`);
+ const wall=$("wall");
+ function render(){
+  const {rows,name}=data[scene],row=rows[phase],redis=scene===2;
+  const names=redis?["Catalogue",phase===2?"Relecture":"Commande"]:["Image","Description","Vidéo"];
+  const values=row.map(r=>r[1]),ok=row.filter(r=>r[0]<400).length,failed=row.length-ok;
+  const peak=Math.max(...values),avg=values.reduce((n,x)=>n+x,0)/values.length;
+  const dep=phase!==1?["Hors incident",green]:[["Indisponible",red],["Lecture lente",amber],["Indisponible",red],["Accessible",green]][scene];
+  const anomaly=failed?red:peak>800?amber:green;
+  data.forEach((s,i)=>$("wall-s"+i).setAttribute("aria-pressed",String(i===scene)));
+  phases.forEach((s,i)=>{
+   $("wall-p"+i).disabled=!rows[i];
+   $("wall-p"+i).setAttribute("aria-pressed",String(i===phase));
+  });
+  const matrix=names.map((n,j)=>`<div>${redis&&j===1?"Commande / relecture":n}</div>`+rows.map((r,i)=>{
+   if(!r)return "<div>—</div>";
+   const [status,ms]=r[j],c=status>=400?red:ms>800?amber:green;
+   return `<div class="${phase===i?"focus":""}" style="color:${c};background:${c}17">${status} · ${label(ms)} ms</div>`;
+  }).join("")).join("");
+  $("wall-body").innerHTML=`<div class="stats">
+   ${metric("Réponses HTTP 2xx",ok+" / "+row.length,phases[phase]+" · échantillon",failed?red:green,ratio(ok,row.length,failed?red:green))}
+   ${metric("Temps maximal",label(peak)+" ms",names[values.indexOf(peak)],anomaly,bars(rows.map(r=>r&&Math.max(...r.map(x=>x[1]))),anomaly))}
+   ${metric("Temps moyen",label(avg)+" ms","Erreurs comprises",colors[0],bars(rows.map(r=>r&&r.reduce((n,x)=>n+x[1],0)/r.length),colors[0]))}
+   ${metric("Erreurs HTTP",failed,failed?"Code "+row.find(r=>r[0]>=400)[0]:"Aucun code 4xx ou 5xx",failed?red:green,bars(rows.map(r=>r&&r.filter(x=>x[0]>=400).length),failed?red:green))}
+  </div>
+  <div class="graphs"><div class="tile">
+   <div class="bar"><span class="title">Temps de réponse</span><span class="mono">MILLISECONDES</span></div>
+   ${chart(rows)}
+   <div class="keys">${names.map((n,i)=>`<span><i style="background:${colors[i]}"></i>${redis&&i===1?"Commande puis relecture":n}</span>`).join("")}</div>
+  </div><div class="tile map"><div class="bar"><span class="title">Dépendances du scénario</span><span class="mono">${phases[phase].toUpperCase()}</span></div>
+   ${topology(row,names,dep)}
+   <div class="keys"><span><i style="background:${green}"></i>Réponse 2xx</span><span><i style="background:${amber}"></i>Plus de 800 ms</span><span><i style="background:${red}"></i>Échec</span></div>
+  </div></div>
+  <div class="lower"><div class="tile"><div class="bar"><span class="title">Résultats des sondes</span><span class="mono">HTTP &nbsp; / &nbsp; DURÉE</span></div>
+   <div class="cells"><div></div>${phases.map(p=>`<div class="muted">${p}</div>`).join("")}${matrix}</div>
+  </div><div class="tile"><div class="bar"><span class="title">Lecture de l’incident</span><span class="mono">${ids[scene]}</span></div>
+   <div class="rail note">${findings[scene]}</div><div class="muted">${redis?"Après le test, la durée de relecture remplace celle de création.":"Les mesures concernent trois requêtes de test, sans estimation du nombre de clients touchés."}</div>
+  </div></div>`;
+ }
+ function native(on){
+  $("wall-explore").hidden=on;
+  $("wall-native").hidden=!on;
+  $("wall-grafana").textContent=on?"← Retour aux scénarios":"◉  Vue Grafana";
+  if(on)$("wall-image").src="/demo-shots/grafana-noc.png";
+ }
+ function open(i){
+  scene=i;phase=1;native(false);render();wall.showModal();wall.scrollTop=0;
+ }
+ $("wall-open").onclick=()=>open(1);
+ $("wall-from").onclick=()=>open(0);
+ $("wall-close").onclick=()=>wall.close();
+ $("wall-grafana").onclick=()=>native($("wall-native").hidden);
+ data.forEach((d,i)=>$("wall-s"+i).onclick=()=>{scene=i;phase=1;render();});
+ phases.forEach((d,i)=>$("wall-p"+i).onclick=()=>{if(data[scene].rows[i]){phase=i;render();}});
 })();

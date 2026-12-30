@@ -84,10 +84,37 @@ async function check(page,width) {
   await page.goto('http://127.0.0.1:8765/');
   await fit();
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
+  await click('wall-open');
+  const wall=page.locator('#wall');
+  for(const [i,count] of ['0 / 3','3 / 3','2 / 2','2 / 3'].entries()){
+    await click('wall-s'+i);
+    assert.equal(await wall.locator('.metric b').first().innerText(),count);
+    assert.equal(await wall.locator('svg.plot').count(),2);
+    assert.equal(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight),true);
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-'+i+'.png'});
+    assert.equal(await page.locator('#wall-p0').isDisabled(),i===3);
+    if(i!==3){
+      await click('wall-p2');
+      assert.equal(await wall.locator('.metric b').first().innerText(),i===2?'2 / 2':'3 / 3');
+    }
+  }
+  await click('wall-grafana');
+  await wall.locator('img').evaluate(el=>el.decode());
+  assert.equal(await wall.locator('img').evaluate(el=>el.naturalWidth),1920);
+  for(const [id,count] of [['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
+    const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
+    assert.equal((await board.json()).panels.length,count);
+  }
+  await click('wall-close');
   await click('gx-nova');
   for(const [i,name] of ['novashop','grafana-novashop','grafana-s3','n8n','gamma-live-run'].entries()){
     if(i)await click('gx-forward');
     await screen(name==='n8n'?name:name+'-1920x1080');
+    if(i===2){
+      await click('wall-from');
+      assert.equal(await wall.locator('.metric b').first().innerText(),'0 / 3');
+      await click('wall-close');
+    }
     if(name==='n8n')assert.match(await page.locator('#gx-origin').innerText(),/Workflow inactif/);
     assert.equal(await page.locator('#gx-ticket').isVisible(),i===2);
     if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-nova-'+i+'.png'});
@@ -126,6 +153,7 @@ async function check(page,width) {
   assert.deepEqual(writes,[]);
   await click('overview-create');
   await stage(1);
+  assert.match(await page.locator('#run-bars').innerText(),/× 4/);
   assert.deepEqual(await page.locator('#gx-source span').allTextContents(),
     ['Référence 40 ms','Incident 160 ms','Signalement client','Alerte']);
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'4');
@@ -149,6 +177,7 @@ async function check(page,width) {
   await click('gx-start');
   assert.deepEqual((await sent).postDataJSON(),{campaign:'ENTERPRISE_DATACENTER_V3',scenario_id:'NAS_1',tick:1});
   await stage(1,'twin');
+  assert.ok(await page.locator('#run-bars').isHidden());
   await page.locator('.gamma-journey [data-ux="0"]').click();
   wrongEvidence=true;
   await click('overview-create');
