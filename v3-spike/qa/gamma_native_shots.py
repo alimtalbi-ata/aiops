@@ -17,8 +17,7 @@ origin = {"mattermost":"http://127.0.0.1:18065","glpi":"http://127.0.0.1:18080",
 
 
 def launch(p):
-    p.bring_to_front()
-    p.wait_for_function("document.hasFocus()")
+
     button=p.locator("#gamma-assistant #launch")
     panel=p.locator("#gamma-assistant #panel")
     button.wait_for(state="visible")
@@ -33,7 +32,7 @@ def launch(p):
         print("state after click",p.locator("#gamma-assistant").evaluate("e=>({...e.dataset})"),flush=True)
     panel.wait_for(state="visible",timeout=6000)
 
-def relay(page, chat):
+def relay(page):
     def control(p, name):
         return p.locator("#gamma-assistant #"+name)
     def state(p, text):
@@ -42,18 +41,18 @@ def relay(page, chat):
         p.screenshot(path=str(root/"approved"/(name+".png")),animations="disabled")
     def posts():
         binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
-        response=chat.request.get("http://127.0.0.1:18065/api/v4/channels/"+binding["channel_id"]+"/posts",
+        response=page.request.get("http://127.0.0.1:18065/api/v4/channels/"+binding["channel_id"]+"/posts",
                                   headers={"Authorization":"Bearer "+binding["auth"]})
         assert response.ok
         return sorted(response.json()["posts"].keys())
-    page.bring_to_front()
     state(page,"En attente")
     control(page,"reason").fill("Brouillon privé GLPI")
     capture(page,"01-glpi")
+    chat=page.context.new_page()
+    chat.route("**/*",lambda route:route.continue_() if route.request.url.startswith("http://127.0.0.1:18065/") else route.abort())
     mattermost(chat)
     initial=posts()
     assert len(initial)>=4
-    chat.bring_to_front()
     launch(chat)
     state(chat,"En attente · GLPI")
     control(chat,"propose").click()
@@ -63,7 +62,7 @@ def relay(page, chat):
     control(chat,"yes").click()
     state(chat,"Décision enregistrée")
     assert "Vérifier les sondes S3" in control(chat,"feed").inner_text()
-    page.bring_to_front()
+    chat.close()
     state(page,"Décision enregistrée")
     text=control(page,"feed").inner_text()
     assert "Décision dans Mattermost" in text and "Simulation validée" in text
@@ -78,8 +77,7 @@ def relay(page, chat):
     print("GAMMA_NATIVE_RELAY_PASS",flush=True)
 
 
-def s3_tickets(page,chat):
-    page.bring_to_front()
+def s3_tickets(page):
     from novashop_glpi_campaign import DisposableTicketWriter, publish
     def archive(name, expected):
         content=(Path(__file__).parent/"archives"/name).read_bytes()
@@ -104,14 +102,13 @@ def s3_tickets(page,chat):
         assert not page.locator("input[type=password]:visible").count()
         assert page.url.startswith(origin+"/front/ticket.form.php?id="+str(tid))
         print("replay",tid,[x in body for x in ["NOVASHOP_S3_LAB_HISTORICAL","POLICY=DENY",ticket["binding"]["run"],ticket["binding"]["evidence"]]],flush=True)
-        page.bring_to_front()
-        page.wait_for_function("document.hasFocus()")
+
         launch(page)
         page.locator("#gamma-assistant #panel").wait_for(state="visible")
         print("widget",page.locator("#gamma-assistant #scope").text_content()[:45],flush=True)
         page.locator("#gamma-assistant #propose").click()
         if tid==2:
-            relay(page,chat)
+            relay(page)
             continue
         page.locator("#reason").fill("Relecture des sondes uniquement")
         page.screenshot(path=str(root/"approved"/f"hitl-glpi-{tid}.png"),animations="disabled")
@@ -240,9 +237,7 @@ with sync_playwright() as pw:
                 sha=os.environ["GITHUB_SHA"],sha256=hashlib.sha256(raw).hexdigest(),
                 synthetic=True,production_authorized=False)))
             if app=="glpi":
-                chat=browser.new_page()
-                chat.route("**/*",lambda route:route.continue_() if route.request.url.startswith("http://127.0.0.1:18065/") else route.abort())
-                s3_tickets(page,chat)
+                s3_tickets(page)
             if app=="mattermost":
                 page.locator("#launch").click()
                 page.locator("#propose").click()
