@@ -692,3 +692,16 @@ header summary{cursor:pointer}
 #gx-relations-diagram .gx-twin-path-button{font-size:12px;padding:4px 8px;margin:7px 0 0}
 #gx-twin-path-evidence{font-size:12px;overflow-wrap:anywhere}
 #gx-twin-path-evidence ul{max-height:180px;overflow:auto;padding-left:18px}
+
+#gx-studio{margin:14px 0;padding:12px 16px;border:1px solid #c8d6e5;border-radius:12px;background:#fff}
+#gx-studio .gx-tools,#gx-clip-marks{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#gx-studio .gx-tools strong{margin-right:8px}
+#gx-studio .gx-tools button,#gx-clip-marks button{margin:0;padding:7px 12px;min-height:38px}
+#gx-studio .gx-tools button:not(:disabled):hover,#gx-studio button[aria-expanded=true]{background:#e5efff;color:#163d76}
+#gx-studio #gx-capture{margin-top:12px;border-top:1px solid #d5dfed;overflow-wrap:anywhere}
+#gx-studio #gx-clip-scope{font-weight:650}
+#gx-studio label{display:block;margin:10px 0}
+#gx-studio input{width:auto;vertical-align:middle}
+#gx-studio video{width:min(100%,760px);max-height:50vh;background:#12243e;border-radius:8px}
+#gx-studio #record-stop{position:fixed;right:20px;bottom:22px;z-index:1000;background:#a11935;color:white;border:2px solid white;padding:10px 18px;box-shadow:0 3px 14px #142b4833}
+#gx-studio [hidden]{display:none}

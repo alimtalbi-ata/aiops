@@ -578,6 +578,81 @@ const assert = require("node:assert/strict");
     await library.locator(":scope > summary").click();
     assert.equal(await library.locator("li").count(),0);
     assert.equal(await page.evaluate(async()=>!!await (await navigator.storage.getDirectory()).getFileHandle("novashop-recovery.json")),true);
+    // Real Chromium encoder over an in-page canvas. No user desktop access or OS permission.
+    await page.addInitScript(()=>{
+      window.pickerCalls=0;
+      navigator.mediaDevices.setCaptureHandleConfig=cfg=>window.handle=cfg.handle;
+      navigator.mediaDevices.getDisplayMedia=async opts=>{
+        window.pickerCalls++;
+        if(opts.audio!==false||opts.video.displaySurface!=="browser")throw Error("unexpected capture options");
+        if(window.captureMode==="deny")throw new DOMException("refused","NotAllowedError");
+        const canvas=document.createElement("canvas");canvas.width=320;canvas.height=180;
+        const ctx=canvas.getContext("2d"),stream=canvas.captureStream(12),track=stream.getVideoTracks()[0];
+        window.captureTrack=track;
+        track.getSettings=()=>({displaySurface:window.captureMode==="monitor"?"monitor":"browser"});
+        track.getCaptureHandle=()=>({handle:window.captureMode==="foreign"?"another-tab":window.handle});
+        const draw=()=>{
+          if(track.readyState!=="live")return;
+          ctx.fillStyle="#135ea7";ctx.fillRect(0,0,320,180);ctx.fillStyle="white";
+          ctx.fillText(String(performance.now()),30,40);requestAnimationFrame(draw);
+        };
+        draw();
+        if(window.captureMode==="pending")await new Promise(resolve=>window.releasePicker=resolve);
+        return stream;
+      };
+    });
+    await page.reload();
+    const studio=page.locator("#gx-studio"),start=studio.locator("#record-start"),consent=studio.locator("#recording-consent");
+    const setMode=mode=>page.evaluate(m=>window.captureMode=m,mode);
+    await studio.locator('[data-to="gx-cmdb-history"]').click();
+    assert.ok(await page.locator("#gx-cmdb-history").evaluate(e=>e.open));
+    await studio.locator('[data-to="gamma-qualification"]').click();
+    assert.ok(await panel.evaluate(e=>e.open));
+    await studio.locator('[data-to="gx-capture"]').click();
+    assert.ok(await start.isDisabled()&&await consent.isDisabled());
+    await page.evaluate(()=>{
+      selectedDynamicRun="RUN-AAAAAAAAAAAAAAAA";overviewIncident="INC-A";
+      document.getElementById("overview-identity").textContent=selectedDynamicRun+" · "+overviewIncident;
+      document.getElementById("overview-content").hidden=false;
+    });
+    assert.ok(await start.isDisabled());
+    assert.equal(await page.evaluate(()=>window.pickerCalls),0);
+    const beforeCapture=requests.length;
+    for(const mode of ["deny","monitor","foreign","pending","ok"]){
+      await setMode(mode);await consent.check();await start.click();
+      if(mode==="pending"){
+        await page.waitForFunction(()=>!!window.releasePicker);
+        await studio.locator("#record-clear").click();
+        await page.evaluate(()=>window.releasePicker());
+        await page.waitForFunction(()=>window.captureTrack.readyState==="ended");
+      }else if(mode!=="ok"){
+        await page.waitForFunction(()=>!document.getElementById("recording-consent").checked);
+        assert.ok(await studio.locator("#record-download").isHidden());
+      }
+    }
+    await studio.locator("#record-stop").waitFor();
+    await studio.locator('[data-to="gx-relations"]').click();
+    await page.waitForTimeout(1250);
+    await studio.locator("#record-stop").click();
+    const clip=studio.locator("#record-download");
+    await clip.waitFor();
+    assert.match(await clip.getAttribute("download"),/^GAMMA-RUN-A{16}-.*\.(webm|mp4)$/);
+    assert.ok(await page.evaluate(()=>window.captureTrack.readyState==="ended"));
+    assert.ok(await studio.locator("#record-preview").evaluate(v=>v.src.startsWith("blob:")));
+    await page.waitForFunction(()=>document.getElementById("record-preview").videoWidth===320);
+    await studio.locator("#gx-clip-marks").getByText(/Twin/).waitFor();
+    assert.deepEqual(requests.slice(beforeCapture).filter(url=>!url.startsWith("blob:")),[]);
+    const clipIndex=await page.evaluate(async()=>await (await fetch(document.getElementById("gx-marks-download").href)).json());
+    assert.equal(clipIndex.run_id,"RUN-AAAAAAAAAAAAAAAA");
+    assert.equal(clipIndex.incident_id,"INC-A");
+    assert.equal(clipIndex.markers.at(-1).label,"Twin");
+    await consent.uncheck();
+    assert.equal(await clip.getAttribute("href"),null);
+    await consent.check();await start.click();
+    await studio.locator("#record-stop").waitFor();
+    await page.evaluate(()=>selectDynamicRun("RUN-BBBBBBBBBBBBBBBB"));
+    await page.waitForFunction(()=>window.captureTrack.readyState==="ended");
+    assert.ok(await clip.isHidden()&&await start.isDisabled());
   } finally {
     await browser.close();
   }

@@ -2658,3 +2658,187 @@ const renderRecordedWindow=(()=>{
    else{generation++;controller?.abort();reset();refresh.disabled=false;state.textContent="Catalogue non chargé.";}
  });
 })();
+
+// GAMMA adaptation of app/portal/demo_center_recorder.js (PR #388).
+// Capture stays in memory. The activity log records navigation, never an attestation.
+;(()=>{
+ const studio=document.createElement("section");
+ studio.id="gx-studio";studio.setAttribute("aria-label","Pilotage des scénarios");
+ studio.innerHTML=`<div class="gx-tools">
+  <strong>Scénarios</strong>
+  <button type="button" data-to="gx-launch">Générateur</button>
+  <button type="button" data-to="gx-cmdb-history">CMDB</button>
+  <button type="button" data-to="gx-played">NovaShop</button>
+  <button type="button" data-to="replay">Relecture</button>
+  <button type="button" data-to="gx-relations">Twin</button>
+  <button type="button" data-to="gamma-qualification">Qualification IA</button>
+  <button type="button" data-to="gx-capture" aria-controls="gx-capture" aria-expanded="false">Vidéo locale</button>
+ </div>
+ <div id="gx-capture" hidden>
+  <p id="gx-clip-scope"></p>
+  <p>Choisissez uniquement cet onglet GAMMA. Tout son contenu visible sera enregistré, sans audio. Masquez les informations sensibles. Limites de 5 minutes et 100 Mio.</p>
+  <label><input id="recording-consent" type="checkbox" autocomplete="off"> J’autorise la capture locale de cet onglet pour ce dossier.</label>
+  <div class="gx-tools">
+   <button id="record-start" type="button" disabled>Démarrer la capture</button>
+   <button id="record-clear" type="button">Effacer la vidéo</button>
+   <a id="record-download" hidden>Télécharger la vidéo</a>
+   <a id="gx-marks-download" hidden>Exporter les repères</a>
+  </div>
+  <p id="recording-status" role="status"></p>
+  <video id="record-preview" hidden controls playsinline muted></video>
+  <div id="gx-clip-marks"></div>
+ </div>
+ <button id="record-stop" type="button" hidden>Arrêter la capture</button>`;
+ $("gx-launch").before(studio);
+ const consent=$("recording-consent"),start=$("record-start"),stop=$("record-stop"),clear=$("record-clear");
+ const status=$("recording-status"),preview=$("record-preview"),download=$("record-download"),marks=$("gx-clip-marks");
+ const metadata=$("gx-marks-download"),capture=$("gx-capture"),content=$("overview-content"),identity=$("overview-identity");
+ const toggle=studio.querySelector('[data-to="gx-capture"]');
+ const supported=()=>window.isSecureContext&&typeof navigator.mediaDevices?.getDisplayMedia==="function"&&
+  typeof window.MediaRecorder==="function"&&typeof MediaRecorder.isTypeSupported==="function";
+ function scope(){
+  if(content.hidden||!/^RUN-[A-F0-9]{16}$/.test(selectedDynamicRun||"")||
+     !overviewIncident||identity.textContent!==selectedDynamicRun+" · "+overviewIncident)return "";
+  return identity.textContent;
+ }
+ let current=scope(),session=null,clip=false;
+ // When Chromium exposes Capture Handle, reject a different tab, even on the same origin.
+ let handle=null;
+ if(supported()&&typeof navigator.mediaDevices.setCaptureHandleConfig==="function"&&window.top===window.self){
+  try{
+   const token=crypto.randomUUID();
+   navigator.mediaDevices.setCaptureHandleConfig({handle:token,permittedOrigins:[location.origin]});
+   handle=token;
+  }catch{ /* Unsupported context retains the manual tab picker. */ }
+ }
+ function refresh(){
+  $("gx-clip-scope").textContent=current||"Ouvrez d’abord un dossier vérifié.";
+  consent.disabled=!current||!supported();
+  start.disabled=consent.disabled||!consent.checked||!!session||clip;
+  stop.hidden=!session?.recorder;stop.disabled=session?.recorder?.state!=="recording";
+  for(const key of ["gx-relations","replay"])studio.querySelector('[data-to="'+key+'"]').disabled=!current;
+ }
+ function discardVideo(){
+  preview.pause();preview.removeAttribute("src");preview.hidden=true;preview.load();marks.replaceChildren();
+  for(const link of [download,metadata]){
+   if(link.hasAttribute("href"))URL.revokeObjectURL(link.href);
+   link.removeAttribute("href");link.removeAttribute("download");link.hidden=true;
+  }
+  clip=false;
+ }
+ function release(stream){for(const track of stream?.getTracks()||[])track.stop();}
+ function cancel(message){
+  const old=session;session=null;
+  if(old){
+   clearTimeout(old.timer);
+   if(old.recorder?.state==="recording")try{old.recorder.stop();}catch{}
+   release(old.stream);old.parts.length=0;
+  }
+  discardVideo();consent.checked=false;status.textContent=message;refresh();
+ }
+ function sync(){
+  const next=scope();
+  if(next!==current){
+   current=next;
+   cancel("Dossier modifié · capture réinitialisée.");
+  }
+  if(!supported())status.textContent="Capture indisponible. Utilisez un navigateur compatible sur HTTPS ou localhost.";
+  refresh();
+ }
+ const observer=new MutationObserver(sync);
+ observer.observe(content,{attributes:true,attributeFilter:["hidden"]});
+ observer.observe(identity,{childList:true,subtree:true,characterData:true});
+ function mark(label){
+  const s=session;
+  if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
+  s.markers.push({offset_ms:Math.round(performance.now()-s.began),label});
+ }
+ function show(target){
+  if(!target)return;
+  for(let n=target;n;n=n.parentElement)if(n.tagName==="DETAILS")n.open=true;
+  target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:"center"});
+ }
+ for(const button of studio.querySelectorAll("[data-to]"))button.onclick=()=>{
+  const key=button.dataset.to;
+  if(key==="gx-capture"){
+   capture.hidden=!capture.hidden;toggle.setAttribute("aria-expanded",String(!capture.hidden));
+   if(!capture.hidden)show(capture);
+   return;
+  }
+  mark(button.textContent);
+  if(["gx-launch","gx-relations","replay"].includes(key)&&$("operator-overview").dataset.stage)$("gx-all").click();
+  show(key==="replay"?$("gx-cmdb-phases")||$("gx-novashop-replay")||$("gx-novashop-measurement")||$("overview-timeline-open"):$(key));
+ };
+ document.addEventListener("click",event=>{
+  if(!session)return;
+  const btn=event.target.closest?.("#gx-cmdb-phases button, #gx-novashop-replay button, .gamma-journey button, #overview-timeline-open");
+  if(btn)mark(btn.textContent.trim().slice(0,90));
+ });
+ function finish(s){
+  if(session!==s)return;
+  clearTimeout(s.timer);release(s.stream);
+  if(scope()!==s.scope||!consent.checked||!s.bytes){cancel("Capture vide ou dossier modifié · vidéo effacée.");return;}
+  session=null;
+  const blob=new Blob(s.parts,{type:s.recorder.mimeType||"video/webm"});
+  const name="GAMMA-"+s.run+"-"+s.started.replace(/[:.]/g,"-");
+  download.href=URL.createObjectURL(blob);download.download=name+(blob.type.includes("mp4")?".mp4":".webm");
+  preview.src=download.href;preview.hidden=download.hidden=false;
+  const record={run_id:s.run,incident_id:s.incident,started_at:s.started,video:download.download,
+   markers:s.markers,classification:"LOCAL_NAVIGATION_ONLY",production_authorized:false};
+  metadata.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
+  metadata.download=name+".json";metadata.hidden=false;
+  for(const m of s.markers){
+   const b=document.createElement("button");b.type="button";b.textContent=(m.offset_ms/1000).toFixed(1)+" s · "+m.label;
+   b.onclick=()=>{preview.currentTime=m.offset_ms/1000;preview.focus();};marks.append(b);
+  }
+  clip=true;status.textContent="Vidéo locale · exportez-la avant de changer de dossier. Les repères ne constituent pas une preuve.";
+  capture.hidden=false;toggle.setAttribute("aria-expanded","true");refresh();show(capture);
+ }
+ function end(s){
+  if(!s||s!==session||s.recorder?.state!=="recording")return;
+  try{s.recorder.stop();stop.disabled=true;status.textContent="Finalisation de la vidéo…";}
+  catch{cancel("Capture interrompue.");}
+ }
+ consent.onchange=()=>consent.checked?refresh():cancel("Consentement retiré · vidéo effacée.");
+ clear.onclick=()=>cancel("Vidéo et repères effacés.");
+ stop.onclick=()=>end(session);
+ start.onclick=async()=>{
+  sync();
+  if(start.disabled||!current)return;
+  const s=session={scope:current,run:selectedDynamicRun,incident:overviewIncident,parts:[],bytes:0,markers:[]};
+  status.textContent="Autorisation en attente · choisissez cet onglet GAMMA.";refresh();
+  try{
+   const stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:"browser"},audio:false,
+    preferCurrentTab:true,surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude"});
+   if(session!==s){release(stream);return;}
+   s.stream=stream;
+   const [track]=stream.getVideoTracks();
+   if(scope()!==s.scope||!consent.checked||stream.getTracks().length!==1||track?.getSettings().displaySurface!=="browser"){
+    cancel("Seul le partage d’un onglet sans audio est accepté.");return;
+   }
+   if(handle&&track.getCaptureHandle?.()?.handle!==handle){
+    cancel("Onglet différent ou non identifiable · capture refusée.");return;
+   }
+   if(handle)track.addEventListener("capturehandlechange",()=>{
+    if(session===s&&track.getCaptureHandle?.()?.handle!==handle)cancel("Onglet modifié · vidéo effacée.");
+   });
+   const mimeType=["video/webm;codecs=vp9","video/webm","video/mp4"].find(type=>MediaRecorder.isTypeSupported(type));
+   if(!mimeType)throw Error();
+   const rec=s.recorder=new MediaRecorder(stream,{mimeType});
+   rec.ondataavailable=event=>{
+    if(session!==s||!event.data?.size)return;
+    s.bytes+=event.data.size;
+    if(s.bytes>100*1024*1024){cancel("Limite de 100 Mio dépassée · vidéo effacée.");return;}
+    s.parts.push(event.data);
+   };
+   rec.onerror=()=>{if(session===s)cancel("Erreur de capture · vidéo effacée.");};
+   rec.onstop=()=>finish(s);
+   track.addEventListener("ended",()=>end(s),{once:true});
+   s.started=new Date().toISOString();s.began=performance.now();
+   rec.start(1000);mark("Dossier ouvert");s.timer=setTimeout(()=>end(s),300000);
+   status.textContent="Capture locale en cours · aucun envoi au serveur.";refresh();
+  }catch{if(session===s)cancel("Capture refusée ou indisponible.");}
+ };
+ window.addEventListener("pagehide",()=>cancel("Capture arrêtée et effacée."));
+ sync();
+})();
