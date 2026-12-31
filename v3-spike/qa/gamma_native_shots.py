@@ -27,6 +27,11 @@ def launch(p):
     activate(p.locator("#gamma-assistant #launch"))
     p.locator("#gamma-assistant #panel").wait_for(state="visible",timeout=6000)
 
+def projection(name):
+    widget=Path("v3-spike/vertical/copilot/copilot.js").read_text()
+    line,=[v for v in widget.splitlines() if v.startswith(" const "+name+"=")]
+    return json.loads(line.split("=",1)[1][:-1])
+
 def relay(page):
     def control(p, name):
         return p.locator("#gamma-assistant #"+name)
@@ -57,6 +62,15 @@ def relay(page):
     activate(control(chat,"yes"))
     state(chat,"Décision enregistrée")
     assert "Vérifier les sondes S3" in control(chat,"feed").inner_text()
+    activate(control(chat,"audit-chat"))
+    assert "Ticket GLPI #2" in control(chat,"audit-detail").inner_text()
+    activate(control(chat,"audit-next"))
+    assert "503" in control(chat,"audit-detail").inner_text()
+    capture(chat,"audit-mattermost")
+    control(chat,"audit-list").locator("button").last.click()
+    assert "Simulation validée" in control(chat,"audit-detail").inner_text()
+    assert "Vérifier les sondes S3" not in control(chat,"audit-detail").inner_text()
+    activate(control(chat,"audit-close"))
     chat.close()
     state(page,"Décision enregistrée")
     text=control(page,"feed").inner_text()
@@ -151,10 +165,11 @@ def s3_tickets(page):
             assert info["evidence"] in original["content"]
             rows=" · ".join(f"{key} HTTP {code} ({ms} ms)" for key,code,ms in info["during"])
             after=" · ".join(f"{key} HTTP {code} ({ms} ms)" for key,code,ms in info["after"])
+            review=projection("reviews")[str(tid)]
             entries=[
                 "01 Réception LAB — "+info["name"]+" | "+info["when"]+" | "+info["alert"]+" "+info["scope"],
                 "02 Investigation — python incident_cli.py "+str(tid)+" during | "+rows+" | CI 49044515561",
-                "03 Analyse de cause — "+info["hypothesis"]+" Analyst et Critic confirment le signal. RCA inconnue.",
+                "03 Analyse de cause — "+info["hypothesis"]+" Analyst SELECT_CANDIDATE C001 — "+info["alert"]+" "+info["scope"]+" Critic AGREE_CANDIDATE — même preuve "+info["evidence"]+" sans confirmation indépendante. RCA inconnue. DENY. Lecture guidée de "+review["review_id"],
                 "04 Demande humaine HITL — "+info["question"]+" Réponse attendue. Aucune approbation réelle.",
                 "05 Proposition — "+info["plan"]+" "+info["fallback"],
                 "06 Exécution et santé — Aucune exécution par GAMMA. Mesures historiques de l’opérateur LAB | "+after,
@@ -237,11 +252,14 @@ def mattermost(page):
     me=api.get(origin+"/api/v4/users/me",headers=header)
     assert me.ok
     uid=me.json()["id"]
-    for msg in ["**LAB · NovaShop / S3** — Simulation historique, aucune action en production.",
-                "Ticket GLPI #2 · RUN-AA9E10DF0C1BDAC1 · EVD-C22B5DAF901ED1D5",
-                "Image, description et vidéo en HTTP 503. Le catalogue répond en HTTP 200.",
-                "Revue Analyst et Critic disponible · Cause inconnue · Décision humaine requise pour la simulation."]:
-        assert api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":binding["channel_id"],"message":msg}).ok
+    thread=projection("thread")
+    for role,summary,why in thread:
+        msg=f"**LAB simulé · {role}** — {summary}\n{why}"
+        post=api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":binding["channel_id"],"message":msg})
+        assert post.ok
+        saved=api.get(origin+"/api/v4/posts/"+post.json()["id"],headers=header)
+        assert saved.ok and saved.json()["message"]==msg and saved.json()["channel_id"]==binding["channel_id"]
+    print("GAMMA_MM_READBACK_PASS",len(thread),flush=True)
     prefs=[{"user_id":uid,"category":"tutorial_step","name":uid,"value":"999"},
            {"user_id":uid,"category":"onboarding_task_list","name":"show","value":"false"}]
     assert api.put(origin+"/api/v4/users/me/preferences",headers=header,data=prefs).ok
