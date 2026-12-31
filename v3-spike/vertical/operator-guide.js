@@ -508,7 +508,7 @@ function setGuidedModels(index){
   </div>
   <div id="wall-links" hidden>
    <div class="bar switch"><div class="tools" role="group" aria-label="Dossier de démonstration">
-    <button id="link-0">S3 · Panne</button><button id="link-3">S3 · Objet absent</button><button id="link-1">S3 · Latence</button><button id="link-4">Keep · Connecteurs</button>
+    <button id="link-0">S3 · Panne</button><button id="link-3">S3 · Objet absent</button><button id="link-1">S3 · Latence</button><button id="link-redis">Redis · Grafana ↗</button><button id="link-4">Keep · Connecteurs</button>
    </div><span class="mono" id="link-origin"></span></div>
    <div class="gd-layout">
     <div class="gd-side">
@@ -555,13 +555,14 @@ function setGuidedModels(index){
   </div>
   <div id="wall-replay" hidden></div>
   <div id="s3-files" hidden>
+   <a id="s3-file-redis" download href="/noc/gamma-redis.json">↓ JSON Redis</a>
    <a id="s3-file-2" download href="/noc/gamma-s3-2.json">↓ JSON S3 nº 2</a>
    <a id="s3-file-3" download href="/noc/gamma-s3-3.json">↓ JSON S3 nº 3</a>
    <a id="s3-file-4" download href="/noc/gamma-s3-4.json">↓ JSON S3 nº 4</a>
   </div>
   <div id="wall-native" class="native" hidden>
    <div class="bar"><span class="pill">GRAFANA 12.1.1 · CAPTURES LAB</span>
-    <div class="tools"><button id="shot-3">S3 · Panne</button><button id="shot-4">S3 · Objet absent</button><button id="shot-5">S3 · Latence</button><button id="shot-0">Archive CSV</button><button id="shot-1">NovaShop</button><button id="shot-2">Core</button><button id="shot-ticket" hidden></button><span id="shot-export"></span></div>
+    <div class="tools"><button id="shot-3">S3 · Panne</button><button id="shot-4">S3 · Objet absent</button><button id="shot-5">S3 · Latence</button><button id="shot-6">Redis</button><button id="shot-0">Archive CSV</button><button id="shot-1">NovaShop</button><button id="shot-2">Core</button><button id="shot-ticket" hidden></button><span id="shot-export"></span></div>
    </div><img id="wall-image" alt="Grafana"></div>
   <div class="bar foot"><span id="wall-source"></span>
    <div class="tools">Télécharger pour Grafana
@@ -725,7 +726,8 @@ function setGuidedModels(index){
   ["Core","/demo-shots/gamma-core-noc-0.png"],
   ["S3 · Panne","/demo-shots/gamma-s3-2.png",2],
   ["S3 · Objet absent","/demo-shots/gamma-s3-3.png",3],
-  ["S3 · Latence","/demo-shots/gamma-s3-4.png",4]
+  ["S3 · Latence","/demo-shots/gamma-s3-4.png",4],
+  ["Redis · Commandes","/demo-shots/gamma-redis.png"]
  ];
  function source(prom){
   $("wall-source").textContent="Campagne "+(prom?"52804505439":"49044515561")+" · Mesures archivées · Production DENY";
@@ -749,7 +751,12 @@ function setGuidedModels(index){
    $("shot-ticket").textContent="Ticket nº "+tid+" →";
    $("shot-ticket").onclick=()=>linkOpen(selected);
   }
-  boardDownload($("shot-export"),tid);
+  if(n===6){
+   if(scene!==2){scene=2;phase=1;render();}
+   cursor=null;
+   $("wall-source").textContent="CI 49044515561 · Redis · Chronologie distincte (CI 52804505439)";
+  }
+  boardDownload($("shot-export"),n===6?"redis":tid);
   $("wall-image").alt="Grafana · "+shots[n][0];
   $("wall-image").src=shots[n][1];
   shots.forEach((_,i)=>$("shot-"+i).setAttribute("aria-pressed",String(n===i)));
@@ -942,6 +949,7 @@ function setGuidedModels(index){
  }
  for(const k of [0,3,1,4])$("link-"+k).onclick=()=>linkOpen(k);
  $("link-zoom").onclick=()=>linkZoom($("link-frame").className!=="zoom");
+ $("link-redis").onclick=()=>{vcenterView(false);native(true,false,6);};
  $("wall-mm").onclick=()=>linkOpen(0,3);
  $("wall-integrations").onclick=()=>$("wall-links").hidden?linkOpen(tickets[scene]?scene:4):vcenterView(false);
  function vcenterView(on,n=3){
@@ -979,7 +987,7 @@ function setGuidedModels(index){
   if(entry.startsWith("vc"))vcenterView(true,Number(entry.slice(2)));
  };
  $("wall-close").onclick=()=>wall.close();
- $("wall-grafana").onclick=()=>native($("wall-native").hidden,false,tickets[scene]?tickets[scene][0]+1:0);
+ $("wall-grafana").onclick=()=>native($("wall-native").hidden,false,tickets[scene]?tickets[scene][0]+1:6);
  $("wall-history").onclick=()=>native(false,$("wall-replay").hidden);
  shots.forEach((_,i)=>$("shot-"+i).onclick=()=>picture(i));
  data.forEach((d,i)=>$("wall-s"+i).onclick=()=>{scene=i;phase=1;cursor=null;render();});

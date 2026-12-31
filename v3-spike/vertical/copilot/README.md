@@ -12,7 +12,7 @@ Utiliser un profil Chromium de test. Décompresser le ZIP, ouvrir la gestion des
 |---|---|
 | GLPI 12 | Port 18080, /front/ticket.form.php, dossiers de démonstration 2, 3 et 4 |
 | Mattermost 12 | Port 18065, /aiops-lab/channels/incident-lab avec le Run et la preuve du ticket 2 |
-| Grafana 12 | Ports 13000 ou 3000, URL /d/ des huit tableaux GAMMA |
+| Grafana 12 | Ports 13000 ou 3000, URL /d/ des neuf tableaux GAMMA |
 
 L’extension 1.1 synchronise la revue nº 2 entre GLPI et Mattermost dans le même profil Chromium. Ouvrir les deux onglets sur les écrans indiqués, ouvrir la revue dans GLPI puis cliquer sur Reprendre dans le chatbot Mattermost. Les tickets 3 et 4 restent réservés aux vues GLPI correspondantes. La première décision enregistrée prévaut. La permission storage sert au stockage de session de l’extension. Il conserve la clé du dossier synthétique, son état et les applications d’ouverture et de décision. Les motifs et les questions restent dans la page de saisie. Recharger la page conserve le résultat sans le motif. Fermer le navigateur ou recharger l’extension réinitialise la session.
 
@@ -38,3 +38,7 @@ Archive native-relay 18285742622 · sha256:49ca2b5a4d635827a3326927e423b100c46b3
 ## Grafana S3 · version 1.1.2
 
 Importer les tableaux gamma-s3-2, gamma-s3-3 et gamma-s3-4 avec une source TestData d’UID `gamma-archive`. Ouvrir le tableau dans un onglet ou actualiser la page. Pour afficher les preuves, le chatbot recherche le ticket, la campagne et une seule paire Run et Evidence concordante. La revue reste dans GLPI ou dans le canal Mattermost lié au nº 2. Dans le LAB GLPI, ouvrir un onglet de travail après connexion puis le réutiliser pour les trois tickets.
+
+## Redis · version 1.1.3
+
+Sur le tableau gamma-redis, le chatbot restitue les mesures archivées quand la référence de campagne, le nom du fichier et le titre concordent. **Preuves** affiche la source des mesures. Ce scénario reste indépendant des trois tickets S3 et ne permet aucune décision.

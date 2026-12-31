@@ -243,6 +243,28 @@ async function check(page,width) {
     await linkCapture('glpi-s3-'+tid);
     await click('wall-integrations');
   }
+  await click('shot-6');
+  await wall.locator('#wall-image').evaluate(el=>el.decode());
+  assert.equal(await wall.locator('#wall-image').getAttribute('src'),'/demo-shots/gamma-redis.png');
+  assert.equal(await wall.locator('#shot-export a').getAttribute('href'),'/noc/gamma-redis.json');
+  assert.ok(await wall.locator('#shot-ticket').isHidden());
+  assert.ok(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight));
+  if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-redis.png'});
+  await botClick('launch');
+  assert.ok(await bot('propose').isHidden());
+  await botClick('proof');
+  assert.match(await bot('feed').innerText(),/redis.json/);
+  assert.doesNotMatch(await bot('feed').innerText(),/RUN-|EVD-|Simulation validée/);
+  await botClick('close');
+  await click('wall-grafana');
+  assert.equal(await page.locator('#wall-s2').getAttribute('aria-pressed'),'true');
+  await click('wall-grafana');
+  assert.equal(await page.locator('#shot-6').getAttribute('aria-pressed'),'true');
+  await click('wall-history');
+  assert.equal(await page.locator('#trace-clock').innerText(),'+00:24');
+  assert.equal(await page.locator('#read-Redis').innerText(),'En panne');
+  await click('wall-history');
+  await click('wall-grafana');
   await click('shot-3');
   for(const i of [0,1,2]){
     await click('shot-'+i);
@@ -277,7 +299,7 @@ async function check(page,width) {
   assert.equal(await page.locator('#read-Runs').innerText(),'0');
   await click('wall-history');
   assert.equal(await page.locator('#wall-explore').isVisible(),true);
-  for(const [id,count] of [['gamma-s3-2',8],['gamma-s3-3',8],['gamma-s3-4',8],['gamma-guided',6],['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
+  for(const [id,count] of [['gamma-redis',8],['gamma-s3-2',8],['gamma-s3-3',8],['gamma-s3-4',8],['gamma-guided',6],['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
     const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
     assert.equal((await board.json()).panels.length,count);
   }
@@ -416,7 +438,7 @@ async function check(page,width) {
       await page.close();
       console.log('GAMMA_GUIDED_DEMO_PASS',width,height);
     }
-    // Build the portable file from the same eight boards and exercise it without a server.
+    // Build the portable file from the same nine boards and exercise it without a server.
     const fs=require('node:fs'),path=require('node:path');
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'gamma-chat-'));
     try{
@@ -465,6 +487,10 @@ async function check(page,width) {
       assert.equal(await fileLink.getAttribute('download'),'gamma-s3-3.json');
       const payload=(await fileLink.getAttribute('href')).split(',')[1];
       assert.equal(JSON.parse(Buffer.from(payload,'base64').toString()).uid,'gamma-s3-3');
+      await offline.locator('#link-redis').click();
+      await offline.locator('#wall-image').evaluate(img=>img.decode());
+      assert.equal(await offline.locator('#shot-export a').getAttribute('download'),'gamma-redis.json');
+      assert.ok(await offline.locator('#shot-ticket').isHidden());
       await offline.close();
       console.log('GAMMA_COPILOT_OFFLINE_PASS');
       await require('./copilot/check_session.cjs')(chromium,dir);

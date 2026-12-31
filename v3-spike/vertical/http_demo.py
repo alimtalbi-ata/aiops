@@ -45,6 +45,7 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
     return result
 
 NOC_BOARDS = {
+    "/noc/gamma-redis.json": "64d0792c86afcdceac9faf2d3a5b131d678a44d17f3bced03ed2eb93d0abc7a2",
     "/noc/gamma-s3-2.json": "4321e9e4a58ae7c47d8619b4e705158b58b4960fad433bebd0ba66fe97e9c272",
     "/noc/gamma-s3-3.json": "8d25fe1b21f09799e18b40aff429ee75bc38a90243f358fdfce2ef99bce9842c",
     "/noc/gamma-s3-4.json": "812f0ccb78278654b665e3e99a617db170ad71fbd27bccc9470dc5ea0abfc875",
@@ -56,6 +57,7 @@ NOC_BOARDS = {
 }
 
 DEMO_SHOTS = {
+    "/demo-shots/gamma-redis.png": "168dc8fb3a7387e3303c741623e5fb1c971477797129c2f2920b6c63130d21fa",
     "/demo-shots/gamma-s3-2.png": "69b48cf5623310150f69c1dc4b3935826fac017dadc105e10c8c685489d87c06",
     "/demo-shots/gamma-s3-3.png": "2c4e9a6db14109a48b1f29693cbf0bbbe5e6c09875b29497395e14f63a50bc7c",
     "/demo-shots/gamma-s3-4.png": "6d1fea60eab640231addd6e02f139c218726d6c71e6e1ecb669ad503b156c51c",
