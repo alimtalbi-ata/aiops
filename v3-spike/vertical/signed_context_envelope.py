@@ -65,7 +65,7 @@ def verify_context_envelope(envelope, *, trusted_keys, expected_tenant,
         raise EnvelopeRejected("timestamps must be integer Unix seconds")
     if expires <= issued or expires - issued > max_ttl_seconds:
         raise EnvelopeRejected("invalid lifetime")
-    if issued > now + clock_skew_seconds or expires < now:
+    if issued > now + clock_skew_seconds or expires <= now:
         raise EnvelopeRejected("expired or not-yet-valid envelope")
     nonce = payload["nonce"]
     if not isinstance(nonce, str) or not NONCE.fullmatch(nonce):
