@@ -8,11 +8,7 @@ from enterprise_correlation import preview as correlation_preview
 
 
 def run_demo_preview(core, context, records, graph, *, window_seconds=120):
-    """Compose the canonical read-only Twin correlation and Copilot previews.
-
-    Inputs must already be a verified synthetic DEMO context. Correlation
-    candidates are temporal/topological hints only; they are never causal proof.
-    """
+    """Compose read-only previews after binding every signal to this DEMO run."""
     if not isinstance(core, dict) or not isinstance(context, dict):
         raise ValueError("verified DEMO core and context required")
     run = core.get("run")
@@ -25,6 +21,19 @@ def run_demo_preview(core, context, records, graph, *, window_seconds=120):
             or context.get("run_id") != run.get("run_id")
             or context.get("incident_id") != run.get("incident_id")):
         raise ValueError("unverified or cross-run DEMO context")
+
+    # The correlation preview validates synthetic tenant and topology scope,
+    # but does not bind observations to the Copilot Run/incident. Require that
+    # binding at this orchestration boundary before any signal is correlated.
+    if not isinstance(records, list) or not records:
+        raise ValueError("run-bound synthetic signals required")
+    for record in records:
+        if (not isinstance(record, dict)
+                or record.get("synthetic") is not True
+                or record.get("tenant") != "synthetic-demo"
+                or record.get("run_id") != run.get("run_id")
+                or record.get("incident_id") != run.get("incident_id")):
+            raise ValueError("signal missing matching DEMO run/incident binding")
 
     correlation = correlation_preview(records, graph, window_seconds)
     copilot = copilot_answer(core, context)
