@@ -179,6 +179,35 @@ def s3_tickets(page):
             page.screenshot(path=str(root/"approved"/f"journal-{tid}.png"),style="#gamma-assistant{visibility:hidden!important}")
             print("GAMMA_PRIVATE_FOLLOWUPS_PASS",tid,len(trail),current["status"],flush=True)
 
+            def control(name):
+                return page.locator("#gamma-assistant #"+name)
+            def tap(name):
+                control(name).click(timeout=7000)
+            tap("flow-open")
+            assert str(tid) in control("case-name").inner_text()
+            for name in ("take","investigate","collect","attach","qualify","send-request"):
+                tap(name)
+            control("reply-by").fill("Astreinte LAB")
+            control("reply").fill("Exercice isolé, contrôle des données archivées.")
+            tap("respond")
+            tap("submit-plan")
+            control("judge").fill("Responsable de test")
+            control("why").fill("Démonstration sans action réelle")
+            if tid==3:
+                tap("deny-plan")
+                assert "Refus" in control("case-report").inner_text()
+            else:
+                tap("accept-plan")
+                tap("simulate")
+                tap("verify-health")
+                assert "PASS" in control("health-result").inner_text()
+                tap("finish")
+            assert info["evidence"] in control("case-report").inner_text()
+            tap("case-close")
+            final,notes=client.read_ticket(tid)
+            assert final["status"]==current["status"] and {r["id"] for r in notes}==set(ids)
+            print("GAMMA_NATIVE_CASEBOOK_PASS",tid,flush=True)
+
 def glpi(page):
     tid = json.loads((root / "glpi-fixture.json").read_text())["ticket_id"]
     assert type(tid) is int and tid > 0

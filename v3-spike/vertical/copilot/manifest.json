@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "GAMMA Copilot · Démo LAB",
-  "description": "Relecture locale de trois avis Analyst et Critic. Décisions pédagogiques sans action.",
-  "version": "1.1.1",
+  "description": "Dossier GLPI local, collecte, revue humaine, résolution simulée et rapport. Aucune action réelle.",
+  "version": "1.2.0",
   "content_scripts": [
     {
       "matches": [
