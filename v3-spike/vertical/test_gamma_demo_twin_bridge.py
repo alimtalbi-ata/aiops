@@ -5,7 +5,7 @@ from test_enterprise_context import graph
 from enterprise_context import P, ROOT
 
 
-def record(ident, resource, at):
+def record(ident, resource, at, run_id, incident_id):
     return {
         "id": ident,
         "kind": "metric",
@@ -14,6 +14,8 @@ def record(ident, resource, at):
         "tenant": "synthetic-demo",
         "severity": "warning",
         "synthetic": True,
+        "run_id": run_id,
+        "incident_id": incident_id,
         "enterprise": {
             "asset_id": P + "ASSET-PAR" if resource == ROOT else resource,
             "occurred_at": at,
@@ -41,7 +43,8 @@ class GammaDemoTwinBridgeTest(unittest.TestCase):
             "affected": [],
             "evidence": [{"evidence_id": "E1", "payload_hash": "a" * 64}],
         }
-        rows = [record("m1", ROOT, "2026-01-01T09:00:00Z")]
+        rows = [record("m1", ROOT, "2026-01-01T09:00:00Z",
+                       core["run"]["run_id"], core["run"]["incident_id"])]
         return core, context, rows
 
     def test_composes_read_only_twin_and_copilot_previews(self):
@@ -77,6 +80,28 @@ class GammaDemoTwinBridgeTest(unittest.TestCase):
                              rows, graph())
         with self.assertRaises(ValueError):
             run_demo_preview(core, dict(context, policy="PASS"), rows, graph())
+
+    def test_rejects_signal_from_another_run_or_incident(self):
+        core, context, rows = self.fixture()
+        with self.assertRaises(ValueError):
+            run_demo_preview(core, context,
+                             [dict(rows[0], run_id="RUN-CI-0000000000000002")],
+                             graph())
+        with self.assertRaises(ValueError):
+            run_demo_preview(core, context,
+                             [dict(rows[0], incident_id="INC-CI-00000000000000000000000000000002")],
+                             graph())
+        with self.assertRaises(ValueError):
+            run_demo_preview(core, context,
+                             [{k: v for k, v in rows[0].items() if k != "run_id"}],
+                             graph())
+
+    def test_rejects_mixed_run_batch(self):
+        core, context, rows = self.fixture()
+        rows.append(record("m2", ROOT, "2026-01-01T09:00:30Z",
+                           "RUN-CI-0000000000000002", core["run"]["incident_id"]))
+        with self.assertRaises(ValueError):
+            run_demo_preview(core, context, rows, graph())
 
 
 if __name__ == "__main__":
