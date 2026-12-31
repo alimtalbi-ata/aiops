@@ -14,6 +14,7 @@ FORBIDDEN_KEYS = {
     "answer", "answers", "label", "labels", "ground_truth", "groundtruth",
     "root_cause", "fault_type", "expected", "target",
 }
+ORACLE_KEY_TOKENS = {"answer", "answers", "label", "labels", "ground", "truth", "root", "cause", "expected"}
 MAX_TASKS = 10000
 MAX_CANDIDATES = 500
 MAX_RANKS = 100
@@ -35,7 +36,8 @@ def _reject_oracle(value, path="$"):
     if isinstance(value, dict):
         for key, child in value.items():
             normalized = _normalized_key(key)
-            if normalized in FORBIDDEN_KEYS or normalized.endswith("_ground_truth"):
+            tokens = set(normalized.split("_"))
+            if normalized in FORBIDDEN_KEYS or normalized.endswith("_ground_truth") or tokens.intersection(ORACLE_KEY_TOKENS):
                 raise ValueError("answer-bearing field is forbidden")
             _reject_oracle(child, path + "." + str(key))
     elif isinstance(value, (list, tuple)):
@@ -62,7 +64,7 @@ def validate_task(task):
     required = {"schema_version", "benchmark", "case_id", "candidate_ids", "modalities", "provenance"}
     if not required.issubset(task) or set(task) - (required | {"task_view_ref", "time_window"}):
         raise ValueError("unexpected task schema")
-    if task["schema_version"] != SCHEMA_VERSION or task["benchmark"] not in BENCHMARKS:
+    if task["schema_version"] != SCHEMA_VERSION or not isinstance(task["benchmark"], str) or task["benchmark"] not in BENCHMARKS:
         raise ValueError("unsupported schema or benchmark")
     if not isinstance(task["case_id"], str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", task["case_id"]):
         raise ValueError("invalid case_id")
@@ -73,9 +75,10 @@ def validate_task(task):
         raise ValueError("invalid candidate id")
     if len(set(candidates)) != len(candidates):
         raise ValueError("duplicate candidate id")
-    if not isinstance(task["modalities"], list) or not task["modalities"] or any(
-        x not in {"metrics", "logs", "traces", "events"} for x in task["modalities"]
-    ) or len(set(task["modalities"])) != len(task["modalities"]):
+    modalities = task["modalities"]
+    if not isinstance(modalities, list) or not modalities or any(
+        not isinstance(x, str) or x not in {"metrics", "logs", "traces", "events"} for x in modalities
+    ) or len(set(modalities)) != len(modalities):
         raise ValueError("invalid modalities")
     if not isinstance(task["provenance"], dict):
         raise ValueError("provenance is required")
@@ -123,11 +126,12 @@ def validate_prediction(prediction, task):
         raise ValueError("abstention cannot include ranked candidates")
     if not prediction["abstained"] and not ranks:
         raise ValueError("empty ranking must be an explicit abstention")
-    if prediction["reason_code"] not in {"NONE", "INSUFFICIENT_EVIDENCE", "OUT_OF_SCOPE", "NO_CANDIDATE", "MALFORMED_INPUT"}:
+    reason = prediction["reason_code"]
+    if not isinstance(reason, str) or reason not in {"NONE", "INSUFFICIENT_EVIDENCE", "OUT_OF_SCOPE", "NO_CANDIDATE", "MALFORMED_INPUT"}:
         raise ValueError("unsupported reason code")
-    if prediction["abstained"] and prediction["reason_code"] == "NONE":
+    if prediction["abstained"] and reason == "NONE":
         raise ValueError("abstention requires a reason")
-    if not prediction["abstained"] and prediction["reason_code"] != "NONE":
+    if not prediction["abstained"] and reason != "NONE":
         raise ValueError("non-abstained prediction must use reason code NONE")
     if not isinstance(prediction["provenance"], dict):
         raise ValueError("prediction provenance is required")
@@ -144,7 +148,9 @@ def evaluate(tasks, predictions, ground_truth, ks=(1, 3, 5)):
         raise ValueError("invalid task collection")
     if not isinstance(predictions, list) or not isinstance(ground_truth, dict):
         raise ValueError("invalid evaluation inputs")
-    if len({t.get("case_id") for t in tasks if isinstance(t, dict)}) != len(tasks):
+    validated_tasks = [validate_task(task) for task in tasks]
+    case_ids = [task["case_id"] for task in validated_tasks]
+    if len(set(case_ids)) != len(case_ids):
         raise ValueError("duplicate task case_id")
     if not isinstance(ks, (list, tuple)) or not ks or any(
         type(k) is not int or k < 1 or k > MAX_RANKS for k in ks
@@ -152,11 +158,11 @@ def evaluate(tasks, predictions, ground_truth, ks=(1, 3, 5)):
         raise ValueError("invalid k values")
     by_id = {}
     malformed = 0
-    task_by_id = {validate_task(t)["case_id"]: t for t in tasks}
+    task_by_id = {task["case_id"]: task for task in validated_tasks}
     for pred in predictions:
         try:
             case_id = pred.get("case_id") if isinstance(pred, dict) else None
-            if case_id not in task_by_id or case_id in by_id:
+            if not isinstance(case_id, str) or case_id not in task_by_id or case_id in by_id:
                 raise ValueError("unknown or duplicate prediction")
             by_id[case_id] = validate_prediction(pred, task_by_id[case_id])
         except (ValueError, TypeError, AttributeError):
