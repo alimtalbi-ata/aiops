@@ -286,3 +286,27 @@ classement, identifiants de Run ni corrigé. Les réponses de ce sous-ensemble
 ne remplacent pas un lot complet. Les autres cas restent sans mesure si leurs
 réponses ne sont pas fournies. Le code de sortie décrit l’exécution du lanceur,
 pas la conformité des avis.
+
+### File de rejeu OCI dans GAMMA
+
+Dans **Qualification RCA · Rejeu LAB**, importer le fichier opérateur
+`dashboard.json` produit avec `--cmdb`. Ouvrir **File de rejeu OCI** dans
+la section CMDB. Les Runs conformes sont exclus de la file. Un rapport sans
+campagne reste consultable avec ses résultats CMDB habituels.
+
+Les filtres isolent les régressions, les contrôles SRE à corriger, les
+abstentions à revoir et les avis manquants. Un même Run peut satisfaire
+plusieurs filtres. Les erreurs récurrentes se comptent par Run distinct
+et par condition. Ouvrir **Voir les avis** pour lire le résultat par rôle,
+le contrôle de référence fourni par le rapport et, si disponible,
+le résultat précédent. Les anciens rapports sans guide sont signalés.
+
+Cocher jusqu’à 20 Runs, puis **Exporter la sélection OCI**. Les coches
+sont conservées entre filtres. Utiliser le fichier `gamma-selection-oci.json`
+avec `--saved-campaign` et les réponses locales. Cette sélection ne contient
+ni corrigé ni réponse. Elle ne lance pas de collecte. Le fichier destiné aux
+évaluateurs reste `cmdb-retry-blind.json`.
+
+GAMMA recalcule les priorités et les récurrences à partir des avis et vérifie
+la liaison des cas avec les résultats CMDB. Ces contrôles de cohérence ne
+garantissent pas l’authenticité du rapport ou du lot antérieur déclaré.

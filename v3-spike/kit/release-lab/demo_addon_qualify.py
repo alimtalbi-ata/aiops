@@ -109,6 +109,7 @@ def qualify_cmdb(args, sha, out):
     vertical = addon.ROOT / "v3-spike/vertical"
     sys.path.insert(0, str(vertical))
     from gamma_collect import cmdb_inputs, collect_cmdb, enabled
+    from gamma_scenario_guides import GUIDES
     from gamma_rag_score import cmdb_campaign, cmdb_export, cmdb_report, saved_run_scope, unique
     verify(args.store, args.expected, ["extended"])
     store.datacenter_active(args.store, args.expected)
@@ -158,6 +159,8 @@ def qualify_cmdb(args, sha, out):
     verify(args.store, args.expected, ["extended"])
     dashboard = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(vertical / "gamma_dashboard.py")]))
     campaign = cmdb_campaign(score, previous, selected, dashboard["scenario_domains"])
+    for row in campaign["runs"]:
+        row["sre_check"] = GUIDES[row["scenario_id"]]
     campaign.update(collection=run, selection="SAVED" if args.saved_campaign else "ALL",
                     answers_digest=addon.digest(addon.encode(answers)),
                     baseline_digest=addon.digest(addon.encode(baseline)) if previous else None)

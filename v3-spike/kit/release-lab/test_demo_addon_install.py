@@ -144,6 +144,7 @@ class InstallTest(unittest.TestCase):
         import enterprise_catalog_v2 as expanded
         import enterprise_datacenter_scenarios as dc
         from enterprise_context import digest
+        from gamma_scenario_guides import GUIDES
         from gamma_rag_score import cmdb_graph
         from ingestion_demo import ingest
         from gamma_collect import cmdb_inputs
@@ -198,6 +199,8 @@ class InstallTest(unittest.TestCase):
                        check=True, env={"GITHUB_SHA": revision})
         result = json.loads((out/"cmdb-campaign.json").read_bytes())
         self.assertEqual(len(result["runs"]), 43)
+        for row in result["runs"]:
+            self.assertEqual(row["sre_check"], GUIDES[row["scenario_id"]])
         self.assertEqual(result["replay_queue"], [cases[key]["run_id"]])
         self.assertEqual(result["runs"][0]["priority"], "REGRESSION")
         self.assertEqual(sum(f["paired"] for f in result["families"].values()), 172)
@@ -205,6 +208,7 @@ class InstallTest(unittest.TestCase):
         blind = json.loads((out/"cmdb-retry-blind.json").read_bytes())
         self.assertEqual(set(blind["cases"]), {k for k, c in cases.items() if c["run_id"]==cases[key]["run_id"]})
         self.assertNotIn(cases[key]["run_id"], json.dumps(blind))
+        self.assertNotIn("sre_check", json.dumps(blind))
 
         selection = self.root/"saved.json"
         selection.write_bytes(a.encode(dict(**a.FENCES, schema="gamma.saved-campaign.v1",

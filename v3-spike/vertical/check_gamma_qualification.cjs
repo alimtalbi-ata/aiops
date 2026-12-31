@@ -559,6 +559,54 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
       cmdbScore.roles[role]={NOT_RUN:85,[first.outcomes[role]]:1};
       cmdbScore.rates[role]={coverage:1/86,submitted:1,correct,correct_per_submission:correct};
     }
+    // Generate the OCI fixture with the same Python scorer as the release kit.
+    const queuedReport=structuredClone(report),replayOCI=queuedReport.cmdb_replay;
+    const secondFull=replayOCI.score.results["2".padStart(64,"0")];
+    secondFull.outcomes.CRITIC="UNSUPPORTED_CAUSE";
+    replayOCI.collection.responses=3;
+    replayOCI.score.roles.CRITIC={NOT_RUN:84,UNSUPPORTED_CAUSE:2};
+    replayOCI.score.rates.CRITIC={coverage:2/86,submitted:2,correct:0,correct_per_submission:0};
+    replayOCI.campaign=JSON.parse(require("node:child_process").execFileSync("python3",["-c",`
+import json,sys,copy
+from gamma_rag_score import cmdb_campaign
+from gamma_scenario_guides import GUIDES
+replay,domains=json.load(sys.stdin)
+current=replay["score"]
+prior=copy.deepcopy(current)
+prior["results"]["0"*64]["outcomes"]["CRITIC"]="ALIGNED"
+result=cmdb_campaign(current,prior,{v["run_id"] for v in current["results"].values()},domains)
+for row in result["runs"]:
+    row["sre_check"]=GUIDES[row["scenario_id"]]
+result.update(collection=replay["collection"],selection="ALL",answers_digest="sha256:"+"a"*64,baseline_digest="sha256:"+"b"*64)
+print(json.dumps(result))
+`],{cwd:__dirname,encoding:"utf8",input:JSON.stringify([replayOCI,domains])}));
+    await upload(queuedReport);
+    const queue=panel.locator("#gamma-oci-queue");
+    await queue.locator(":scope > summary").click();
+    assert.equal(await queue.locator("article").count(),43);
+    await queue.getByRole("button",{name:/Cause non étayée.*\(2\)/}).click();
+    assert.equal(await queue.locator("article").count(),2);
+    await queue.getByRole("button",{name:"Régressions (1)",exact:true}).click();
+    await queue.locator("article summary").click();
+    assert.ok((await queue.innerText()).includes(replayOCI.campaign.runs[0].sre_check));
+    await queue.getByText(/CRITIC · Contrôle pertinent → Cause non étayée · Régression/).waitFor();
+    await queue.getByRole("checkbox").check();
+    await queue.getByRole("button",{name:/Avis manquants/}).click();
+    assert.equal(await queue.getByRole("checkbox",{checked:true}).count(),1);
+    const [selectionDownload]=await Promise.all([page.waitForEvent("download"),
+      queue.getByRole("button",{name:/Exporter la sélection OCI/}).click()]);
+    const scopeFile=JSON.parse(fs.readFileSync(await selectionDownload.path(),"utf8"));
+    assert.equal(scopeFile.schema,"gamma.saved-campaign.v1");
+    assert.deepEqual(scopeFile.runs,[{run_id:first.run_id,scenario_id:first.scenario_id,binding_sha256:first.binding_sha256}]);
+    assert.equal(scopeFile.production_authorized,false);
+    for(const tamper of [c=>c.replay_queue.reverse(),c=>c.runs[0].priority="CONFORMANT",
+        c=>c.runs[0].changes[0].after="INVALID",c=>c.runs[0].binding_sha256="f".repeat(64)]){
+      const damaged=structuredClone(queuedReport);
+      tamper(damaged.cmdb_replay.campaign);
+      await upload(damaged);
+      await panel.getByText(/Rapport incompatible/).waitFor();
+      assert.equal(await queue.count(),0);
+    }
     await upload(report);
     await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
     await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();

@@ -1960,6 +1960,125 @@ function novaPathStatus(expected,roots,links){
    }
    return [...groups.values()];
  }
+ // A queue is accepted only when its case identifiers and decisions agree with the CMDB report.
+ function checkedQueue({campaign:c,collection,score},mapping){
+  const check=ok=>{if(!ok)throw Error("Inconsistent OCI queue");};
+  const order=["REGRESSION","UNSUPPORTED","RECURRING","ERROR","INCOMPLETE","CONFORMANT"];
+  const sha=x=>typeof x==="string"&&/^sha256:[a-f0-9]{64}$/.test(x);
+  check(c.schema==="gamma.oci-campaign.v1"&&c.root_cause==="UNKNOWN"&&mapping&&
+   Object.keys(collection).every(k=>collection[k]===c.collection[k])&&sha(c.answers_digest)&&
+   (c.baseline_supplied===true?sha(c.baseline_digest):c.baseline_supplied===false&&c.baseline_digest===null)&&
+   Array.isArray(c.runs)&&(c.selection==="ALL"?c.runs.length===43:
+    c.selection==="SAVED"&&c.runs.length>0&&c.runs.length<=20&&collection.mode==="REPLAY"));
+  const seen=new Set(),errors=new Map();
+  for(const r of c.runs){
+   check(!seen.has(r.run_id)&&r.domain===mapping[r.scenario_id]&&Object.hasOwn(domains,r.domain)&&
+    Array.isArray(r.changes)&&r.changes.length===4&&
+    (r.sre_check===undefined||typeof r.sre_check==="string"&&r.sre_check.trim()&&r.sre_check.length<=512));
+   seen.add(r.run_id);
+   const pairs=new Set();
+   let assessed=0;
+   for(const {condition,role,before,after,change} of r.changes){
+    const pair=condition+"/"+role;
+    check(["FULL","MASKED"].includes(condition)&&["ANALYST","CRITIC"].includes(role)&&!pairs.has(pair));
+    pairs.add(pair);
+    const id=r.cases[condition],row=score.results[id];
+    check(typeof id==="string"&&row?.condition===condition&&row.run_id===r.run_id&&row.scenario_id===r.scenario_id&&
+     row.binding_sha256===r.binding_sha256&&row.outcomes[role]===after);
+    const target=condition==="FULL"?"ALIGNED":"EXPECTED_ABSTENTION";
+    check(typeof before==="string"&&Object.hasOwn(cmdbOutcomes,before)&&(c.baseline_supplied||before==="NOT_RUN")&&
+     !(condition==="FULL"?["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION"]:
+       ["ALIGNED","EXCESS_ABSTENTION","WRONG_CHECK","SIGNAL_MISMATCH"]).includes(before));
+    check(change===([before,after].includes("NOT_RUN")?"UNPAIRED":before===after?"STABLE":
+     before===target?"REGRESSED":after===target?"FIXED":"CHANGED_ERROR"));
+    if(after==="NOT_RUN")continue;
+    assessed++;
+    if(after===target)continue;
+    const key=condition+"/"+after;
+    if(!errors.has(key))errors.set(key,{condition,outcome:after,runs:new Set()});
+    errors.get(key).runs.add(r.run_id);
+   }
+   check(r.assessed===assessed);
+  }
+  const recurring=[...errors.values()].filter(e=>e.runs.size>1).sort((a,b)=>b.runs.size-a.runs.size);
+  for(const r of c.runs){
+   const priority=r.changes.some(x=>x.change==="REGRESSED")?"REGRESSION":
+    r.changes.some(x=>["UNSUPPORTED_CAUSE","UNSUPPORTED_SELECTION"].includes(x.after))?"UNSUPPORTED":
+    recurring.some(e=>e.runs.has(r.run_id))?"RECURRING":
+    r.changes.some(x=>errors.has(x.condition+"/"+x.after))?"ERROR":r.assessed<4?"INCOMPLETE":"CONFORMANT";
+   check(r.priority===priority);
+  }
+  const runs=c.runs.filter(r=>r.priority!=="CONFORMANT").sort((a,b)=>
+   order.indexOf(a.priority)-order.indexOf(b.priority)||a.run_id.localeCompare(b.run_id));
+  check(JSON.stringify(runs.map(r=>r.run_id))===JSON.stringify(c.replay_queue));
+  return {runs,recurring};
+ }
+ function showQueue(box,replay,mapping){
+  const {runs,recurring}=checkedQueue(replay,mapping);
+  const c=replay.campaign;
+  const priorities={REGRESSION:"Régression",UNSUPPORTED:"Décision non étayée",RECURRING:"Erreur récurrente",
+   ERROR:"Autre erreur",INCOMPLETE:"Évaluation incomplète"};
+  const changes={REGRESSED:"Régression",FIXED:"Correction",CHANGED_ERROR:"Écart différent",STABLE:"Stable",UNPAIRED:"Sans paire"};
+  const condition=x=>x==="FULL"?"Avec signaux":"Sans signal";
+  const section=add(box,"details","");section.id="gamma-oci-queue";
+  add(section,"summary","File de rejeu OCI · "+runs.length+" / "+c.runs.length+" Runs à revoir");
+  if(!runs.length){add(section,"p","Tous les avis de la sélection sont conformes.");return;}
+  add(section,"p","Rapport local non authentifié · "+(c.baseline_supplied?"Comparaison avec le lot antérieur déclaré.":"Sans lot antérieur.")+
+   " Les récurrences comptent les Runs distincts, même si les deux rôles se trompent.");
+  const filters=add(section,"div",""),modes=[],picked=new Set();
+  filters.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0";
+  const filter=(label,match)=>{
+   const button=add(filters,"button",label+" ("+runs.filter(match).length+")");
+   button.type="button";modes.push(button);
+   button.onclick=()=>{
+    for(const b of modes){
+     b.setAttribute("aria-pressed",String(button===b));
+     b.style.outline=button===b?"3px solid #1976b8":"";
+    }
+    draw(runs.filter(match));
+   };
+  };
+  filter("Tous",()=>true);
+  filter("Régressions",r=>r.priority==="REGRESSION");
+  filter("Contrôles SRE à corriger",r=>r.changes.some(x=>x.condition==="FULL"&&!["ALIGNED","NOT_RUN"].includes(x.after)));
+  filter("Abstentions à revoir",r=>r.changes.some(x=>x.condition==="MASKED"&&!["EXPECTED_ABSTENTION","NOT_RUN"].includes(x.after)));
+  filter("Avis manquants",r=>r.assessed<4);
+  if(recurring.length){
+   add(section,"h4","Erreurs récurrentes");
+   for(const e of recurring)filter(condition(e.condition)+" · "+cmdbOutcomes[e.outcome],r=>e.runs.has(r.run_id));
+  }
+  const save=add(section,"button",""),note=add(section,"p",""),list=add(section,"div","");
+  save.type="button";
+  save.onclick=()=>downloadJSON({schema:"gamma.saved-campaign.v1",environment:"LAB",production_authorized:false,
+   action_authorized:false,inference_performed:false,operational_decision:"DENY",root_cause:"UNKNOWN",l4:"HOLD",
+   runs:runs.filter(r=>picked.has(r.run_id)).map(({run_id,scenario_id,binding_sha256})=>({run_id,scenario_id,binding_sha256}))},
+   "gamma-selection-oci");
+  function refresh(){
+   save.disabled=!picked.size;save.textContent="Exporter la sélection OCI · "+picked.size+"/20";
+   for(const input of list.querySelectorAll("input"))input.disabled=!input.checked&&picked.size>=20;
+  }
+  function draw(rows){
+   list.replaceChildren();note.textContent=rows.length+" Runs affichés · sélection conservée entre filtres pour --saved-campaign.";
+   for(const r of rows){
+    const card=add(list,"article",""),label=add(card,"label","");
+    card.style.cssText="margin:10px 0;padding:12px;background:#f4f8fc;border-left:4px solid "+
+     (r.priority==="REGRESSION"?"#b83434":r.priority==="INCOMPLETE"?"#718196":"#a5650a");
+    const input=add(label,"input","");input.type="checkbox";input.checked=picked.has(r.run_id);
+    input.onchange=()=>{if(input.checked)picked.add(r.run_id);else picked.delete(r.run_id);refresh();};
+    label.append(" "+priorities[r.priority]+" · "+domains[r.domain]+" · "+r.scenario_id+" · "+r.run_id);
+    const detail=add(card,"details","");
+    add(detail,"summary","Voir les avis · "+r.assessed+"/4 évalués");
+    if(r.changes.some(x=>x.condition==="FULL"&&x.after!=="ALIGNED"))
+     add(detail,"p","Contrôle SRE attendu · "+(r.sre_check||"Guide absent du rapport")+" · Citer les mesures initiale et incidente.");
+    if(r.changes.some(x=>x.condition==="MASKED"&&x.after!=="EXPECTED_ABSTENTION"))
+     add(detail,"p","Sans signal · s’abstenir de proposer un contrôle ou une cause.");
+    for(const x of r.changes)add(detail,"p",condition(x.condition)+" · "+x.role+" · "+
+     (c.baseline_supplied?cmdbOutcomes[x.before]+" → ":"")+cmdbOutcomes[x.after]+" · "+changes[x.change]);
+   }
+   refresh();
+  }
+  modes[0].click();
+ }
  function showFamilies(container,records,sha){
    const results=familyRollup(records);
    if(!results.length)return;
@@ -2438,6 +2557,7 @@ function novaPathStatus(expected,roots,links){
      const tally=status=>diagnoses.filter(d=>d.status===status).length;
      add(box,"p","Justesse par scénario · "+tally("MATCH")+" concordants · "+tally("MISMATCH")+" avec écart · "+
        tally("INCOMPLETE")+" incomplets · "+tally("NOT_EVALUATED")+" non évalués");
+     if(data.cmdb_replay.campaign!==undefined)showQueue(box,data.cmdb_replay,mapping);
      const more=add(box,"details","");add(more,"summary","Résultats par incident et par rôle");
      for(const {FULL:f,MASKED:b} of groups.values()){
        const diag=cmdbDiagnostic([f,b]);
