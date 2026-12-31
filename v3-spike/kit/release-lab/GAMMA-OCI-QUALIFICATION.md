@@ -209,3 +209,35 @@ ne lance aucun appel à Core.
 
 Le bilan local ne réinjecte aucune réponse IA, mesure, archive ou vidéo dans
 le dossier actif. Recharger les sources correspondantes pour compléter ce dossier.
+
+### Campagne de rejeu IA et SRE des scénarios joués
+
+Dans **Scénarios**, ouvrir **Campagne de rejeu IA et SRE** puis **Évaluer les
+bilans enregistrés**. Une seule lecture traite les 20 bilans locaux au maximum.
+Le rapport exportable indique les bilans illisibles et conserve une ligne par
+Run. Il ne contient ni vidéo ni texte libre des réponses.
+
+- Avec un rapport CMDB chargé dans **Qualification IA**, la campagne rapproche
+  chaque dernier bilan des résultats du rapport par Run, scénario et empreinte
+  de liaison. Un Run absent du rapport reste sans évaluation actuelle.
+- Sans rapport CMDB, elle relit les avis du dernier bilan et prend le précédent
+  du même Run comme référence, dans l’ordre des sauvegardes. Une comparaison
+  exige les mêmes preuves, le même incident et le même périmètre Twin.
+- Dans les deux cas, les corrections et régressions exigent deux avis évalués,
+  le même mode de collecte, rôle, condition et identifiant de cas. Les bilans
+  anciens sans identifiant de cas contribuent uniquement à la couverture et
+  aux résultats descriptifs.
+
+Les colonnes Smoke, Twin et Reprise mesurent la présence des contrôles du
+dernier bilan par Run. Le détail donne leur résultat. Les ratios SRE et
+abstention portent séparément sur les avis évalués avec et sans signaux.
+Une erreur récurrente touche au moins deux Runs distincts pour une même
+condition et un même type d’écart, même si les deux rôles se trompent.
+Les familles NovaShop proviennent du composant attendu dans le Twin.
+Sans correspondance disponible, la famille reste non classée.
+
+Les documents locaux ne sont pas authentifiés. La campagne recalcule les
+indicateurs à partir des décisions conservées. Elle ne relance ni panne,
+ni appel Core, ni inférence. Pour mesurer de nouvelles réponses, charger
+leur rapport CMDB avant la campagne. Les résultats sont effacés lors du
+remplacement du rapport CMDB ou de la modification des bilans dans cet onglet.

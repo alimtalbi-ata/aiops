@@ -5,6 +5,41 @@ const assert = require("node:assert/strict");
 // Test the shipped scorer against the collector's own topology, without a browser or model.
 function diagnosticContract(){
   const source=fs.readFileSync(require("node:path").join(__dirname,"operator-guide.js"),"utf8");
+  const logic=source.slice(source.indexOf("const domains={application:"),source.indexOf('$("gx-queue").insertAdjacentHTML'))+
+    source.slice(source.indexOf("function sameEvidenceSet("),source.indexOf("// Only the confirmed, synthetic launch"))+
+    source.slice(source.indexOf("function diagnosticStatus("),source.indexOf("// The persisted measured NovaShop"))+
+    source.slice(source.indexOf("function validReference("),source.indexOf("function compareReview("))+
+    source.slice(source.indexOf("function savedDecisions("),source.indexOf('const campaignView=$("gx-campaign-output")'));
+  const {replayCampaign,cmdbDiagnostic:scoreTrials,cmdbOutcomes:terms}=require("node:vm").runInNewContext(
+    "const validString=x=>!!x;"+logic+"\n({replayCampaign,cmdbDiagnostic,cmdbOutcomes})");
+  const sampleRun=(id,outcome)=>{
+    const ai=scoreTrials([{condition:"FULL",outcomes:{ANALYST:outcome,CRITIC:outcome}}]);
+    return {schema:"gamma.execution.v1",run_id:"RUN-"+String(id).padStart(16,"0"),scenario_id:"SAN_LATENCY",
+      binding_sha256:"b".repeat(64),incident_id:"INC-1",video:null,recovery:null,environment:"LAB",
+      root_cause:"UNKNOWN",operational_decision:"DENY",l4:"HOLD",action_authorized:false,production_authorized:false,
+      classification:"LOCAL_REVIEW_ONLY",twin:{roots:["A"],potential_nodes:["A"]},
+      evidence:[{evidence_id:"E",payload_hash:"a".repeat(64)}],diagnosis:{ai},
+      qualification:{domain:"storage",mode:"REPLAY",cases:{FULL:"c".repeat(64)}},
+      checks:ai.trials.slice(0,2).map(t=>({name:(t.role==="ANALYST"?"Analyste":"Critic")+" · complet",
+        status:t.status,observed:terms[t.outcome],expected:"Contrôle pertinent"}))};
+  };
+  const failed=sampleRun(1,"WRONG_CHECK"),pass=sampleRun(1,"ALIGNED");
+  const batch=replayCampaign([failed,pass,failed,sampleRun(2,"WRONG_CHECK"),null]);
+  assert.equal(batch.unreadable,1);
+  assert.equal(batch.runs.length,2);
+  assert.equal(batch.ranking[0].runs.length,2);
+  assert.equal(batch.families[0].regressed,2);
+  assert.equal(batch.families[0].masked,0);
+  assert.equal(replayCampaign([pass,failed]).families[0].fixed,2);
+  for(const other of [{binding_sha256:"d".repeat(64)},{qualification:{...pass.qualification,mode:"LAB"}},
+      {qualification:{...pass.qualification,cases:{}}},{evidence:[{evidence_id:"X",payload_hash:"a".repeat(64)}]}])
+    assert.equal(replayCampaign([failed,{...pass,...other}]).families[0].paired,0);
+  const lost=replayCampaign([failed],{collection:{mode:"REPLAY"},score:{results:{}}});
+  assert.equal(lost.runs[0].matched,false);
+  assert.equal(lost.runs[0].assessed,0);
+  assert.equal(lost.families[0].fixed,0);
+  assert.equal(replayCampaign([{...pass,scenario_id:"NOVASHOP_S3_DOWN",qualification:null}]).families[0].family,"storage");
+  console.log("GAMMA_SAVED_CAMPAIGN_PASS");
   const progressLabel=require("node:vm").runInNewContext(source.slice(source.indexOf("function savedProgress("),
     source.indexOf("function retainRun("))+"\nsavedProgress");
   const progressText=progressLabel({evidence:[{}],checks:[{name:"Analyste · complet",status:"MATCH"},
@@ -601,6 +636,21 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     const reads=[];
     const recordedRead=req=>{if(req.url().includes("/api/v1/"))reads.push([req.method(),req.url()]);};
     page.on("request",recordedRead);
+    const campaignPanel=page.locator("#gx-campaign"),campaignOutput=page.locator("#gx-campaign-output");
+    await campaignPanel.locator(":scope > summary").click();
+    await page.locator("#gx-campaign-start").click();
+    await campaignOutput.getByText(/Rapport CMDB chargé · 1\/1 Runs évalués/).waitFor();
+    await campaignOutput.getByText(/Cause non étayée · 1 Run/).waitFor();
+    const [downloadBatch]=await Promise.all([page.waitForEvent("download"),
+      campaignOutput.getByText("Exporter la campagne JSON").click()]);
+    const replayBatch=JSON.parse(fs.readFileSync(await downloadBatch.path(),"utf8"));
+    assert.equal(replayBatch.families[0].paired,2);
+    assert.equal(replayBatch.families[0].full_correct,1);
+    assert.equal(replayBatch.families[0].masked,0);
+    assert.equal(replayBatch.runs[0].run_id,first.run_id);
+    assert.equal(replayBatch.inference_performed,false);
+    assert.equal(replayBatch.production_authorized,false);
+    await campaignPanel.locator(":scope > summary").click();
     await page.locator('#gx-path [data-step="history"]').click();
     await savedPreview.getByText(/IA · 1\/2 conformes/).waitFor();
     assert.equal(await savedOptions.count(),1);
@@ -658,6 +708,7 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     await shelf.getByText("Comparer",{exact:true}).click();
     await shelf.getByText("Supprimer",{exact:true}).click();
     await shelfNote.filter({hasText:"0 / 20 bilans"}).waitFor();
+    assert.equal(await campaignOutput.textContent(),"");
     assert.equal(await diffRows.locator("tr").count(),0);
     await recent.click();
     await page.locator("#gx-scenario-message").filter({hasText:"Aucun bilan local lisible"}).waitFor();
