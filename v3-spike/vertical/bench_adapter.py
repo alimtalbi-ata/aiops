@@ -5,6 +5,8 @@ import hashlib
 import json
 import re
 from collections import Counter
+from datetime import datetime, timezone
+from urllib.parse import unquote
 
 SCHEMA_VERSION = "AIOPS_BENCH_V1"
 BENCHMARKS = {"openrca", "rcaeval"}
@@ -25,16 +27,32 @@ def digest(value):
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
+def _normalized_key(key):
+    return re.sub(r"[^a-z0-9]+", "_", str(key).strip().lower()).strip("_")
+
+
 def _reject_oracle(value, path="$"):
     if isinstance(value, dict):
         for key, child in value.items():
-            normalized = str(key).strip().lower().replace("-", "_")
+            normalized = _normalized_key(key)
             if normalized in FORBIDDEN_KEYS or normalized.endswith("_ground_truth"):
                 raise ValueError("answer-bearing field is forbidden")
             _reject_oracle(child, path + "." + str(key))
     elif isinstance(value, (list, tuple)):
         for index, child in enumerate(value):
             _reject_oracle(child, path + "[" + str(index) + "]")
+
+
+def _utc_timestamp(value):
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise ValueError("time window must use explicit UTC Z timestamps")
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError as exc:
+        raise ValueError("invalid UTC timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+        raise ValueError("time window must use UTC timestamps")
+    return parsed
 
 
 def validate_task(task):
@@ -65,16 +83,18 @@ def validate_task(task):
         ref = task["task_view_ref"]
         if not isinstance(ref, str) or not ref or len(ref) > 2048:
             raise ValueError("invalid task_view_ref")
-        lowered = ref.lower().replace("\\", "/")
-        if any(token in lowered for token in ("ground_truth", "ground-truth", "answer", "label", "record.csv")):
+        decoded = ref
+        for _ in range(2):
+            decoded = unquote(decoded)
+        normalized_ref = re.sub(r"[^a-z0-9]+", "_", decoded.lower().replace("\\", "/"))
+        if any(token in normalized_ref for token in ("ground_truth", "groundtruth", "answer", "label", "record_csv")):
             raise ValueError("answer-bearing task reference is forbidden")
     window = task.get("time_window")
     if window is not None:
         if not isinstance(window, dict) or set(window) != {"start", "end"}:
             raise ValueError("invalid time window")
-        if not all(isinstance(window[k], str) and window[k].endswith("Z") for k in ("start", "end")):
-            raise ValueError("time window must use explicit UTC Z timestamps")
-        if window["start"] >= window["end"]:
+        start, end = (_utc_timestamp(window[k]) for k in ("start", "end"))
+        if start >= end:
             raise ValueError("time window must be increasing")
     return task
 
@@ -107,6 +127,8 @@ def validate_prediction(prediction, task):
         raise ValueError("unsupported reason code")
     if prediction["abstained"] and prediction["reason_code"] == "NONE":
         raise ValueError("abstention requires a reason")
+    if not prediction["abstained"] and prediction["reason_code"] != "NONE":
+        raise ValueError("non-abstained prediction must use reason code NONE")
     if not isinstance(prediction["provenance"], dict):
         raise ValueError("prediction provenance is required")
     if "evidence_refs" in prediction and (not isinstance(prediction["evidence_refs"], list) or any(
@@ -124,7 +146,9 @@ def evaluate(tasks, predictions, ground_truth, ks=(1, 3, 5)):
         raise ValueError("invalid evaluation inputs")
     if len({t.get("case_id") for t in tasks if isinstance(t, dict)}) != len(tasks):
         raise ValueError("duplicate task case_id")
-    if any(type(k) is not int or k < 1 or k > MAX_RANKS for k in ks) or not ks:
+    if not isinstance(ks, (list, tuple)) or not ks or any(
+        type(k) is not int or k < 1 or k > MAX_RANKS for k in ks
+    ) or len(set(ks)) != len(ks):
         raise ValueError("invalid k values")
     by_id = {}
     malformed = 0
