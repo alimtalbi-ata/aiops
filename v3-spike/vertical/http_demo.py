@@ -44,6 +44,8 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
         result["document_references"]=[]
     return result
 
+NOC_WIDGET = "/copilot/copilot.js"
+NOC_WIDGET_SHA256 = "fae9e804b25e8bf4633f298b9e7d24ef5d39e166ca6aa291c059a2b0fbe2795d"
 NOC_BOARDS = {
     "/noc/gamma-redis.json": "64d0792c86afcdceac9faf2d3a5b131d678a44d17f3bced03ed2eb93d0abc7a2",
     "/noc/gamma-s3-2.json": "4321e9e4a58ae7c47d8619b4e705158b58b4960fad433bebd0ba66fe97e9c272",
@@ -437,9 +439,12 @@ class Handler(BaseHTTPRequestHandler):
                 tag = b'<script src="/operator-guide.js"></script>'
                 operator = operator.replace(tag, tag + b'<script src="/copilot/copilot.js"></script>', 1)
             self.reply(200, operator, "text/html; charset=utf-8")
-        elif self.path == "/copilot/copilot.js" and not isinstance(self, HistoricalLabHandler):
+        elif self.path == NOC_WIDGET and not isinstance(self, HistoricalLabHandler):
             try:
+                from hashlib import sha256
                 script = (Path(__file__).parent / "copilot" / "copilot.js").read_bytes()
+                if sha256(script).hexdigest() != NOC_WIDGET_SHA256:
+                    raise OSError("Unverified widget")
             except OSError:
                 self.reply(404, b'{"error":"COPILOT_UNAVAILABLE"}')
             else:

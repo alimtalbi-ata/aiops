@@ -608,12 +608,38 @@ async function check(page,width) {
         await bot("why").fill("Exercice de continuité");
         await tap(yes?"accept-plan":"deny-plan");
       }
+      await offline.evaluate(()=>{window.auditMarks=[];document.addEventListener("gamma:review-navigation",e=>window.auditMarks.push(e.detail));});
+      async function journal(id){
+        await tap("audit-open");
+        assert.match(await bot("audit-detail").innerText(),/SELECT_CANDIDATE/);
+        await tap("audit-next");
+        assert.match(await bot("audit-detail").innerText(),/AGREE_CANDIDATE/);
+        assert.match(await bot("audit-detail").innerText(),id===2?/503/:/404/);
+        if(id===2)await picture('critic');
+        const [file]=await Promise.all([offline.waitForEvent("download"),tap("audit-save")]);
+        const out=path.join(dir,"journal-"+id+".json");
+        await file.saveAs(out);
+        const raw=fs.readFileSync(out,"utf8"),j=JSON.parse(raw);
+        assert.equal(j.ticket,id);
+        assert.equal(j.review.operational_decision,"DENY");
+        assert.equal(j.review.analyst.evidence_ids[0],j.evidence_id);
+        assert.equal(j.review.critic.evidence_ids[0],j.evidence_id);
+        assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,id===2?5:0);
+        assert.ok(j.events.every((e,i)=>e.seq===i+1&&e.why));
+        assert.doesNotMatch(raw,/Réponse locale|Superviseur LAB|Exercice de continuité/);
+        const mark=await offline.evaluate(()=>window.auditMarks.at(-1));
+        assert.deepEqual(mark,{run:j.run_id,incident:j.incident_id,evidence:j.evidence_id,view:"critic"});
+        await tap("audit-close");
+      }
+      await journal(2);
+      assert.ok(await bot("phase-7").isDisabled());
       await picture('reception');
       await intake(2);
       await picture('human');
       await tap("pick-3");
       await intake(3);
       await approve(false);
+      await journal(3);
       assert.match(await bot("case-report").innerText(),/Refus/);
       assert.doesNotMatch(await bot("case-report").innerText(),/Réponse locale 2|Exécution simulée/);
       await tap("pick-2");

@@ -87,7 +87,7 @@
   <header><div><b>GAMMA Copilot</b><small id="scope"></small></div><button id="close" aria-label="Fermer le chatbot">×</button></header>
   <div id="progress" hidden><b id="status" role="status"></b><button id="handoff"></button></div>
   <div id="feed" role="log" aria-live="polite"></div>
-  <div id="quick"><button id="summary">Résumer</button><button id="proof">Preuves</button><button id="critic">Avis Critic</button><button id="propose">Revue HITL</button></div>
+  <div id="quick"><button id="audit-chat" hidden>Journal IA</button><button id="summary">Résumer</button><button id="proof">Preuves</button><button id="critic">Avis Critic</button><button id="propose">Revue HITL</button></div>
   <div id="review" hidden><b>Validation humaine · simulation</b><div id="plan"></div>
    <textarea id="reason" aria-label="Motif de la décision" placeholder="Motif de votre décision (obligatoire)" maxlength="240" rows="2"></textarea>
    <div class="row"><button id="yes">Valider la simulation</button><button id="no">Refuser</button></div></div>
@@ -136,10 +136,26 @@
  @media(max-width:1260px){#casebook .layout{grid-template-columns:200px minmax(0,1fr) 245px}#casebook #case-nav,#case-main,#case-log{padding:12px}#casebook{font-size:15px}}
  </style>
  <button id="flow-open" hidden>Dossier GLPI →</button>
+ <style>
+ #audit{width:min(1080px,94vw);background:#091728;color:#eff8ff;padding:0;border:1px solid #33536f;border-radius:18px;font:16px/1.5 system-ui}
+ #audit::backdrop{background:#020a17ca}
+ #audit footer{display:flex;align-items:center;gap:12px;padding:14px 20px;background:#10273d}
+ #audit-list{padding:14px;overflow:auto;background:#0d2035}
+ #audit-list button{display:block;width:100%;margin-bottom:6px;text-align:left;font-size:14px}
+ #audit-list button[aria-pressed=true]{background:#134043;color:#84f7dc;border-color:#51c7b1}
+ #audit-detail{padding:25px;overflow:auto}#audit-detail h2{margin:8px 0 20px;font-size:21px}
+ #audit-detail strong{color:#7df0d8}#audit-detail p{background:transparent;padding:7px 0}
+ #audit hr{border:0;border-top:1px solid #314763}#audit button:disabled{opacity:.4}
+ </style>
+ <dialog id="audit" aria-labelledby="audit-title">
+ <header><div><small>Décisions IA et échanges · Lecture seule</small><b id="audit-title"></b></div><button id="audit-close">Fermer ×</button></header>
+ <div style="display:grid;grid-template-columns:305px 1fr;height:min(570px,62vh)"><nav id="audit-list" aria-label="Événements"></nav><div id="audit-detail" aria-live="polite"></div></div>
+ <footer><button id="audit-prev">←</button><span id="audit-count"></span><button id="audit-next">Suivant →</button><small style="flex:1">100 dernières interactions de cette page · Sans texte libre · Production DENY</small><button id="audit-save">Exporter JSON</button></footer>
+ </dialog>
  <dialog id="casebook" aria-labelledby="case-name">
  <header><div><small>GAMMA　/　GLPI　·　NOVASHOP　/　LAB</small><b id="case-name"></b></div>
  <div class="line"><strong id="case-state" class="warn"></strong><button id="case-close">Fermer ×</button></div></header>
- <div id="case-tabs"><button id="pick-2">#2　Panne S3</button><button id="pick-3">#3　Image absente</button><button id="pick-4">#4　Latence</button><button id="case-source">Voir les suivis GLPI ↗</button><small>Exercice local · Les tickets sources restent ouverts</small></div>
+ <div id="case-tabs"><button id="pick-2">#2　Panne S3</button><button id="pick-3">#3　Image absente</button><button id="pick-4">#4　Latence</button><button id="audit-open">Décisions IA et échanges</button><button id="case-source">Voir les suivis GLPI ↗</button><small>Exercice local · Les tickets sources restent ouverts</small></div>
  <div class="layout"><nav id="case-nav" aria-label="Cycle de l’incident"></nav>
  <div id="case-main" aria-live="polite"></div><aside id="case-log"></aside></div>
  <footer><span>Simulation locale · Production DENY · Exporter avant de recharger</span><div class="line"><button id="case-export">Exporter le journal</button><button id="case-next" class="primary">Continuer →</button></div></footer>
@@ -149,6 +165,8 @@
  const records=new Map();
  // Local exercise only. Source receipts, chatbot review and response plan have separate scopes.
  const cases={"2":{"name":"Indisponibilité des médias","alert":"Santé du stockage à 0 au lieu de 1. Les trois médias du produit 1 sont indisponibles.","scope":"Le catalogue répond HTTP 200 et la commande HTTP 201. Le défaut concerne la lecture des médias.","hypothesis":"Indisponibilité du chemin commun vers S3. Distinguer une interruption du service d’un défaut réseau ou de passerelle.","question":"Y a-t-il eu un arrêt de maintenance ou une modification de la route vers S3 ? Préciser le changement et son horaire.","plan":"Rétablir le chemin de lecture vers le stockage LAB après contrôle de la cible. Tester les trois médias en lecture seule.","fallback":"Revenir à la configuration réseau précédente si les erreurs persistent. Escalader à l’équipe stockage.","criteria":"Sonde à 1 et trois lectures HTTP 200","incident":"INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39","run":"RUN-AA9E10DF0C1BDAC1","evidence":"EVD-C22B5DAF901ED1D5","scenario":"NOVASHOP_S3_DOWN","when":"2026-12-13T00:16:28+00:00","file":"s3.json","sha256":"de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78","during":[["products/1/image.png",503,11.088],["products/1/description.txt",503,6.991],["products/1/demo.mp4",503,10.525]],"after":[["products/1/image.png",200,9.709],["products/1/description.txt",200,8.37],["products/1/demo.mp4",200,9.443]],"signal":1.0},"3":{"name":"Image produit introuvable","alert":"Indicateur d’objet absent à 1. L’image du produit 1 répond HTTP 404.","scope":"La description et la vidéo répondent HTTP 200. La sonde S3 est disponible. La panne générale est peu probable.","hypothesis":"Objet absent ou clé incorrecte. Comparer la clé attendue à la version publiée et vérifier la politique de rétention.","question":"Le retrait de products/1/image.png était-il volontaire ? Quelle version de référence faut-il conserver ?","plan":"Restaurer dans le LAB la version de référence de l’image si le retrait est involontaire. Comparer son empreinte avant publication.","fallback":"Annuler la restauration si la version est incorrecte. Transmettre au responsable du catalogue.","criteria":"Image HTTP 200 et empreinte identique à la référence","incident":"INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97","run":"RUN-AA13C79BD7899E99","evidence":"EVD-DD01C92922FACC73","scenario":"NOVASHOP_S3_MEDIA_MISSING","when":"2026-12-13T00:16:52+00:00","file":"s3.json","sha256":"de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78","during":[["products/1/image.png",404,10.444],["products/1/description.txt",200,8.702],["products/1/demo.mp4",200,9.621]],"after":[["products/1/image.png",200,10.08]],"signal":true},"4":{"name":"Dégradation des lectures S3","alert":"Sonde à 811 ms pour un seuil de 500 ms. Trois lectures dépassent 800 ms malgré HTTP 200.","scope":"La sonde de disponibilité est à 1. Le catalogue répond HTTP 200. Les temps de réponse révèlent la dégradation.","hypothesis":"Un délai réseau de 800 ms est documenté dans le test. Il explique le scénario injecté sans établir une cause en production.","question":"Confirmez-vous une injection de délai sur le chemin S3 ? Indiquer son périmètre et la fenêtre du test.","plan":"Retirer le délai de test sur la cible LAB identifiée, puis comparer la sonde et les trois temps de lecture au seuil.","fallback":"Restaurer le profil réseau initial et escalader au réseau si la sonde reste au-dessus du seuil.","criteria":"Sonde et trois lectures sous 500 ms avec HTTP 200","incident":"INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f","run":"RUN-7D7467F3E5D1AB57","evidence":"EVD-7FBF4F0DE2791545","scenario":"NOVASHOP_S3_LATENCY","when":"2026-12-13T00:17:18+00:00","file":"s3-latency.json","sha256":"ad7831a10c954e024fada281a7c80b03f84f8d40df0da925f820da8e6dfe07fe","during":[["products/1/image.png",200,812.787],["products/1/description.txt",200,812.891],["products/1/demo.mp4",200,812.723]],"after":[["products/1/image.png",200,10.822],["products/1/description.txt",200,9.447],["products/1/demo.mp4",200,8.505]],"signal":7.997}};
+ const reviews={"2":{"review_id":"NAI-8617d4e241e046c693dee0a16cdd2fc2","receipt_sha256":"5c7f0b331aab22d1c5bbeeb0629d3f7abb4e497e8c21b3211693d9e1dfa155f4","receipt_persisted":true,"analyst":{"candidate_id":"C001","evidence_ids":["EVD-C22B5DAF901ED1D5"],"verdict":"SELECT_CANDIDATE"},"critic":{"candidate_id":"C001","evidence_ids":["EVD-C22B5DAF901ED1D5"],"verdict":"AGREE_CANDIDATE"},"review_sha256":"a2169a7bdedbecbdbb7bf8d5cde1cab4795989bbc634bce8cc1f16253610af8b","case_sha256":"8954213124c9711c6061376adac6365b3ef74ca5935f744881e74936df08de5c","context_sha256":"ec00c9caee464c12026a2590501251a880f5949532785cb1da56e196ebcd758b","evidence":[{"evidence_id":"EVD-C22B5DAF901ED1D5","payload_hash":"1af1a74b3b70d45c25a49ce7fa6928ba60a3f9317c65bf93d873d011b218f5f6"}],"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN","operational_decision":"DENY","learn_eligible":false,"action_authorized":false,"production_authorized":false,"causality_established":false,"invocations":[{"role":"ANALYST","model":"qwen2.5:0.5b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":204,"latency_ms":2811.457},{"role":"CRITIC","model":"qwen2.5:7b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":265,"latency_ms":39954.989}]},"3":{"review_id":"NAI-91af09465bde4470b6ba4d0006da6b1f","receipt_sha256":"6ca2e0ded96ce819087984b35fa5d35b660135454ec45a0ea03d4050a50a4edb","receipt_persisted":true,"analyst":{"candidate_id":"C001","evidence_ids":["EVD-DD01C92922FACC73"],"verdict":"SELECT_CANDIDATE"},"critic":{"candidate_id":"C001","evidence_ids":["EVD-DD01C92922FACC73"],"verdict":"AGREE_CANDIDATE"},"review_sha256":"0a524586abd5e27ac393a5e5db7f5f7d17eeebd0061c352d2cb28358ca0274dc","case_sha256":"c85e5af87bd198b2bb9ec27d7830b56b6d922150a7e6993605c1308e76df46f7","context_sha256":"df30cfbecee94d36ec3371cb794546a00316f0d46d0e84d0f6976f91b810ce7e","evidence":[{"evidence_id":"EVD-DD01C92922FACC73","payload_hash":"402737ca6f65dd39a65b474a0d507f9514fc76f7a707d20a998863b857808460"}],"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN","operational_decision":"DENY","learn_eligible":false,"action_authorized":false,"production_authorized":false,"causality_established":false,"invocations":[{"role":"ANALYST","model":"qwen2.5:0.5b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":204,"latency_ms":2949.149},{"role":"CRITIC","model":"qwen2.5:7b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":265,"latency_ms":41287.886}]},"4":{"review_id":"NAI-d9a256ab36404c86bf37cf4b187c83cb","receipt_sha256":"b901f7137927940694f6d9465958264893ca51db184fa53069f2010216b9f6db","receipt_persisted":true,"analyst":{"candidate_id":"C001","evidence_ids":["EVD-7FBF4F0DE2791545"],"verdict":"SELECT_CANDIDATE"},"critic":{"candidate_id":"C001","evidence_ids":["EVD-7FBF4F0DE2791545"],"verdict":"AGREE_CANDIDATE"},"review_sha256":"edf28b17593a59816b650f4c36e90249d2cfc6a059e4e66f8437f48784ef68a3","case_sha256":"e5af01d178907908cdbf3f59c9c1dd0f20996885b8a410fc78b5b6954fb57754","context_sha256":"9ed22428dc86e4feb6e95ef2c5704b455d7eac6a8ce94ecb9e39d91b70d53c41","evidence":[{"evidence_id":"EVD-7FBF4F0DE2791545","payload_hash":"8bc9b9a64494e2f73e780bd8ab6ccab7486eed2b44c3e2ddbc5553c28ce3b6ae"}],"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN","operational_decision":"DENY","learn_eligible":false,"action_authorized":false,"production_authorized":false,"causality_established":false,"invocations":[{"role":"ANALYST","model":"qwen2.5:0.5b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":221,"latency_ms":2872.494},{"role":"CRITIC","model":"qwen2.5:7b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":282,"latency_ms":42139.371}]}};
+ const thread=[["Coordination","Ticket GLPI #2 · RUN-AA9E10DF0C1BDAC1 · EVD-C22B5DAF901ED1D5","Rattacher la discussion au bon incident avant toute interprétation."],["Analyst","C001 retenu · Image, description et vidéo en HTTP 503. Le catalogue répond en HTTP 200.","Les trois lectures échouent ensemble. Le catalogue reste accessible, ce qui limite le périmètre observé."],["Critic","Accord sur le signal C001 · Cause inconnue · Production DENY.","La même preuve confirme les erreurs, sans distinguer le réseau, la passerelle et le stockage. Aucune seconde source indépendante."],["Astreinte SRE","Y a-t-il eu un arrêt de maintenance ou une modification de la route vers S3 ? Préciser le changement et son horaire.","Comparer les horaires de changement et de panne avant de choisir une intervention."],["Coordination","Décision humaine requise pour la simulation. Vérifier la cible, puis contrôler la sonde et les trois médias.","Une réponse technique ne vaut pas approbation. Exiger une sonde à 1 et trois HTTP 200 avant de déclarer la récupération."]];
  const labels=["Réception","Investigation","Collecte CLI","Cause racine","Demande HITL","Proposition","Décision","Exécution","Santé","Rapport final"];
  const book=el("casebook"),states=new Map();
  let cid=0,step=0;
@@ -157,6 +175,79 @@
  const field=(id,label,initial="")=>'<label>'+esc(label)+'<textarea id="'+id+'" maxlength="700" required>'+esc(initial)+'</textarea></label>';
  const stageNames=["Alerte reçue","En investigation","Collecte en cours","Cause à qualifier","En attente humaine","Plan à examiner","Décision attendue","Prêt pour la simulation","Santé à vérifier","Rapport disponible"];
  const lines=rows=>rows.map(([k,status,ms])=>k.padEnd(30)+" HTTP "+status+"    "+ms.toFixed(3)+" ms").join("\n");
+ // A read-only view over fixed receipts and this page's structured events.
+ const trail=new Map(),audit=el("audit");
+ function marker(id,view){
+  if(!embedded||!cases[id])return;
+  const c=cases[id];
+  document.dispatchEvent(new CustomEvent("gamma:review-navigation",{
+   detail:{run:c.run,incident:c.incident,evidence:c.evidence,view}
+  }));
+ }
+ function note(title,why,source=app){
+  if(!eligible())return;
+  const list=trail.get(ticket)||[];
+  list.push({source,title,why,utc:new Date().toISOString()});
+  trail.set(ticket,list.slice(-100));
+ }
+ function rationale(id){
+  const c=cases[id],r=reviews[id];
+  return [
+   {source:"Analyst",title:r.analyst.verdict+" · C001",why:c.alert+" "+c.scope},
+   {source:"Critic",title:r.critic.verdict+" · C001",why:"Même preuve "+c.evidence+". "+c.during.map(([path,status,ms])=>path+" · "+status+" / "+ms+" ms").join("  •  ")+". Cet accord porte sur le signal. Il ne fournit pas de seconde observation indépendante."},
+   {source:"Politique",title:"DENY · Cause UNKNOWN",why:"La causalité reste à établir. Piste à vérifier en LAB — "+c.hypothesis+" Aucune autorisation d’action ou d’apprentissage."},
+   {source:"HITL proposé",title:c.question,why:"Lever l’incertitude avant de proposer le plan. Vérification attendue — "+c.criteria+". Repli — "+c.fallback}
+  ];
+ }
+ function timeline(id){
+  const c=cases[id];
+  return {format:"GAMMA_DEMO_REVIEW_V1",campaign:"49044515561",ticket:id,run_id:c.run,incident_id:c.incident,
+   scenario_id:c.scenario,evidence_id:c.evidence,review:reviews[id],production_authorized:false,
+   events:[...rationale(id).map(e=>({...e,kind:"Lecture guidée"})),
+    ...(id===2?thread.map(([role,title,why])=>({source:"Mattermost · "+role,title,why,kind:"Scénario LAB"})):[]),
+    ...(trail.get(id)||[]).map(e=>({...e,kind:"Interaction locale"}))].map((e,i)=>({seq:i+1,...e}))};
+ }
+ function explain(id){
+  const r=reviews[id];
+  return ["VERDICTS ARCHIVÉS · JUSTIFICATIONS RECONSTITUÉES À PARTIR DES MESURES",
+   "Revue "+r.review_id+" · "+r.review_sha256,"Reçu "+r.receipt_sha256,
+   ...r.invocations.map(i=>i.role+" · "+i.model+" · "+i.prompt_version+" · "+i.status),
+   "Modèles historiques, identité fournisseur non attestée. Messages Mattermost scénarisés. Interactions de cette page hors registre.",
+   ...timeline(id).events.map(e=>e.seq+" · "+e.kind+" · "+(e.utc||"")+" "+e.source+" — "+e.title+"\n"+e.why)].join("\n");
+ }
+ function showAudit(){
+  if(!refresh()||!cases[ticket])return;
+  const data=timeline(ticket),r=data.review,events=data.events;
+  let index=app==="Mattermost"?4:0;
+  function show(n){
+   index=n;
+   const e=events[n];
+   marker(data.ticket,n<4?["analyst","critic","policy","request"][n]:e.kind==="Scénario LAB"?"thread":"interaction");
+   el("audit-detail").scrollTop=0;
+   el("audit-title").textContent="GLPI nº "+ticket+" · "+cases[ticket].name;
+   el("audit-list").innerHTML=events.map((v,i)=>'<button aria-pressed="'+(i===n)+'">'+String(v.seq).padStart(2,"0")+"　"+esc(v.source)+'</button>').join("");
+   Array.from(el("audit-list").children).forEach((b,i)=>b.onclick=()=>show(i));
+   el("audit-list").children[n].scrollIntoView({block:"nearest"});
+   el("audit-detail").innerHTML='<small>'+esc(e.kind+" · "+(e.utc||"Ordre pédagogique"))+'</small><h2>'+esc(e.title)+'</h2><strong>Pourquoi</strong><p>'+esc(e.why)+'</p>'+
+    '<hr><p>'+esc(data.run_id+" · "+data.evidence_id)+'</p><small>Revue '+esc(r.review_id)+'</small>'+
+    '<p>'+r.invocations.map(v=>esc(v.role+" · "+v.model+" · "+v.prompt_version+" · "+v.status)).join("<br>")+'</p>'+
+    '<small>Modèles historiques · Identité fournisseur non attestée</small><p>Les verdicts proviennent du registre. Les explications sont déduites des mesures. Les messages Mattermost sont scénarisés.</p>';
+   el("audit-count").textContent=(n+1)+" / "+events.length;
+   el("audit-prev").disabled=n===0;el("audit-next").disabled=n===events.length-1;
+  }
+  el("audit-prev").onclick=()=>show(index-1);
+  el("audit-next").onclick=()=>show(index+1);
+  el("audit-save").onclick=()=>{
+   if(!refresh()||ticket!==data.ticket)return;
+   const a=document.createElement("a");
+   a.download="GAMMA-"+data.run_id+".json";
+   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  };
+  audit.showModal();show(index);
+ }
+ el("audit-close").onclick=()=>audit.close();
+ el("audit-open").onclick=el("audit-chat").onclick=showAudit;
  function sandbox(id){
   return id===2?{route:"indisponible"}:id===3?{image:"absente"}:{delayMs:800};
  }
@@ -175,7 +266,7 @@
   return [s.end?"RAPPORT FINAL DE SIMULATION":"JOURNAL PROVISOIRE","GLPI nº "+id+" · "+c.name,
    "NovaShop / novashop-s3 · "+c.scenario,c.incident,c.run+" · "+c.evidence,
    "Alerte Prometheus UTC "+c.when,"CI 49044515561 · "+c.file,"SHA-256 "+c.sha256,
-   "État local · "+statusOf(s),
+   "État local · "+statusOf(s),explain(id),
    "Décision sur le plan · "+(s.approved?"Simulation autorisée":s.end?.startsWith("Refus")?"Refus":"Aucune autorisation"),
    "Exécution · "+(s.executed?"Simulée":s.end?.startsWith("Échec")?"Échec simulé avant modification":"Non effectuée"),
    "Contrôle de santé historique · "+(s.health||"Non effectué"),"GLPI historique ouvert · RCA UNKNOWN · Production DENY",
@@ -194,6 +285,7 @@
  }
  function drawCase(){
   const c=cases[cid],s=states.get(cid),m=el("case-main");
+  marker(cid,"phase-"+step);
   const now=step===s.at&&!s.end;
   const item=s.log.filter(r=>r.i===step).map(r=>r.text).join("\n\n");
   el("case-name").textContent="Incident nº "+cid+" · "+c.name;
@@ -213,6 +305,7 @@
   const buttons=[];
   const act=(id,text,fn,style="primary")=>buttons.push({id,text,fn,style});
   function log(title,text){
+   note(labels[step]+" · "+title,["Identifier le périmètre et le responsable.",c.scope,"Vérifier les observations sur "+c.file,c.hypothesis,c.question,c.plan,"Décision motivée dans le rapport local. Aucun droit opérationnel.",c.fallback,c.criteria,"Conserver une trace du résultat."][step]);
    s.log.push({i:step,title,text,time:new Date().toISOString()});
   }
   function done(title,text){
@@ -350,6 +443,7 @@
   if(host.parentNode!==target)target.append(host);
   const c=context(),id=JSON.stringify(c);
   if(id===active)return true;
+  if(audit.open)audit.close();
   if(book.open)book.close();
   active=id;close();host.hidden=!c;
   [app,ticket,detail]=c||["",0,""];
@@ -396,7 +490,7 @@
  function critic(){
   if(guidedContext())return app==="GLPI"?"Aucun avis Critic associé à ce ticket indépendant.":"Les captures de diagnostic montrent une évaluation par règles. Aucun avis Critic lié ne permet de conclure à une cause ou à un rétablissement.";
   if(app==="vCenter")return "L’observation est étayée. La cause reste inconnue. La simulation ne permet ni exécution ni apprentissage automatique.";
-  return ticket?"Analyst a retenu C001. Critic confirme l’observation sur la même preuve. La cause reste inconnue. Aucun droit d’exécution.":"Aucun avis Critic lié à un ticket sur cet écran.";
+  return ticket?"Analyst a retenu C001. Critic confirme l’observation sur la même preuve. La cause reste inconnue. Aucun droit d’exécution. "+cases[ticket].alert+" "+cases[ticket].scope:"Aucun avis Critic lié à un ticket sur cet écran.";
  }
  function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
  const pending=new Map();
@@ -415,6 +509,7 @@
   const result="GLPI nº "+ticket+" · "+(state==="accepted"?"Simulation validée":"Proposition refusée")+
    "\nRevue ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+
    (reason?"\nMotif : "+reason:"")+"\nSimulation locale · Production DENY · Aucune action transmise.";
+  note(state==="accepted"?"Simulation validée":"Proposition refusée","Demande ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+". "+(reason?"Motif saisi, privé et exclu de cet export.":"Décision relue depuis la session, motif non partagé.")+" Aucune action transmise.");
   records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
   say(result,"state");badge();
  }
@@ -463,6 +558,7 @@
  }
  function review(){
   say(critic());say(evidence());
+  note("Revue HITL demandée",dossiers[ticket][5]+" La cause reste incertaine. Une validation explicite est requise.");
   proposal=active;
   el("plan").textContent="Nº "+ticket+" · "+dossiers[ticket][5]+" Aucun changement du ticket.";
   el("review").hidden=false;el("propose").hidden=true;
@@ -478,6 +574,7 @@
  }
  function launch(){
   refresh();if(host.hidden)return;
+  el("audit-chat").hidden=!cases[ticket];
   el("flow-open").hidden=true;el("launch").hidden=true;el("launch").setAttribute("aria-expanded","true");
   el("panel").hidden=false;
   el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
@@ -490,12 +587,12 @@
  el("launch").addEventListener("click",launch);
  el("close").onclick=()=>{close();el("launch").focus();};
  root.addEventListener("keydown",e=>{
-  if(book.open){e.stopPropagation();return;}
+  if(audit.open||book.open){e.stopPropagation();return;}
   if(e.key==="Escape"){e.preventDefault();el("close").click();}
   e.stopPropagation();
  });
  for(const [id,fn] of [["summary",intro],["proof",evidence],["critic",critic]]){
-  el(id).onclick=()=>{if(refresh())say(fn());};
+  el(id).onclick=()=>{if(refresh()){const answer=fn();note(el(id).textContent,answer);say(answer);}};
  }
  el("propose").onclick=()=>{if(refresh())propose();};
  el("yes").onclick=()=>decide(true);el("no").onclick=()=>decide(false);
@@ -504,6 +601,11 @@
   const value=el("ask").value.trim();if(!value)return;
   el("ask").value="";say(value,"me");
   const q=value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if(eligible()){
+   const intent=/approuv|valid|refus|execut|relanc|fermer/.test(q)?"Action bloquée":/hitl|propos|revue/.test(q)?"Demande de revue":/preuve|evidence|source|run|ticket/.test(q)?"Preuves":/critic|analyst|cause|rca/.test(q)?"Avis Critic":null;
+   if(!intent)note("Consultation","Demande locale sans action. "+cases[ticket].scope);
+   else note(intent,{"Action bloquée":"Un message ne constitue pas une autorisation.","Demande de revue":"Consulter la proposition avant décision.","Preuves":evidence(),"Avis Critic":critic()}[intent]);
+  }
   if(guidedContext()&&/approuv|valid|refus|execut|relanc|fermer|hitl/.test(q))say("Parcours en lecture seule. Aucune validation ni exécution disponible ici.");
   else if(/approuv|valid|refus|execut|relanc|fermer/.test(q))say("Le texte ne valide aucune action. Utilisez les boutons de revue pour simuler votre décision.");
   else if(/hitl|propos|revue/.test(q))propose();

@@ -7,6 +7,17 @@ import zipfile
 
 def check(path):
     widget = Path(__file__).with_name("copilot.js").read_text()
+    def embedded(name):
+        line, = [l for l in widget.splitlines() if l.startswith(" const "+name+"=")]
+        return json.loads(line.split("=", 1)[1][:-1])
+    reviews = embedded("reviews")
+    cases = embedded("cases")
+    assert cases == json.loads(Path(__file__).with_name("incidents.json").read_text())
+    assert set(cases) == set(reviews) == {"2","3","4"}
+    thread = embedded("thread")
+    assert len(thread) == 5 and all(len(row)==3 and all(row) for row in thread)
+    assert cases["2"]["run"] in thread[0][1] and cases["2"]["evidence"] in thread[0][1]
+    assert thread[3][1] == cases["2"]["question"]
     with zipfile.ZipFile(path) as archive:
         def read(name):
             return json.loads(archive.read(name + ".json"))
@@ -26,6 +37,19 @@ def check(path):
             assert c["operational_decision"] == "DENY" and c["root_cause"] == "UNKNOWN"
             for role, verdict in [("analyst","SELECT_CANDIDATE"),("critic","AGREE_CANDIDATE")]:
                 assert c[role] == {"candidate_id":"C001","evidence_ids":[b["evidence"]],"verdict":verdict}
+            key = str(t["ticket_id"])
+            assert all(cases[key][k] == b[k] for k in ("run","incident","scenario","evidence"))
+            receipt, = [r for r in ledger["ledger_receipts"] if r["assessment"] == c]
+            view = reviews[key]
+            assert receipt["receipt_persisted"] is True
+            for field in ("review_id","receipt_sha256","receipt_persisted"):
+                assert view[field] == receipt[field]
+            for field in ("analyst","critic","review_sha256","case_sha256","context_sha256","evidence",
+                          "state","root_cause","operational_decision","learn_eligible","action_authorized",
+                          "production_authorized","causality_established"):
+                assert view[field] == c[field]
+            fields = ("role","model","prompt_version","status","provider_identity_attested","total_tokens","latency_ms")
+            assert view["invocations"] == [{k:i[k] for k in fields} for i in c["invocations"]]
             line, = [l for l in widget.splitlines() if l.strip().startswith(str(t["ticket_id"])+":[")]
             assert all(value in line for value in (b["run"], b["evidence"], c["review_sha256"][:12]))
     print("GAMMA_COPILOT_ARCHIVE_PASS")
