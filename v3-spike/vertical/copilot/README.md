@@ -58,3 +58,15 @@ Dans le dossier décompressé, avec Python 3, choisir le ticket 2, 3 ou 4 et la 
     python incident_cli.py 3 after --archive 16647206897.zip
 
 Les deux premières commandes analysent les extraits livrés. La troisième vérifie aussi les mesures et les références contre le ZIP historique de la PR #1042, à fournir séparément. La CLI renvoie un code non nul si les critères de santé échouent ou si l’archive est incohérente. Le bouton de collecte dans le navigateur analyse localement les mêmes données sans exécuter de shell.
+
+## Version 1.4 · Fil Mattermost par incident
+
+Dans **Dossier GLPI**, choisir **Fil Mattermost**. Les cinq messages de chaque exercice expliquent le rattachement au ticket, le signal retenu par Analyst, les limites relevées par Critic, la question SRE et les conditions de décision. Le fil reste consultable après la décision. Les réponses et motifs locaux se trouvent dans le rapport TXT. Le JSON exclut le texte libre.
+
+| Dossier | Question à résoudre | Risque évité |
+|---|---|---|
+| 2 · Médias en 503 | Un changement de route ou une maintenance explique-t-il l’incident ? | Intervenir sans distinguer le réseau du stockage |
+| 3 · Image en 404 | Le retrait était-il volontaire et quelle version fait référence ? | Rétablir un contenu volontairement retiré |
+| 4 · Latence | Quelle était la fenêtre d’injection des 800 ms ? | Confondre le délai de test avec une panne du service |
+
+Ces fils sont des exercices locaux. Le canal natif incident-lab reste lié exclusivement au nº 2. Aucune publication vers Mattermost, aucune transmission des réponses et aucune autorisation d’action. Les avis archivés restent séparés de la notation du diagnostic du Studio.

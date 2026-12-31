@@ -45,7 +45,7 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
     return result
 
 NOC_WIDGET = "/copilot/copilot.js"
-NOC_WIDGET_SHA256 = "fae9e804b25e8bf4633f298b9e7d24ef5d39e166ca6aa291c059a2b0fbe2795d"
+NOC_WIDGET_SHA256 = "d9dc522d88972b39992ecb5001e1fff44a22f7eef7a808aef5074fef1307e429"
 NOC_BOARDS = {
     "/noc/gamma-redis.json": "64d0792c86afcdceac9faf2d3a5b131d678a44d17f3bced03ed2eb93d0abc7a2",
     "/noc/gamma-s3-2.json": "4321e9e4a58ae7c47d8619b4e705158b58b4960fad433bebd0ba66fe97e9c272",

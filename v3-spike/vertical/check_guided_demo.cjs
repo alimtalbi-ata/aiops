@@ -624,13 +624,16 @@ async function check(page,width) {
         assert.equal(j.review.operational_decision,"DENY");
         assert.equal(j.review.analyst.evidence_ids[0],j.evidence_id);
         assert.equal(j.review.critic.evidence_ids[0],j.evidence_id);
-        assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,id===2?5:0);
+        assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,5);
         assert.ok(j.events.every((e,i)=>e.seq===i+1&&e.why));
         assert.doesNotMatch(raw,/Réponse locale|Superviseur LAB|Exercice de continuité/);
         const mark=await offline.evaluate(()=>window.auditMarks.at(-1));
         assert.deepEqual(mark,{run:j.run_id,incident:j.incident_id,evidence:j.evidence_id,view:"critic"});
         await tap("audit-close");
       }
+      await tap("thread-open");
+      assert.match(await bot("audit-detail").innerText(),/Ticket GLPI #2/);
+      await tap("audit-close");
       await journal(2);
       assert.ok(await bot("phase-7").isDisabled());
       await picture('reception');

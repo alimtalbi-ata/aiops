@@ -14,10 +14,15 @@ def check(path):
     cases = embedded("cases")
     assert cases == json.loads(Path(__file__).with_name("incidents.json").read_text())
     assert set(cases) == set(reviews) == {"2","3","4"}
-    thread = embedded("thread")
-    assert len(thread) == 5 and all(len(row)==3 and all(row) for row in thread)
-    assert cases["2"]["run"] in thread[0][1] and cases["2"]["evidence"] in thread[0][1]
-    assert thread[3][1] == cases["2"]["question"]
+    threads = {"2": embedded("thread"), **embedded("extraThreads")}
+    assert set(threads) == set(cases)
+    for key, thread in threads.items():
+        assert len(thread) == 5 and all(len(row)==3 and all(row) for row in thread)
+        assert thread[0][1] == f"Ticket GLPI #{key} · {cases[key]['run']} · {cases[key]['evidence']}"
+        assert thread[3][1] == cases[key]["question"]
+        for other, case in cases.items():
+            if other != key:
+                assert all(case[k] not in str(thread) for k in ("run","evidence","incident"))
     with zipfile.ZipFile(path) as archive:
         def read(name):
             return json.loads(archive.read(name + ".json"))
