@@ -87,6 +87,8 @@ def verify_context_envelope(envelope, *, trusted_keys, expected_tenant,
         stored = evidence_lookup(eid)
         if (not isinstance(stored, Mapping) or stored.get("sha256") != digest
                 or stored.get("tenant_id") != expected_tenant
+                or stored.get("run_id") != run_id
+                or stored.get("incident_id") != incident_id
                 or stored.get("verified") is not True):
             raise EnvelopeRejected("evidence missing, cross-tenant, or unverified")
         seen.add(eid)
