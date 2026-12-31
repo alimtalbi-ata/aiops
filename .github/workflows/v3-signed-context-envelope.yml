@@ -1,0 +1,30 @@
+name: V3 signed context envelope contract
+
+on:
+  pull_request:
+    paths:
+      - "v3-spike/vertical/signed_context_envelope.py"
+      - "v3-spike/vertical/test_signed_context_envelope.py"
+      - "docs/architecture/V3-SIGNED-CONTEXT-ENVELOPE-2026-12-31.md"
+      - ".github/workflows/v3-signed-context-envelope.yml"
+  push:
+    branches: [feat/v3-signed-context-envelope]
+    paths:
+      - "v3-spike/vertical/signed_context_envelope.py"
+      - "v3-spike/vertical/test_signed_context_envelope.py"
+      - "docs/architecture/V3-SIGNED-CONTEXT-ENVELOPE-2026-12-31.md"
+      - ".github/workflows/v3-signed-context-envelope.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s v3-spike/vertical -p "test_signed_context_envelope.py" -v
+      - run: python -m py_compile v3-spike/vertical/signed_context_envelope.py v3-spike/vertical/test_signed_context_envelope.py
