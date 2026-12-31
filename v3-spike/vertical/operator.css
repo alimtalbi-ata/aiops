@@ -705,3 +705,13 @@ header summary{cursor:pointer}
 #gx-studio video{width:min(100%,760px);max-height:50vh;background:#12243e;border-radius:8px}
 #gx-studio #record-stop{position:fixed;left:20px;bottom:22px;z-index:1000;background:#a11935;color:white;border:2px solid white;padding:10px 18px;box-shadow:0 3px 14px #142b4833}
 #gx-studio [hidden]{display:none}
+
+#gx-run-review{margin:12px 0 0;border-top:1px solid #d5dfed;padding-top:12px;overflow-wrap:anywhere}
+#gx-run-review summary{cursor:pointer;font-weight:700;color:#163d76}
+#gx-run-review .gx-run-scroll{overflow:auto}
+#gx-run-review table{width:100%;border-collapse:collapse;min-width:560px;table-layout:fixed}
+#gx-run-review th,#gx-run-review td{padding:9px 12px;border-bottom:1px solid #d5dfed;text-align:left;white-space:normal;vertical-align:top}
+#gx-run-review th{color:#18355b;background:#eef4fc}
+#gx-run-review tr[data-status] td:last-child{font-weight:650;color:#46596d}
+#gx-run-review tr[data-status=MATCH] td:last-child{color:#12654d}
+#gx-run-review tr[data-status=MISMATCH] td:last-child{background:#fff0e8;color:#963807}

@@ -1,5 +1,10 @@
 // Local, static illustrations. All values from the API are inserted as text nodes.
 "use strict";
+// Facts live only as long as their verified view. Never join by a display label alone.
+const runFacts=new WeakMap();
+const cmdbOutcomes={ALIGNED:"Contrôle pertinent",EXPECTED_ABSTENTION:"Abstention attendue",EXCESS_ABSTENTION:"Abstention excessive",
+       UNSUPPORTED_SELECTION:"Choix sans signal",UNSUPPORTED_CAUSE:"Cause non étayée",SIGNAL_MISMATCH:"Preuve incorrecte",
+       WRONG_CHECK:"Contrôle inadapté",INVALID:"Réponse invalide",NOT_RUN:"Sans réponse"};
 $("gx-queue").insertAdjacentHTML("beforebegin",`<div id="gx-launch">
  <div class="gx-cards">
  <article class="gx-card">
@@ -116,6 +121,9 @@ function setGuidedModels(index){
     return (row.observation.phase==="baseline"?"Référence ":"Incident ")+row.observation.value+" ms";
    });
    source.replaceChildren(label);
+   const core=runFacts.get($("overview-context-summary").firstChild);
+   if(core)runFacts.set(label,{context:core.context,evidence:receipt.evidence,
+    scenario:model?.scenario_id||(enterprise?"Paiement ralenti":"Pic de latence"),modeled:!!model});
    for(const text of signals){
     const signal=document.createElement("span");signal.textContent=text;source.append(signal);
    }
@@ -799,6 +807,7 @@ function renderOverviewAIcards(d,root){
    links.append(jump);
   }
  }
+ runFacts.set(intro,d);
  comparison.append(links);root.replaceChildren(intro,pair,comparison);root.hidden=false;
 }
 
@@ -984,7 +993,7 @@ const renderRecordedWindow=(()=>{
     phases.find(p=>p.phase==="baseline").value===saved.modeled_baseline&&
     phases.find(p=>p.phase==="incident").value===saved.modeled_incident;
    match.textContent=ok?"Archive et dossier concordants · 4 preuves vérifiées":"Archive discordante · seules les données Core et Twin sont affichées · DENY";
-   target.append(match);
+   runFacts.set(match,ok);target.append(match);
   }
   const group=document.createElement("div"),detail=document.createElement("p");
   group.id="gx-cmdb-phases";group.setAttribute("role","group");group.setAttribute("aria-label","Relecture des preuves CMDB");
@@ -1001,7 +1010,7 @@ const renderRecordedWindow=(()=>{
    };
    group.append(button);
   }
-  target.append(group,detail);
+  runFacts.set(group,{context,binding});target.append(group,detail);
   group.children[1].click();
  };
 })();
@@ -1020,12 +1029,14 @@ const renderRecordedWindow=(()=>{
   ["NOVASHOP_HIGH_LOAD",["requests/s","gt",40]]
  ]);
  const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+ function smokeExpected(id){
+  return id==="NOVASHOP_GATEWAY_DOWN"?[502,503,504,"TIMEOUT","CONNECTION"]:id==="NOVASHOP_POSTGRES_DOWN"?[503]:[200];
+ }
  function validSmoke(row){
   // Reports produced before the business probes were exported remain readable.
   if(!Object.hasOwn(row,"incident_smoke"))return true;
   const smoke=row.incident_smoke;
-  const allowed=row.scenario_id==="NOVASHOP_GATEWAY_DOWN"?[502,503,504,"TIMEOUT","CONNECTION"]:
-   row.scenario_id==="NOVASHOP_POSTGRES_DOWN"?[503]:[200];
+  const allowed=smokeExpected(row.scenario_id);
   return smoke!==null&&typeof smoke==="object"&&Object.keys(smoke).length===2&&
    ["catalog","order_replay"].every(key=>allowed.includes(smoke[key]));
  }
@@ -1275,6 +1286,7 @@ const renderRecordedWindow=(()=>{
  const base=renderOverviewContextSummary;
  renderOverviewContextSummary=function(c,a,k,root){
   base(c,a,k,root);
+  runFacts.set(root.firstChild,{context:c,identity:$("overview-identity").textContent});
   const o=c.novashop_observation;
   if(!o)return;
   if(o.classification!=="PROMETHEUS_LAB_OBSERVATION"||o.production_authorized!==false||
@@ -1334,6 +1346,9 @@ const renderRecordedWindow=(()=>{
    const marker=document.createElement("span");marker.style.cssText="position:absolute;top:-3px;bottom:-3px;width:2px;background:#334155;left:50%";
    track.append(fill,marker);load.append(count,caption,track);panel.append(load);
   }
+  const profile=profiles.get(o.scenario_id);
+  runFacts.set(panel,{context:c,observation:o,allowed:profile?smokeExpected(o.scenario_id):[],
+   profile,profileMatch:profile?profile.every((v,i)=>v===[o.unit,o.comparison,o.threshold][i]):null});
   panel.append(timestamp,impact,evidence);root.append(panel);
   const advice={
    NOVASHOP_S3_DOWN:"Relire les trois médias et comparer leurs empreintes à celles d’origine.",
@@ -1375,6 +1390,7 @@ const renderRecordedWindow=(()=>{
     if(!["scenario_id","evidence_id","payload_hash","unit","threshold","comparison"].every(k=>r[k]===o[k])||
        !["value","observed_at","oldest_sample_at"].every(k=>phases[1][k]===o[k]))throw Error();
     const replay=document.createElement("span"),detail=document.createElement("span"),source=document.createElement("small");
+    runFacts.set(replay,{context:c,row:r,active:data.active,revision:data.source_sha});
     replay.dataset.run=run;replay.dataset.evidence=o.evidence_id;
     replay.id="gx-novashop-replay";replay.style.display="block";
     replay.setAttribute("role","group");replay.setAttribute("aria-label","Relecture du scénario enregistré");
@@ -2101,9 +2117,7 @@ const renderRecordedWindow=(()=>{
    }
    if(data.cmdb_replay!==undefined){
      const {collection:m,score:s}=data.cmdb_replay;
-     const labels={ALIGNED:"Contrôle pertinent",EXPECTED_ABSTENTION:"Abstention attendue",EXCESS_ABSTENTION:"Abstention excessive",
-       UNSUPPORTED_SELECTION:"Choix sans signal",UNSUPPORTED_CAUSE:"Cause non étayée",SIGNAL_MISMATCH:"Preuve incorrecte",
-       WRONG_CHECK:"Contrôle inadapté",INVALID:"Réponse invalide",NOT_RUN:"Sans réponse"};
+     const labels=cmdbOutcomes;
      const modes={PREPARED:"Préparation hors ligne",REPLAY:"Réponses importées",LAB:"Collecte LAB demandée"};
      if(!Object.hasOwn(modes,m.mode)||m.live_requested!==(m.mode==="LAB")||m.revision!==sha||
         !/^sha256:[a-f0-9]{64}$/.test(m.active)||!/^[a-f0-9]{40}$/.test(m.archive_revision)||
@@ -2250,6 +2264,7 @@ const renderRecordedWindow=(()=>{
      };pick.onchange();
    }
    mode.onchange=filter;filter();
+   if(data.cmdb_replay)runFacts.set(body.querySelector("#gamma-cmdb-scores"),data.cmdb_replay);
    displayedReport=data;exportButton.disabled=false;
  }
   const campaignSizes={extended:203,differential:60,uncertainty:150};
@@ -2678,6 +2693,13 @@ const renderRecordedWindow=(()=>{
   <button type="button" data-to="gamma-qualification">Qualification IA</button>
   <button type="button" data-to="gx-capture" aria-controls="gx-capture" aria-expanded="false">Vidéo locale</button>
  </div>
+ <details id="gx-run-review" hidden>
+  <summary>Bilan d’exécution</summary>
+  <p id="gx-run-note"></p>
+  <div class="gx-run-scroll"><table><thead><tr><th>Contrôle</th><th>Attendu</th><th>Observé</th><th>Résultat</th></tr></thead><tbody></tbody></table></div>
+  <p>Les archives locales ne sont pas authentifiées. Une concordance ne confirme ni la cause ni un impact métier. Lecture seule · DENY.</p>
+  <button type="button" id="gx-run-export">Exporter le bilan JSON</button>
+ </details>
  <div id="gx-capture" hidden>
   <p id="gx-clip-scope"></p>
   <p>Choisissez uniquement cet onglet GAMMA. Tout son contenu visible sera enregistré, sans audio. Masquez les informations sensibles. Limites de 5 minutes et 100 Mio.</p>
@@ -2710,6 +2732,120 @@ const renderRecordedWindow=(()=>{
   return identity.textContent;
  }
  let current=scope(),session=null,clip=false;
+ // Resolve fresh references on each export. A detached card cannot contribute to another Run.
+ const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
+ let videoInfo=null;
+ function execution(){
+  const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
+  if(!identity||identity!==current||core?.identity!==identity)return null;
+  const {context:c}=core,run=selectedDynamicRun,incident=overviewIncident;
+  const source=runFacts.get($("gx-source").firstChild);
+  const launch=source?.context===c?source:null;
+  const windowRow=runFacts.get($("gx-cmdb-phases"));
+  const binding=windowRow?.context===c&&windowRow.binding.run_id===run&&
+   windowRow.binding.incident_id===incident?windowRow.binding:null;
+  const measured=runFacts.get($("gx-novashop-measurement"));
+  const nova=measured?.context===c?measured:null;
+  const local=runFacts.get($("gx-novashop-replay"));
+  const archive=nova&&local?.context===c&&local.row.run_id===run?local:null;
+  const checks=[];
+  const add=(name,expected,observed,result)=>checks.push({name,expected,observed,
+   status:result===true?"MATCH":result===false?"MISMATCH":result||"NOT_EVALUATED"});
+  if(launch){
+   add("Générateur",launch.evidence.length+" preuves du reçu",c.evidence.length+" preuves Core",
+    sameEvidenceSet(launch.evidence,c.evidence));
+   if(launch.modeled)add("Scénario",launch.scenario,binding?.scenario_id||"Association indisponible",
+    binding?binding.scenario_id===launch.scenario:null);
+  }
+  const roots=c.affected.filter(n=>n.depth===0&&n.node_id).map(n=>n.node_id);
+  const expectedRoot=binding?.root||c.root;
+  add("Twin",expectedRoot||"Racine du dossier",roots.join(", ")||"Racine indisponible",
+   expectedRoot&&roots.length?roots.includes(expectedRoot):null);
+  if(binding){
+   const match=runFacts.get($("gx-cmdb-match"));
+   add("Archive CMDB","Actif, mesures et quatre preuves identiques",match===undefined?"Sans archive":
+    match?"Relecture concordante":"Archive discordante",match);
+  }
+  if(nova){
+   const o=nova.observation;
+   const [unit,comparison,threshold]=nova.profile||[];
+   add("Détection",nova.profile?(comparison==="lt"?"< ":"> ")+threshold+" "+unit:"Seuil non référencé",
+    o.value+" "+o.unit,nova.profileMatch);
+   for(const [key,name] of [["catalog","Catalogue"],["order_replay","Commande"]]){
+    const value=archive?.row.incident_smoke?.[key];
+    add("Smoke · "+name,nova.allowed.join(" / ")||"Sans profil",value===undefined?"Non enregistré":String(value),
+     value===undefined?null:nova.allowed.includes(value));
+   }
+   add("Après incident","Retour dans la plage et commande HTTP 200",
+    archive?archive.row.phases[2].value+" "+o.unit+" · HTTP "+archive.row.order_after_http:"Rapport concordant requis",
+    archive?true:null);
+  }else add("Smoke","Sondes métier du scénario","Sans rapport de sondes lié");
+  const score=runFacts.get($("gamma-cmdb-scores"));
+  const rows=binding&&score?Object.values(score.score.results).filter(r=>r.run_id===run&&
+   r.scenario_id===binding.scenario_id&&r.binding_sha256===binding.binding_sha256):[];
+  if(rows.length===2){
+   for(const row of rows){
+    const masked=row.condition==="MASKED",wanted=masked?"EXPECTED_ABSTENTION":"ALIGNED";
+    for(const role of ["ANALYST","CRITIC"]){
+     const result=row.outcomes[role];
+     add((role==="ANALYST"?"Analyste":"Critic")+(masked?" · masqué":" · complet"),
+      masked?"Abstention":"Contrôle pertinent",cmdbOutcomes[result],result==="NOT_RUN"?null:result===wanted);
+    }
+   }
+  }else add("Qualification IA","Run, scénario et empreinte identiques","Aucun score lié");
+  const assessment=runFacts.get($("overview-ai-cards").firstElementChild);
+  const evidence=c.evidence.map(({evidence_id,payload_hash})=>({evidence_id,payload_hash}));
+  if(assessment?.run_ids.includes(run)){
+   for(const role of ["analyst","critic"]){
+    const vote=assessment.assessment[role];
+    if(!vote)continue;
+    const cited=vote.evidence_ids.filter(id=>evidence.some(e=>e.evidence_id===id));
+    add("Citations · "+role,"Au moins une preuve de ce Run",cited.join(", ")||"Aucune citation commune",
+     cited.length?true:null);
+   }
+  }
+  return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
+   scenario_id:binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null,
+   binding_sha256:binding?.binding_sha256||null,evidence,
+   generator:launch?{scenario:launch.scenario,proof_count:launch.evidence.length}:null,
+   observation:nova?{value:nova.observation.value,unit:nova.observation.unit,threshold:nova.observation.threshold,
+    observed_at:nova.observation.observed_at,evidence_id:nova.observation.evidence_id}:null,
+   twin:{roots,potential_nodes:c.affected.map(n=>n.node_id)},checks,
+   recovery:archive?{archive_sha256:archive.row.archive_sha256,active:archive.active,revision:archive.revision,
+    phases:archive.row.phases.map(({value,observed_at})=>({value,observed_at}))}:null,
+   qualification:rows.length===2?{mode:score.collection.mode,active:score.collection.active,revision:score.collection.revision}:null,
+   video:videoInfo,classification:"LOCAL_REVIEW_ONLY",root_cause:"UNKNOWN",production_authorized:false,
+   action_authorized:false,operational_decision:"DENY",l4:"HOLD"};
+ }
+ function updateReview(){
+  const report=execution();
+  review.hidden=!report;reportButton.disabled=!report;tbody.replaceChildren();
+  const heading=review.querySelector("summary"),note=$("gx-run-note");
+  heading.textContent="Bilan d’exécution";note.textContent="";
+  if(!report){review.open=false;return;}
+  const count=status=>report.checks.filter(row=>row.status===status).length;
+  heading.textContent+=" · "+count("MATCH")+" concordants · "+count("MISMATCH")+" écarts · "+count("NOT_EVALUATED")+" non évalués";
+  note.textContent=[report.scenario_id,report.run_id,report.incident_id,report.twin.potential_nodes.length+" nœuds potentiels",
+   report.video?"Vidéo locale · "+report.video.marker_count+" repères":"Sans vidéo"].filter(Boolean).join(" · ");
+  for(const row of report.checks){
+   const tr=tbody.insertRow();tr.dataset.status=row.status;
+   for(const value of [row.name,row.expected,row.observed,{MATCH:"Concordant",MISMATCH:"Écart",NOT_EVALUATED:"Non évalué"}[row.status]])
+    tr.insertCell().textContent=value;
+  }
+ }
+ reportButton.onclick=()=>{
+  const report=execution();
+  if(!report)return;
+  const link=document.createElement("a");
+  link.download="GAMMA-"+report.run_id+"-bilan.json";
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ };
+ const changes=new MutationObserver(updateReview);
+ for(const id of ["gx-source","overview-context-summary","overview-modeled-values","overview-ai-cards","gamma-qualification"]){
+  changes.observe($(id),{childList:true,subtree:true});
+ }
+
  // When Chromium exposes Capture Handle, reject a different tab, even on the same origin.
  let handle=null;
  if(supported()&&typeof navigator.mediaDevices.setCaptureHandleConfig==="function"&&window.top===window.self){
@@ -2779,7 +2915,8 @@ const renderRecordedWindow=(()=>{
    preview.onerror=()=>{if(valid())cancel("Vidéo illisible · archive fermée.");};
    preview.onloadeddata=()=>{
     if(!valid())return;
-    preview.hidden=false;timeline(r.markers);
+    videoInfo={video_sha256:r.video_sha256||null,marker_count:r.markers.length};
+    preview.hidden=false;timeline(r.markers);updateReview();
     status.textContent="Relecture locale · "+stamp+(legacy?" · ancienne archive sans empreinte vidéo":" · empreinte vidéo concordante")+
      " · navigation seule, sans action ni valeur de preuve.";
    };
@@ -2790,6 +2927,7 @@ const renderRecordedWindow=(()=>{
   if(b.dataset.to!=="replay"&&!$(b.dataset.to))b.hidden=true;
  }
  function refresh(){
+  updateReview();
   archive.disabled=!current||!!session||clip||loading;
   $("gx-clip-scope").textContent=current||"Ouvrez d’abord un dossier vérifié.";
   consent.disabled=!current||!supported();
@@ -2798,7 +2936,7 @@ const renderRecordedWindow=(()=>{
   for(const key of ["gx-relations","replay"])studio.querySelector('[data-to="'+key+'"]').disabled=!current;
  }
  function discardVideo(){
-  generation++;loading=false;archive.value="";activeMark=null;position.textContent="";
+  videoInfo=null;generation++;loading=false;archive.value="";activeMark=null;position.textContent="";
   preview.onerror=preview.onloadeddata=preview.ontimeupdate=preview.onseeked=preview.onloadedmetadata=null;
   if(preview.hasAttribute("src")&&!download.hasAttribute("href"))URL.revokeObjectURL(preview.src);
   preview.pause();preview.removeAttribute("src");preview.hidden=true;preview.load();marks.replaceChildren();
@@ -2868,6 +3006,11 @@ const renderRecordedWindow=(()=>{
    const step=/^vc-([12])-([0-5])$/.exec($("vc-walk")?.dataset.step||"");
    if(step)noc="vCenter · Cas "+(step[1]==="1"?"A":"B")+" · Étape "+(Number(step[2])+1);
   }
+  if(/^gd-zone-\d+$/.test(id)){
+   const area=/^(payment|latency|twin)-(\d+)-(\d+)-false$/.exec($("gd-title")?.dataset.step||"");
+   if(area)noc="Référence · "+({payment:"Paiement",latency:"Latence",twin:"Twin"})[area[1]]+
+    " · Étape "+(Number(area[2])+1)+" · Zone "+(Number(area[3])+1);
+  }
   if(noc)mark(noc);
   else if(btn&&btn.textContent.trim())mark(btn.textContent.trim().slice(0,90));
  });
@@ -2888,6 +3031,7 @@ const renderRecordedWindow=(()=>{
    video_sha256,markers:s.markers,classification:"LOCAL_NAVIGATION_ONLY",production_authorized:false};
   metadata.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
   metadata.download=name+".json";metadata.hidden=false;
+  videoInfo={video_sha256,marker_count:s.markers.length};
   timeline(s.markers);
   clip=true;status.textContent="Vidéo locale · exportez-la avant de changer de dossier. Les repères ne constituent pas une preuve.";
   capture.hidden=false;toggle.setAttribute("aria-expanded","true");refresh();show(capture);
@@ -2941,7 +3085,7 @@ const renderRecordedWindow=(()=>{
  sync();
 })();
 
-// #1198 at 3bdb4796. The host owns Run selection and stages. Keep the NOC export last.
+// #1198 at 1cc68edd. The host owns Run selection and stages. Keep the NOC export last.
 ;(()=>{
  if(document.currentScript?.dataset.noc!=="lab")return;
  $("gx-studio").querySelector(".gx-tools").classList.add("gamma-noc-shortcuts");
@@ -3252,9 +3396,16 @@ const demoScreens=(()=>{
 #wall #gd-steps button{margin-top:.6em;display:flex;align-items:center;gap:1em;width:100%;text-align:left}
 #wall #gd-steps button span{font:600 .88em ui-monospace,monospace;color:#85abce}
 #wall .gd-main{align-self:start;padding:.8em}
-#wall #gd-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:68vh}
-#wall #gd-image{width:100%;display:block}
-#wall #gd-frame.zoom #gd-image{width:auto;max-width:none}
+#wall #gd-inspect{margin-top:.7em;font-size:.88em}
+#wall #gd-next{background:#63e7ca;color:#071b29;border-color:#63e7ca}
+#wall #gd-detail{margin:1em 0;min-height:44vh}
+#wall .gd-window{background:#071423;border:1px solid var(--edge);padding:1em;border-radius:12px}
+#wall #gd-focus{display:block;width:100%;height:34vh;overflow:hidden}
+#wall #gd-question{margin:1.2em 0 .45em;color:var(--a);text-transform:uppercase}
+#wall #gd-answer{font-size:1.16em;max-width:62em}
+#wall #gd-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:61vh}
+#wall #gd-image{width:100%;height:61vh;object-fit:contain;display:block}
+#wall #gd-frame.zoom #gd-image{height:auto;width:auto;max-width:none}
 #wall .vc-grid{display:grid;grid-template-columns:20% 1fr;gap:1em;height:70vh}
 #wall #vc-nav{display:grid;gap:.65em;margin-top:1.6em}
 #wall #vc-nav button{text-align:left;padding:1em}
@@ -3341,7 +3492,13 @@ const demoScreens=(()=>{
      <div class="tile"><div class="mono">PARCOURS DE DÉMONSTRATION</div><div id="gd-steps"></div></div>
      <div class="tile"><div class="mono">À RETENIR</div><div class="note rail" aria-live="polite" id="gd-note"></div></div>
     </div>
-    <div class="tile gd-main"><div class="bar"><span class="title" id="gd-title"></span><button id="gd-zoom">Taille réelle</button></div>
+    <div class="tile gd-main">
+     <div class="bar"><span class="title" id="gd-title"></span><div class="tools"><button id="gd-prev">← Précédent</button><button id="gd-next">Suivant →</button><button id="gd-zoom">Taille réelle</button></div></div>
+     <div class="tools" id="gd-inspect"><button id="gd-all">Capture complète</button><span id="gd-zones" class="tools"></span></div>
+     <div id="gd-detail" hidden>
+      <div class="gd-window"><svg id="gd-focus" role="img"><defs><clipPath id="gd-clip"><rect id="gd-rect"/></clipPath></defs><image id="gd-crop" clip-path="url(#gd-clip)" width="1920" height="1080"/></svg></div>
+      <div class="mono" id="gd-question"></div><div id="gd-answer"></div>
+     </div>
      <div id="gd-frame"><img alt="" id="gd-image"></div>
      <div class="bar foot"><span id="gd-source"></span><span>Simulation · Production DENY</span></div>
     </div>
@@ -3689,6 +3846,45 @@ const demoScreens=(()=>{
  };
  const gdBoard=["Comparaison des diagnostics","/demo-shots/grafana-guided.png","Les trois diagnostics sont indépendants. Les barres de latence ne concernent que Paiement et Pic de latence."];
  let guideKey="payment",guideIndex=0,comparing=false;
+ const gdNames={payment:"Paiement",latency:"Pic de latence",twin:"Twin NAS_1"};
+ const gdAreas={
+  diagnostic:[
+   ["Périmètre",321,530,750,277,"Un nœud initial et deux dépendances délimitent un périmètre potentiel. Une dépendance ne prouve pas une panne."],
+   ["Hypothèse",1080,530,755,275,"Le diagnostic provient des règles. La cause reste inconnue et la capture ne montre aucune revue LLM liée à cette sélection."]
+  ],
+  decision:[
+   ["Décision Policy",320,350,930,260,"UNKNOWN / DENY. Aucune simulation de décision n’a été demandée. Le contrôle humain porte uniquement sur une simulation."],
+   ["Cible LAB",320,667,1480,260,"Aucune cible LAB vérifiée. Le dossier ne démontre ni approbation ni exécution."]
+  ],
+  verify:[
+   ["Suivi",320,362,1130,308,"Aucun suivi autonome n’a été consulté pour ce Run. Une soumission ne suffit pas à démontrer le rétablissement."],
+   ["Mesures",320,693,950,225,"Les archives de composants n’ont pas été consultées. Aucune mesure après intervention n’est disponible ici."]
+  ],
+  learn:[["Historique",320,363,870,267,"Aucun historique de résolution n’a été consulté pour cette sélection. Les références du LAB ne donnent aucun droit d’action."]],
+  ticket:[["Ticket nº 1",439,138,695,317,"Le ticket et son suivi sont des exemples GLPI indépendants. Aucun lien avec le Run de latence n’est établi."]]
+ };
+ let gdAreasNow=[];
+ function gdFocus(index){
+  const on=index>=0;
+  $("gd-frame").hidden=on;
+  $("gd-detail").hidden=!on;
+  $("gd-zoom").hidden=on;
+  $("gd-all").setAttribute("aria-pressed",String(!on));
+  gdAreasNow.forEach((a,i)=>$("gd-zone-"+i).setAttribute("aria-pressed",String(i===index)));
+  $("gd-note").textContent=comparing?gdBoard[2]:guidedCases[guideKey][guideIndex][2];
+  $("gd-title").dataset.step=guideKey+"-"+guideIndex+"-"+index+"-"+comparing;
+  if(!on)return;
+  const [label,x,y,w,h]=gdAreasNow[index];
+  $("gd-focus").setAttribute("viewBox",[x,y,w,h].join(" "));
+  $("gd-focus").setAttribute("aria-label","Extrait de la capture · "+label);
+  ["x","y","width","height"].forEach((key,j)=>$("gd-rect").setAttribute(key,[x,y,w,h][j]));
+  $("gd-crop").setAttribute("href",$("gd-image").getAttribute("src"));
+  $("gd-question").textContent=label;
+  $("gd-answer").textContent=gdAreasNow[index][5];
+ }
+ $("gd-all").onclick=()=>gdFocus(-1);
+ $("gd-prev").onclick=()=>gdSelect(guideIndex-1);
+ $("gd-next").onclick=()=>guideIndex+1<guidedCases[guideKey].length?gdSelect(guideIndex+1):gdSelect(guideIndex,true);
  function gdZoom(on){
   $("gd-frame").className=on?"zoom":"";
   $("gd-frame").scrollTop=$("gd-frame").scrollLeft=0;
@@ -3696,12 +3892,20 @@ const demoScreens=(()=>{
  }
  function gdSelect(i,board=false){
   guideIndex=i;comparing=board;
-  const [name,path,note]=board?gdBoard:guidedCases[guideKey][i];
+  const [name,path]=board?gdBoard:guidedCases[guideKey][i];
   const ticket=guideKey==="latency"&&i===1&&!board;
-  $("gd-title").textContent=(board?"Grafana":ticket?"GLPI":"GAMMA")+" · "+name;
   $("gd-image").alt=name;
   $("gd-image").src=path;
-  $("gd-note").textContent=note;
+  $("gd-title").textContent=board?"Grafana · Comparaison des diagnostics":ticket?"GLPI · Exemple indépendant":gdNames[guideKey]+" · "+name;
+  $("gd-prev").hidden=board||i===0;
+  $("gd-next").hidden=board;
+  $("gd-next").textContent=i+1<guidedCases[guideKey].length?"Suivant →":"Synthèse Grafana →";
+  $("gd-inspect").hidden=board;
+  gdAreasNow=board?[]:ticket?gdAreas.ticket:[gdAreas.diagnostic,gdAreas.decision,gdAreas.verify,gdAreas.learn][i];
+  $("gd-zones").innerHTML=gdAreasNow.map((a,j)=>'<button id="gd-zone-'+j+'">'+a[0]+'</button>').join("");
+  gdAreasNow.forEach((_,j)=>$("gd-zone-"+j).onclick=()=>gdFocus(j));
+  $("gd-values").parentElement.hidden=ticket;
+  gdFocus(-1);
   $("gd-source").textContent=ticket?"Ticket indépendant · CI 52759325327":"Données simulées · CI 52039306350";
   $("gd-board").textContent=board?"Retour à la capture":"Comparer dans Grafana";
   guidedCases[guideKey].forEach((_,j)=>$("gd-step-"+j).setAttribute("aria-pressed",String(!board&&i===j)));

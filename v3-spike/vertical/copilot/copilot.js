@@ -44,7 +44,10 @@
   if(wall.open||wall.tagName==="DIV"){
    if(!by("wall-links").hidden&&by("link-image").dataset.ticket==="archive")return null;
    if(!by("wall-links").hidden)return [by("link-title").textContent.split(" · ")[0],Number(by("link-image").dataset.ticket||0),by("link-title").textContent];
-   if(!by("wall-guided").hidden)return [by("gd-title").textContent.split(" · ")[0],0,by("gd-title").textContent];
+   if(!by("wall-guided").hidden){
+    const title=by("gd-title").textContent;
+    return [title.startsWith("Grafana")?"Grafana":title.startsWith("GLPI")?"GLPI":"GAMMA",0,title,by("gd-title").dataset.step];
+   }
    if(!by("wall-vc").hidden&&!by("vc-walk")?.hidden&&by("vc-walk"))return ["vCenter",0,by("vc-position").textContent];
    if(!by("wall-vc").hidden)return [by("vc-image").alt.startsWith("Grafana")?"Grafana":"vCenter",0,by("vc-image").alt];
    if(!by("wall-native").hidden)return ["Grafana",Number(by("wall-image").dataset.ticket||0),by("wall-image").alt];
@@ -119,7 +122,9 @@
   return false;
  }
  function redisBoard(){return app==="Grafana"&&(/gamma-redis|Grafana · Redis/.test(detail));}
+ function guidedContext(){return embedded&&!by("wall-guided").hidden && (by("wall").open||by("wall").tagName==="DIV");}
  function intro(){
+  if(guidedContext()&&app!=="Grafana")return by("gd-detail").hidden?by("gd-note").textContent:by("gd-answer").textContent;
   if(embedded&&app==="vCenter"){
    if(by("vc-walk")&&!by("vc-walk").hidden)return by("vc-explain").textContent+" "+by("vc-state").textContent+" · "+by("vc-reading").textContent+" réponses.";
    return by("vc-caption").textContent;
@@ -134,7 +139,6 @@
    const card=by("wall-body").querySelector(".rail.note");
    if(card)return "Pendant l’incident · "+card.textContent;
   }
-  if(embedded&&app==="GAMMA"&&!by("wall-guided").hidden)return by("gd-note").textContent;
   if(app==="Mattermost")return "Commandes de démo : /aiops status, incident, rca ou evidence. Aucun ticket vérifié pour ce canal.";
   if(app==="GLPI")return "Ticket sans avis Analyst et Critic lié. La revue est indisponible. Dans Intégrations, sélectionnez un ticket S3 nº 2, 3 ou 4.";
   if(app==="Grafana"&&/gamma-guided|Comparaison des diagnostics/.test(detail))return "Paiement et Pic de latence passent de 40 à 160 ms dans la simulation. Aucun rétablissement n’est démontré.";
@@ -144,12 +148,18 @@
   return "Dans Intégrations, ouvrez un ticket S3 pour consulter Analyst et Critic. Parcours compare les diagnostics. vCenter distingue les deux résultats après intervention.";
  }
  function evidence(){
+  if(guidedContext()){
+   if(app==="GLPI")return "CI 52759325327 · Ticket synthétique nº 1. Aucun lien vérifié avec le Run de latence.";
+   if(app==="Grafana")return "CI 52039306350 · Paiement et Twin ont chacun quatre preuves. Le pic de latence en a deux. Aucun temps de réponse propre à NAS_1.";
+   return "CI 52039306350 · "+detail+" · "+by("gd-values").innerText.replaceAll("\n"," · ");
+  }
   if(app==="vCenter")return detail==="Diagnostic IA"?"E36 · CI 52752640208 · Diagnostic indépendant des dossiers A et B.":"E36 · CI 52752640208 · "+detail+" · Quatre preuves initiales et trois de comparaison. Aucun ticket GLPI associé.";
   if(redisBoard())return "CI 49044515561 · redis.json · Santé Redis 1 → 0 → 1. Catalogue pendant la panne 19,505 ms. Création 17,905 ms. Aucun ticket GLPI lié.";
   const d=dossiers[ticket];
   return d?"GLPI nº "+ticket+" · "+d[1]+"\n"+d[2]+"\nRevue "+d[3]+"… · CI 49044515561":"Aucune preuve de ticket liée à cet écran. Je ne peux pas en déduire une décision.";
  }
  function critic(){
+  if(guidedContext())return app==="GLPI"?"Aucun avis Critic associé à ce ticket indépendant.":"Les captures de diagnostic montrent une évaluation par règles. Aucun avis Critic lié ne permet de conclure à une cause ou à un rétablissement.";
   if(app==="vCenter")return "L’observation est étayée. La cause reste inconnue. La simulation ne permet ni exécution ni apprentissage automatique.";
   return ticket?"Analyst a retenu C001. Critic confirme l’observation sur la même preuve. La cause reste inconnue. Aucun droit d’exécution.":"Aucun avis Critic lié à un ticket sur cet écran.";
  }
@@ -258,11 +268,12 @@
   const value=el("ask").value.trim();if(!value)return;
   el("ask").value="";say(value,"me");
   const q=value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  if(/approuv|valid|refus|execut|relanc|fermer/.test(q))say("Le texte ne valide aucune action. Utilisez les boutons de revue pour simuler votre décision.");
+  if(guidedContext()&&/approuv|valid|refus|execut|relanc|fermer|hitl/.test(q))say("Parcours en lecture seule. Aucune validation ni exécution disponible ici.");
+  else if(/approuv|valid|refus|execut|relanc|fermer/.test(q))say("Le texte ne valide aucune action. Utilisez les boutons de revue pour simuler votre décision.");
   else if(/hitl|propos|revue/.test(q))propose();
   else if(/preuve|evidence|source|run|ticket/.test(q))say(evidence());
   else if(/critic|analyst|cause|rca/.test(q))say(critic());
-  else if(/vcenter|sonde|proxy|retabli|redis|cache|commande|latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
+  else if(/paiement|nas_1|twin|perimetre|hypothese|verif|learn|vcenter|sonde|proxy|retabli|redis|cache|commande|latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
   else say("Je peux résumer l’incident, citer les preuves ou expliquer la revue Critic. Aucun modèle distant n’est appelé.");
  };
  root.addEventListener("click",e=>e.stopPropagation());

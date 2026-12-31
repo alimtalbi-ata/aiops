@@ -243,6 +243,12 @@ async function check(page,width) {
   await stage(1);
   assert.ok(await page.locator('#gx-brief').isVisible());
   assert.match(await page.locator('#gx-brief').innerText(),/Paiement ralenti/);
+  const review=page.locator('#gx-run-review');
+  await review.locator('summary').click();
+  assert.match(await review.innerText(),/Paiement ralenti/);
+  assert.match(await review.locator('tr[data-status="MATCH"]').filter({hasText:'Générateur'}).innerText(),/4 preuves Core/);
+  assert.equal(await review.locator('tr[data-status="MISMATCH"]').count(),0);
+  await review.locator('summary').click();
   assert.match(await page.locator('#gx-brief').innerText(),/4× la référence/);
   assert.deepEqual(await page.locator('.gx-latency-fill').evaluateAll(nodes=>nodes.map(n=>n.style.width)),['25%','100%']);
   assert.match(await page.locator('#gx-brief').innerText(),/Rétablissement non vérifié/);
@@ -485,6 +491,8 @@ async function check(page,width) {
   assert.ok(await page.locator('#e17-chart').isHidden());
   assert.equal(await page.locator('#overview-evidence-count').innerText(),'2');
   assert.match(await page.locator('#gx-brief').innerText(),/Pic de latence/);
+  assert.match(await review.textContent(),/Pic de latence/);
+  assert.doesNotMatch(await review.textContent(),/Paiement ralenti/);
   assert.deepEqual(await page.locator('#gx-brief dd').allTextContents(),['2','3']);
   await click('gx-all');
   assert.ok(await page.locator('#overview-policy-request').isVisible());

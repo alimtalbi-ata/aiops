@@ -373,9 +373,47 @@ const assert = require("node:assert/strict");
     await upload(report);
     await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
     await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();
+    const runReview=page.locator("#gx-run-review");
+    const exportReview=async()=>{
+      const ready=page.waitForEvent("download");
+      await page.locator("#gx-run-export").click();
+      const file=await ready;
+      return JSON.parse(fs.readFileSync(await file.path(),"utf8"));
+    };
+    // Exercise the same projection callbacks as the verified Core and Twin views.
+    const projectCase=async row=>page.evaluate(r=>{
+      selectedDynamicRun=r.run_id;overviewIncident="INC-CMDB";
+      $("overview-content").hidden=false;
+      $("overview-identity").textContent=selectedDynamicRun+" · "+overviewIncident;
+      const phases=["baseline","incident","log","event"].map((phase,i)=>({phase,evidence_id:"EVD-"+i,
+        payload_hash:String(i).repeat(64),value:i<2?i:null,occurred_at:"2026-01-01"}));
+      const context={root:"NODE-A",evidence:phases,affected:[{node_id:"NODE-A",depth:0}]};
+      renderOverviewContextSummary(context,{},{},$("overview-context-summary"));
+      $("overview-modeled-values").replaceChildren();
+      renderRecordedWindow({...r,phases,root:"NODE-A",incident_id:overviewIncident},context);
+    },row);
+    await projectCase(first);
+    await runReview.locator("summary").click();
+    const linked=await exportReview();
+    assert.equal(linked.binding_sha256,first.binding_sha256);
+    assert.equal(linked.qualification.mode,"REPLAY");
+    assert.equal(linked.checks.find(c=>c.name==="Critic · complet").status,"MISMATCH");
+    assert.equal(linked.checks.find(c=>c.name==="Analyste · complet").status,"MATCH");
+    assert.equal(linked.checks.find(c=>c.name==="Analyste · masqué").status,"NOT_EVALUATED");
+    for(const wrong of [{binding_sha256:"f".repeat(64)},{scenario_id:"OTHER"},{run_id:"RUN-FFFFFFFFFFFFFFFF"}]){
+      await projectCase({...first,...wrong});
+      assert.equal((await exportReview()).qualification,null);
+    }
+    await projectCase(first);
     cmdbScore.joint_matches=1;
     await upload(report);
     await panel.getByText(/Rapport incompatible/).waitFor();
+    assert.equal((await exportReview()).qualification,null);
+    await page.evaluate(()=>{
+      $("overview-modeled-values").replaceChildren();
+      $("overview-content").hidden=true;selectedDynamicRun=null;overviewIncident=null;
+    });
+    await runReview.waitFor({state:"hidden"});
     delete report.cmdb_replay;
     report.evaluations.RAG=empty();
     report.evaluations.E25 = empty();
@@ -430,13 +468,13 @@ const assert = require("node:assert/strict");
     const archive=await page.evaluate(()=>{
       const run="RUN-1111111111111111";
       document.getElementById("overview-identity").textContent=run+" · incident";
-      const root=document.createElement("div");
-      document.querySelector("main").append(root);
+      selectedDynamicRun=run;overviewIncident="incident";$("overview-content").hidden=false;
+      const root=$("overview-context-summary");
       const node_id="NODE-CI-NOVASHOP-IMAGES";
       const binding={scenario_id:"NOVASHOP_S3_DOWN",unit:"boolean",threshold:1,comparison:"lt",
         evidence_id:"EVD-"+"1".repeat(16),payload_hash:"a".repeat(64)};
       const phases=[1,0,1].map((value,i)=>({value,observed_at:1700000000+i*30,oldest_sample_at:1699999999+i*30}));
-      renderOverviewContextSummary({evidence:[binding],affected:[{depth:0},{node_id,depth:1}],
+      renderOverviewContextSummary({root:"NODE-S3",evidence:[binding],affected:[{node_id:"NODE-S3",depth:0},{node_id,depth:1}],
         novashop_observation:{...binding,...phases[1],classification:"PROMETHEUS_LAB_OBSERVATION",
           production_authorized:false,action_authorized:false,causality_established:false,
           operational_decision:"DENY",triggered:true,potential_capabilities:[{node_id}]}},{},{},root);
@@ -465,11 +503,18 @@ const assert = require("node:assert/strict");
     }
     assert.deepEqual(requests,[]);
     assert.match(await replay.innerText(),/Smoke pendant l’incident · non enregistré/);
+    await runReview.locator("summary").click();
+    assert.equal((await exportReview()).checks.filter(c=>c.name.startsWith("Smoke")&&c.status==="NOT_EVALUATED").length,2);
     archive.runs[0].incident_smoke={catalog:200,order_replay:200};
     archive.runs[2].incident_smoke={catalog:503,order_replay:503};
     archive.runs[3].incident_smoke={catalog:"TIMEOUT",order_replay:502};
     await importRecovery(archive);
     await replay.getByText(/Catalogue HTTP 200 · Relecture de commande HTTP 200/).waitFor();
+    const recovered=await exportReview();
+    assert.equal(recovered.checks.filter(c=>c.name.startsWith("Smoke")&&c.status==="MATCH").length,2);
+    assert.equal(recovered.recovery.archive_sha256,archive.runs[0].archive_sha256);
+    assert.equal(recovered.root_cause,"UNKNOWN");
+    assert.equal(recovered.production_authorized,false);
     assert.match(await replay.innerText(),/Contrôle SRE proposé/);
     await replay.locator('[data-recovery-phase="2"]').click();
     assert.doesNotMatch(await replay.innerText(),/Smoke pendant l’incident/);
@@ -501,6 +546,8 @@ const assert = require("node:assert/strict");
       await page.getByText(/Rapport incompatible avec ce dossier/).waitFor();
       assert.equal(await replay.count(),0);
     }
+    assert.equal((await exportReview()).recovery,null);
+    await runReview.locator("summary").click();
     const library=page.locator("#gx-played");
     await library.locator(":scope > summary").click();
     const loadFiles=(...reports)=>library.locator("input").setInputFiles(reports.map((data,i)=>({
@@ -639,6 +686,8 @@ const assert = require("node:assert/strict");
       selectedDynamicRun="RUN-AAAAAAAAAAAAAAAA";overviewIncident="INC-A";
       document.getElementById("overview-identity").textContent=selectedDynamicRun+" · "+overviewIncident;
       document.getElementById("overview-content").hidden=false;
+      renderOverviewContextSummary({evidence:[{evidence_id:"EVD-A",payload_hash:"a".repeat(64)}],
+        root:"NODE-A",affected:[{node_id:"NODE-A",depth:0}]},{},{},$("overview-context-summary"));
     });
     assert.ok(await start.isDisabled());
     assert.equal(await page.evaluate(()=>window.pickerCalls),0);
@@ -709,6 +758,8 @@ const assert = require("node:assert/strict");
     await nocClick("vc-branch-2");
     assert.equal(await page.locator("#vc-reading").innerText(),"5 / 5");
     assert.match(await page.locator("#vc-crop").getAttribute("href"),/dossier-recovered/);
+    await nocClick("wall-guide");await nocClick("gd-twin");await nocClick("gd-zone-0");
+    assert.equal(await page.locator("#gd-crop").getAttribute("href"),await page.locator("#gd-image").getAttribute("src"));
     await nocClick("wall-close");
     const recordedClicks=await page.evaluate(()=>window.nocClicks);
     assert.ok(recordedClicks>0);
@@ -740,10 +791,14 @@ const assert = require("node:assert/strict");
        "NOC · Grafana S3 nº 2","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","NOC · Reprise Mattermost",
        "NOC · Décision GLPI","NOC · Revue GLPI nº 3","NOC · Refus GLPI nº 3",
        "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","NOC · Grafana Redis",
-       "vCenter · Cas A · Étape 1","vCenter · Cas A · Étape 5","vCenter · Cas B · Étape 5","Retour du NOC"]);
+       "vCenter · Cas A · Étape 1","vCenter · Cas A · Étape 5","vCenter · Cas B · Étape 5","Référence · Twin · Étape 1 · Zone 1","Retour du NOC"]);
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
     const clipBytes=Buffer.from(await clip.evaluate(async a=>Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))));
+    await runReview.locator("summary").click();
+    assert.equal((await exportReview()).video.video_sha256,clipIndex.video_sha256);
     await consent.uncheck();
+    assert.equal((await exportReview()).video,null);
+    await runReview.locator("summary").click();
     assert.equal(await clip.getAttribute("href"),null);
     const reopen=async(record,buffer=clipBytes)=>studio.locator("#gx-archive").setInputFiles([
       {name:clipIndex.video,mimeType:"video/webm",buffer},
