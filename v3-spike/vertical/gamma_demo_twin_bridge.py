@@ -1,0 +1,52 @@
+"""Bounded Demo orchestration of the existing AIOps Twin and Copilot previews.
+
+This is an integration seam for the Gamma fork's guided telemetry workflow,
+not a new telemetry store, RCA engine, source connector, or authority path.
+"""
+from copilot_context import answer as copilot_answer
+from enterprise_correlation import preview as correlation_preview
+
+
+def run_demo_preview(core, context, records, graph, *, window_seconds=120):
+    """Compose the canonical read-only Twin correlation and Copilot previews.
+
+    Inputs must already be a verified synthetic DEMO context. Correlation
+    candidates are temporal/topological hints only; they are never causal proof.
+    """
+    if not isinstance(core, dict) or not isinstance(context, dict):
+        raise ValueError("verified DEMO core and context required")
+    run = core.get("run")
+    if (not isinstance(run, dict)
+            or run.get("mode") != "DEMO"
+            or core.get("production_authorized") is not False
+            or context.get("classification") != "SYNTHETIC_LAB_CONTEXT"
+            or context.get("production_authorized") is not False
+            or context.get("policy") != "DENY"
+            or context.get("run_id") != run.get("run_id")
+            or context.get("incident_id") != run.get("incident_id")):
+        raise ValueError("unverified or cross-run DEMO context")
+
+    correlation = correlation_preview(records, graph, window_seconds)
+    copilot = copilot_answer(core, context)
+    if (correlation.get("classification") != "SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW"
+            or correlation.get("tenant") != "synthetic-demo"
+            or correlation.get("causality_established") is not False
+            or correlation.get("incidents_created") is not False
+            or correlation.get("production_authorized") is not False
+            or copilot.get("root_cause") != "UNKNOWN"
+            or copilot.get("operational_decision") != "DENY"
+            or copilot.get("production_authorized") is not False):
+        raise ValueError("preview authority or classification invariant failed")
+
+    return {
+        "classification": "AIOPS_V3_GAMMA_DEMO_TWIN_BENCH_BRIDGE",
+        "run_id": run["run_id"],
+        "incident_id": run["incident_id"],
+        "correlation": correlation,
+        "copilot": copilot,
+        "inference_performed": False,
+        "causality_established": False,
+        "incident_created": False,
+        "operational_decision": "DENY",
+        "production_authorized": False,
+    }
