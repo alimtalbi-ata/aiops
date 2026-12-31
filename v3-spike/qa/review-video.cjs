@@ -49,6 +49,8 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   },{c,view,recorded,id});
   const consent=page.locator("#recording-consent");
   await page.locator("#gx-path [data-step=diagnosis]").filter({hasText:"2 avis archivés"}).waitFor();
+  await page.locator("#gx-path [data-step=capture]").click();
+  await consent.waitFor({state:"visible"});
   await consent.check();await click("record-start");
   await page.locator("#record-stop").waitFor();
   console.log("TAB_CAPTURE_STARTED");
