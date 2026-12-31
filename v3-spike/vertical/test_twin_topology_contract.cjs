@@ -75,4 +75,4 @@ assert.throws(() => normalizeTwinImpact(Object.fromEntries(
   Array.from({ length: 33 }, (_, i) => ["kind" + i, []])
 ), graph));
 
-console.log("TWIN_TOPOLOGY_CONTRACT_PASS · 31 assertions");
+console.log("TWIN_TOPOLOGY_CONTRACT_PASS · 35 assertions");
