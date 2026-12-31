@@ -103,6 +103,34 @@ class GammaDemoTwinBridgeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_demo_preview(core, context, rows, graph())
 
+    def test_rejects_missing_null_and_malformed_run_or_incident_ids(self):
+        core, context, rows = self.fixture()
+        invalid_ids = [None, "", [], "RUN-CI-short", "INC-CI-" + "0" * 31]
+
+        for invalid in invalid_ids:
+            bad_core = dict(core, run=dict(core["run"], run_id=invalid))
+            with self.subTest(location="core.run_id", value=invalid):
+                with self.assertRaises(ValueError):
+                    run_demo_preview(bad_core, context, rows, graph())
+
+            bad_context = dict(context, incident_id=invalid)
+            with self.subTest(location="context.incident_id", value=invalid):
+                with self.assertRaises(ValueError):
+                    run_demo_preview(core, bad_context, rows, graph())
+
+            bad_record = dict(rows[0], run_id=invalid)
+            with self.subTest(location="record.run_id", value=invalid):
+                with self.assertRaises(ValueError):
+                    run_demo_preview(core, context, [bad_record], graph())
+
+        bad_core = dict(core, run=dict(core["run"], incident_id=None))
+        with self.assertRaises(ValueError):
+            run_demo_preview(bad_core, context, rows, graph())
+
+        bad_record = dict(rows[0], incident_id="")
+        with self.assertRaises(ValueError):
+            run_demo_preview(core, context, [bad_record], graph())
+
 
 if __name__ == "__main__":
     unittest.main()
