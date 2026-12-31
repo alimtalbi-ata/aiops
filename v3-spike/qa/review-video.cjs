@@ -42,6 +42,7 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
     production_authorized:false,action_authorized:false,causality_established:false,operational_decision:"DENY",triggered:true,potential_capabilities:[{node_id}]}},{},{},$("overview-context-summary"));
   },{c,view});
   const consent=page.locator("#recording-consent");
+  await page.locator("#gx-path [data-step=diagnosis]").filter({hasText:"2 avis archivés"}).waitFor();
   await consent.check();await click("record-start");
   await page.locator("#record-stop").waitFor();
   console.log("TAB_CAPTURE_STARTED");

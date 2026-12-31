@@ -1,12 +1,12 @@
 diff --git a/v3-spike/vertical/copilot/REVIEW.md b/v3-spike/vertical/copilot/REVIEW.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..cbeb83d4f61472f566ae7f069dd4dc21d16bb51e
+index 0000000000000000000000000000000000000000..acf87e598e303475efff52d0ca791dc936d29011
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/REVIEW.md
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,19 @@
 +# Journal de démonstration et Studio GAMMA
 +
-+Portage sélectif sur la PR 1194 au commit 1c1ad8a524263773ee9f37c4085b1f83e56c9b94. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
++Portage sélectif sur la PR 1194 au commit d77c5da6aaee826d030127eea3d8bfdfb967d500. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
 +
 +Depuis v3-spike/vertical, exécuter les contrôles suivants.
 +
@@ -21,6 +21,8 @@ index 0000000000000000000000000000000000000000..cbeb83d4f61472f566ae7f069dd4dc21
 +Le Studio enregistre des libellés de navigation si le Run, l’incident, le scénario et la preuve avec son empreinte concordent. Les marqueurs restent soumis aux limites du Studio. Le format vidéo LOCAL_NAVIGATION_ONLY et le bilan gamma.execution.v1 sont inchangés. Le journal GAMMA_DEMO_REVIEW_V1 est un document annexe. Ne pas l’importer comme bilan, preuve ou reçu. Une capture vidéo peut montrer toute saisie visible. Utiliser uniquement des données fictives.
 +
 +Les 100 dernières interactions structurées par ticket restent en mémoire dans la page. Aucun texte utilisateur dans les marqueurs ou le JSON. Les notes et motifs du dossier figurent dans son TXT local. L’extension relaie uniquement l’état de revue via la session Chromium. Aucun message envoyé par le widget. Aucun changement de Critic, du Worker, de Learn ou de la production.
++
++Les contrôles Archive E33 comparent les avis historiques à ceux du dossier courant. Sans avis courant, le statut reste NOT_EVALUATED. Les avis archivés ne renseignent jamais le champ opinions.
 diff --git a/v3-spike/vertical/copilot/check_archive.py b/v3-spike/vertical/copilot/check_archive.py
 index dccdc09446536ab1ffeb2c0e4632daccead74828..1b9988ab0541704d6bcde736df8d224812240819 100644
 --- a/v3-spike/vertical/copilot/check_archive.py
@@ -65,14 +67,14 @@ index dccdc09446536ab1ffeb2c0e4632daccead74828..1b9988ab0541704d6bcde736df8d2248
      print("GAMMA_COPILOT_ARCHIVE_PASS")
 diff --git a/v3-spike/vertical/copilot/check_navigation.cjs b/v3-spike/vertical/copilot/check_navigation.cjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f8cb68ee758c520b60a11cbb14b7b3fb517242c5
+index 0000000000000000000000000000000000000000..ed48f6531843c818c8f6eed701d1b3ccaa78c5e5
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/check_navigation.cjs
 @@ -0,0 +1,21 @@
 +// Exercise the actual Studio listener and mark() with a synthetic recorder.
 +const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 +const guide=fs.readFileSync(path.join(__dirname,"../operator-guide.js"),"utf8");
-+const code=guide.slice(guide.indexOf(" const reviewBindings="),guide.indexOf(" function execution(){"))+guide.slice(guide.indexOf(" function mark(label){"),guide.indexOf(" function show(target){"));
++const code=guide.slice(guide.indexOf(" const reviewBindings="),guide.indexOf(" function execution(){"))+guide.slice(guide.indexOf(" function mark(label){"),guide.indexOf(" // A selection never creates a Run."));
 +let handler,live;
 +const session={scope:"active",recorder:{state:"recording"},markers:[],began:0};
 +const refs=new Function("document","session","execution","scope",code+";return reviewBindings")({addEventListener:(k,fn)=>handler=fn},session,()=>live,()=>"active");
@@ -91,7 +93,7 @@ index 0000000000000000000000000000000000000000..f8cb68ee758c520b60a11cbb14b7b3fb
 +}
 +console.log("RECORDING_SCOPE_PASS",refs.length)
 diff --git a/v3-spike/vertical/copilot/copilot.js b/v3-spike/vertical/copilot/copilot.js
-index 6731624dec2e699c335c78f029041a615766ca14..87748d2dde0fcd1c5a633bbeb61d365f25e54249 100644
+index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8c9854627 100644
 --- a/v3-spike/vertical/copilot/copilot.js
 +++ b/v3-spike/vertical/copilot/copilot.js
 @@ -87,15 +87,340 @@
@@ -298,7 +300,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..87748d2dde0fcd1c5a633bbeb61d365f
 + }
 + function drawCase(){
 +  const c=cases[cid],s=states.get(cid),m=el("case-main");
-+  marker(cid,"phase-"+step);
++  marker(cid,step===2&&s.collected?"collected":step===4&&s.request?"pending":step===8&&s.health?"checked":"phase-"+step);
 +  const now=step===s.at&&!s.end;
 +  const item=s.log.filter(r=>r.i===step).map(r=>r.text).join("\n\n");
 +  el("case-name").textContent="Incident nº "+cid+" · "+c.name;
@@ -764,7 +766,7 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..1a33a4e6256113f2625c995243d98086
      {
        "matches": [
 diff --git a/v3-spike/vertical/http_demo.py b/v3-spike/vertical/http_demo.py
-index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..3a299c6f79c432a4dfe6ff883c74b12f47e452de 100644
+index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..614407cb317f0e8f88f72e807be41f9a7205a5dc 100644
 --- a/v3-spike/vertical/http_demo.py
 +++ b/v3-spike/vertical/http_demo.py
 @@ -98,7 +98,7 @@ DEMO_SHOTS = {
@@ -772,15 +774,15 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..3a299c6f79c432a4dfe6ff883c74b12f
  
  NOC_WIDGET = "/copilot/copilot.js"
 -NOC_WIDGET_SHA256 = "de4448ba00ee10c62a48d90f39ab165cfea5228d6ec0b4ccd8c6b59032088708"
-+NOC_WIDGET_SHA256 = "2abe9965df4efcc085750b973d71dc5e1267c9edae059ced402f43ab6081c383"
++NOC_WIDGET_SHA256 = "63da99e1656ef644d6a2d38628763d1460894c9fc3370909431e415b3f833da5"
  NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS, NOC_WIDGET: NOC_WIDGET_SHA256}
  
  
 diff --git a/v3-spike/vertical/operator-guide.js b/v3-spike/vertical/operator-guide.js
-index d5338f3b054876347469b998e40ae651fa7aa635..e13bd936dca45faf4ac3b033a0980116e9e59065 100644
+index 746deabcf035695af2aa4a5c426dd4c71cd5891c..cf130cbc308c1ea4691e30ec2224727a9adbd8dd 100644
 --- a/v3-spike/vertical/operator-guide.js
 +++ b/v3-spike/vertical/operator-guide.js
-@@ -2799,6 +2799,12 @@ const renderRecordedWindow=(()=>{
+@@ -2842,6 +2842,12 @@ const renderRecordedWindow=(()=>{
   // Resolve fresh references on each export. A detached card cannot contribute to another Run.
   const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
   let videoInfo=null;
@@ -793,7 +795,7 @@ index d5338f3b054876347469b998e40ae651fa7aa635..e13bd936dca45faf4ac3b033a0980116
   function execution(){
    const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
    if(!identity||identity!==current||core?.identity!==identity)return null;
-@@ -2871,6 +2877,14 @@ const renderRecordedWindow=(()=>{
+@@ -2914,6 +2920,14 @@ const renderRecordedWindow=(()=>{
       cited.length?true:null);
     }
    }
@@ -808,13 +810,13 @@ index d5338f3b054876347469b998e40ae651fa7aa635..e13bd936dca45faf4ac3b033a0980116
    return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
     scenario_id:binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null,
     binding_sha256:binding?.binding_sha256||null,evidence,opinions,
-@@ -3137,6 +3151,24 @@ const renderRecordedWindow=(()=>{
+@@ -3180,6 +3194,24 @@ const renderRecordedWindow=(()=>{
    if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
    s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
   }
 + // Only fixed navigation labels from the matching archived review. No text from chat.
 + const reviewLabels=new Map(Object.entries({
-+  analyst:"Avis Analyst",critic:"Avis Critic",policy:"Politique",request:"Demande HITL",
++  collected:"Résultats CLI",pending:"Réponse attendue",checked:"Contrôle de santé",analyst:"Avis Analyst",critic:"Avis Critic",policy:"Politique",request:"Demande HITL",
 +  ...Object.fromEntries(["Rattachement","Analyst","Critic","Question SRE","Décision attendue"].map((v,i)=>["thread-"+i,"Mattermost · "+v])),interaction:"Interaction locale",
 +  ...Object.fromEntries(["Réception","Investigation","Collecte CLI","Cause","Question HITL","Proposition",
 +   "Décision","Simulation","Santé","Rapport"].map((v,i)=>["phase-"+i,v]))
@@ -830,6 +832,32 @@ index d5338f3b054876347469b998e40ae651fa7aa635..e13bd936dca45faf4ac3b033a0980116
 +     historicalReview(live.run_id,live.incident_id,live.scenario_id,live.evidence)!==ref)return;
 +  mark("Démo GLPI nº "+ref.ticket+" · "+reviewLabels.get(d.view));
 + });
-  function show(target){
-   if(!target)return;
-   for(let n=target;n;n=n.parentElement)if(n.tagName==="DETAILS")n.open=true;
+  // A selection never creates a Run. Only the explicit button calls the existing handler.
+  const picker=$("gx-scenario-choice"),go=$("gx-scenario-go"),message=$("gx-scenario-message");
+  const options=new WeakMap();
+@@ -3241,6 +3273,7 @@ const renderRecordedWindow=(()=>{
+   const label=source?.status==="MISMATCH"?"Liaison discordante":report.generator?"Générateur":
+    report.recovery?"Archive NovaShop":source?.status==="MATCH"?"Archive CMDB":"Dossier Core";
+   $("gx-path-title").textContent=[label,report.scenario_id,report.run_id].filter(Boolean).join(" · ");
++  const archived=checks.filter(c=>c.name.startsWith("Archive E33 · ")).length;
+   const verdicts=Object.keys(report.opinions).length;
+   const scores=checks.filter(c=>/^(Analyste|Critic) · /.test(c.name)&&c.status!=="NOT_EVALUATED").length;
+   const gaps=checks.filter(c=>c.status==="MISMATCH").length;
+@@ -3248,7 +3281,7 @@ const renderRecordedWindow=(()=>{
+    rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
+     report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
+    report.twin.potential_nodes.length+" nœuds potentiels",
+-   verdicts?verdicts+" avis liés":scores?scores+" contrôles IA":"Sans avis lié",
++   verdicts?verdicts+" avis liés":scores?scores+" contrôles IA":archived?archived+" avis archivés":"Sans avis lié",
+    session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
+    gaps?gaps+" écarts":"Consulter"];
+   steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
+@@ -3266,7 +3299,7 @@ const renderRecordedWindow=(()=>{
+    document.querySelector('.gamma-journey [data-ux="1"]').click();
+   const target={proof:$("overview-evidence"),smoke:$("gx-novashop-replay")||$("gx-novashop-measurement")||review,
+    twin:$("gx-relations")||$("overview-impact"),
+-   diagnosis:Object.keys(report.opinions).length?$("overview-ai-cards"):report.qualification?review:$("overview-ai-scope"),
++   diagnosis:Object.keys(report.opinions).length?$("overview-ai-cards"):(report.qualification||report.checks.some(c=>c.name.startsWith("Archive E33 · ")))?review:$("overview-ai-scope"),
+    review}[key];
+   show(target);
+  };
