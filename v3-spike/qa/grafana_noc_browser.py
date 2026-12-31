@@ -45,3 +45,24 @@ with sync_playwright() as pw:
         p.locator("#gamma-assistant #send").click()
         assert p.locator("#gamma-assistant #propose").is_hidden()
         p.screenshot(path="shots/copilot-grafana.png")
+        import json
+        for tid,code in [(2,"503"),(3,"404"),(4,"812.891")]:
+            uid="gamma-s3-"+str(tid)
+            board=json.loads(Path("v3-spike/vertical/noc/"+uid+".json").read_text())
+            got=p.request.get(base+"/api/dashboards/uid/"+uid).json()["dashboard"]
+            assert len(got["panels"])==8
+            for src,dst in zip(board["panels"],got["panels"]):
+                assert src.get("targets")==dst.get("targets")
+            p.goto(base+"/d/"+uid+"/noc?theme=dark&kiosk")
+            p.wait_for_timeout(5500)
+            body=p.locator("body").inner_text()
+            print(uid,body[:610],flush=True)
+            p.screenshot(path="shots/"+uid+".png",style="#gamma-assistant{visibility:hidden!important}")
+            assert all(x in body for x in ["GLPI nº "+str(tid),code,"Temps de réponse","Réponses HTTP","EVD-","RUN-"])
+            assert not any(x in body for x in ["No data","Panel plugin not found","Data source not found"])
+            p.locator("#gamma-assistant #launch").click(timeout=7000)
+            assert "GLPI nº "+str(tid) in p.locator("#gamma-assistant #scope").inner_text()
+            assert p.locator("#gamma-assistant #propose").is_hidden()
+            p.locator("#gamma-assistant #proof").click()
+            assert board["description"].split(" · ")[3] in p.locator("#gamma-assistant #feed").inner_text()
+            print("GAMMA_GRAFANA_S3_PASS",tid,flush=True)
