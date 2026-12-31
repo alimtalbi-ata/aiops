@@ -2722,7 +2722,7 @@ const renderRecordedWindow=(()=>{
  // A marker can move the local playhead only. Never dispatch archived clicks.
  let generation=0,activeMark=null,loading=false;
  const archive=$("gx-archive"),position=$("gx-position");
- const nocLabels=new Map([["wall-open","NOC"],["wall-ticket","NOC · GLPI"],
+ const nocLabels=new Map([["wall-open","NOC"],["shot-ticket","NOC · GLPI"],["wall-ticket","NOC · GLPI"],
   ["wall-mm","NOC · Mattermost"],["wall-from","NOC · Référence"],["wall-close","Retour du NOC"]]);
  const historyLabels=new Map([
   ["relay-glpi","NOC · Relais HITL"],["relay-mattermost","NOC · Reprise Mattermost"],
@@ -2855,7 +2855,9 @@ const renderRecordedWindow=(()=>{
   if(!session)return;
   const btn=event.target.closest?.("#gx-cmdb-phases button, #gx-novashop-replay button, .gamma-journey button, #overview-timeline-open");
   const id=event.target.closest?.("button")?.id||"";
-  const noc=/^link-(relay|next|view-\d+)$/.test(id)?
+  const ticket=$("wall-image")?.dataset.ticket;
+  const board=/^(wall-grafana|shot-[345])$/.test(id)&&!$("wall-native")?.hidden&&/^[234]$/.test(ticket);
+  const noc=board?"NOC · Grafana S3 nº "+ticket:/^link-(relay|next|view-\d+)$/.test(id)?
    historyLabels.get($("link-image")?.getAttribute("src"))||"NOC · Écrans associés":nocLabels.get(id);
   if(noc)mark(noc);
   else if(btn&&btn.textContent.trim())mark(btn.textContent.trim().slice(0,90));
@@ -2930,7 +2932,7 @@ const renderRecordedWindow=(()=>{
  sync();
 })();
 
-// #1198 at 5c3eaaf5. The host owns Run selection and stages. Keep the NOC export last.
+// #1198 at fa997cce. The host owns Run selection and stages. Keep the NOC export last.
 ;(()=>{
  if(document.currentScript?.dataset.noc!=="lab")return;
  $("gx-studio").querySelector(".gx-tools").classList.add("gamma-noc-shortcuts");
@@ -3303,7 +3305,7 @@ const demoScreens=(()=>{
     </div>
     <div class="tile gd-main"><div class="bar"><span class="title" id="link-title"></span><div class="tools"><button id="link-next" hidden>Étape suivante →</button><button id="link-relay" hidden>Revoir le relais HITL</button><button id="link-zoom">Taille réelle</button></div></div>
      <div id="link-frame"><img alt="" id="link-image"></div>
-     <div class="bar foot"><span id="link-source"></span><span>LAB · Lecture seule · Production DENY</span></div>
+     <div class="bar foot"><span id="link-source"></span><span id="link-export"></span><span>LAB · Lecture seule · Production DENY</span></div>
     </div>
    </div>
   </div>
@@ -3339,9 +3341,14 @@ const demoScreens=(()=>{
    <div id="wall-body"></div>
   </div>
   <div id="wall-replay" hidden></div>
+  <div id="s3-files" hidden>
+   <a id="s3-file-2" download href="/noc/gamma-s3-2.json">↓ JSON S3 nº 2</a>
+   <a id="s3-file-3" download href="/noc/gamma-s3-3.json">↓ JSON S3 nº 3</a>
+   <a id="s3-file-4" download href="/noc/gamma-s3-4.json">↓ JSON S3 nº 4</a>
+  </div>
   <div id="wall-native" class="native" hidden>
    <div class="bar"><span class="pill">GRAFANA 12.1.1 · CAPTURES LAB</span>
-    <div class="tools"><button id="shot-0">Archive CSV</button><button id="shot-1">NovaShop</button><button id="shot-2">Core</button></div>
+    <div class="tools"><button id="shot-3">S3 · Panne</button><button id="shot-4">S3 · Objet absent</button><button id="shot-5">S3 · Latence</button><button id="shot-0">Archive CSV</button><button id="shot-1">NovaShop</button><button id="shot-2">Core</button><button id="shot-ticket" hidden></button><span id="shot-export"></span></div>
    </div><img id="wall-image" alt="Grafana"></div>
   <div class="bar foot"><span id="wall-source"></span>
    <div class="tools">Télécharger pour Grafana
@@ -3502,13 +3509,34 @@ const demoScreens=(()=>{
  const shots=[
   ["Archive CSV","/demo-shots/grafana-noc.png"],
   ["NovaShop","/demo-shots/gamma-shop-noc-0.png"],
-  ["Core","/demo-shots/gamma-core-noc-0.png"]
+  ["Core","/demo-shots/gamma-core-noc-0.png"],
+  ["S3 · Panne","/demo-shots/gamma-s3-2.png",2],
+  ["S3 · Objet absent","/demo-shots/gamma-s3-3.png",3],
+  ["S3 · Latence","/demo-shots/gamma-s3-4.png",4]
  ];
  function source(prom){
   $("wall-source").textContent="Campagne "+(prom?"52804505439":"49044515561")+" · Mesures archivées · Production DENY";
  }
+ function boardDownload(target,tid){
+  target.replaceChildren();
+  if(!tid)return;
+  const a=$("s3-file-"+tid).cloneNode(true);
+  a.removeAttribute("id");
+  target.append(a);
+ }
  function picture(n){
-  source(n!==0);
+  source(n===1||n===2);
+  const tid=shots[n][2];
+  $("wall-image").dataset.ticket=tid||"";
+  $("shot-ticket").hidden=!tid;
+  if(tid){
+   const selected=[0,3,1][tid-2];
+   if(scene!==selected){scene=selected;phase=1;cursor=null;render();}
+   $("wall-source").textContent="CI 49044515561 · GLPI nº "+tid+" · Lecture seule";
+   $("shot-ticket").textContent="Ticket nº "+tid+" →";
+   $("shot-ticket").onclick=()=>linkOpen(selected);
+  }
+  boardDownload($("shot-export"),tid);
   $("wall-image").alt="Grafana · "+shots[n][0];
   $("wall-image").src=shots[n][1];
   shots.forEach((_,i)=>$("shot-"+i).setAttribute("aria-pressed",String(n===i)));
@@ -3647,7 +3675,7 @@ const demoScreens=(()=>{
    views=[
     ["GLPI · Ticket nº "+tid,png,"Le ticket a été recréé dans GLPI à partir des données archivées. Sa relecture confirme le Run, la preuve et le scénario.","GLPI 12.0.2 · Rejeu CI 52809755289"],
     ["n8n · Référence","/demo-shots/n8n.png","Le workflow lit la liaison entre le Run et le ticket. Les reçus historiques confirment un inventaire inchangé. Cette capture montre un éditeur indépendant, inactif.","n8n 2.40.6 · Éditeur de test · CI 52759627353"],
-    ["Grafana · Mesures","/demo-shots/grafana-noc.png",findings[k],"Grafana · Comparaison CSV de la campagne 49044515561"]
+    ["Grafana · "+data[k].name,shots[tid+1][1],findings[k],"Grafana · CI 49044515561 · GLPI nº "+tid]
    ];
    if(k===0)views.push(
     ["Mattermost · Incident","/demo-shots/mattermost.png","Ouvrez le chatbot et saisissez /aiops evidence pour lire la preuve. La revue HITL de ce canal et du ticket nº 2 est commune dans cette démo.","Mattermost 12.1 · Canal simulé · CI 52852942369"],
@@ -3687,6 +3715,7 @@ const demoScreens=(()=>{
    if(!replaying)previous=index;
    $("link-title").textContent=name;
    $("link-image").dataset.ticket=replaying?"archive":keep?"":String(tickets[k][0]);
+   boardDownload($("link-export"),!keep&&!replaying&&index===2?tickets[k][0]:null);
    $("link-image").alt=name;
    $("link-image").src=path;
    $("link-source").textContent=replaying?"Lecture seule · CI "+(k===0?"52860786763":"52863946075"):origin;
@@ -3737,7 +3766,7 @@ const demoScreens=(()=>{
   if(entry.startsWith("vc"))vcenterView(true,Number(entry.slice(2)));
  };
  $("wall-close").onclick=()=>wall.close();
- $("wall-grafana").onclick=()=>native($("wall-native").hidden);
+ $("wall-grafana").onclick=()=>native($("wall-native").hidden,false,tickets[scene]?tickets[scene][0]+1:0);
  $("wall-history").onclick=()=>native(false,$("wall-replay").hidden);
  shots.forEach((_,i)=>$("shot-"+i).onclick=()=>picture(i));
  data.forEach((d,i)=>$("wall-s"+i).onclick=()=>{scene=i;phase=1;cursor=null;render();});

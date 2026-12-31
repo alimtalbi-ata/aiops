@@ -660,7 +660,18 @@ const assert = require("node:assert/strict");
         if(event.target.closest("#wall button"))window.nocClicks++;
       });
     });
-    await nocClick("wall-open");await nocClick("wall-s0");await nocClick("wall-ticket");
+    await nocClick("wall-open");await nocClick("wall-s0");await nocClick("wall-grafana");
+    for(const id of [2,3,4]){
+      if(id!==2)await nocClick("shot-"+(id+1));
+      await page.locator("#wall-image").evaluate(el=>el.decode());
+      assert.equal(await page.locator("#wall-image").getAttribute("src"),"/demo-shots/gamma-s3-"+id+".png");
+      const url=await page.locator("#shot-export a").getAttribute("href");
+      assert.equal(url,"/noc/gamma-s3-"+id+".json");
+      const board=await (await page.request.get(origin+url)).json();
+      assert.equal(board.uid,"gamma-s3-"+id);
+      assert.equal(board.panels.length,8);
+    }
+    await nocClick("shot-3");await nocClick("shot-ticket");
     await screen("glpi-s3-2");
     await nocClick("wall-mm");await screen("mattermost");
     await nocClick("link-relay");await screen("relay-glpi");
@@ -698,7 +709,8 @@ const assert = require("node:assert/strict");
     assert.equal(clipIndex.markers.at(-1).label,"Twin");
     assert.deepEqual(clipIndex.markers[0],{offset_ms:0,label:"Dossier ouvert"});
     assert.deepEqual(clipIndex.markers.slice(1,-1).map(m=>m.label),
-      ["NOC","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","NOC · Reprise Mattermost",
+      ["NOC","NOC · Grafana S3 nº 2","NOC · Grafana S3 nº 3","NOC · Grafana S3 nº 4",
+       "NOC · Grafana S3 nº 2","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","NOC · Reprise Mattermost",
        "NOC · Décision GLPI","NOC · Revue GLPI nº 3","NOC · Refus GLPI nº 3",
        "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","Retour du NOC"]);
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
