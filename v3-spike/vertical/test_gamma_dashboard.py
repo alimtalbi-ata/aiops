@@ -283,7 +283,19 @@ class GlobalTests(unittest.TestCase):
         data["results"]["0"] = complete(chronology=False)
         data["results"]["1"] = complete()
         data["statuses"] = Counter(r["status"] for r in data["results"].values())
-        result = domain_results("extended", data, REVISION)["extended"]
+        trials = []
+        data["results"]["0"]["receipts"] = {
+            "ANALYST": dict(role="ANALYST", status="VALIDATED", model="q:9b", prompt_version="p1", endpoint="private"),
+            "CRITIC": dict(role="CRITIC", status="REJECTED", model="other")}
+        result = domain_results("extended", data, REVISION, trials)["extended"]
+        self.assertEqual(len(trials), 2)
+        self.assertEqual(trials[0]["models"], {"ANALYST": {"model": "q:9b", "prompt_version": "p1"}})
+        self.assertEqual(trials[1]["models"], {})
+        self.assertNotEqual(trials[0]["case_sha256"], trials[1]["case_sha256"])
+        data["fixtures"]["0"]["guide"] = "WAN_LOSS"
+        changed = []
+        domain_results("extended", data, REVISION, changed)
+        self.assertNotEqual(changed[0]["case_sha256"], trials[0]["case_sha256"])
         self.assertEqual(result["storage"], {"CHRONOLOGY_MISMATCH": 1, "NOT_RUN": 201})
         self.assertEqual(result["network"], {"JOINT_MATCH": 1})
         data["fixtures"]["0"]["guide"] = "UNKNOWN_GUIDE"

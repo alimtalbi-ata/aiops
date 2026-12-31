@@ -5,6 +5,20 @@ const assert = require("node:assert/strict");
 // Test the shipped scorer against the collector's own topology, without a browser or model.
 function diagnosticContract(){
   const source=fs.readFileSync(require("node:path").join(__dirname,"operator-guide.js"),"utf8");
+  const {responseDiff,modelTags}=require("node:vm").runInNewContext(
+    source.slice(source.indexOf("function modelTags("),source.indexOf("function showResponseHistory("))+
+    "\n({responseDiff,modelTags})");
+  const receipt={role:"ANALYST",status:"VALIDATED",model:"q:9b",model_version:"2",prompt_version:"p3",endpoint:"private"};
+  const models=modelTags([receipt,{...receipt,role:"CRITIC",status:"REJECTED"}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(models)),{ANALYST:{model:"q:9b",version:"2",prompt:"p3"}});
+  const sample=(outcome,key="case")=>({rows:[{key,channel:"RAG",outcome,models:{}}]});
+  const wrong=sample("WRONG_CHECK"),ok=sample("MATCH");
+  assert.equal(responseDiff(wrong,[ok]).channels[0].regressed,1);
+  assert.equal(responseDiff(ok,[wrong]).channels[0].fixed,1);
+  assert.equal(responseDiff(wrong,[wrong,wrong,ok,wrong]).changes[0].streak,3);
+  assert.equal(responseDiff(wrong,[sample("UNSUPPORTED_CAUSE")]).channels[0].recurring,0);
+  assert.equal(responseDiff(wrong,[sample("MATCH","other")]).changes.length,0);
+  assert.equal(responseDiff(wrong,[{rows:[]},wrong]).unpaired_current,1);
   const code=source.slice(source.indexOf("function diagnosticStatus("),source.indexOf("// The persisted measured NovaShop"));
   const {cmdbDiagnostic,novaExpectedPath,novaPathStatus}=require("node:vm").runInNewContext(
     code+"\n({cmdbDiagnostic,novaExpectedPath,novaPathStatus})");
@@ -438,6 +452,18 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     ordered.guide_order.both_correct=1;
     await upload(ordered);
     await panel.getByText(/Rapport incompatible/).waitFor();
+    const hist=panel.locator("#gamma-response-history");
+    report.evaluations.RAG[keys[0]]={status:"ALIGNED"};
+    await upload(report);
+    await hist.locator(":scope > summary").click();
+    await hist.getByText("Conserver comme référence",{exact:true}).click();
+    await hist.getByText("Référence déjà conservée").waitFor();
+    await upload(report);
+    await hist.locator(":scope > summary").click();
+    await hist.getByText(/1 \/ 20 références/).waitFor();
+    assert.equal(await hist.locator("table").count(),0);
+    await upload({...report,response_trials:[]});
+    await panel.getByText(/Rapport incompatible/).waitFor();
     report.evaluations.RAG[keys[0]]={status:"UNSUPPORTED_CAUSE"};
     report.rag_comparison={scope:"RAG_SRE_REPLAY",total:24,submitted:1,aligned_per_submission:0,
       answers_sha256:"d".repeat(64),inference_performed:false,provider_identity_attested:false,
@@ -445,6 +471,11 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     await upload(report);
     await panel.getByText(/Cause non étayée × 1/).waitFor();
     await panel.getByText(/Réponses fournies 1\/24/).waitFor();
+    await hist.locator(":scope > summary").click();
+    const ragLine=hist.locator("tr").filter({hasText:"RAG"});
+    assert.deepEqual(await ragLine.locator("td").allTextContents(),["RAG","1/1","0/1","0","1","0"]);
+    await hist.getByText("Oublier les références").click();
+    await hist.getByText(/0 \/ 20 références/).waitFor();
     report.rag_comparison.submitted=24;
     await upload(report);
     await panel.getByText(/Rapport incompatible/).waitFor();

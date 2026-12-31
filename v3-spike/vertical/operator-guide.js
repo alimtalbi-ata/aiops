@@ -1845,7 +1845,7 @@ function novaPathStatus(expected,roots,links){
    document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- panel.querySelector("button").onclick=()=>{clear();input.value="";};
+ panel.querySelector("button").onclick=()=>{references.length=0;clear();input.value="";};
  function add(parent,tag,value){
    const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
  }
@@ -1853,6 +1853,87 @@ function novaPathStatus(expected,roots,links){
    data_protection:"Sauvegarde",endpoint:"Postes de travail",facilities:"Énergie et refroidissement",identity:"Identité",
    kubernetes:"Kubernetes",loadbalancing:"Répartition de charge",messaging:"Messagerie",network:"Réseau",
    security:"Sécurité",storage:"Stockage",virtualization:"Virtualisation"};
+ const references=[];
+ function modelTags(receipts,declared=false){
+   const tags={},safe=x=>typeof x==="string"&&/^[A-Za-z0-9._:/@+-]{1,128}$/.test(x);
+   for(const role of ["ANALYST","CRITIC"]){
+     const x=Array.isArray(receipts)?receipts.find(r=>r?.role===role&&r.status==="VALIDATED"):receipts?.[role];
+     if(!safe(x?.model)||(!declared&&(x.status!=="VALIDATED"||x.role!==role)))continue;
+     tags[role]={model:x.model,version:safe(x.model_version)?x.model_version:null,
+       prompt:safe(x.prompt_version)?x.prompt_version:null};
+   }
+   return tags;
+ }
+ function responseDiff(current,history){
+   const good=x=>["MATCH","ALIGNED","JOINT_MATCH","EXPECTED_ABSTENTION","CORRECT_SELECTION"].includes(x);
+   const previous=history.map(h=>new Map(h.rows.map(r=>[r.key,r])));
+   const changes=[],counts=new Map();
+   for(const {key,channel,domain,ref,outcome,models} of current.rows){
+     const before=previous[0]?.get(key);
+     if(!before)continue;
+     const was=good(before.outcome),now=good(outcome);
+     let streak=0;
+     if(!now){
+       streak=1;
+       for(const index of previous){
+         if(index.get(key)?.outcome!==outcome)break;
+         streak++;
+       }
+     }
+     const row=counts.get(channel)||{channel,paired:0,before:0,after:0,fixed:0,regressed:0,recurring:0};
+     row.paired++;row.before+=Number(was);row.after+=Number(now);
+     if(was&&!now)row.regressed++;
+     if(!was&&now)row.fixed++;
+     if(streak>1)row.recurring++;
+     counts.set(channel,row);
+     changes.push({channel,domain,ref,previous:before.outcome,outcome,streak,previous_models:before.models,models});
+   }
+   return {schema:"gamma.response-diff.v1",provider_identity_attested:false,production_authorized:false,
+     sha:current.sha,reference:history[0]?.sha,history:history.map(h=>h.sha),unpaired_current:current.rows.length-changes.length,
+     unpaired_reference:(history[0]?.rows.length||0)-changes.length,channels:[...counts.values()],changes};
+ }
+ function showResponseHistory(parent,entries,sha){
+   const rows=entries.filter(x=>!["NOT_RUN","INCOMPLETE","NO_VALID_ANALYST","UNSCORED"].includes(x.outcome))
+     .sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+   if(!rows.length&&!references.length)return;
+   if(new Set(rows.map(x=>x.key)).size!==rows.length)throw Error();
+   const current={sha,rows},box=add(parent,"details","");
+   box.id="gamma-response-history";box.style.overflowX="auto";
+   add(box,"summary","Historique IA, RAG et SRE · "+rows.length+" résultats évalués");
+   const content=add(box,"div","");
+   function draw(){
+     content.replaceChildren();
+     const saved=references.find(x=>x.sha===sha&&JSON.stringify(x.rows)===JSON.stringify(rows));
+     const history=saved?references.slice(references.indexOf(saved)+1):references;
+     const diff=responseDiff(current,history);
+     add(content,"p",references.length+" / 20 références dans cet onglet. Conservez un rapport puis importez le suivant dans l’ordre des essais. Effacer vide aussi cet historique.");
+     const save=add(content,"button",saved?"Référence déjà conservée":"Conserver comme référence");
+     save.disabled=!!saved||!rows.length;
+     save.onclick=()=>{references.unshift(current);references.length=Math.min(20,references.length);draw();};
+     const reset=add(content,"button","Oublier les références");
+     reset.disabled=!references.length;reset.onclick=()=>{references.length=0;draw();};
+     add(content,"p","Modèles et versions déclarés, fournisseur non attesté. SRE mesure les contrôles déterministes. E25 mesure les guides et la chronologie.");
+     if(!history.length)return;
+     add(content,"p","Référence "+diff.reference.slice(0,12)+" · "+diff.changes.length+" cas comparables · sans paire dans le rapport actuel "+diff.unpaired_current+" · dans la référence "+diff.unpaired_reference);
+     const download=add(content,"button","Exporter la comparaison IA, RAG et SRE");
+     download.onclick=()=>downloadJSON(diff,"gamma-response-diff-"+sha.slice(0,12));
+     const table=add(content,"table",""),head=add(table,"tr","");
+     for(const label of ["Parcours","Conformes avant","Conformes après","Corrections","Régressions","Erreurs répétées"])add(head,"th",label);
+     for(const r of diff.channels){
+       const tr=add(table,"tr","");
+       for(const v of [r.channel,r.before+"/"+r.paired,r.after+"/"+r.paired,r.fixed,r.regressed,r.recurring])add(tr,"td",v);
+     }
+     const tags=m=>Object.entries(m).map(([role,t])=>role+" "+t.model+(t.version?" v"+t.version:"")+(t.prompt?" · prompt "+t.prompt:"")).join(", ")||"modèle inconnu";
+     const list=add(content,"details","");
+     add(list,"summary","Détail des cas et des modèles");
+     for(const x of diff.changes){
+       const versions=x.channel==="SRE"?"": " · "+tags(x.previous_models)+" → "+tags(x.models);
+       add(list,"p",x.channel+" · "+x.ref+" · "+x.previous+" → "+x.outcome+
+         (x.streak>1?" · "+x.streak+" rapports consécutifs":"")+versions);
+     }
+   }
+   draw();
+ }
  // Coverage and correctness use different denominators. Never pool trials with individual answers.
  function familyRollup(records){
    const groups=new Map();
@@ -2110,7 +2191,7 @@ function novaPathStatus(expected,roots,links){
      }
    }
    const mismatch=r=>bad(r)||failed.has(r.input_sha256);
-   const mapping=data.scenario_domains,families=[];
+   const mapping=data.scenario_domains,families=[],trials=[];
    if(mapping!==undefined&&(!mapping||Array.isArray(mapping)||Object.keys(mapping).length!==59||
       !rows.every(r=>Object.hasOwn(mapping,r.scenario)&&typeof mapping[r.scenario]==="string"&&
        Object.hasOwn(domains,mapping[r.scenario]))))throw Error();
@@ -2119,6 +2200,12 @@ function novaPathStatus(expected,roots,links){
      if(!Object.hasOwn(mapping,id))throw Error();
      return mapping[id];
    };
+   function record(channel,domain,ref,outcome,identity,models={}){
+     trials.push({channel,domain,ref,outcome,key:JSON.stringify([channel,domain,...identity]),models});
+   }
+   const binding=r=>[r.scenario,r.variant,r.input_sha256,r.topology_sha256,r.projection_sha256,r.expected_checks,r.citations,r.expected_alerts];
+   for(const r of rows)if(r.expected_checks!==null&&r.check_match!==null)
+     record("SRE",domainOf(r.scenario),r.scenario+" · "+r.variant,r.check_match?"MATCH":"WRONG_CHECK",binding(r));
    if(mapping)for(const r of rows)families.push({domain:domainOf(r.scenario),channel:"reference",
      outcome:r.expected_checks===null?"UNSCORED":r.check_match===false?"WRONG_CHECK":mismatch(r)?"MISMATCH":"MATCH",ref:r.scenario+" · "+r.variant});
    const all=[...rows,...sql], errors=all.filter(mismatch);
@@ -2325,6 +2412,8 @@ function novaPathStatus(expected,roots,links){
             (r.condition==="FULL"?["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION"]:["ALIGNED","EXCESS_ABSTENTION","WRONG_CHECK","SIGNAL_MISMATCH"]).includes(status))throw Error();
          families.push({domain:domainOf(r.scenario_id),channel:r.condition,outcome:status,
            ref:r.scenario_id+" · "+r.run_id+" · "+role});
+         record("CMDB "+r.condition+" "+role,domainOf(r.scenario_id),r.scenario_id+" · "+r.run_id,status,
+           [id,r.binding_sha256,r.scenario_id,r.run_id],m.mode==="LAB"?modelTags({[role]:r.models?.[role]},true):{});
          if(status!=="NOT_RUN")responses++;
          counts[role][status]=(counts[role][status]||0)+1;
        }
@@ -2402,12 +2491,30 @@ function novaPathStatus(expected,roots,links){
          }
          if(name==="RAG"&&item.status==="INVALID")outcome="INVALID";
          families.push({domain:domainOf(row.scenario),channel:name,outcome,ref:row.scenario+" · "+row.variant});
+         const context=name==="E25"?item.context:item.review?.context_sha256;
+         if(context!==undefined&&!hash(context))throw Error();
+         record(name,domainOf(row.scenario),row.scenario+" · "+row.variant,outcome,[...binding(row),context],
+           name==="RAG"?{}:modelTags(name==="IA"?item.review?.invocations:item.receipts));
          groups[i].add(row);counts[i]++;
        }
        for(const n of counts)add(tr,"td",String(n));
      }
      add(body,"p","Les filtres regroupent les variantes concernées sur au moins un parcours. Une variante peut figurer dans plusieurs filtres.");
    }
+   if(data.response_trials!==undefined){
+     const expected=new Map(),seen=new Set();
+     for(const x of families)if(x.n&&x.outcome!=="NOT_RUN")expected.set([x.channel,x.domain,x.outcome].join("|"),x.n);
+     if(!Array.isArray(data.response_trials)||data.response_trials.length>413)throw Error();
+     for(const {channel,domain,outcome,case_sha256,ref,models} of data.response_trials){
+       const key=[channel,domain,outcome].join("|"),id=channel+"/"+case_sha256;
+       if(![channel,domain,outcome,ref].every(x=>typeof x==="string"&&!x.includes("|"))||
+          !/^[A-Z0-9_]{1,100}(\/[A-Z0-9_]{1,100})?$/.test(ref)||!hash(case_sha256)||seen.has(id)||!expected.get(key))throw Error();
+       expected.set(key,expected.get(key)-1);seen.add(id);
+       record(channel,domain,ref+" · "+case_sha256.slice(0,12),outcome,[case_sha256,ref],modelTags(models,true));
+     }
+     if([...expected.values()].some(Boolean))throw Error();
+   }
+   showResponseHistory(body,trials,sha);
    showFamilies(body,families,sha);
    const dashboard=body.querySelector("#gamma-family-quality");
    if(dashboard)stats.after(dashboard);

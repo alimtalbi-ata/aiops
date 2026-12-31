@@ -28,7 +28,19 @@ def scenario_domains():
     return by_scenario
 
 
-def domain_results(kind, data, revision):
+def declared_models(receipts):
+    """Project validated role identifiers only. No provider attestation."""
+    result = {}
+    for role in ("ANALYST", "CRITIC"):
+        receipt = receipts.get(role)
+        if (isinstance(receipt, dict) and receipt.get("role") == role
+                and receipt.get("status") == "VALIDATED" and receipt.get("model")):
+            result[role] = {field: receipt[field] for field in ("model", "model_version", "prompt_version")
+                            if isinstance(receipt.get(field), str)}
+    return result
+
+
+def domain_results(kind, data, revision, trials=None):
     """Use the same rubric as replay, with one domain per case, including compound probes."""
     from collections import Counter, defaultdict
     from gamma_quality_evidence import campaign, classify
@@ -45,7 +57,13 @@ def domain_results(kind, data, revision):
         if len(scope) != 1 or None in scope:
             raise ValueError("unresolved or mixed scenario domains")
         group = fixture["condition"] if kind == "uncertainty" else kind
-        groups[group][scope.pop()][classify(kind, row, fixture)] += 1
+        domain, outcome = scope.pop(), classify(kind, row, fixture)
+        groups[group][domain][outcome] += 1
+        if trials is not None and outcome != "NOT_RUN":
+            binding = json.dumps([key, fixture], sort_keys=True, separators=(",", ":")).encode()
+            trials.append(dict(channel=group, domain=domain, outcome=outcome, ref="/".join(ids),
+                               case_sha256=hashlib.sha256(binding).hexdigest(),
+                               models=declared_models(row.get("receipts", {}))))
     return groups
 
 
@@ -121,13 +139,15 @@ if __name__ == "__main__":
     if batch is not None:
         sources["rag_answers"] = batch.read(1024 * 1024 + 1)
     sha = os.environ["GITHUB_SHA"]
-    campaigns, domains, extra = {}, {}, {}
+    campaigns, domains, extra, trials = {}, {}, {}, []
     for name in SPECS:
         if name in sources:
             data = sources.pop(name)
             campaigns.update(summary(name, data, sha))
-            domains.update(domain_results(name, data, sha))
+            domains.update(domain_results(name, data, sha, trials))
             if name == "uncertainty":
                 from gamma_quality_evidence import order_controls
                 extra["guide_order"] = order_controls(data, sha)
+    if trials:
+        extra["response_trials"] = trials
     print(json.dumps(dict(combine(snapshot(sha), **sources), campaigns=campaigns, domain_results=domains, **extra), ensure_ascii=False))

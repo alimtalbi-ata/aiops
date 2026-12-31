@@ -140,6 +140,12 @@ def qualify_cmdb(args, sha, out):
         answers, receipts = collect_cmdb(cases, router, save)
     score = cmdb_report(cases, answers)
     for key, row in score["results"].items():
+        if live:
+            row["models"] = {
+                role: {"model": attempts[-1]["model"]}
+                for role, attempts in receipts[key].items()
+                if attempts and attempts[-1]["role"] == role and attempts[-1]["status"] == "RECEIVED"
+            }
         row["condition"] = "FULL" if cases[key]["target"] is not None else "MASKED"
     missing = sum(score["roles"][role]["NOT_RUN"] for role in ("ANALYST","CRITIC"))
     run = dict(**addon.FENCES, revision=sha, active=args.expected, archive_revision=archives[0]["source_sha"],

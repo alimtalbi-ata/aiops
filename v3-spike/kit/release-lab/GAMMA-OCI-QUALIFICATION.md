@@ -144,3 +144,25 @@ métier. L’export de comparaison inclut family_history, dont les séries
 suivent les indices de runs. Il couvre les références déterministes LAB.
 Les réponses IA importées et les campagnes préparées sans inférence restent
 distinctes de cet historique.
+
+### Historique IA, RAG et SRE dans GAMMA
+
+Dans **Qualification RCA · Rejeu LAB**, importer un premier `dashboard.json`, ouvrir
+**Historique IA, RAG et SRE**, puis **Conserver comme référence**. Importer le rapport
+suivant et exporter la comparaison JSON avant de poursuivre. Conserver les rapports
+dans l’ordre des essais. L’onglet garde au maximum 20 références en mémoire et
+ignore les doublons de révision et de résultats. **Effacer**, **Oublier les références**
+ou le rechargement de la page supprime cette mémoire. Aucun appel de modèle.
+
+Les ratios avant et après portent sur les seuls cas communs évalués avec le même
+contexte et le même référentiel. Une erreur répétée exige le même écart sur des
+rapports consécutifs. Un cas absent ou incomplet interrompt la série. Le parcours
+SRE mesure la conformité des vérifications déterministes. RAG mesure la réponse
+complète, vérification et citation incluses. E25 et les campagnes doubles restent
+séparés. Pour la CMDB, le Run, le scénario, la condition et le rôle doivent correspondre.
+Les anciens agrégats sans détail par cas ne permettent pas de calculer des récurrences.
+
+Les noms, versions de modèles et versions de prompts sont des déclarations distinctes,
+sans attestation du fournisseur. Un rejeu RAG sans reçu reste sans attribution.
+Un changement de score ne prouve pas que le changement de modèle en est la cause.
+Les références de cette vue sont indépendantes de l’historique SQLite hors ligne.
