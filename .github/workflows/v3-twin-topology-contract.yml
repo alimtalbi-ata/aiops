@@ -1,0 +1,32 @@
+name: V3 Twin topology contract
+
+on:
+  pull_request:
+    paths:
+      - "v3-spike/vertical/twin_topology_contract.cjs"
+      - "v3-spike/vertical/test_twin_topology_contract.cjs"
+      - ".github/workflows/v3-twin-topology-contract.yml"
+  push:
+    branches:
+      - "feat/v3-twin-topology-contract"
+    paths:
+      - "v3-spike/vertical/twin_topology_contract.cjs"
+      - "v3-spike/vertical/test_twin_topology_contract.cjs"
+      - ".github/workflows/v3-twin-topology-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  twin-topology-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check CommonJS syntax
+        run: node --check v3-spike/vertical/twin_topology_contract.cjs
+      - name: Run dependency-free Twin topology contract tests
+        run: node v3-spike/vertical/test_twin_topology_contract.cjs
