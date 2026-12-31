@@ -32,61 +32,77 @@ def projection(name):
     line,=[v for v in widget.splitlines() if v.startswith(" const "+name+"=")]
     return json.loads(line.split("=",1)[1][:-1])
 
-def relay(page):
+def channel_name(tid):
+    return {2:"incident-lab",3:"incident-lab-3",4:"incident-lab-4"}[tid]
+
+def relay(page,tid):
+    info=projection("cases")[str(tid)]
+    reason={2:"Vérifier les sondes S3",3:"Version de référence non confirmée",4:"Contrôler le seuil de 500 ms"}[tid]
+    expected="Proposition refusée" if tid==3 else "Simulation validée"
     def control(p, name):
         return p.locator("#gamma-assistant #"+name)
     def state(p, text):
         control(p,"status").filter(has_text=text).wait_for(state="visible")
     def capture(p, name):
-        p.screenshot(path=str(root/"approved"/(name+".png")),animations="disabled")
+        p.screenshot(path=str(root/"approved"/(name+f"-{tid}.png")),animations="disabled")
     def posts():
         binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
-        response=page.request.get("http://127.0.0.1:18065/api/v4/channels/"+binding["channel_id"]+"/posts",
+        response=page.request.get("http://127.0.0.1:18065/api/v4/channels/"+channel_id+"/posts",
                                   headers={"Authorization":"Bearer "+binding["auth"]})
         assert response.ok
-        return sorted(response.json()["posts"].keys())
+        saved=response.json()["posts"]
+        for post in saved.values():
+            assert post["channel_id"]==channel_id
+            assert reason not in post["message"] and "Brouillon privé" not in post["message"]
+        return {key:hashlib.sha256(p["message"].encode()).hexdigest() for key,p in saved.items()}
     state(page,"En attente")
     control(page,"reason").fill("Brouillon privé GLPI")
     capture(page,"01-glpi")
     chat=page.context.new_page()
     chat.route("**/*",lambda route:route.continue_() if route.request.url.startswith("http://127.0.0.1:18065/") else route.abort())
-    mattermost(chat)
+    channel_id=mattermost(chat,tid)
     initial=posts()
     assert len(initial)>=4
+    assert info["run"] in chat.locator("body").inner_text()
+    capture(chat,"canal")
     launch(chat)
     state(chat,"En attente · GLPI")
     activate(control(chat,"propose"))
     assert control(chat,"reason").input_value()==""
-    control(chat,"reason").fill("Vérifier les sondes S3")
+    control(chat,"reason").fill(reason)
     capture(chat,"02-mattermost")
-    activate(control(chat,"yes"))
+    activate(control(chat,"no" if tid==3 else "yes"))
     state(chat,"Décision enregistrée")
-    assert "Vérifier les sondes S3" in control(chat,"feed").inner_text()
+    assert reason in control(chat,"feed").inner_text()
     activate(control(chat,"audit-chat"))
-    assert "Ticket GLPI #2" in control(chat,"audit-detail").inner_text()
+    assert f"Ticket GLPI #{tid}" in control(chat,"audit-detail").inner_text()
     activate(control(chat,"audit-next"))
-    assert "503" in control(chat,"audit-detail").inner_text()
+    assert {2:"503",3:"404",4:"811"}[tid] in control(chat,"audit-detail").inner_text()
     capture(chat,"audit-mattermost")
     control(chat,"audit-list").locator("button").last.click()
-    assert "Simulation validée" in control(chat,"audit-detail").inner_text()
-    assert "Vérifier les sondes S3" not in control(chat,"audit-detail").inner_text()
+    assert expected in control(chat,"audit-detail").inner_text()
+    assert reason not in control(chat,"audit-detail").inner_text()
     activate(control(chat,"audit-close"))
     chat.close()
     state(page,"Décision enregistrée")
     text=control(page,"feed").inner_text()
-    assert "Décision dans Mattermost" in text and "Simulation validée" in text
-    assert "Vérifier les sondes S3" not in text and "Brouillon privé" not in text
+    assert "Décision dans Mattermost" in text and expected in text
+    assert reason not in text and "Brouillon privé" not in text
     assert control(page,"reason").input_value()=="" and control(page,"review").is_hidden()
     capture(page,"03-glpi-retour")
     page.reload()
-    page.wait_for_function("""()=>['RUN-AA9E10DF0C1BDAC1','EVD-C22B5DAF901ED1D5','POLICY=DENY','NOVASHOP_S3_LAB_HISTORICAL'].every(x=>document.body.innerText.includes(x))""")
+    page.wait_for_function("args=>args.every(x=>document.body.innerText.includes(x))",arg=[info["run"],info["evidence"],"POLICY=DENY","NOVASHOP_S3_LAB_HISTORICAL"])
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(1400)
     launch(page)
     state(page,"Décision enregistrée")
     assert control(page,"propose").is_hidden()
     assert posts()==initial
-    print("GAMMA_NATIVE_RELAY_PASS",flush=True)
+    result=dict(ticket=tid,run=info["run"],evidence=info["evidence"],channel=channel_name(tid),
+                decision=expected,source="Mattermost",private_reason_transferred=False,
+                posts_unchanged=True,fixture_messages=5,production_authorized=False,synthetic=True)
+    (root/"approved"/f"relay-{tid}.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+    print("GAMMA_NATIVE_RELAY_PASS",tid,flush=True)
 
 
 def s3_tickets(page):
@@ -133,21 +149,14 @@ def s3_tickets(page):
             assert ticket["binding"]["run"] in text
             assert not any(t["binding"]["run"] in text for k,t in tickets.items() if k!=tid)
             assert ("Proposition refusée" if tid==3 else "Simulation validée") in text
-            assert ("Décision dans Mattermost" if tid==2 else "Décision dans GLPI") in text
+            assert "Décision dans Mattermost" in text
             assert "Motif" not in text and "Brouillon privé" not in text
             assert page.locator("#gamma-assistant #propose").is_hidden()
             page.screenshot(path=str(root/"approved"/f"decision-{tid}.png"),animations="disabled")
             continue
         status.filter(has_text="À examiner").wait_for()
         activate(page.locator("#gamma-assistant #propose"))
-        if tid==2:
-            relay(page)
-            continue
-        page.locator("#reason").fill("Relecture des sondes uniquement")
-        page.screenshot(path=str(root/"approved"/f"hitl-glpi-{tid}.png"),animations="disabled")
-        activate(page.locator("#yes" if tid!=3 else "#no"))
-        page.locator("#gamma-assistant #status").filter(has_text="Décision enregistrée").wait_for()
-        assert "Production DENY" in page.locator("#gamma-assistant").evaluate("e=>e.shadowRoot.getElementById('feed').innerText")
+        relay(page,tid)
     with DisposableTicketWriter(18080,os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
         assert publish(client,canonical,allow_create=False)==result
     print("GAMMA_TRUSTED_SAME_TAB_PASS 2 3 4 3 2 4",flush=True)
@@ -242,56 +251,65 @@ def glpi(page):
     return "AIOPS-V3-CI-TICKET", str(tid)
 
 
-def mattermost(page):
+def mattermost(page,tid=2):
     origin="http://127.0.0.1:18065"
     import re,runpy
-    lab=runpy.run_path("v3-spike/kit/mattermost-native-smoke.py")
+    if tid==2:
+        lab=runpy.run_path("v3-spike/kit/mattermost-native-smoke.py")
+    info=projection("cases")[str(tid)]
     binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
     api=page.request
     header={"Authorization":"Bearer "+binding["auth"]}
     me=api.get(origin+"/api/v4/users/me",headers=header)
     assert me.ok
     uid=me.json()["id"]
-    thread=projection("thread")
+    channel_id=binding["channel_id"]
+    if tid!=2:
+        created=api.post(origin+"/api/v4/channels",headers=header,data={"team_id":binding["team_id"],
+            "name":channel_name(tid),"display_name":f"Incident LAB {tid}","type":"O"})
+        assert created.ok and created.json()["name"]==channel_name(tid)
+        channel_id=created.json()["id"]
+    thread=projection("thread") if tid==2 else projection("extraThreads")[str(tid)]
     for role,summary,why in thread:
         msg=f"**LAB simulé · {role}** — {summary}\n{why}"
-        post=api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":binding["channel_id"],"message":msg})
+        post=api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":channel_id,"message":msg})
         assert post.ok
         saved=api.get(origin+"/api/v4/posts/"+post.json()["id"],headers=header)
-        assert saved.ok and saved.json()["message"]==msg and saved.json()["channel_id"]==binding["channel_id"]
+        assert saved.ok and saved.json()["message"]==msg and saved.json()["channel_id"]==channel_id
     print("GAMMA_MM_READBACK_PASS",len(thread),flush=True)
-    prefs=[{"user_id":uid,"category":"tutorial_step","name":uid,"value":"999"},
-           {"user_id":uid,"category":"onboarding_task_list","name":"show","value":"false"}]
-    assert api.put(origin+"/api/v4/users/me/preferences",headers=header,data=prefs).ok
-    page.goto(origin+"/login?openInBrowser=true")
-    page.wait_for_timeout(3500)
-    for _ in range(4):
-        if page.locator("input[type=password]").count():break
-        print("landing",urlsplit(page.url).path,page.locator("body").inner_text()[:350],flush=True)
-        btn=page.locator("a,button,[role=button]").filter(has_text=re.compile("browser|log in|sign in|web app|continue on web",re.I)).first
-        if btn.is_visible():btn.click()
-        page.wait_for_timeout(2200)
-    if page.locator("input[type=password]").count():
-        page.locator("#input_loginId, input[name=loginId], input[autocomplete=username],input[type=text],input[type=email]").first.fill(lab["user"]["email"])
-        page.locator("input[type=password]").first.fill(lab["password"])
-        page.locator("#saveSetting, button[type=submit]").first.click()
-    else:
-        page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
-            ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
+    if tid==2:
+        prefs=[{"user_id":uid,"category":"tutorial_step","name":uid,"value":"999"},
+               {"user_id":uid,"category":"onboarding_task_list","name":"show","value":"false"}]
+        assert api.put(origin+"/api/v4/users/me/preferences",headers=header,data=prefs).ok
+        page.goto(origin+"/login?openInBrowser=true")
+        page.wait_for_timeout(3500)
+        for _ in range(4):
+            if page.locator("input[type=password]").count():break
+            print("landing",urlsplit(page.url).path,page.locator("body").inner_text()[:350],flush=True)
+            btn=page.locator("a,button,[role=button]").filter(has_text=re.compile("browser|log in|sign in|web app|continue on web",re.I)).first
+            if btn.is_visible():btn.click()
+            page.wait_for_timeout(2200)
+        if page.locator("input[type=password]").count():
+            page.locator("#input_loginId, input[name=loginId], input[autocomplete=username],input[type=text],input[type=email]").first.fill(lab["user"]["email"])
+            page.locator("input[type=password]").first.fill(lab["password"])
+            page.locator("#saveSetting, button[type=submit]").first.click()
+        else:
+            page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
+                ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
+        page.wait_for_timeout(5000)
+        print("post-login path",urlsplit(page.url).path,flush=True)
+    page.goto(origin+"/aiops-lab/channels/"+channel_name(tid)+"?openInBrowser=true")
     page.wait_for_timeout(5000)
-    print("post-login path",urlsplit(page.url).path,flush=True)
-    page.goto(origin+"/aiops-lab/channels/incident-lab?openInBrowser=true")
-    page.wait_for_timeout(5000)
     for _ in range(4):
-        if "RUN-AA9E10DF0C1BDAC1" in page.locator("body").inner_text():break
+        if info["run"] in page.locator("body").inner_text():break
         print("LAB path",urlsplit(page.url).path,"controls",page.locator("button,a").all_inner_texts()[:15],flush=True)
         button=page.get_by_text(re.compile("view in browser|open in browser|continue in browser|skip for now|skip tour|skip setup|use in browser|open in web|continue to browser|view in the browser",re.I)).first
         if button.is_visible():button.click()
         else:page.keyboard.press("Escape")
         page.wait_for_timeout(2200)
     if "/incident-lab" not in page.url:
-        page.goto(origin+"/aiops-lab/channels/incident-lab?openInBrowser=true")
-    page.get_by_text("RUN-AA9E10DF0C1BDAC1",exact=False).first.wait_for(state="attached")
+        page.goto(origin+"/aiops-lab/channels/"+channel_name(tid)+"?openInBrowser=true")
+    page.get_by_text(info["run"],exact=False).first.wait_for(state="attached")
     page.wait_for_timeout(3000)
     for _ in range(3):
         page.keyboard.press("Escape")
@@ -301,8 +319,9 @@ def mattermost(page):
         dismiss.click()
         page.wait_for_timeout(1300)
     assert not dismiss.is_visible()
-    assert "EVD-C22B5DAF901ED1D5" in page.locator("body").inner_text()
-    return "RUN-AA9E10DF0C1BDAC1","incident-lab"
+    assert info["evidence"] in page.locator("body").inner_text()
+    assert urlsplit(page.url).path.endswith("/"+channel_name(tid))
+    return channel_id if app=="glpi" else (info["run"],channel_name(tid))
 
 def n8n(page):
     api = page.request

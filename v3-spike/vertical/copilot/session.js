@@ -11,7 +11,7 @@ function source(sender,id){
   const u=new URL(sender.url);
   if(u.origin==="http://127.0.0.1:18080"&&u.pathname==="/front/ticket.form.php"&&
      u.searchParams.getAll("id").length===1&&u.searchParams.get("id")===String(id))return "GLPI";
-  if(u.origin==="http://127.0.0.1:18065"&&u.pathname==="/aiops-lab/channels/incident-lab"&&id===2)return "Mattermost";
+  if(u.origin==="http://127.0.0.1:18065"&&u.pathname==="/aiops-lab/channels/incident-lab"+(id===2?"":"-"+id))return "Mattermost";
   return null;
 }
 async function update(msg,sender){
