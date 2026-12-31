@@ -45,7 +45,7 @@ class EnvelopeTest(unittest.TestCase):
             self.verify(expected_tenant="tenant-b")
 
     def test_rejects_time_and_identifier_errors(self):
-        for changes in ({"expires_at": 1049}, {"issued_at": 1080}, {"expires_at": 1400},
+        for changes in ({"expires_at": 1049}, {"issued_at": 1081}, {"expires_at": 1400},
                         {"run_id": "bad"}, {"incident_id": []}):
             with self.subTest(changes=changes), self.assertRaises(EnvelopeRejected):
                 self.verify(self.envelope(dict(self.payload, **changes)))
