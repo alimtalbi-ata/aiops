@@ -1,0 +1,88 @@
+# Supervision GAMMA en démonstration HD
+
+Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les vues sont des archives en lecture seule. La navigation ne modifie aucun service.
+
+* **Scénarios** utilise la [campagne historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561) pour comparer les phases de Redis et S3. Une phase sans échantillon reste désactivée.
+* **Chronologie** rejoue la [campagne isolée 52804505439](https://github.com/alimtalbi-ata/aiops/actions/runs/52804505439). Sélectionner un repère, cliquer sur une courbe ou utiliser le curseur au clavier. Chaque ligne affiche la valeur au même instant. Les trois identifiants Core apparaissent après publication groupée des observations S3. Redis et l’injection d’erreur API sont des expériences distinctes. Les codes HTTP sont les maxima des sondes médias. Le chevauchement temporel ne prouve aucune causalité.
+* **Vue Grafana** contient trois captures natives. Les boutons du bas téléchargent les tableaux JSON à importer dans Grafana. Les deux tableaux Prometheus utilisent les données et la période de l’instance de destination. Les captures HD et la chronologie restent fixes.
+
+| Fichier | Type et UID de la source | Panneaux |
+|---|---|---:|
+| gamma-archive.json | TestData `gamma-archive` | 8 |
+| gamma-vcenter.json | TestData `gamma-archive` | 6 |
+| gamma-guided.json | TestData `gamma-archive` | 6 |
+| gamma-shop-noc.json | Prometheus `novashop-prom` | 22 |
+| gamma-core-noc.json | Prometheus `v3-lab-prometheus` | 16 |
+
+## Vérification
+
+L’artefact [live-noc](https://github.com/alimtalbi-ata/aiops/actions/runs/52804505439/artifacts/18262079916) contient les captures et `metrics.json`. SHA-256 du ZIP `7787ccbf8a6d106afea25d9af5cd84eb712c9117ff9a76ad240c549e40ff18e2`. Le [test LAB](https://github.com/alimtalbi-ata/aiops/blob/4b1469ced246e9f2eb7f5e16926edc75c5b60f7c/v3-spike/qa/gamma_live_noc.py) compare les requêtes des tableaux provisionnés aux JSON, interroge Grafana et vérifie la récupération. Les 38 panneaux Prometheus ont fourni des échantillons pour 46 requêtes. Les sept séries embarquées sont les valeurs de `traces`, soit 56 points chacune au pas de trois secondes. La période commence au timestamp Unix 1798652486. Les états sont maintenus jusqu’au point suivant.
+
+Le test Chromium `check_guided_demo.cjs` couvre les captures, la navigation et la remise à zéro du curseur sur la démo HTTP locale avec réponses API simulées. Les images et les JSON servis sont contrôlés par empreinte dans `http_demo.py`. Aucun droit d’action ni de production.
+
+## Lecture guidée
+
+Depuis le catalogue NovaShop, le NOC s’ouvre sur **Avant**. Les deux captures Grafana historiques ouvrent **Incident S3**. Les étapes n8n et GAMMA proviennent d’autres exécutions et ne sont pas reliées à ce Run.
+
+La chronologie associe chaque scénario à un repère de la campagne Prometheus distincte. Redis ouvre +00:24, la panne S3 +00:42, l’objet absent +00:57 et la latence le premier délai dépassé à +01:21. Ce dernier repère est une comparaison avec les lectures lentes HTTP 200 de l’archive. Avant et Après ouvrent le début et la fin de la campagne.
+
+Cliquer sur **Début**, puis **Lire** pour dérouler la campagne en vitesse ×1, ×3 ou ×6. Le bouton Grafana sous les courbes ouvre la capture NovaShop ou Core de la campagne entière. Revenir à **Chronologie** conserve l’instant. Changer de scénario ou de phase réinitialise ce choix. Le lecteur s’arrête en quittant la vue ou en masquant l’onglet.
+
+## VCENTER_API_DOWN
+
+Dans **Tableaux NOC**, choisir **vCenter**. Cliquer sur la carte A ou B pour afficher le dossier correspondant. Le diagnostic historique est une simulation indépendante. Le bouton NOC dans le guide vCenter ouvre la capture sélectionnée. Revenir à NovaShop conserve la position du lecteur en pause.
+
+Les [captures E36](https://github.com/alimtalbi-ata/aiops/actions/runs/52752640208/artifacts/18241377650) documentent deux simulations. Les réponses passent de 5 à 0 sur 5 dans les deux cas, puis restent à 0 dans A et reviennent à 5 dans B. Chaque dossier présente quatre preuves initiales et trois de comparaison. Le graphique utilise des effectifs agrégés par phase, sans extrapolation temporelle ni attribution de cause. Le résultat de B ne confère aucun droit à Learn ou à une action en production.
+
+[Validation Grafana 12.1.1 en LAB isolé](https://github.com/alimtalbi-ata/aiops/actions/runs/52807774500) et [captures Chromium](https://github.com/alimtalbi-ata/aiops/actions/runs/52807774500/artifacts/18265310146). Le JSON utilise la source TestData de l’archive et un UID de tableau indépendant.
+
+## Parcours guidés
+
+Dans **Tableaux NOC → Parcours**, choisir Paiement ralenti, Pic de latence ou Twin NAS_1. Depuis la capture d’une étape, **NOC · Parcours** sélectionne son écran. Le bouton **Comparer dans Grafana** conserve cette étape au retour. La navigation NOC est indépendante du dossier actif.
+
+Les [écrans de la PR #1193](https://github.com/alimtalbi-ata/aiops/actions/runs/52039306350/artifacts/17947716317) sont des simulations. Les diagnostics de paiement et de latence affichent 40 puis 160 ms, soit +120 ms et un facteur 4. Le Twin ne fournit aucune valeur de latence. Les trois diagnostics présentent respectivement 4, 2 et 4 preuves et chacun 3 nœuds potentiellement touchés. Seul le paiement possède les quatre étapes. La capture Vérification ne confirme aucun rétablissement. Le ticket GLPI nº 1 du parcours de latence est [un exemple indépendant](https://github.com/alimtalbi-ata/aiops/actions/runs/52759325327/artifacts/18245096467).
+
+[Validation Grafana 12.1.1](https://github.com/alimtalbi-ata/aiops/actions/runs/52808596819) et [captures HD](https://github.com/alimtalbi-ata/aiops/actions/runs/52808596819/artifacts/18265810451). Les six panneaux TestData sont des archives CSV fixes.
+
+## Intégrations et tickets NovaShop
+
+Dans la phase Incident, le bouton GLPI ouvre le ticket lié au scénario. Dans **Intégrations**, choisir entre GLPI, l’éditeur n8n et les mesures Grafana. Le parcours Keep, indépendant, regroupe le contrôle du brouillon et le catalogue. Le retour à NovaShop conserve la sélection initiale.
+
+| Cas de la campagne 49044515561 | GLPI | Run | Preuve | Références n8n |
+|---|---:|---|---|---:|
+| Panne S3 | 2 | RUN-AA9E10DF0C1BDAC1 | EVD-C22B5DAF901ED1D5 | 1 |
+| Objet absent | 3 | RUN-AA13C79BD7899E99 | EVD-DD01C92922FACC73 | 1 |
+| Latence S3 | 4 | RUN-7D7467F3E5D1AB57 | EVD-7FBF4F0DE2791545 | 2 |
+
+Les captures GLPI proviennent du [rejeu isolé](https://github.com/alimtalbi-ata/aiops/actions/runs/52809755289/artifacts/18263963879) du [dossier historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561/artifacts/16647206897). Les dates à l’écran sont celles du rejeu. Le [script de capture](https://github.com/alimtalbi-ata/aiops/blob/7a01c2a2c45ab99336f26e0864c6d974e030fffa/v3-spike/qa/gamma_native_shots.py) vérifie les empreintes des archives, réutilise le client GLPI jetable et compare les trois tickets relus aux originaux. Les reçus n8n historiques confirment quatre références, aucun nouveau Run et aucune intervention soumise. L’éditeur n8n inactif est une illustration distincte. Redis et la chronologie Prometheus de la seconde campagne n’ont aucune liaison avec ces tickets. Le ticket de latence générique nº 1 reste dans Parcours.
+
+[Keep #1162](https://github.com/alimtalbi-ata/aiops/actions/runs/51573391357/artifacts/17762949322) présente trois fournisseurs et trois aperçus locaux. La consultation n’active aucun connecteur.
+
+## Chatbot IA et revue humaine
+
+**Intégrations → S3 → GLPI → Chatbot IA → Revue HITL** ouvre l’avis du dossier sélectionné. Saisir un motif puis choisir la validation simulée ou le refus. **Mattermost** montre le canal LAB du ticket nº 2. Essayer `/aiops evidence` dans le chatbot. Les avis archivés sont issus du registre IA, pas d’une inférence en direct. Voir le [mode d’emploi](../copilot/README.md) et les limites de la simulation.
+
+Les trois avis de [#1042](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561/artifacts/16647206897) sont comparés aux preuves de chaque ticket par `copilot/check_archive.py`. Le parcours s’inspire des travaux #192, #193 et #444 sans activer de proposition serveur ni de suivi public. Les commandes Mattermost de #871 et #891 restent indépendantes du lecteur de démonstration.
+
+Validation sur applications jetables avec une extension Chromium chargée dans un profil de test. [GLPI 12.0.2, job de validation des trois tickets](https://github.com/alimtalbi-ata/aiops/actions/runs/52811917970/job/163475581720) et [Grafana 12.1.1](https://github.com/alimtalbi-ata/aiops/actions/runs/52811557624). Les avis de démonstration sont en lecture seule. La production reste DENY.
+
+Pour exporter une démo hors ligne depuis v3-spike/vertical avec les images, les tableaux et le widget locaux, lancer `python3 copilot/export_demo.py demo.html`.
+
+[Rejeu Mattermost 12.1.0 et capture du canal](https://github.com/alimtalbi-ata/aiops/actions/runs/52852942369/artifacts/18282554624). Messages synthétiques créés uniquement sur un serveur CI jetable, avec le ticket nº 2, le Run et la preuve de #1042.
+
+## Relais HITL du ticket nº 2
+
+**Revoir le relais HITL** ouvre les trois captures natives du [test Chromium 52860786763](https://github.com/alimtalbi-ata/aiops/actions/runs/52860786763). Sélectionner la demande GLPI, la reprise dans Mattermost puis le résultat dans GLPI. **Retour à la démo** restitue la vue précédente. Le chatbot visible sur une capture est figé. Pour simuler une autre revue, revenir à la démo dans une session neuve.
+
+Le test compare les trois tickets aux enregistrements historiques de la PR #1042 et contrôle les identifiants des messages avant et après la décision. Le brouillon et le motif restent propres à chaque onglet. La décision de simulation survit au rechargement du ticket dans le même profil Chromium. Dans GLPI, Chromium a nécessité une activation DOM des boutons après échec des clics Playwright. Ce test valide la logique et les écrans, sans qualifier la souris sur GLPI natif. Mattermost a reçu les clics Playwright.
+
+Archive native-relay 18285742622 · sha256:49ca2b5a4d635827a3326927e423b100c46b3dc79ac4d1d105e548dbddf1ede1
+
+
+## Décisions S3 dans un même onglet
+
+Depuis **Intégrations**, choisir **S3 · Objet absent** ou **S3 · Latence**, puis **Revoir la décision HITL** et **Étape suivante**. Le ticket nº 3 illustre un refus après un HTTP 404. Le nº 4 montre une validation de simulation après une mesure de 811 ms. **Retour à la démo** conserve le choix local, même s’il diffère de la capture. Le ticket nº 2 conserve son parcours GLPI → Mattermost → GLPI.
+
+[Qualification Chromium 52863946075](https://github.com/alimtalbi-ata/aiops/actions/runs/52863946075) avec l’extension 1.1.1 et des clics vérifiés par isTrusted. Après authentification, ouvrir un nouvel onglet de travail GLPI dans le même profil et le réutiliser. La séquence 2 → 3 → 4 → 3 → 2 → 4 vérifie les décisions, l’origine, la séparation des Runs et l’absence de motifs à la réouverture. Le contrôle final retrouve les tickets archivés à l’identique. Le premier clic échoue dans l’onglet initial de connexion sur le banc de test.
+
+Les images review-3, review-4, decision-3 et decision-4 proviennent de native-relay 18288126144, SHA-256 6883359e0054e38de31c11c1e4a6a0f1cccfd3acdfb0b181267e1f33449d274a. La revue reste une simulation locale sans exécution.

@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
   const file = process.argv[2] || "qualification.json";
   const report = JSON.parse(fs.readFileSync(file, "utf8"));
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
+  let lab;
   try {
     const page = await browser.newPage();
     await page.addInitScript(()=>{
@@ -601,7 +602,22 @@ const assert = require("node:assert/strict");
         return stream;
       };
     });
-    await page.reload();
+    // Use the real LAB adapter for static assets. Keep API fixtures on the existing route.
+    lab=require("node:child_process").spawn("python3",["-u","-c",
+      "import http_demo; s=http_demo.server(); print(s.server_port); s.serve_forever()"],
+      {stdio:["ignore","pipe","inherit"]});
+    const {value:port}=await require("node:readline").createInterface({input:lab.stdout})[Symbol.asyncIterator]().next();
+    assert.match(port,/^\d+$/);
+    const origin="http://127.0.0.1:"+port;
+    await page.route(origin+"/**",route=>{
+      const path=new URL(route.request().url()).pathname;
+      return /^\/(?:operator-guide\.js|operator\.css|copilot\/copilot\.js|demo-shots\/[a-z0-9-]+\.png)?$/.test(path)?
+        route.continue():route.fallback();
+    });
+    await page.setViewportSize({width:1920,height:1080});
+    await page.goto(origin+"/");
+    await page.locator("#wall-open").waitFor();
+    assert.equal(await page.locator("#gamma-assistant").count(),1);
     const studio=page.locator("#gx-studio"),start=studio.locator("#record-start"),consent=studio.locator("#recording-consent");
     const setMode=mode=>page.evaluate(m=>window.captureMode=m,mode);
     await studio.locator('[data-to="gx-cmdb-history"]').click();
@@ -632,14 +648,38 @@ const assert = require("node:assert/strict");
     }
     await studio.locator("#record-stop").waitFor();
     await page.waitForTimeout(200);
-    // PR #1198 contract. Its NOC owns the buttons and all their actions.
+    const nocClick=id=>page.locator("#"+id).click();
+    const screen=async name=>{
+      const img=page.locator("#link-image");
+      assert.equal(await img.getAttribute("src"),"/demo-shots/"+name+".png");
+      await img.evaluate(el=>el.decode());
+    };
     await page.evaluate(()=>{
       window.nocClicks=0;
-      for(const id of ["wall-open","wall-ticket","wall-mm","link-relay","wall-close"]){
-        const button=document.createElement("button");button.id=id;
-        button.onclick=()=>window.nocClicks++;document.body.append(button);button.click();button.remove();
-      }
+      document.addEventListener("click",event=>{
+        if(event.target.closest("#wall button"))window.nocClicks++;
+      });
     });
+    await nocClick("wall-open");await nocClick("wall-s0");await nocClick("wall-ticket");
+    await screen("glpi-s3-2");
+    await nocClick("wall-mm");await screen("mattermost");
+    await nocClick("link-relay");await screen("relay-glpi");
+    await nocClick("link-next");await screen("relay-mattermost");
+    await nocClick("link-next");await screen("relay-return");
+    for(const [tab,id] of [["link-3",3],["link-1",4]]){
+      await nocClick(tab);await screen("glpi-s3-"+id);
+      await nocClick("link-relay");await screen("review-"+id);
+      await nocClick("link-next");await screen("decision-"+id);
+    }
+    await nocClick("wall-close");
+    const recordedClicks=await page.evaluate(()=>window.nocClicks);
+    assert.ok(recordedClicks>0);
+    const afterNoc=requests.length;
+    for(const url of requests.slice(beforeCapture,afterNoc)){
+      if(url.startsWith("blob:"))continue;
+      assert.equal(new URL(url).origin,origin);
+      assert.match(new URL(url).pathname,/^\/demo-shots\/[a-z0-9-]+\.png$/);
+    }
     await page.waitForTimeout(300);
     await studio.locator('[data-to="gx-relations"]').click();
     await page.waitForTimeout(1250);
@@ -651,14 +691,16 @@ const assert = require("node:assert/strict");
     assert.ok(await studio.locator("#record-preview").evaluate(v=>v.src.startsWith("blob:")));
     await page.waitForFunction(()=>document.getElementById("record-preview").videoWidth===320);
     await studio.locator("#gx-clip-marks").getByText(/Twin/).waitFor();
-    assert.deepEqual(requests.slice(beforeCapture).filter(url=>!url.startsWith("blob:")),[]);
+    assert.deepEqual(requests.slice(afterNoc).filter(url=>!url.startsWith("blob:")),[]);
     const clipIndex=await page.evaluate(async()=>await (await fetch(document.getElementById("gx-marks-download").href)).json());
     assert.equal(clipIndex.run_id,"RUN-AAAAAAAAAAAAAAAA");
     assert.equal(clipIndex.incident_id,"INC-A");
     assert.equal(clipIndex.markers.at(-1).label,"Twin");
     assert.deepEqual(clipIndex.markers[0],{offset_ms:0,label:"Dossier ouvert"});
     assert.deepEqual(clipIndex.markers.slice(1,-1).map(m=>m.label),
-      ["NOC","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","Retour du NOC"]);
+      ["NOC","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","NOC · Reprise Mattermost",
+       "NOC · Décision GLPI","NOC · Revue GLPI nº 3","NOC · Refus GLPI nº 3",
+       "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","Retour du NOC"]);
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
     const clipBytes=Buffer.from(await clip.evaluate(async a=>Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))));
     await consent.uncheck();
@@ -680,7 +722,7 @@ const assert = require("node:assert/strict");
     await clipStatus.filter({hasText:/empreinte vidéo concordante/}).waitFor();
     assert.ok(await start.isDisabled());
     await studio.locator("#gx-clip-marks").getByText(/Relais HITL/).click();
-    assert.equal(await page.evaluate(()=>window.nocClicks),5);
+    assert.equal(await page.evaluate(()=>window.nocClicks),recordedClicks);
     await studio.locator("#gx-clip-marks").getByText(/Twin/).click();
     await studio.locator('#gx-clip-marks [aria-current="time"]').filter({hasText:/Twin/}).waitFor();
     await studio.locator("#record-preview").evaluate(v=>v.currentTime=0);
@@ -688,7 +730,7 @@ const assert = require("node:assert/strict");
     await studio.locator("#record-clear").click();
     await reopen({...clipIndex,video_sha256:undefined});
     await clipStatus.filter({hasText:/ancienne archive sans empreinte/}).waitFor();
-    assert.deepEqual(requests.slice(beforeCapture).filter(url=>!url.startsWith("blob:")),[]);
+    assert.deepEqual(requests.slice(afterNoc).filter(url=>!url.startsWith("blob:")),[]);
     await page.evaluate(()=>document.getElementById("overview-identity").textContent="");
     await page.waitForFunction(()=>!document.getElementById("record-preview").hasAttribute("src"));
     assert.equal(await studio.locator("#gx-clip-marks button").count(),0);
@@ -699,6 +741,7 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(()=>window.captureTrack.readyState==="ended");
     assert.ok(await clip.isHidden()&&await start.isDisabled());
   } finally {
+    lab?.kill();
     await browser.close();
   }
 })().catch(error => {console.error(error); process.exitCode = 1;});

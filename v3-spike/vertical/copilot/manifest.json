@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "GAMMA Copilot · Démo LAB",
+  "description": "Relecture locale de trois avis Analyst et Critic. Décisions pédagogiques sans action.",
+  "version": "1.1.1",
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/front/ticket.form.php*",
+        "http://127.0.0.1/d/*",
+        "http://127.0.0.1/aiops-lab/channels/incident-lab*"
+      ],
+      "js": [
+        "copilot.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "session.js"
+  }
+}
