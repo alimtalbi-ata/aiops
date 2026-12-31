@@ -140,6 +140,45 @@ def s3_tickets(page):
     print("GLPI_INVENTORY_UNCHANGED_PASS",flush=True)
     (root/"approved"/"readback.json").write_text(json.dumps(result))
 
+    # Separate private notes for the disposable UI only, after validating unchanged historical fixtures.
+    from urllib.request import Request
+    cases=json.loads(Path("v3-spike/vertical/copilot/incidents.json").read_text())
+    with DisposableTicketWriter(18080,os.environ["AIOPS_GLPI_APP_TOKEN"],os.environ["AIOPS_GLPI_USER_TOKEN"]) as client:
+        for tid in (2,3,4):
+            info=cases[str(tid)]
+            original,trail=client.read_ticket(tid)
+            assert not trail and original["name"]=="[SYNTHETIC] "+info["run"]
+            assert info["evidence"] in original["content"]
+            rows=" · ".join(f"{key} HTTP {code} ({ms} ms)" for key,code,ms in info["during"])
+            after=" · ".join(f"{key} HTTP {code} ({ms} ms)" for key,code,ms in info["after"])
+            entries=[
+                "01 Réception LAB — "+info["name"]+" | "+info["when"]+" | "+info["alert"]+" "+info["scope"],
+                "02 Investigation — python incident_cli.py "+str(tid)+" during | "+rows+" | CI 49044515561",
+                "03 Analyse de cause — "+info["hypothesis"]+" Analyst et Critic confirment le signal. RCA inconnue.",
+                "04 Demande humaine HITL — "+info["question"]+" Réponse attendue. Aucune approbation réelle.",
+                "05 Proposition — "+info["plan"]+" "+info["fallback"],
+                "06 Exécution et santé — Aucune exécution par GAMMA. Mesures historiques de l’opérateur LAB | "+after,
+                "07 Rapport LAB — "+info["criteria"]+". Contrôle historique uniquement. Ticket ouvert, décision humaine nécessaire. Production DENY."
+            ]
+            ids=[]
+            for note in entries:
+                body=json.dumps({"input":{"itemtype":"Ticket","items_id":tid,"content":note,"is_private":1}}).encode()
+                req=Request(client.base+"ITILFollowup",data=body,headers={"App-Token":client.app_token,"Session-Token":client.session,"Content-Type":"application/json"},method="POST")
+                with client.opener.open(req,timeout=10) as response:
+                    ids.append(json.load(response)["id"])
+            current,trail=client.read_ticket(tid)
+            assert {r["id"] for r in trail}==set(ids) and len(ids)==7
+            assert all(int(r["is_private"])==1 and int(r["items_id"])==tid for r in trail)
+            assert current["name"]==original["name"] and current["content"]==original["content"]
+            page.goto(origin+"/front/ticket.form.php?id="+str(tid))
+            page.get_by_text("07 Rapport LAB",exact=False).first.wait_for(state="attached")
+            page.evaluate("document.fonts.ready")
+            page.wait_for_timeout(1200)
+            assert not page.locator("input[type=password]:visible").count()
+            assert info["run"] in page.locator("body").inner_text()
+            page.screenshot(path=str(root/"approved"/f"journal-{tid}.png"),style="#gamma-assistant{visibility:hidden!important}")
+            print("GAMMA_PRIVATE_FOLLOWUPS_PASS",tid,len(trail),current["status"],flush=True)
+
 def glpi(page):
     tid = json.loads((root / "glpi-fixture.json").read_text())["ticket_id"]
     assert type(tid) is int and tid > 0
