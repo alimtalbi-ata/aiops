@@ -223,6 +223,62 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(restricted["runs"][0]["priority"], "UNSUPPORTED")
         self.assertFalse(restricted["baseline_supplied"])
 
+        import demo_addon_qualify as q
+        selected_keys = set(blind["cases"])
+        expected = json.loads(baseline.read_bytes())
+        old = q.cmdb_batch(answers, {key: {"ANALYST": [
+            dict(role="ANALYST", status="RECEIVED", model="old:1", endpoint="private")]}})
+        self.assertNotIn("private", json.dumps(old))
+        self.assertEqual(q.unpack_cmdb(answers), (answers, {}))
+        with self.assertRaises(ValueError):
+            q.unpack_cmdb(dict(old, models={}))
+        current.write_bytes(a.encode(old))
+        saved = json.loads(selection.read_bytes())
+        saved["source_answers_digest"] = result["answers_digest"]
+        selection.write_bytes(a.encode(saved))
+
+        class Router:
+            def __init__(self):
+                self.calls = []
+
+            def invoke(self, role, transport, fallback_timeout):
+                case_id, = [k for k in selected_keys if cases[k]["wire"] == transport.keywords["wire"]]
+                self.calls.append((case_id, role))
+                final = dict(role=role, model="new:2", status="RECEIVED")
+                return expected[case_id][role], final, [dict(final, model="unused", status="REJECTED"), final]
+
+        router = Router()
+        live = self.root/"targeted"
+        argv = ["qualify", str(self.store), str(self.root), str(live), "--expected", active,
+                "--cmdb", *map(str, paths), "--saved-campaign", str(selection), "--cmdb-baseline", str(current)]
+        with patch.dict("os.environ", {"GITHUB_SHA": revision}), patch.object(q, "cmdb_router", return_value=router), \
+                patch("sys.argv", argv + ["--live-lab"]):
+            self.assertEqual(q.main(), 0)
+        self.assertCountEqual(router.calls, [(k, r) for k in selected_keys for r in ("ANALYST", "CRITIC")])
+        self.assertEqual(set(json.loads((live/"cmdb-blind.json").read_bytes())["cases"]), selected_keys)
+        batch = live/"cmdb-batch.json"
+        campaign = json.loads((live/"cmdb-campaign.json").read_bytes())
+        self.assertEqual(campaign["replay_queue"], [])
+        self.assertEqual(campaign["collection"]["responses"], 4)
+        changes = campaign["runs"][0]["changes"]
+        fixed, = [x for x in changes if x["change"] == "FIXED"]
+        self.assertEqual((fixed["before_model"], fixed["after_model"]), ("old:1", "new:2"))
+        self.assertTrue(all(x["after_model"] == "new:2" for x in changes))
+        imported = self.root/"imported"
+        argv[3] = str(imported)
+        subprocess.run([sys.executable, "-E", "-s", str(Path(__file__).with_name("demo_addon_qualify.py")),
+                        *argv[1:], "--cmdb-answers", batch], check=True, env={"GITHUB_SHA": revision})
+        replay = json.loads((imported/"cmdb-campaign.json").read_bytes())
+        self.assertEqual(replay["runs"], campaign["runs"])
+        self.assertEqual(replay["collection"]["mode"], "REPLAY")
+        argv[3] = str(self.root/"wrong")
+        argv[-1] = str(baseline)
+        with patch.dict("os.environ", {"GITHUB_SHA": revision}), patch.object(q, "cmdb_router") as connect, \
+                patch("sys.argv", argv + ["--live-lab"]):
+            with self.assertRaisesRegex(ValueError, "baseline mismatch"):
+                q.main()
+            connect.assert_not_called()
+
     def test_operator_install_receipts(self):
         import demo_addon_qualify as q
         revision = "a" * 40

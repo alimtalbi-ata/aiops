@@ -40,6 +40,17 @@ function diagnosticContract(){
   assert.equal(lost.families[0].fixed,0);
   assert.equal(replayCampaign([{...pass,scenario_id:"NOVASHOP_S3_DOWN",qualification:null}]).families[0].family,"storage");
   console.log("GAMMA_SAVED_CAMPAIGN_PASS");
+  const modelPairs=require("node:vm").runInNewContext(source.slice(source.indexOf("function modelPairs("),
+    source.indexOf("function showModels("))+"\nmodelPairs");
+  const pair={condition:"FULL",role:"ANALYST",before_model:"q:1",after_model:"q:2",
+    before:"WRONG_CHECK",after:"ALIGNED",change:"FIXED"};
+  const stats=modelPairs({runs:[{changes:[pair,{...pair,role:"CRITIC"},
+    {...pair,before_model:null},{...pair,after:"NOT_RUN"},
+    {...pair,condition:"MASKED",before:"UNSUPPORTED_SELECTION",after:"EXPECTED_ABSTENTION"}]}]});
+  assert.equal(stats.measured,4);
+  assert.equal(stats.paired,3);
+  assert.equal(stats.groups.length,3);
+  assert.ok(stats.groups.every(g=>g.fixed===1&&g.after===1&&g.before===0));
   const progressLabel=require("node:vm").runInNewContext(source.slice(source.indexOf("function savedProgress("),
     source.indexOf("function retainRun("))+"\nsavedProgress");
   const progressText=progressLabel({evidence:[{}],checks:[{name:"Analyste · complet",status:"MATCH"},
@@ -580,9 +591,14 @@ for row in result["runs"]:
 result.update(collection=replay["collection"],selection="ALL",answers_digest="sha256:"+"a"*64,baseline_digest="sha256:"+"b"*64)
 print(json.dumps(result))
 `],{cwd:__dirname,encoding:"utf8",input:JSON.stringify([replayOCI,domains])}));
+    const modelChange=replayOCI.campaign.runs[0].changes.find(x=>x.change==="REGRESSED");
+    Object.assign(modelChange,{before_model:"model:1",after_model:"model:2"});
+    replayOCI.score.results["0".repeat(64)].models={CRITIC:{model:"model:2"}};
     await upload(queuedReport);
     const queue=panel.locator("#gamma-oci-queue");
     await queue.locator(":scope > summary").click();
+    assert.deepEqual(await queue.locator("#gamma-model-pairs td").allTextContents(),
+      ["model:1","model:2","Avec signaux","CRITIC","1/1","0/1","0","1"]);
     assert.equal(await queue.locator("article").count(),43);
     await queue.getByRole("button",{name:/Cause non étayée.*\(2\)/}).click();
     assert.equal(await queue.locator("article").count(),2);
@@ -597,9 +613,11 @@ print(json.dumps(result))
       queue.getByRole("button",{name:/Exporter la sélection OCI/}).click()]);
     const scopeFile=JSON.parse(fs.readFileSync(await selectionDownload.path(),"utf8"));
     assert.equal(scopeFile.schema,"gamma.saved-campaign.v1");
+    assert.equal(scopeFile.source_answers_digest,replayOCI.campaign.answers_digest);
     assert.deepEqual(scopeFile.runs,[{run_id:first.run_id,scenario_id:first.scenario_id,binding_sha256:first.binding_sha256}]);
     assert.equal(scopeFile.production_authorized,false);
-    for(const tamper of [c=>c.replay_queue.reverse(),c=>c.runs[0].priority="CONFORMANT",
+    for(const tamper of [c=>c.runs[0].changes.find(x=>x.change==="REGRESSED").after_model="different",
+        c=>c.replay_queue.reverse(),c=>c.runs[0].priority="CONFORMANT",
         c=>c.runs[0].changes[0].after="INVALID",c=>c.runs[0].binding_sha256="f".repeat(64)]){
       const damaged=structuredClone(queuedReport);
       tamper(damaged.cmdb_replay.campaign);

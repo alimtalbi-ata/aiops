@@ -104,11 +104,58 @@ def installation_evidence(root, revision):
     return result
 
 
+def cmdb_batch(answers, receipts):
+    """Keep only the final successful model declaration, never the request or provider."""
+    models = {}
+    for key, roles in answers.items():
+        for role in roles:
+            attempts = receipts.get(key, {}).get(role, [])
+            last = attempts[-1] if attempts else {}
+            model = last.get("model")
+            if (last.get("role") == role and last.get("status") == "RECEIVED"
+                    and isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/@+-]{1,128}", model)):
+                models.setdefault(key, {})[role] = model
+    payload = dict(answers=answers, models=models)
+    return dict(**addon.FENCES, schema="gamma.cmdb-batch.v1", provider_identity_attested=False,
+                digest=addon.digest(addon.encode(payload)), **payload)
+
+
+def unpack_cmdb(data):
+    """Older answer maps carry no model identity."""
+    if not isinstance(data, dict) or "schema" not in data:
+        return data, {}
+    answers, models = data.get("answers"), data.get("models")
+    addon.require(data["schema"] == "gamma.cmdb-batch.v1" and data.get("provider_identity_attested") is False
+                  and all(type(data.get(k)) is type(v) and data[k] == v for k, v in addon.FENCES.items())
+                  and isinstance(answers, dict) and isinstance(models, dict)
+                  and data.get("digest") == addon.digest(addon.encode(dict(answers=answers, models=models))),
+                  "invalid CMDB batch")
+    for key, roles in models.items():
+        addon.require(isinstance(answers.get(key), dict) and isinstance(roles, dict) and roles
+                      and all(role in answers[key] and role in ("ANALYST", "CRITIC")
+                              and isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/@+-]{1,128}", model)
+                              for role, model in roles.items()), "unbound CMDB model")
+    return answers, models
+
+
+def cmdb_router(args):
+    from gamma_collect import enabled
+    addon.require(enabled(os.environ), "explicit shared Qwen LAB profile required")
+    candidate = args.candidate.resolve(strict=True)
+    git = ["git", "-C", str(candidate)]
+    addon.require(candidate.parts[-2:] == ("v3-spike", "vertical") and
+                  subprocess.check_output(git + ["rev-parse","HEAD"], text=True).strip() == ENTERPRISE_CANDIDATE
+                  and not subprocess.check_output(git + ["status","--porcelain"]), "invalid Enterprise candidate")
+    sys.path.insert(0, str(candidate))
+    from dgx_fallback_router import DGXFallbackRouter, lab_pair
+    return DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
+
+
 def qualify_cmdb(args, sha, out):
     """Explicit, independent CMDB replay. Do not start the three standard campaigns."""
     vertical = addon.ROOT / "v3-spike/vertical"
     sys.path.insert(0, str(vertical))
-    from gamma_collect import cmdb_inputs, collect_cmdb, enabled
+    from gamma_collect import cmdb_inputs, collect_cmdb
     from gamma_scenario_guides import GUIDES
     from gamma_rag_score import cmdb_campaign, cmdb_export, cmdb_report, saved_run_scope, unique
     verify(args.store, args.expected, ["extended"])
@@ -117,40 +164,36 @@ def qualify_cmdb(args, sha, out):
         return json.loads(store.read(path.absolute()), object_pairs_hook=unique)
     archives = [read_json(path) for path in args.cmdb]
     cases = cmdb_inputs(archives)
-    selected = (saved_run_scope(cases, read_json(args.saved_campaign)) if args.saved_campaign
+    saved = read_json(args.saved_campaign) if args.saved_campaign else None
+    selected = (saved_run_scope(cases, saved) if args.saved_campaign
                 else {case["run_id"] for case in cases.values()})
-    baseline = read_json(args.cmdb_baseline) if args.cmdb_baseline else None
+    scoped = {key: case for key, case in cases.items() if case["run_id"] in selected}
+    baseline, old_models = unpack_cmdb(read_json(args.cmdb_baseline)) if args.cmdb_baseline else (None, {})
+    if saved and args.cmdb_baseline and "source_answers_digest" in saved:
+        addon.require(saved["source_answers_digest"] == addon.digest(addon.encode(baseline)),
+                      "selected campaign baseline mismatch")
     previous = cmdb_report(cases, baseline) if args.cmdb_baseline else None
     live = args.live_lab
     if live:
-        addon.require(enabled(os.environ), "explicit shared Qwen LAB profile required")
-        candidate = args.candidate.resolve(strict=True)
-        git = ["git", "-C", str(candidate)]
-        addon.require(candidate.parts[-2:] == ("v3-spike", "vertical") and
-                      subprocess.check_output(git + ["rev-parse","HEAD"], text=True).strip() == ENTERPRISE_CANDIDATE
-                      and not subprocess.check_output(git + ["status","--porcelain"]), "invalid Enterprise candidate")
-        sys.path.insert(0, str(candidate))
-        from dgx_fallback_router import DGXFallbackRouter, lab_pair
-        router = DGXFallbackRouter(*lab_pair("qwen35-9b-shared"))
-    answers = read_json(args.cmdb_answers) if args.cmdb_answers else {}
+        router = cmdb_router(args)
+    answers, models = unpack_cmdb(read_json(args.cmdb_answers)) if args.cmdb_answers else ({}, {})
     cmdb_report(cases, answers)
     out.mkdir(mode=0o700)
     def write(name, data):
         store.atomic_write(out / name, addon.encode(data))
-    write("cmdb-blind.json", cmdb_export(cases))
+    write("cmdb-blind.json", cmdb_export(scoped))
     if live:
         def save(replies, receipts):
             write("cmdb-replies.json", replies)
             write("cmdb-receipts.json", receipts)
-        answers, receipts = collect_cmdb(cases, router, save)
+        answers, receipts = collect_cmdb(scoped, router, save)
+        batch = cmdb_batch(answers, receipts)
+        write("cmdb-batch.json", batch)
+        models = batch["models"]
     score = cmdb_report(cases, answers)
     for key, row in score["results"].items():
-        if live:
-            row["models"] = {
-                role: {"model": attempts[-1]["model"]}
-                for role, attempts in receipts[key].items()
-                if attempts and attempts[-1]["role"] == role and attempts[-1]["status"] == "RECEIVED"
-            }
+        if key in models:
+            row["models"] = {role: {"model": model} for role, model in models[key].items()}
         row["condition"] = "FULL" if cases[key]["target"] is not None else "MASKED"
     missing = sum(score["roles"][role]["NOT_RUN"] for role in ("ANALYST","CRITIC"))
     run = dict(**addon.FENCES, revision=sha, active=args.expected, archive_revision=archives[0]["source_sha"],
@@ -161,6 +204,10 @@ def qualify_cmdb(args, sha, out):
     campaign = cmdb_campaign(score, previous, selected, dashboard["scenario_domains"])
     for row in campaign["runs"]:
         row["sre_check"] = GUIDES[row["scenario_id"]]
+        for change in row["changes"]:
+            key = row["cases"][change["condition"]]
+            change["before_model"] = old_models.get(key, {}).get(change["role"])
+            change["after_model"] = models.get(key, {}).get(change["role"])
     campaign.update(collection=run, selection="SAVED" if args.saved_campaign else "ALL",
                     answers_digest=addon.digest(addon.encode(answers)),
                     baseline_digest=addon.digest(addon.encode(baseline)) if previous else None)
@@ -171,7 +218,7 @@ def qualify_cmdb(args, sha, out):
     write("cmdb-campaign.json", campaign)
     write("cmdb-retry-blind.json", cmdb_export(retry))
     write("dashboard.json", dashboard)
-    return 2 if live and missing else 0
+    return 2 if live and run["responses"] < 2 * len(scoped) else 0
 
 
 def main():
@@ -189,11 +236,13 @@ def main():
     parser.add_argument("--lab-receipts", type=Path)
     parser.add_argument("--cmdb", nargs=2, type=Path, metavar=("DATACENTER","EXPANDED"))
     mode.add_argument("--cmdb-answers", type=Path, help="Paired CMDB answers indexed by blind case")
-    parser.add_argument("--saved-campaign", type=Path, help="Local GAMMA Run selection for offline CMDB replay")
+    parser.add_argument("--saved-campaign", type=Path, help="Local GAMMA Run selection for CMDB preparation, replay or explicit LAB collection")
     parser.add_argument("--cmdb-baseline", type=Path, help="Earlier blind answers for the same CMDB cases")
     args = parser.parse_args()
-    if (args.saved_campaign or args.cmdb_baseline) and not args.cmdb_answers:
-        parser.error("--saved-campaign and --cmdb-baseline require offline --cmdb-answers")
+    if (args.saved_campaign or args.cmdb_baseline) and not args.cmdb:
+        parser.error("CMDB selection and baseline require --cmdb")
+    if args.cmdb_baseline and not (args.cmdb_answers or args.live_lab):
+        parser.error("--cmdb-baseline requires --cmdb-answers or --live-lab")
     if args.cmdb_answers and not args.cmdb:
         parser.error("--cmdb-answers requires --cmdb")
     names = [args.only] if args.only else list(addon.QUALIFICATION)

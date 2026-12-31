@@ -262,7 +262,7 @@ python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/cmdb-comparison" \
   --saved-campaign "$EXPORTS/gamma-campagne-locale.json"
 ```
 
-- `--saved-campaign` limite le classement aux 1 à 20 Runs CMDB de l’export
+- `--saved-campaign` limite la préparation, la collecte et le classement aux 1 à 20 Runs CMDB de l’export
   GAMMA. Le kit vérifie Run, scénario et empreinte de liaison puis recalcule
   tous les scores. Il refuse un doublon, un Run étranger ou un bilan sans
   liaison, notamment NovaShop. Omettre cette option pour traiter les 43 Runs.
@@ -270,7 +270,7 @@ python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/cmdb-comparison" \
 - `--cmdb-baseline` fournit les réponses antérieures aux mêmes cas. Une
   comparaison exige une réponse des deux lots pour le même rôle et le même
   cas. Les réponses manquantes sont exclues des corrections et régressions.
-  Les deux options nécessitent `--cmdb-answers` et ne lancent aucune inférence.
+  La référence nécessite `--cmdb-answers` ou une collecte explicite `--live-lab`.
 
 Le fichier opérateur `cmdb-campaign.json` contient les résultats par famille,
 les changements par rôle et la file `replay_queue`. Les régressions passent
@@ -310,3 +310,46 @@ ni corrigé ni réponse. Elle ne lance pas de collecte. Le fichier destiné aux
 GAMMA recalcule les priorités et les récurrences à partir des avis et vérifie
 la liaison des cas avec les résultats CMDB. Ces contrôles de cohérence ne
 garantissent pas l’authenticité du rapport ou du lot antérieur déclaré.
+
+### Rejeu ciblé et comparaison des modèles
+
+Exporter la sélection depuis la file OCI de GAMMA. Conserver le lot de réponses
+ayant servi à produire cette file. Si la sélection contient l’empreinte des
+réponses, le lanceur vérifie la référence fournie avant tout appel de modèle.
+Les anciennes sélections sans empreinte restent utilisables. Le contrôle
+porte sur les réponses JSON réencodées, sans attester l’identité du fournisseur.
+
+Avec le profil LAB existant explicitement configuré et le candidat Enterprise
+vérifié, utiliser une nouvelle destination privée pour chaque collecte.
+
+```bash
+KIT=v3-spike/kit/release-lab/demo_addon_qualify.py
+SELECTION="$EXPORTS/gamma-selection-oci.json"
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/targeted" \
+  --expected "$ACTIVE" --cmdb "$DC_READBACK" "$EXPANDED_READBACK" \
+  --saved-campaign "$SELECTION" --cmdb-baseline "$PREVIOUS_BATCH" --live-lab
+```
+
+Sans `--live-lab` ni référence, le kit prépare seulement les cas sélectionnés.
+Pour chaque Run, les deux rôles examinent séparément les variantes avec et sans
+signal. Le code 2 indique qu’au moins un avis demandé manque. Les cas non
+sélectionnés restent sans réponse dans le tableau global. Les tentatives
+de repli ne sont pas comptées comme des évaluations supplémentaires.
+
+La collecte produit `cmdb-batch.json` avec les réponses et le modèle déclaré par
+la dernière tentative reçue de chaque rôle. Conserver ce fichier côté opérateur.
+Pour rejouer ce lot hors ligne, utiliser les mêmes archives et la même référence.
+
+```bash
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/targeted-replay" \
+  --expected "$ACTIVE" --cmdb "$DC_READBACK" "$EXPANDED_READBACK" \
+  --saved-campaign "$SELECTION" --cmdb-baseline "$PREVIOUS_BATCH" \
+  --cmdb-answers "$RUNS/targeted/cmdb-batch.json"
+```
+
+Importer le nouveau `dashboard.json` dans **Qualification RCA · Rejeu LAB**.
+La **File de rejeu OCI** compare les résultats par paire de modèles déclarés,
+rôle et condition, y compris quand tous les Runs sont désormais conformes.
+Les corrections et régressions sont comptées sur les mêmes cas. Les fichiers
+bruts `cmdb-replies.json` restent acceptés mais sans attribution de modèle.
+Un changement de score ne démontre pas à lui seul un effet du modèle.

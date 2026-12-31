@@ -1969,7 +1969,7 @@ function novaPathStatus(expected,roots,links){
    Object.keys(collection).every(k=>collection[k]===c.collection[k])&&sha(c.answers_digest)&&
    (c.baseline_supplied===true?sha(c.baseline_digest):c.baseline_supplied===false&&c.baseline_digest===null)&&
    Array.isArray(c.runs)&&(c.selection==="ALL"?c.runs.length===43:
-    c.selection==="SAVED"&&c.runs.length>0&&c.runs.length<=20&&collection.mode==="REPLAY"));
+    c.selection==="SAVED"&&c.runs.length>0&&c.runs.length<=20&&["LAB","REPLAY","PREPARED"].includes(collection.mode)));
   const seen=new Set(),errors=new Map();
   for(const r of c.runs){
    check(!seen.has(r.run_id)&&r.domain===mapping[r.scenario_id]&&Object.hasOwn(domains,r.domain)&&
@@ -1978,13 +1978,16 @@ function novaPathStatus(expected,roots,links){
    seen.add(r.run_id);
    const pairs=new Set();
    let assessed=0;
-   for(const {condition,role,before,after,change} of r.changes){
+   for(const {condition,role,before,after,change,before_model,after_model} of r.changes){
     const pair=condition+"/"+role;
     check(["FULL","MASKED"].includes(condition)&&["ANALYST","CRITIC"].includes(role)&&!pairs.has(pair));
     pairs.add(pair);
     const id=r.cases[condition],row=score.results[id];
     check(typeof id==="string"&&row?.condition===condition&&row.run_id===r.run_id&&row.scenario_id===r.scenario_id&&
      row.binding_sha256===r.binding_sha256&&row.outcomes[role]===after);
+    const model=x=>typeof x==="string"&&/^[A-Za-z0-9._:/@+-]{1,128}$/.test(x);
+    check(before_model==null||before!=="NOT_RUN"&&model(before_model));
+    check(after_model==null||after!=="NOT_RUN"&&model(after_model)&&after_model===row.models?.[role]?.model);
     const target=condition==="FULL"?"ALIGNED":"EXPECTED_ABSTENTION";
     check(typeof before==="string"&&Object.hasOwn(cmdbOutcomes,before)&&(c.baseline_supplied||before==="NOT_RUN")&&
      !(condition==="FULL"?["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION"]:
@@ -2013,6 +2016,42 @@ function novaPathStatus(expected,roots,links){
   check(JSON.stringify(runs.map(r=>r.run_id))===JSON.stringify(c.replay_queue));
   return {runs,recurring};
  }
+ function modelPairs(campaign){
+  const groups=new Map();
+  let measured=0,paired=0;
+  for(const run of campaign.runs)for(const x of run.changes){
+   if(x.after==="NOT_RUN")continue;
+   measured++;
+   if(x.before==="NOT_RUN"||!x.before_model||!x.after_model)continue;
+   const key=JSON.stringify([x.before_model,x.after_model,x.condition,x.role]);
+   const item=groups.get(key)||{previous:x.before_model,current:x.after_model,condition:x.condition,role:x.role,
+    pairs:0,before:0,after:0,fixed:0,regressed:0};
+   const expected=x.condition==="FULL"?"ALIGNED":"EXPECTED_ABSTENTION";
+   paired++;item.pairs++;
+   item.before+=Number(x.before===expected);item.after+=Number(x.after===expected);
+   item.fixed+=Number(x.change==="FIXED");item.regressed+=Number(x.change==="REGRESSED");
+   groups.set(key,item);
+  }
+  return {measured,paired,groups:[...groups.values()]};
+ }
+ function showModels(section,c){
+  const {measured,paired,groups}=modelPairs(c);
+  add(section,"p","Sélection · "+measured+"/"+(4*c.runs.length)+" avis évalués · "+paired+" paires avec modèle déclaré avant et après.");
+  if(!paired){
+   add(section,"p","Comparaison par modèle indisponible. Deux réponses avec modèle déclaré sont nécessaires pour chaque cas et rôle.");
+   return;
+  }
+  const box=add(section,"div","");box.id="gamma-model-pairs";box.style.overflowX="auto";
+  add(box,"h4","Évolution par modèle déclaré");
+  add(box,"p","Même cas et même rôle. Les avis absents ou sans modèle sont exclus. Fournisseurs non attestés. Une évolution ne prouve pas sa cause.");
+  const table=add(box,"table",""),head=add(table,"tr","");
+  for(const title of ["Modèle précédent","Modèle actuel","Condition","Rôle","Conformes avant","Conformes après","Corrections","Régressions"])add(head,"th",title);
+  for(const item of groups){
+   const tr=add(table,"tr","");
+   for(const value of [item.previous,item.current,item.condition==="FULL"?"Avec signaux":"Sans signal",item.role,
+     item.before+"/"+item.pairs,item.after+"/"+item.pairs,item.fixed,item.regressed])add(tr,"td",value);
+  }
+ }
  function showQueue(box,replay,mapping){
   const {runs,recurring}=checkedQueue(replay,mapping);
   const c=replay.campaign;
@@ -2022,6 +2061,7 @@ function novaPathStatus(expected,roots,links){
   const condition=x=>x==="FULL"?"Avec signaux":"Sans signal";
   const section=add(box,"details","");section.id="gamma-oci-queue";
   add(section,"summary","File de rejeu OCI · "+runs.length+" / "+c.runs.length+" Runs à revoir");
+  showModels(section,c);
   if(!runs.length){add(section,"p","Tous les avis de la sélection sont conformes.");return;}
   add(section,"p","Rapport local non authentifié · "+(c.baseline_supplied?"Comparaison avec le lot antérieur déclaré.":"Sans lot antérieur.")+
    " Les récurrences comptent les Runs distincts, même si les deux rôles se trompent.");
@@ -2051,7 +2091,7 @@ function novaPathStatus(expected,roots,links){
   save.type="button";
   save.onclick=()=>downloadJSON({schema:"gamma.saved-campaign.v1",environment:"LAB",production_authorized:false,
    action_authorized:false,inference_performed:false,operational_decision:"DENY",root_cause:"UNKNOWN",l4:"HOLD",
-   runs:runs.filter(r=>picked.has(r.run_id)).map(({run_id,scenario_id,binding_sha256})=>({run_id,scenario_id,binding_sha256}))},
+   ...(replay.collection.mode==="PREPARED"?{}:{source_answers_digest:c.answers_digest}),runs:runs.filter(r=>picked.has(r.run_id)).map(({run_id,scenario_id,binding_sha256})=>({run_id,scenario_id,binding_sha256}))},
    "gamma-selection-oci");
   function refresh(){
    save.disabled=!picked.size;save.textContent="Exporter la sélection OCI · "+picked.size+"/20";
@@ -2532,7 +2572,7 @@ function novaPathStatus(expected,roots,links){
          families.push({domain:domainOf(r.scenario_id),channel:r.condition,outcome:status,
            ref:r.scenario_id+" · "+r.run_id+" · "+role});
          record("CMDB "+r.condition+" "+role,domainOf(r.scenario_id),r.scenario_id+" · "+r.run_id,status,
-           [id,r.binding_sha256,r.scenario_id,r.run_id],m.mode==="LAB"?modelTags({[role]:r.models?.[role]},true):{});
+           [id,r.binding_sha256,r.scenario_id,r.run_id],m.mode!=="PREPARED"&&status!=="NOT_RUN"?modelTags({[role]:r.models?.[role]},true):{});
          if(status!=="NOT_RUN")responses++;
          counts[role][status]=(counts[role][status]||0)+1;
        }
@@ -3385,7 +3425,7 @@ function novaPathStatus(expected,roots,links){
   }
   const scenario=binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null;
   const trial=cmdbDiagnostic(rows);
-  if(rows.length===2&&score.collection.mode==="LAB"){
+  if(rows.length===2&&score.collection.mode!=="PREPARED"){
    for(const t of trial.trials){
     const row=rows.find(r=>r.condition===t.condition);
     const tag=score.modelTags(row.models,true)[t.role];
@@ -3517,7 +3557,7 @@ function novaPathStatus(expected,roots,links){
   }
   const declared=(r,role,condition)=>{
    const trials=r.diagnosis?.ai?.trials;
-   if(r.qualification?.mode!=="LAB"||!Array.isArray(trials))return null;
+   if(!["LAB","REPLAY"].includes(r.qualification?.mode)||!Array.isArray(trials))return null;
    const tag=trials.find(t=>t?.role===role&&t.condition===condition)?.declared_model;
    if(!tag||typeof tag.model!=="string")return null;
    return [tag.model,tag.version,tag.prompt].filter(v=>typeof v==="string").join(" · ").slice(0,400);
