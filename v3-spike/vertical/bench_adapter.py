@@ -14,7 +14,7 @@ FORBIDDEN_KEYS = {
     "answer", "answers", "label", "labels", "ground_truth", "groundtruth",
     "root_cause", "fault_type", "expected", "target",
 }
-ORACLE_KEY_TOKENS = {"answer", "answers", "label", "labels", "ground", "truth", "root", "cause", "expected"}
+ORACLE_KEY_TOKENS = {"answer", "answers", "label", "labels", "ground", "truth", "root", "cause", "expected", "target"}
 MAX_TASKS = 10000
 MAX_CANDIDATES = 500
 MAX_RANKS = 100
