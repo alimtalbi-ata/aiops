@@ -127,6 +127,55 @@ class QualificationHTTP(unittest.TestCase):
             self.jobs = api.Jobs()
         return root, env
 
+    def test_diagnostic_series(self):
+        def launch(name, rows):
+            self.assertEqual(self.request(selections=[name])[0], 202)
+            report = dict(report_for((name,)), format="GAMMA-LAB-1", rows=rows)
+            return self.run_selection((name,), report)
+
+        row = dict(scenario="S", variant="fault", root_cause="UNKNOWN", input_sha256="1"*64,
+                   topology_sha256="2"*64, projection_sha256="3"*64, alerts=[], legacy_alerts=[["a","b"]],
+                   expected_alerts=[["a","b"]], expected_checks=None, checks=[], citations=[],
+                   detection_match=True, check_match=None, guidance_match=None)
+        miss = dict(row, legacy_alerts=[], detection_match=False)
+        with tempfile.TemporaryDirectory() as temp:
+            self.enable_history(temp)
+            first = launch("extended", [row, dict(miss, scenario="B")])
+            launch("uncertainty", [miss])
+            current = launch("extended", [dict(row, scenario="B"), miss])
+            diff = current["comparison"]
+            self.assertEqual([r["job"] for r in diff["runs"]], [current["job"], first["job"]])
+            fixed, broken = diff["cases"]
+            self.assertEqual(fixed["fixes"], ["detection"])
+            self.assertEqual(broken["regressions"], ["detection"])
+            self.assertIsNone(broken["history"][0]["guidance"])
+            self.assertEqual(self.jobs.history_get(first["job"])[1]["comparison"], first["comparison"])
+            self.assertEqual(self.jobs.history_get(current["job"])[1]["comparison"], diff)
+            self.assertNotIn("comparison", current["report"])
+            for edit in (dict(input_sha256="a"*64), dict(topology_sha256="f"*64),
+                         dict(expected_checks=[], check_match=True)):
+                changed = launch("extended", [dict(row, **edit), dict(row, scenario="C")])
+                self.assertEqual([c["status"] for c in changed["comparison"]["cases"]],
+                                 ["removed" if "input_sha256" in edit else "historical",
+                                  "added" if "input_sha256" in edit else "stable", "incomparable"])
+            for rows in ([row, row], [dict(row, detection_match=False)], [dict(row, input_sha256="x")]):
+                self.assertEqual(launch("extended", rows)["status"], "failed")
+            self.assertEqual(len(self.jobs.history.list()), 6)
+
+    def test_guidance_and_drift(self):
+        check = dict(resource="a", metric="b", family="c", next_check="one")
+        row = dict(scenario="S", variant="fault", root_cause="UNKNOWN", input_sha256="1"*64,
+                   topology_sha256="2"*64, projection_sha256="3"*64, alerts=[], legacy_alerts=[],
+                   expected_alerts=[], expected_checks=[["a","b","c"]], checks=[check], citations=[],
+                   detection_match=True, check_match=True, guidance_match=True)
+        def index(**edits):
+            return api.diagnostics(dict(format="GAMMA-LAB-1", rows=[dict(row, **edits)]))
+        for match in (True, False):
+            new = index(checks=[dict(check, next_check="two")], guidance_match=match)
+            case = api.compare_series([({}, new), ({}, index())])["cases"][0]
+            self.assertEqual(case["status"], "changed")
+            self.assertEqual(case["regressions"], [] if match else ["guidance"])
+
     def test_history_reopen_after_restart_and_revision_change(self):
         with tempfile.TemporaryDirectory() as temp:
             root, env = self.enable_history(temp)

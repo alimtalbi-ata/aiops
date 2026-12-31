@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import stat
 
@@ -92,3 +93,61 @@ class History:
         header, report, digest = row
         self.verify_storage(header, report, digest)
         return dict(metadata=self.decode_header(job, header), report=json.loads(report))
+
+
+def diagnostics(report):
+    """Index deterministic ROOT diagnostics, independently of the idle AI trials."""
+    if "rows" not in report and "format" not in report:
+        return {}
+    if report["format"] != "GAMMA-LAB-1" or not report["rows"]:
+        raise ValueError("invalid diagnostic report")
+    index = {}
+    for row in report["rows"]:
+        key = row["scenario"], row["variant"]
+        if (key in index or not all(isinstance(s, str) and s for s in key)
+                or row["root_cause"] != "UNKNOWN"
+                or not all(re.fullmatch("[0-9a-f]{64}", row[k + "_sha256"])
+                           for k in ("input", "topology", "projection"))):
+            raise ValueError("invalid diagnostic identity")
+        expected = row["expected_checks"]
+        alerts = set(map(tuple, row["alerts"] + row["legacy_alerts"]))
+        wanted = set(map(tuple, row["expected_alerts"]))
+        checks = [[c["resource"], c["metric"], c["family"]] for c in row["checks"]]
+        guidance = row["guidance_match"]
+        if (row["detection_match"] is not (alerts == wanted)
+                or row["check_match"] is not (None if expected is None else checks == expected)
+                or (type(guidance) is not bool if expected else guidance is not None)
+                or (guidance is True and checks != expected)):
+            raise ValueError("inconsistent diagnostic scores")
+        index[key] = dict(
+            context=(row["input_sha256"], row["topology_sha256"], wanted, expected),
+            output=(row["projection_sha256"], alerts, row["checks"], row["citations"]),
+            scores={name: row[name + "_match"] for name in ("detection", "check", "guidance")})
+    return index
+
+
+def compare_series(runs):
+    """Newest first. Never bridge a missing case or a changed reference."""
+    current = runs[0][1]
+    previous = runs[1][1] if len(runs) > 1 else {}
+    cases = []
+    for key in sorted(set().union(*(index for _, index in runs))):
+        before, after = previous.get(key), current.get(key)
+        history = [index[key]["scores"] if key in index else None for _, index in runs]
+        case = dict(scenario=key[0], variant=key[1], history=history, regressions=[], fixes=[])
+        if not after:
+            case["status"] = "removed" if before else "historical"
+        elif not before:
+            case["status"] = "added" if len(runs) > 1 else "initial"
+        elif before["context"] != after["context"]:
+            case["status"] = "incomparable"
+        else:
+            case["status"] = "changed" if before["output"] != after["output"] else "stable"
+            for name, result in after["scores"].items():
+                prior = before["scores"][name]
+                if prior is True and result is False:
+                    case["regressions"].append(name)
+                if prior is False and result is True:
+                    case["fixes"].append(name)
+        cases.append(case)
+    return dict(schema="gamma.diagnostics.v1", runs=[meta for meta, _ in runs], cases=cases)

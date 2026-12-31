@@ -49,6 +49,16 @@ const assert = require("node:assert/strict");
     let catalogReply = catalog, catalogStatus = 200;
     const historical={job:"a".repeat(24),campaigns:["extended"],revision:report.sha,
       active:hash("c"),completed_at:"2026-01-01T00:00:00Z"};
+    const comparison=JSON.parse(require("node:child_process").execFileSync("python3",["-c",`
+import json, sys
+from gamma_qualification_history import diagnostics, compare_series
+meta, report = json.load(sys.stdin)
+current = diagnostics(report)
+row = next(r for r in report["rows"] if r["guidance_match"] is True)
+row["guidance_match"] = False
+older = dict(meta, job="b"*24, completed_at="2025-12-31T23:59:00Z")
+print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])))
+`],{cwd:__dirname,input:JSON.stringify([historical,report]),encoding:"utf8"}));
     let invalidHistory=false;
     await page.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
@@ -73,7 +83,7 @@ const assert = require("node:assert/strict");
           data.addon={live_requested:invalidHistory,campaigns:historical.campaigns,
             revision:historical.revision,active:historical.active};
           data.campaigns={extended:{total:203,idle:203,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0}};
-          return route.fulfill({json:{metadata:historical,report:data}});
+          return route.fulfill({json:{metadata:historical,report:data,comparison}});
         }
         if(!active)return route.fulfill({json:{status:"idle"}});
         const data=JSON.parse(fs.readFileSync(file,"utf8"));
@@ -148,6 +158,15 @@ const assert = require("node:assert/strict");
     const archived=panel.getByRole("button",{name:/2026-01-01T00:00:00Z · Scénarios et incidents/});
     await archived.click();
     await panel.getByText(/Rapport historique hors ligne/).waitFor();
+    const diagnostics=panel.locator("#gamma-diagnostics");
+    await diagnostics.locator("summary").click();
+    assert.match(await diagnostics.innerText(),/Correction · Consignes/);
+    assert.match(await diagnostics.innerText(),/Consignes en écart/);
+    await diagnostics.locator("select").selectOption({index:1});
+    assert.equal(await diagnostics.getByText("Correction · Consignes",{exact:true}).count(),0);
+    const diffFile=page.waitForEvent("download");
+    await diagnostics.getByRole("button",{name:"Exporter la comparaison JSON"}).click();
+    assert.deepEqual(JSON.parse(fs.readFileSync(await (await diffFile).path(),"utf8")),comparison);
     const exportButton=panel.getByRole("button",{name:"Exporter le rapport JSON"});
     const downloadPromise=page.waitForEvent("download");
     await exportButton.click();

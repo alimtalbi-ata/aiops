@@ -72,3 +72,21 @@ En LAB équipé et configuré selon GAMMA_COLLECT.md, ajouter explicitement
 --live-lab à la dernière commande. INCOMPLETE (code 2) conserve les résultats
 partiels. COLLECTED confirme une collecte terminée. Consulter les écarts,
 la couverture et les fichiers replay.json avant de conclure sur la justesse.
+
+### Comparaison automatique des diagnostics hors ligne
+
+Avec GAMMA_OCI_HISTORY activé, lancer une ou trois campagnes dans GAMMA.
+Le panneau « Diagnostics hors ligne » compare le rapport au précédent de
+même sélection. En rouvrant une archive, seuls les relevés antérieurs encore
+conservés sont utilisés (20 rapports au total). Le premier relevé sert de
+référence. L’export de comparaison gamma.diagnostics.v1 est séparé du rapport
+original. Pour chaque couple scénario et variante, history suit les indices
+de runs du plus récent au plus ancien. Une entrée nulle indique un cas absent,
+un critère nul une absence de notation.
+
+Sur les 301 cas ROOT, une régression correspond au passage de vrai à faux
+pour la détection, les contrôles ou les consignes. La transition inverse indique
+une correction. Un même cas peut présenter les deux. Si l’entrée, la topologie,
+les alertes ou contrôles attendus changent, le cas devient non comparable.
+Une sortie modifiée seule ne constitue pas une régression. Ces mesures
+déterministes ne qualifient ni les 413 essais IA préparés ni une RCA en production.

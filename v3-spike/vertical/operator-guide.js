@@ -1746,10 +1746,12 @@ const renderRecordedWindow=(()=>{
  let epoch=0, displayedReport=null;
  function clear(){epoch++;stopFolder();body.replaceChildren();status.textContent="";note.textContent="";displayedReport=null;exportButton.disabled=true;}
  exportButton.onclick=()=>{
-   if(!displayedReport)return;
-   const file=new Blob([JSON.stringify(displayedReport,null,2)],{type:"application/json"});
+   if(displayedReport)downloadJSON(displayedReport,"gamma-qualification-"+displayedReport.sha.slice(0,12));
+ };
+ function downloadJSON(payload,name){
+   const file=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
    const url=URL.createObjectURL(file),link=document.createElement("a");
-   link.href=url;link.download="gamma-qualification-"+displayedReport.sha.slice(0,12)+".json";
+   link.href=url;link.download=name+".json";
    document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
@@ -2447,6 +2449,52 @@ const renderRecordedWindow=(()=>{
       &&typeof meta.active==="string"&&/^sha256:[a-f0-9]{64}$/.test(meta.active)
       &&typeof meta.completed_at==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(meta.completed_at);
   }
+  function showComparison(diff,job,report){
+    if(diff===undefined)return;
+    const {runs,cases}=diff;
+    if(diff.schema!=="gamma.diagnostics.v1"||!Array.isArray(runs)||!runs.length||runs.length>20
+      ||runs[0].job!==job||runs[0].revision!==report.sha||runs[0].active!==report.addon.active
+      ||!runs.every(r=>validHistory(r)&&JSON.stringify(r.campaigns)===JSON.stringify(report.addon.campaigns))
+      ||new Set(runs.map(r=>r.job)).size!==runs.length||!Array.isArray(cases)||!cases.length
+      ||!cases.every(c=>Array.isArray(c.history)&&c.history.length===runs.length
+        &&Array.isArray(c.regressions)&&Array.isArray(c.fixes)))throw Error();
+    const states={initial:"Premier relevé",added:"Nouveau",removed:"Absent",historical:"Archivé",
+      incomparable:"Entrées, topologie ou attentes différentes",stable:"Sortie identique",changed:"Sortie modifiée"};
+    const criteria={detection:"Détection",check:"Contrôles",guidance:"Consignes"};
+    const count=key=>cases.filter(c=>c[key].length).length;
+    const box=document.createElement("details");
+    box.id="gamma-diagnostics";
+    add(box,"summary","Diagnostics hors ligne · "+(runs.length===1?"Premier relevé":
+      count("regressions")+" cas en régression · "+count("fixes")+" corrigés · "+
+      cases.filter(c=>c.status==="incomparable").length+" non comparables"));
+    box.open=count("regressions")>0;
+    add(box,"p","Même sélection de campagnes · "+runs.length+" relevé(s), du plus récent au plus ancien. Les écarts portent sur les deux derniers relevés affichés. Aucune inférence IA.");
+    const pick=add(box,"select","");
+    pick.setAttribute("aria-label","Historique par scénario et variante");
+    const rank=c=>c.regressions.length?0:c.fixes.length?1:c.status==="stable"?3:2;
+    const ordered=cases.slice().sort((a,b)=>rank(a)-rank(b));
+    for(const c of ordered)add(pick,"option",c.scenario+" · "+labels[c.variant]+" · "+
+      (c.regressions.length?"Régression":c.fixes.length?"Correction":states[c.status]));
+    const lines=add(box,"div","");
+    pick.onchange=()=>{
+      lines.replaceChildren();
+      const c=ordered[pick.selectedIndex];
+      add(lines,"strong",states[c.status]);
+      for(const [key,title] of [["regressions","Régression"],["fixes","Correction"]]){
+        if(c[key].length)add(lines,"p",title+" · "+c[key].map(k=>criteria[k]).join(", "));
+      }
+      runs.forEach((run,i)=>{
+        const score=c.history[i];
+        const values=score?Object.keys(criteria).map(k=>criteria[k]+" "+
+          (score[k]===true?"conforme":score[k]===false?"en écart":"non évalué")).join(" · "):"Cas absent";
+        add(lines,"p",run.completed_at+" · "+run.revision.slice(0,8)+" · "+values).title=run.job+" · "+run.active;
+      });
+    };
+    pick.onchange();
+    const save=add(box,"button","Exporter la comparaison JSON");
+    save.type="button";save.onclick=()=>downloadJSON(diff,"gamma-diagnostics-"+job);
+    body.prepend(box);
+  }
   async function openHistory(meta){
     if(watching){historyNote.textContent="Attendre la fin de la campagne active.";return;}
     clear();input.value="";
@@ -2462,7 +2510,7 @@ const renderRecordedWindow=(()=>{
         ||saved.completed_at!==meta.completed_at||JSON.stringify(saved.campaigns)!==JSON.stringify(meta.campaigns)
         ||report?.sha!==saved.revision||report.addon?.revision!==saved.revision||report.addon.active!==saved.active
         ||report.addon.live_requested!==false||JSON.stringify(report.addon.campaigns)!==JSON.stringify(saved.campaigns))throw Error();
-      render(report);
+      render(report);showComparison(record.comparison,saved.job,report);
       note.textContent="Rapport historique hors ligne · "+saved.completed_at+" · aucune inférence.";
       historyNote.textContent="Rapport "+saved.job+" chargé. Empreinte OCI historique : "+saved.active;
     }catch{
@@ -2522,7 +2570,7 @@ const renderRecordedWindow=(()=>{
         if(state.status==="complete"){
           if(state.done!==state.total||state.report?.addon?.live_requested!==false
             ||JSON.stringify(state.report.addon.campaigns)!==JSON.stringify(names))throw Error();
-          body.replaceChildren();render(state.report);
+          body.replaceChildren();render(state.report);showComparison(state.comparison,job,state.report);
           note.textContent=label+" · "+count+" essais préparés sans inférence.";
           return;
         }
@@ -2534,7 +2582,7 @@ const renderRecordedWindow=(()=>{
         response=await fetch(url);
       }
     }catch{
-      if(id===epoch){body.replaceChildren();status.textContent="";note.textContent="Qualification indisponible. Vérifier la configuration OCI et les journaux du serveur.";}
+      if(id===epoch){clear();note.textContent="Qualification indisponible. Vérifier la configuration OCI et les journaux du serveur.";}
     }finally{progress.hidden=true;buttons.forEach(b=>b.disabled=false);watching=false;}
   }
   function begin(selection){if(watching)return;clear();input.value="";follow(selection);}

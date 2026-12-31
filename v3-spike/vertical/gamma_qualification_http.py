@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 
-from gamma_qualification_history import History
+from gamma_qualification_history import LIMIT, History, compare_series, diagnostics
 
 PATH = "/api/v1/gamma/qualification"
 RUNNER = Path(__file__).resolve().parents[1] / "kit/release-lab/demo_addon_qualify.py"
@@ -87,6 +87,24 @@ class Jobs:
         self.history = (History(history, (os.environ["GAMMA_OCI_STORE"], os.environ["GAMMA_OCI_CANDIDATE"]))
                         if history else None)
 
+    def comparison(self, meta, report, *, pending=False):
+        current = diagnostics(report)
+        if not current:
+            return {}
+        runs = [(meta, current)]
+        rows = self.history.list()
+        earlier = rows[:LIMIT - 1] if pending else rows[rows.index(meta) + 1:]
+        for row in earlier:
+            validate_metadata(row)
+            if row["campaigns"] != meta["campaigns"]:
+                continue
+            prior = self.history.read(row["job"])
+            if not prior or prior["metadata"] != row:
+                raise ValueError("history changed")
+            verify_report(prior["report"], row["campaigns"], row["active"], row["revision"])
+            runs.append((row, diagnostics(prior["report"])))
+        return {"comparison": compare_series(runs)}
+
     def history_get(self, selection):
         if self.history is None:
             return 403, {"status": "disabled"}
@@ -100,6 +118,7 @@ class Jobs:
                 return 404, {"status": "not_found"}
             meta = validate_metadata(record["metadata"])
             verify_report(record["report"], meta["campaigns"], meta["active"], meta["revision"])
+            record.update(self.comparison(meta, record["report"]))
             return 200, record
         except Exception:
             return 503, {"status": "history_unavailable", "policy": "DENY"}
@@ -139,7 +158,9 @@ class Jobs:
                 if self.history is not None:
                     metadata = dict(job=self.state["job"], campaigns=list(names), active=active,
                                     revision=revision, completed_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-                    self.history.save(validate_metadata(metadata), report)
+                    comparison = self.comparison(validate_metadata(metadata), report, pending=True)
+                    self.history.save(metadata, report)
+                    self.state.update(comparison)
                 self.state.update(status="complete", done=len(names), report=report)
         except Exception:
             with self.lock:
