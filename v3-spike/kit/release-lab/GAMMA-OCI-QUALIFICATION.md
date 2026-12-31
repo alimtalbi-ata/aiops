@@ -241,3 +241,48 @@ indicateurs à partir des décisions conservées. Elle ne relance ni panne,
 ni appel Core, ni inférence. Pour mesurer de nouvelles réponses, charger
 leur rapport CMDB avant la campagne. Les résultats sont effacés lors du
 remplacement du rapport CMDB ou de la modification des bilans dans cet onglet.
+
+### Rejeu automatisé dans l’add-on OCI DEMO
+
+Le mode CMDB du lanceur consolide les 43 Runs Datacenter et Expanded dans
+`dashboard.json` sous `cmdb_replay.campaign`. La préparation sans réponses donne
+des cas incomplets, jamais des succès. La mise à jour de la source du barème
+modifie le module existant `qualification-extended`. Reconstruire l’add-on et
+activer sa nouvelle configuration LAB avant d’utiliser ce lanceur.
+
+Pour rejouer les réponses locales, fournir les deux archives de lecture de la
+même révision et le lot de réponses indexé par cas aveugle puis par rôle.
+La commande suivante utilise aussi deux options indépendantes et facultatives.
+
+```bash
+KIT=v3-spike/kit/release-lab/demo_addon_qualify.py
+python3 "$KIT" "$STORE" "$CANDIDATE" "$RUNS/cmdb-comparison" \
+  --expected "$ACTIVE" --cmdb "$DC_READBACK" "$EXPANDED_READBACK" \
+  --cmdb-answers "$ANSWERS" --cmdb-baseline "$PREVIOUS_ANSWERS" \
+  --saved-campaign "$EXPORTS/gamma-campagne-locale.json"
+```
+
+- `--saved-campaign` limite le classement aux 1 à 20 Runs CMDB de l’export
+  GAMMA. Le kit vérifie Run, scénario et empreinte de liaison puis recalcule
+  tous les scores. Il refuse un doublon, un Run étranger ou un bilan sans
+  liaison, notamment NovaShop. Omettre cette option pour traiter les 43 Runs.
+  Les compteurs généraux de `cmdb_replay.score` restent ceux des 86 cas.
+- `--cmdb-baseline` fournit les réponses antérieures aux mêmes cas. Une
+  comparaison exige une réponse des deux lots pour le même rôle et le même
+  cas. Les réponses manquantes sont exclues des corrections et régressions.
+  Les deux options nécessitent `--cmdb-answers` et ne lancent aucune inférence.
+
+Le fichier opérateur `cmdb-campaign.json` contient les résultats par famille,
+les changements par rôle et la file `replay_queue`. Les régressions passent
+avant les causes non étayées et les choix sans signal, puis viennent les écarts
+récurrents, les autres erreurs et les dossiers incomplets. Une récurrence exige
+deux Runs distincts pour le même écart et la même condition. Les Runs conformes
+sur les quatre avis restent hors file. Les empreintes des réponses portent sur
+les objets JSON réencodés par le kit.
+
+Pour une réévaluation ciblée, transmettre uniquement `cmdb-retry-blind.json`
+aux évaluateurs. Il contient les deux variantes de chaque Run retenu, sans
+classement, identifiants de Run ni corrigé. Les réponses de ce sous-ensemble
+ne remplacent pas un lot complet. Les autres cas restent sans mesure si leurs
+réponses ne sont pas fournies. Le code de sortie décrit l’exécution du lanceur,
+pas la conformité des avis.

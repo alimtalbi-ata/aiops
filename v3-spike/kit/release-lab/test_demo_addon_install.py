@@ -135,6 +135,90 @@ class InstallTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "seed-expanded"):
             i.datacenter_active(self.store, third)
 
+    def test_cmdb_replay_campaign(self):
+        import subprocess
+        import sys
+        path = patch.object(sys, "path", [str(a.ROOT/"v3-spike/vertical"), *sys.path])
+        path.start()
+        self.addCleanup(path.stop)
+        import enterprise_catalog_v2 as expanded
+        import enterprise_datacenter_scenarios as dc
+        from enterprise_context import digest
+        from gamma_rag_score import cmdb_graph
+        from ingestion_demo import ingest
+        from gamma_collect import cmdb_inputs
+        active = self.first()["active"]
+        revision, at = "a"*40, "2026-01-01T10:00:00Z"
+        archives, paths = [], []
+        for profile, name in [(dc, "DATACENTER"), (expanded, "EXPANDED")]:
+            graph = cmdb_graph(profile is dc)
+            rows = []
+            for scenario, spec in profile.BY_ID.items():
+                batch = profile.batch(scenario, 1, at)
+                incident, = ingest(batch)["incidents"]
+                run = "RUN-" + digest(batch)[:16].upper()
+                iid = "INC-CI-INGEST-" + digest(incident)[:32]
+                refs, verified = [], []
+                for signal in incident["evidence"]:
+                    sha = digest(dict(run_id=run, incident_id=iid, signal=signal,
+                                      correlation_id=incident["id"], resource=incident["resource"]))
+                    ref = dict(evidence_id="EVD-"+sha[:16].upper(), payload_hash=sha)
+                    refs.append(ref)
+                    verified.append(dict(ref, signal=signal))
+                context = dict(root=batch[0]["resource"], run_id=run, policy="DENY",
+                               production_authorized=False, evidence=refs, verified_signals=verified)
+                projection = graph.project(context, dict(run_id=run, incident_id=iid))
+                rows.append(dict(scenario_id=scenario, run_id=run, incident_id=iid, evidence=refs,
+                    classification="MODEL_GENERATED_PERSISTED", actual_recovery="N/M", signals=4,
+                    qualification="PASS_MODELED_PERSISTENCE", action_executed=False, production_authorized=False,
+                    unit=spec[4], modeled_baseline=spec[5], modeled_incident=spec[6], asset_id=context["root"],
+                    batch_sha256=digest(batch), projection_sha256=digest(projection),
+                    binding_sha256=projection["scenario_bindings"][0]["binding_sha256"]))
+            archives.append(dict(classification=f"V3_{name}_CMDB_PERSISTENCE", scenarios=rows, result="PASS",
+                source_sha=revision, operational_decision="DENY", production_authorized=False, worker_executions=0,
+                real_ai="NOT_RUN", independent_verify="NOT_RUN", campaign_at=at, idempotent_replays=len(rows),
+                catalog_sha256=profile.describe(graph)["catalog_sha256"], distinct_runs=len(rows), distinct_evidence=4*len(rows)))
+            paths.append(self.root/name)
+            paths[-1].write_bytes(a.encode(archives[-1]))
+        cases = cmdb_inputs(archives)
+        answers = {}
+        for key, case in cases.items():
+            answer = (dict(root_cause="UNKNOWN", signals=sorted(case["required"]), choice=case["target"])
+                      if case["target"] else dict(abstain=True))
+            answers[key] = dict(ANALYST=answer, CRITIC=answer)
+        baseline, current = self.root/"baseline", self.root/"answers"
+        baseline.write_bytes(a.encode(answers))
+        key = next(k for k, c in cases.items() if c["target"])
+        answers[key]["ANALYST"] = {"root_cause": "unverified"}
+        current.write_bytes(a.encode(answers))
+        out = self.root/"results"
+        subprocess.run([sys.executable, "-E", "-s", str(Path(__file__).with_name("demo_addon_qualify.py")),
+                        self.store, self.root, out, "--expected", active, "--cmdb", *paths,
+                        "--cmdb-answers", current, "--cmdb-baseline", baseline],
+                       check=True, env={"GITHUB_SHA": revision})
+        result = json.loads((out/"cmdb-campaign.json").read_bytes())
+        self.assertEqual(len(result["runs"]), 43)
+        self.assertEqual(result["replay_queue"], [cases[key]["run_id"]])
+        self.assertEqual(result["runs"][0]["priority"], "REGRESSION")
+        self.assertEqual(sum(f["paired"] for f in result["families"].values()), 172)
+        self.assertEqual(result, json.loads((out/"dashboard.json").read_bytes())["cmdb_replay"]["campaign"])
+        blind = json.loads((out/"cmdb-retry-blind.json").read_bytes())
+        self.assertEqual(set(blind["cases"]), {k for k, c in cases.items() if c["run_id"]==cases[key]["run_id"]})
+        self.assertNotIn(cases[key]["run_id"], json.dumps(blind))
+
+        selection = self.root/"saved.json"
+        selection.write_bytes(a.encode(dict(**a.FENCES, schema="gamma.saved-campaign.v1",
+            inference_performed=False, root_cause="UNKNOWN", runs=[dict(result["runs"][0], priority="CONFORMANT")])))
+        subset = self.root/"subset"
+        subprocess.run([sys.executable, "-E", "-s", str(Path(__file__).with_name("demo_addon_qualify.py")),
+                        self.store, self.root, subset, "--expected", active, "--cmdb", *paths,
+                        "--cmdb-answers", current, "--saved-campaign", selection],
+                       check=True, env={"GITHUB_SHA": revision})
+        restricted = json.loads((subset/"cmdb-campaign.json").read_bytes())
+        self.assertEqual(len(restricted["runs"]), 1)
+        self.assertEqual(restricted["runs"][0]["priority"], "UNSUPPORTED")
+        self.assertFalse(restricted["baseline_supplied"])
+
     def test_operator_install_receipts(self):
         import demo_addon_qualify as q
         revision = "a" * 40

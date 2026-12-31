@@ -87,13 +87,29 @@ def unique(pairs):
     return dict(pairs)
 
 
+def cmdb_graph(datacenter):
+    import re
+    from pathlib import Path
+    from enterprise_context import Graph
+    # The unit test graph abbreviates site and service names. Replay needs the exact
+    # installed seed names because the whole graph contributes to the Twin digest.
+    seeds = ["poc-seed.sql", "poc-seed-expanded.sql"]
+    if datacenter:
+        seeds.append("poc-seed-datacenter.sql")
+    kit = Path(__file__).resolve().parents[1] / "kit"
+    sql = "\n".join((kit / name).read_text() for name in seeds)
+    nodes = [dict(node_id=i, type=t, name=n, site=site or None) for i,t,n,site in
+             re.findall(r"\('(NODE-CI-[^']+)','([^']+)','([^']+)'(?:,(?:NULL|'([^']+)'))?\)", sql)]
+    edges = [dict(source_id=a, target_id=b, relation_type=r) for a,b,r in
+             re.findall(r"\('EDGE-CI-[^']+','([^']+)','([^']+)','([^']+)',1\)", sql)]
+    return Graph(dict(nodes=nodes, edges=edges))
+
+
 def cmdb_cases(archive):
     """Reconstruct the archived LAB windows. Never trust labels or answers in a report."""
     import re
     import enterprise_catalog_v2 as expanded
     import enterprise_datacenter_scenarios as dc
-    from pathlib import Path
-    from enterprise_context import Graph
     from evidence_retrieval import index_references
     from ingestion_demo import ingest
     from gamma_scenario_guides import GUIDES
@@ -104,18 +120,7 @@ def cmdb_cases(archive):
         profile = expanded
     else:
         raise ValueError("unknown CMDB archive")
-    # The unit test graph abbreviates site and service names. Replay needs the exact
-    # installed seed names because the whole graph contributes to the Twin digest.
-    seeds = ["poc-seed.sql", "poc-seed-expanded.sql"]
-    if profile is dc:
-        seeds.append("poc-seed-datacenter.sql")
-    kit = Path(__file__).resolve().parents[1] / "kit"
-    sql = "\n".join((kit / name).read_text() for name in seeds)
-    nodes = [dict(node_id=i, type=t, name=n, site=site or None) for i,t,n,site in
-             re.findall(r"\('(NODE-CI-[^']+)','([^']+)','([^']+)'(?:,(?:NULL|'([^']+)'))?\)", sql)]
-    edges = [dict(source_id=a, target_id=b, relation_type=r) for a,b,r in
-             re.findall(r"\('EDGE-CI-[^']+','([^']+)','([^']+)','([^']+)',1\)", sql)]
-    twin = Graph(dict(nodes=nodes, edges=edges))
+    twin = cmdb_graph(profile is dc)
     rows = archive["scenarios"]
     size = len(profile.BY_ID)
     if (archive["production_authorized"] is not False or archive["operational_decision"] != "DENY"
@@ -234,6 +239,95 @@ def cmdb_report(cases, answers):
                 joint_per_pair=joint/paired if paired else None, roles=counts, results=results,
                 inference_performed=False, provider_identity_attested=False, root_cause="UNKNOWN",
                 production_authorized=False, operational_decision="DENY")
+
+
+def saved_run_scope(cases, saved):
+    """Treat a browser export as a selection only, never as evidence of correctness."""
+    available = {(row["run_id"], row["scenario_id"], row["binding_sha256"]) for row in cases.values()}
+    if (not isinstance(saved, dict) or saved.get("schema") != "gamma.saved-campaign.v1"
+            or saved.get("environment") != "LAB" or saved.get("production_authorized") is not False
+            or saved.get("action_authorized") is not False or saved.get("inference_performed") is not False
+            or saved.get("operational_decision") != "DENY" or saved.get("l4") != "HOLD"
+            or saved.get("root_cause") != "UNKNOWN" or not isinstance(saved.get("runs"), list)
+            or not 1 <= len(saved["runs"]) <= 20):
+        raise ValueError("invalid saved campaign")
+    selected = set()
+    for row in saved["runs"]:
+        if not isinstance(row, dict):
+            raise ValueError("invalid saved Run")
+        identity = tuple(row.get(k) for k in ("run_id", "scenario_id", "binding_sha256"))
+        if (not all(isinstance(v, str) for v in identity) or identity not in available
+                or identity[0] in selected):
+            raise ValueError("duplicate or unrelated saved Run")
+        selected.add(identity[0])
+    return selected
+
+
+def cmdb_campaign(score, previous, selected, domains):
+    """Compare two scores rebuilt from the same blind cases. Count each Run once per error."""
+    runs, families, occurrences = {}, {}, {}
+    for key, row in sorted(score["results"].items()):
+        rid, scenario = row["run_id"], row["scenario_id"]
+        if rid not in selected:
+            continue
+        domain = domains[scenario]
+        run = runs.setdefault(rid, dict(run_id=rid, scenario_id=scenario, domain=domain,
+                                       binding_sha256=row["binding_sha256"], cases={}, changes=[]))
+        condition = row["condition"]
+        run["cases"][condition] = key
+        for role, after in row["outcomes"].items():
+            before = previous["results"][key]["outcomes"][role] if previous else "NOT_RUN"
+            target = "ALIGNED" if condition == "FULL" else "EXPECTED_ABSTENTION"
+            if "NOT_RUN" in (before, after):
+                change = "UNPAIRED"
+            elif before == after:
+                change = "STABLE"
+            elif before == target:
+                change = "REGRESSED"
+            elif after == target:
+                change = "FIXED"
+            else:
+                change = "CHANGED_ERROR"
+            if after not in (target, "NOT_RUN"):
+                occurrences.setdefault((condition, after), set()).add(rid)
+            run["changes"].append(dict(role=role, condition=condition, before=before, after=after, change=change))
+    priorities = ("REGRESSION", "UNSUPPORTED", "RECURRING", "ERROR", "INCOMPLETE", "CONFORMANT")
+    for run in runs.values():
+        if set(run["cases"]) != {"FULL", "MASKED"} or len(run["changes"]) != 4:
+            raise ValueError("incomplete CMDB case binding")
+        counts = families.setdefault(run["domain"], dict(runs=0, assessed=0, full=0, full_correct=0,
+            masked=0, masked_correct=0, paired=0, fixed=0, regressed=0))
+        counts["runs"] += 1
+        reasons = set()
+        assessed = 0
+        for item in run["changes"]:
+            condition, outcome, change = item["condition"], item["after"], item["change"]
+            if outcome == "NOT_RUN":
+                reasons.add("INCOMPLETE")
+                continue
+            assessed += 1
+            metric = condition.lower()
+            counts[metric] += 1
+            counts["paired"] += int(change != "UNPAIRED")
+            counts["fixed"] += int(change == "FIXED")
+            counts["regressed"] += int(change == "REGRESSED")
+            if outcome in ("ALIGNED", "EXPECTED_ABSTENTION"):
+                counts[metric + "_correct"] += 1
+                continue
+            if change == "REGRESSED":
+                reasons.add("REGRESSION")
+            if outcome in ("UNSUPPORTED_CAUSE", "UNSUPPORTED_SELECTION"):
+                reasons.add("UNSUPPORTED")
+            reasons.add("RECURRING" if len(occurrences[condition, outcome]) > 1 else "ERROR")
+        counts["assessed"] += int(assessed > 0)
+        run["assessed"] = assessed
+        run["priority"] = next((p for p in priorities if p in reasons), "CONFORMANT")
+    ordered = sorted(runs.values(), key=lambda r: (priorities.index(r["priority"]), r["run_id"]))
+    ranking = [dict(condition=c, outcome=o, runs=sorted(ids)) for (c, o), ids in
+               sorted(occurrences.items(), key=lambda pair: (-len(pair[1]), pair[0]))]
+    return dict(schema="gamma.oci-campaign.v1", runs=ordered, families=families, ranking=ranking,
+                baseline_supplied=previous is not None, root_cause="UNKNOWN",
+                replay_queue=[r["run_id"] for r in ordered if r["priority"] != "CONFORMANT"])
 
 
 def cmdb_export(cases):

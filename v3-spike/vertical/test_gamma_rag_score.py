@@ -55,6 +55,42 @@ class RecordedReplayTests(unittest.TestCase):
                       wire=dict(self.case["wire"], signals={}))}
         self.answer = dict(root_cause="UNKNOWN", signals=["base", "incident"], choice="check")
 
+    def test_replay_priorities_count_distinct_runs_and_keep_missing_unpaired(self):
+        from gamma_rag_score import cmdb_campaign
+        cases, answers = {}, {}
+        for run in ("r1", "r2", "r3"):
+            for key, case in self.cases.items():
+                cases[run+key] = dict(case, run_id=run)
+            answers[run+"full"] = dict(ANALYST=dict(self.answer, choice="other"),
+                                       CRITIC=dict(self.answer, choice="other"))
+        answers["r3full"] = {"ANALYST": dict(self.answer, root_cause="unsupported")}
+        current = self.score(cases, answers)
+        for key, row in current["results"].items():
+            row["condition"] = "FULL" if key.endswith("full") else "MASKED"
+        result = cmdb_campaign(current, None, {"r1", "r2", "r3"}, {"s":"storage"})
+        self.assertEqual(result["ranking"][0]["runs"], ["r1", "r2"])
+        self.assertEqual(result["replay_queue"], ["r3", "r1", "r2"])
+        self.assertEqual([r["priority"] for r in result["runs"]], ["UNSUPPORTED", "RECURRING", "RECURRING"])
+        self.assertEqual(result["families"]["storage"]["paired"], 0)
+        baseline = self.score(cases, {"r1masked":{"ANALYST": {"abstain": True}}})
+        subset = cmdb_campaign(current, baseline, {"r1"}, {"s":"storage"})
+        self.assertEqual(subset["runs"][0]["priority"], "ERROR")
+        self.assertEqual(subset["families"]["storage"]["regressed"], 0)
+        self.assertEqual(subset["families"]["storage"]["masked"], 0)
+
+    def test_saved_campaign_only_selects_bound_runs(self):
+        from gamma_rag_score import saved_run_scope
+        row = dict(run_id="r", scenario_id="s", binding_sha256="b", correct=999)
+        saved = dict(schema="gamma.saved-campaign.v1", environment="LAB", operational_decision="DENY",
+                     production_authorized=False, action_authorized=False, inference_performed=False,
+                     root_cause="UNKNOWN", l4="HOLD", runs=[row])
+        self.assertEqual(saved_run_scope(self.cases, saved), {"r"})
+        for invalid in [None, dict(saved, runs=[]), dict(saved, runs=[row, row]),
+                        dict(saved, runs=[dict(row, binding_sha256="wrong")]),
+                        dict(saved, production_authorized=True), dict(saved, action_authorized=0)]:
+            with self.assertRaises(ValueError):
+                saved_run_scope(self.cases, invalid)
+
     def test_not_run_and_partial_do_not_score_as_pairs(self):
         empty = self.score(self.cases, {})
         self.assertIsNone(empty["joint_per_pair"])

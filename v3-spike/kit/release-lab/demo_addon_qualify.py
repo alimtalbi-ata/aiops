@@ -109,13 +109,17 @@ def qualify_cmdb(args, sha, out):
     vertical = addon.ROOT / "v3-spike/vertical"
     sys.path.insert(0, str(vertical))
     from gamma_collect import cmdb_inputs, collect_cmdb, enabled
-    from gamma_rag_score import cmdb_export, cmdb_report, unique
+    from gamma_rag_score import cmdb_campaign, cmdb_export, cmdb_report, saved_run_scope, unique
     verify(args.store, args.expected, ["extended"])
     store.datacenter_active(args.store, args.expected)
     def read_json(path):
         return json.loads(store.read(path.absolute()), object_pairs_hook=unique)
     archives = [read_json(path) for path in args.cmdb]
     cases = cmdb_inputs(archives)
+    selected = (saved_run_scope(cases, read_json(args.saved_campaign)) if args.saved_campaign
+                else {case["run_id"] for case in cases.values()})
+    baseline = read_json(args.cmdb_baseline) if args.cmdb_baseline else None
+    previous = cmdb_report(cases, baseline) if args.cmdb_baseline else None
     live = args.live_lab
     if live:
         addon.require(enabled(os.environ), "explicit shared Qwen LAB profile required")
@@ -153,7 +157,16 @@ def qualify_cmdb(args, sha, out):
                mode="LAB" if live else ("REPLAY" if args.cmdb_answers else "PREPARED"))
     verify(args.store, args.expected, ["extended"])
     dashboard = json.loads(subprocess.check_output([sys.executable, "-E", "-s", str(vertical / "gamma_dashboard.py")]))
-    dashboard["cmdb_replay"] = dict(collection=run, score=score)
+    campaign = cmdb_campaign(score, previous, selected, dashboard["scenario_domains"])
+    campaign.update(collection=run, selection="SAVED" if args.saved_campaign else "ALL",
+                    answers_digest=addon.digest(addon.encode(answers)),
+                    baseline_digest=addon.digest(addon.encode(baseline)) if previous else None)
+    retry = {key: cases[key] for row in campaign["runs"] if row["priority"] != "CONFORMANT"
+             for key in row["cases"].values()}
+    dashboard["cmdb_replay"] = dict(collection=run, score=score, campaign=campaign)
+    verify(args.store, args.expected, ["extended"])
+    write("cmdb-campaign.json", campaign)
+    write("cmdb-retry-blind.json", cmdb_export(retry))
     write("dashboard.json", dashboard)
     return 2 if live and missing else 0
 
@@ -173,7 +186,11 @@ def main():
     parser.add_argument("--lab-receipts", type=Path)
     parser.add_argument("--cmdb", nargs=2, type=Path, metavar=("DATACENTER","EXPANDED"))
     mode.add_argument("--cmdb-answers", type=Path, help="Paired CMDB answers indexed by blind case")
+    parser.add_argument("--saved-campaign", type=Path, help="Local GAMMA Run selection for offline CMDB replay")
+    parser.add_argument("--cmdb-baseline", type=Path, help="Earlier blind answers for the same CMDB cases")
     args = parser.parse_args()
+    if (args.saved_campaign or args.cmdb_baseline) and not args.cmdb_answers:
+        parser.error("--saved-campaign and --cmdb-baseline require offline --cmdb-answers")
     if args.cmdb_answers and not args.cmdb:
         parser.error("--cmdb-answers requires --cmdb")
     names = [args.only] if args.only else list(addon.QUALIFICATION)
