@@ -117,3 +117,33 @@ Revue documentaire et statique de fichiers GitHub. Aucun code n'a été exécut�
 ## Conclusion
 
 **Consolider les contrats et les cas de test, pas les plateformes.** Le meilleur apport Gamma est une couche Demo/Twin/Bench explicative et bornée, raccordée aux services et données canoniques AIOps. Côté Enterprise, reprendre d'abord les exigences de sécurité et de provenance comme tests de qualification ; ne pas importer le backend Gamma ni ses connecteurs tant que les contrats réels ne sont pas prouvés.
+
+
+## Addendum — interface review Demo/Twin (2026-12-31)
+
+A follow-up code review compared the isolated bridge in [PR #1200](https://github.com/alimtalbi-ata/aiops/pull/1200) with the topology contract in [PR #1203](https://github.com/alimtalbi-ata/aiops/pull/1203).
+
+### Compatibility finding
+
+These two modules are **not currently plug-compatible**:
+
+- The existing `enterprise_context.Graph` consumed by #1200 exposes a dict-like `nodes` collection and tuple-shaped `edges` (`(source, target, relation)`).
+- `twin_topology_contract.cjs` in #1203 returns `nodes` as a JavaScript `Map` and edges as objects (`source_id`, `target_id`, `relation_type`).
+- The identifier conventions differ: the existing enterprise graph uses `NODE-CI-ENT-*` identifiers (plus its service roots), while the extracted contract accepts the broader `NODE-CI-*` form.
+
+Therefore, #1203 is a standalone topology contract, not an implementation replacement for the graph currently used by #1200. Any future convergence needs an explicit adapter or a versioned canonical inventory schema, plus cross-contract tests for identifier, node, edge and relation semantics. Do not silently coerce these structures at the UI boundary.
+
+### Additional validation requirement
+
+The extracted contract validates known relation names and endpoint existence, but does not validate the permitted source/target node-type pair for each relation. Before using it as an inventory ingestion boundary, add a relation-to-node-type matrix (or explicitly document that this is a caller-owned validation) and negative tests for invalid typed edges. Authentication, tenant authorization, Run/incident binding and outer-envelope verification remain caller responsibilities as stated in the original contract.
+
+### Demo bridge trust limitation
+
+The #1200 bridge checks that caller-provided core/context/records agree on synthetic Run and incident identifiers. However, the existing `ingestion_demo.ingest()` normalizes records into its own event schema and does not retain those top-level Run/incident fields in the normalized evidence digest. These checks are useful synthetic consistency guards, not authenticated evidence-to-Run binding. Keep the bridge Demo-only until a server-owned, verifiable context/evidence envelope is actually integrated.
+
+### CI snapshot for this addendum
+
+- #1200 HEAD `da8a6a82abc39d2b8153a4e10611b3106fa2e785`: two check suites completed successfully; this does not authenticate caller-supplied context.
+- #1203 HEAD `5608420e8f45d0cb4a872d2e9329caa2b4131767`: four check suites completed successfully, including the dedicated 35-assertion topology contract gate; this does not prove compatibility with #1200.
+
+Both PRs remain draft and unmerged. No production, tenant-authorization, causal-inference, remediation or LIVE qualification is claimed.
