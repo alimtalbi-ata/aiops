@@ -66,3 +66,20 @@ with sync_playwright() as pw:
             p.locator("#gamma-assistant #proof").click()
             assert board["description"].split(" · ")[3] in p.locator("#gamma-assistant #feed").inner_text()
             print("GAMMA_GRAFANA_S3_PASS",tid,flush=True)
+        uid="gamma-redis"
+        expected=json.loads(Path("v3-spike/vertical/noc/gamma-redis.json").read_text())
+        got=p.request.get(base+"/api/dashboards/uid/"+uid).json()["dashboard"]
+        assert len(got["panels"])==8
+        assert [x.get("targets") for x in got["panels"]]==[x.get("targets") for x in expected["panels"]]
+        p.goto(base+"/d/gamma-redis/noc?theme=dark&kiosk")
+        p.wait_for_timeout(5000)
+        body=p.locator("body").inner_text()
+        print(body[:950],flush=True)
+        p.screenshot(path="shots/gamma-redis.png",style="#gamma-assistant{visibility:hidden!important}")
+        assert all(x in body for x in ["Indisponible","Disponible","201","200","Relecture","redis.json"])
+        assert "No data" not in body and "S3" not in body
+        p.locator("#gamma-assistant #launch").click(timeout=6500)
+        assert p.locator("#gamma-assistant #propose").is_hidden()
+        p.locator("#gamma-assistant #proof").click()
+        assert "redis.json" in p.locator("#gamma-assistant #feed").inner_text()
+        print("GAMMA_REDIS_PASS")
