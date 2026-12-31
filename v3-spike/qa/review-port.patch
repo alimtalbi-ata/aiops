@@ -1,12 +1,12 @@
 diff --git a/v3-spike/vertical/copilot/REVIEW.md b/v3-spike/vertical/copilot/REVIEW.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..acf87e598e303475efff52d0ca791dc936d29011
+index 0000000000000000000000000000000000000000..2fb906495d8380220068b0d51e42bc2a38e45779
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/REVIEW.md
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,21 @@
 +# Journal de démonstration et Studio GAMMA
 +
-+Portage sélectif sur la PR 1194 au commit d77c5da6aaee826d030127eea3d8bfdfb967d500. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
++Portage sélectif sur la PR 1194 au commit c6502853ee691be6ae28871b10585126a7cd8607. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
 +
 +Depuis v3-spike/vertical, exécuter les contrôles suivants.
 +
@@ -14,7 +14,7 @@ index 0000000000000000000000000000000000000000..acf87e598e303475efff52d0ca791dc9
 +    python copilot/check_archive.py 16647206897.zip
 +    python copilot/export_demo.py /tmp/GAMMA.html --incidents
 +
-+L’archive de la campagne 49044515561 est nécessaire uniquement pour le contrôle des avis. Les mesures sont accessibles avec incident_cli.py. Le bouton « Décisions IA et échanges » ouvre le journal du ticket. Le chat affiche « Journal IA » sur les écrans liés. Seul le ticket 2 possède un fil Mattermost vérifié en LAB.
++L’archive de la campagne 49044515561 est nécessaire uniquement pour le contrôle des avis. Les mesures sont accessibles avec incident_cli.py. Le bouton « Décisions IA » ouvre le journal du ticket. Le chat affiche « Journal IA » sur les écrans liés. Seul le ticket 2 possède un fil Mattermost vérifié en LAB.
 +
 +Les verdicts et leurs références sont tirés des reçus. Les explications sont des lectures des métriques. Les messages du canal jetable sont scénarisés. Aucune preuve de causalité, d’indépendance des modèles ou de résolution réelle. Les modèles E33 affichés sont historiques.
 +
@@ -23,11 +23,13 @@ index 0000000000000000000000000000000000000000..acf87e598e303475efff52d0ca791dc9
 +Les 100 dernières interactions structurées par ticket restent en mémoire dans la page. Aucun texte utilisateur dans les marqueurs ou le JSON. Les notes et motifs du dossier figurent dans son TXT local. L’extension relaie uniquement l’état de revue via la session Chromium. Aucun message envoyé par le widget. Aucun changement de Critic, du Worker, de Learn ou de la production.
 +
 +Les contrôles Archive E33 comparent les avis historiques à ceux du dossier courant. Sans avis courant, le statut reste NOT_EVALUATED. Les avis archivés ne renseignent jamais le champ opinions.
++
++Chaque dossier propose un fil Mattermost simulé distinct. Seul le ticket 2 est lié au canal natif jetable. Les avis archivés restent séparés de la notation du diagnostic.
 diff --git a/v3-spike/vertical/copilot/check_archive.py b/v3-spike/vertical/copilot/check_archive.py
-index dccdc09446536ab1ffeb2c0e4632daccead74828..1b9988ab0541704d6bcde736df8d224812240819 100644
+index dccdc09446536ab1ffeb2c0e4632daccead74828..491ef7704f7d5abc16fa81dec7aecfd274e23909 100644
 --- a/v3-spike/vertical/copilot/check_archive.py
 +++ b/v3-spike/vertical/copilot/check_archive.py
-@@ -7,6 +7,17 @@ import zipfile
+@@ -7,6 +7,22 @@ import zipfile
  
  def check(path):
      widget = Path(__file__).with_name("copilot.js").read_text()
@@ -38,14 +40,19 @@ index dccdc09446536ab1ffeb2c0e4632daccead74828..1b9988ab0541704d6bcde736df8d2248
 +    cases = embedded("cases")
 +    assert cases == json.loads(Path(__file__).with_name("incidents.json").read_text())
 +    assert set(cases) == set(reviews) == {"2","3","4"}
-+    thread = embedded("thread")
-+    assert len(thread) == 5 and all(len(row)==3 and all(row) for row in thread)
-+    assert cases["2"]["run"] in thread[0][1] and cases["2"]["evidence"] in thread[0][1]
-+    assert thread[3][1] == cases["2"]["question"]
++    threads = {"2": embedded("thread"), **embedded("extraThreads")}
++    assert set(threads) == set(cases)
++    for key, thread in threads.items():
++        assert len(thread) == 5 and all(len(row)==3 and all(row) for row in thread)
++        assert thread[0][1] == f"Ticket GLPI #{key} · {cases[key]['run']} · {cases[key]['evidence']}"
++        assert thread[3][1] == cases[key]["question"]
++        for other, case in cases.items():
++            if other != key:
++                assert all(case[k] not in str(thread) for k in ("run","evidence","incident"))
      with zipfile.ZipFile(path) as archive:
          def read(name):
              return json.loads(archive.read(name + ".json"))
-@@ -26,6 +37,19 @@ def check(path):
+@@ -26,6 +42,19 @@ def check(path):
              assert c["operational_decision"] == "DENY" and c["root_cause"] == "UNKNOWN"
              for role, verdict in [("analyst","SELECT_CANDIDATE"),("critic","AGREE_CANDIDATE")]:
                  assert c[role] == {"candidate_id":"C001","evidence_ids":[b["evidence"]],"verdict":verdict}
@@ -93,10 +100,10 @@ index 0000000000000000000000000000000000000000..ed48f6531843c818c8f6eed701d1b3cc
 +}
 +console.log("RECORDING_SCOPE_PASS",refs.length)
 diff --git a/v3-spike/vertical/copilot/copilot.js b/v3-spike/vertical/copilot/copilot.js
-index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8c9854627 100644
+index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa96a02582 100644
 --- a/v3-spike/vertical/copilot/copilot.js
 +++ b/v3-spike/vertical/copilot/copilot.js
-@@ -87,15 +87,340 @@
+@@ -87,15 +87,350 @@
    <header><div><b>GAMMA Copilot</b><small id="scope"></small></div><button id="close" aria-label="Fermer le chatbot">×</button></header>
    <div id="progress" hidden><b id="status" role="status"></b><button id="handoff"></button></div>
    <div id="feed" role="log" aria-live="polite"></div>
@@ -120,6 +127,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 + #casebook .line{display:flex;align-items:center;justify-content:space-between;gap:12px}
 + #case-tabs,#casebook footer{padding:12px 24px;display:flex;gap:12px;align-items:center;background:#0e2036;border-bottom:1px solid #243b55}
 + #casebook footer{justify-content:space-between;border-top:1px solid #243b55;font-size:14px}
++ #case-tabs{flex-wrap:wrap}#thread-open{color:#8fddff}
 + #casebook button{padding:9px 14px;font-size:15px}
 + #casebook button[aria-pressed=true]{color:#79f6dc;background:#123d43;border-color:#288779}
 + #casebook button:disabled{opacity:.42;cursor:default}
@@ -170,7 +178,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 + <dialog id="casebook" aria-labelledby="case-name">
 + <header><div><small>GAMMA　/　GLPI　·　NOVASHOP　/　LAB</small><b id="case-name"></b></div>
 + <div class="line"><strong id="case-state" class="warn"></strong><button id="case-close">Fermer ×</button></div></header>
-+ <div id="case-tabs"><button id="pick-2">#2　Panne S3</button><button id="pick-3">#3　Image absente</button><button id="pick-4">#4　Latence</button><button id="audit-open">Décisions IA et échanges</button><button id="case-source">Voir les suivis GLPI ↗</button><small>Exercice local · Les tickets sources restent ouverts</small></div>
++ <div id="case-tabs"><button id="pick-2">#2　Panne S3</button><button id="pick-3">#3　Image absente</button><button id="pick-4">#4　Latence</button><button id="audit-open">Décisions IA</button><button id="thread-open">Fil Mattermost</button><button id="case-source">Voir les suivis GLPI ↗</button><small>Exercice local · Tickets ouverts</small></div>
 + <div class="layout"><nav id="case-nav" aria-label="Cycle de l’incident"></nav>
 + <div id="case-main" aria-live="polite"></div><aside id="case-log"></aside></div>
 + <footer><span>Simulation locale · Production DENY · Exporter avant de recharger</span><div class="line"><button id="case-export">Exporter le journal</button><button id="case-next" class="primary">Continuer →</button></div></footer>
@@ -182,6 +190,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 + const cases={"2":{"name":"Indisponibilité des médias","alert":"Santé du stockage à 0 au lieu de 1. Les trois médias du produit 1 sont indisponibles.","scope":"Le catalogue répond HTTP 200 et la commande HTTP 201. Le défaut concerne la lecture des médias.","hypothesis":"Indisponibilité du chemin commun vers S3. Distinguer une interruption du service d’un défaut réseau ou de passerelle.","question":"Y a-t-il eu un arrêt de maintenance ou une modification de la route vers S3 ? Préciser le changement et son horaire.","plan":"Rétablir le chemin de lecture vers le stockage LAB après contrôle de la cible. Tester les trois médias en lecture seule.","fallback":"Revenir à la configuration réseau précédente si les erreurs persistent. Escalader à l’équipe stockage.","criteria":"Sonde à 1 et trois lectures HTTP 200","incident":"INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39","run":"RUN-AA9E10DF0C1BDAC1","evidence":"EVD-C22B5DAF901ED1D5","scenario":"NOVASHOP_S3_DOWN","when":"2026-12-13T00:16:28+00:00","file":"s3.json","sha256":"de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78","during":[["products/1/image.png",503,11.088],["products/1/description.txt",503,6.991],["products/1/demo.mp4",503,10.525]],"after":[["products/1/image.png",200,9.709],["products/1/description.txt",200,8.37],["products/1/demo.mp4",200,9.443]],"signal":1.0},"3":{"name":"Image produit introuvable","alert":"Indicateur d’objet absent à 1. L’image du produit 1 répond HTTP 404.","scope":"La description et la vidéo répondent HTTP 200. La sonde S3 est disponible. La panne générale est peu probable.","hypothesis":"Objet absent ou clé incorrecte. Comparer la clé attendue à la version publiée et vérifier la politique de rétention.","question":"Le retrait de products/1/image.png était-il volontaire ? Quelle version de référence faut-il conserver ?","plan":"Restaurer dans le LAB la version de référence de l’image si le retrait est involontaire. Comparer son empreinte avant publication.","fallback":"Annuler la restauration si la version est incorrecte. Transmettre au responsable du catalogue.","criteria":"Image HTTP 200 et empreinte identique à la référence","incident":"INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97","run":"RUN-AA13C79BD7899E99","evidence":"EVD-DD01C92922FACC73","scenario":"NOVASHOP_S3_MEDIA_MISSING","when":"2026-12-13T00:16:52+00:00","file":"s3.json","sha256":"de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78","during":[["products/1/image.png",404,10.444],["products/1/description.txt",200,8.702],["products/1/demo.mp4",200,9.621]],"after":[["products/1/image.png",200,10.08]],"signal":true},"4":{"name":"Dégradation des lectures S3","alert":"Sonde à 811 ms pour un seuil de 500 ms. Trois lectures dépassent 800 ms malgré HTTP 200.","scope":"La sonde de disponibilité est à 1. Le catalogue répond HTTP 200. Les temps de réponse révèlent la dégradation.","hypothesis":"Un délai réseau de 800 ms est documenté dans le test. Il explique le scénario injecté sans établir une cause en production.","question":"Confirmez-vous une injection de délai sur le chemin S3 ? Indiquer son périmètre et la fenêtre du test.","plan":"Retirer le délai de test sur la cible LAB identifiée, puis comparer la sonde et les trois temps de lecture au seuil.","fallback":"Restaurer le profil réseau initial et escalader au réseau si la sonde reste au-dessus du seuil.","criteria":"Sonde et trois lectures sous 500 ms avec HTTP 200","incident":"INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f","run":"RUN-7D7467F3E5D1AB57","evidence":"EVD-7FBF4F0DE2791545","scenario":"NOVASHOP_S3_LATENCY","when":"2026-12-13T00:17:18+00:00","file":"s3-latency.json","sha256":"ad7831a10c954e024fada281a7c80b03f84f8d40df0da925f820da8e6dfe07fe","during":[["products/1/image.png",200,812.787],["products/1/description.txt",200,812.891],["products/1/demo.mp4",200,812.723]],"after":[["products/1/image.png",200,10.822],["products/1/description.txt",200,9.447],["products/1/demo.mp4",200,8.505]],"signal":7.997}};
 + const reviews={"2":{"review_id":"NAI-8617d4e241e046c693dee0a16cdd2fc2","receipt_sha256":"5c7f0b331aab22d1c5bbeeb0629d3f7abb4e497e8c21b3211693d9e1dfa155f4","receipt_persisted":true,"analyst":{"candidate_id":"C001","evidence_ids":["EVD-C22B5DAF901ED1D5"],"verdict":"SELECT_CANDIDATE"},"critic":{"candidate_id":"C001","evidence_ids":["EVD-C22B5DAF901ED1D5"],"verdict":"AGREE_CANDIDATE"},"review_sha256":"a2169a7bdedbecbdbb7bf8d5cde1cab4795989bbc634bce8cc1f16253610af8b","case_sha256":"8954213124c9711c6061376adac6365b3ef74ca5935f744881e74936df08de5c","context_sha256":"ec00c9caee464c12026a2590501251a880f5949532785cb1da56e196ebcd758b","evidence":[{"evidence_id":"EVD-C22B5DAF901ED1D5","payload_hash":"1af1a74b3b70d45c25a49ce7fa6928ba60a3f9317c65bf93d873d011b218f5f6"}],"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN","operational_decision":"DENY","learn_eligible":false,"action_authorized":false,"production_authorized":false,"causality_established":false,"invocations":[{"role":"ANALYST","model":"qwen2.5:0.5b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":204,"latency_ms":2811.457},{"role":"CRITIC","model":"qwen2.5:7b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":265,"latency_ms":39954.989}]},"3":{"review_id":"NAI-91af09465bde4470b6ba4d0006da6b1f","receipt_sha256":"6ca2e0ded96ce819087984b35fa5d35b660135454ec45a0ea03d4050a50a4edb","receipt_persisted":true,"analyst":{"candidate_id":"C001","evidence_ids":["EVD-DD01C92922FACC73"],"verdict":"SELECT_CANDIDATE"},"critic":{"candidate_id":"C001","evidence_ids":["EVD-DD01C92922FACC73"],"verdict":"AGREE_CANDIDATE"},"review_sha256":"0a524586abd5e27ac393a5e5db7f5f7d17eeebd0061c352d2cb28358ca0274dc","case_sha256":"c85e5af87bd198b2bb9ec27d7830b56b6d922150a7e6993605c1308e76df46f7","context_sha256":"df30cfbecee94d36ec3371cb794546a00316f0d46d0e84d0f6976f91b810ce7e","evidence":[{"evidence_id":"EVD-DD01C92922FACC73","payload_hash":"402737ca6f65dd39a65b474a0d507f9514fc76f7a707d20a998863b857808460"}],"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN","operational_decision":"DENY","learn_eligible":false,"action_authorized":false,"production_authorized":false,"causality_established":false,"invocations":[{"role":"ANALYST","model":"qwen2.5:0.5b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":204,"latency_ms":2949.149},{"role":"CRITIC","model":"qwen2.5:7b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":265,"latency_ms":41287.886}]},"4":{"review_id":"NAI-d9a256ab36404c86bf37cf4b187c83cb","receipt_sha256":"b901f7137927940694f6d9465958264893ca51db184fa53069f2010216b9f6db","receipt_persisted":true,"analyst":{"candidate_id":"C001","evidence_ids":["EVD-7FBF4F0DE2791545"],"verdict":"SELECT_CANDIDATE"},"critic":{"candidate_id":"C001","evidence_ids":["EVD-7FBF4F0DE2791545"],"verdict":"AGREE_CANDIDATE"},"review_sha256":"edf28b17593a59816b650f4c36e90249d2cfc6a059e4e66f8437f48784ef68a3","case_sha256":"e5af01d178907908cdbf3f59c9c1dd0f20996885b8a410fc78b5b6954fb57754","context_sha256":"9ed22428dc86e4feb6e95ef2c5704b455d7eac6a8ce94ecb9e39d91b70d53c41","evidence":[{"evidence_id":"EVD-7FBF4F0DE2791545","payload_hash":"8bc9b9a64494e2f73e780bd8ab6ccab7486eed2b44c3e2ddbc5553c28ce3b6ae"}],"state":"OBSERVATION_SUPPORTED","root_cause":"UNKNOWN","operational_decision":"DENY","learn_eligible":false,"action_authorized":false,"production_authorized":false,"causality_established":false,"invocations":[{"role":"ANALYST","model":"qwen2.5:0.5b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":221,"latency_ms":2872.494},{"role":"CRITIC","model":"qwen2.5:7b-instruct","prompt_version":"E33_V3","status":"VALIDATED","provider_identity_attested":false,"total_tokens":282,"latency_ms":42139.371}]}};
 + const thread=[["Coordination","Ticket GLPI #2 · RUN-AA9E10DF0C1BDAC1 · EVD-C22B5DAF901ED1D5","Rattacher la discussion au bon incident avant toute interprétation."],["Analyst","C001 retenu · Image, description et vidéo en HTTP 503. Le catalogue répond en HTTP 200.","Les trois lectures échouent ensemble. Le catalogue reste accessible, ce qui limite le périmètre observé."],["Critic","Accord sur le signal C001 · Cause inconnue · Production DENY.","La même preuve confirme les erreurs, sans distinguer le réseau, la passerelle et le stockage. Aucune seconde source indépendante."],["Astreinte SRE","Y a-t-il eu un arrêt de maintenance ou une modification de la route vers S3 ? Préciser le changement et son horaire.","Comparer les horaires de changement et de panne avant de choisir une intervention."],["Coordination","Décision humaine requise pour la simulation. Vérifier la cible, puis contrôler la sonde et les trois médias.","Une réponse technique ne vaut pas approbation. Exiger une sonde à 1 et trois HTTP 200 avant de déclarer la récupération."]];
++ const extraThreads={"3":[["Coordination","Ticket GLPI #3 · RUN-AA13C79BD7899E99 · EVD-DD01C92922FACC73","Vérifier la correspondance du ticket, du Run et de la preuve avant de répondre."],["Analyst","C001 retenu · Indicateur d’objet absent à 1. L’image du produit 1 répond HTTP 404.","La description et la vidéo répondent en HTTP 200. Vérifier la clé de l’image avant de toucher au stockage."],["Critic","Accord sur le signal C001 · Cause inconnue · Production DENY.","Un HTTP 404 ne distingue pas un retrait volontaire, une clé incorrecte et une perte de fichier. La même preuve ne confirme pas la cause."],["Astreinte SRE","Le retrait de products/1/image.png était-il volontaire ? Quelle version de référence faut-il conserver ?","Demander la version au propriétaire. Sans confirmation, suspendre la restauration pour éviter de rétablir un contenu retiré."],["Coordination","Décision humaine requise pour la simulation. Critères de contrôle — Image HTTP 200 et empreinte identique à la référence.","Une réponse ne vaut pas autorisation. Annuler la restauration si la version est incorrecte. Transmettre au responsable du catalogue."]],"4":[["Coordination","Ticket GLPI #4 · RUN-7D7467F3E5D1AB57 · EVD-7FBF4F0DE2791545","Vérifier la correspondance du ticket, du Run et de la preuve avant de répondre."],["Analyst","C001 retenu · Sonde à 811 ms pour un seuil de 500 ms. Trois lectures dépassent 800 ms malgré HTTP 200.","Les trois lectures répondent en HTTP 200. La plus lente prend 812,891 ms. La disponibilité seule masque la dégradation."],["Critic","Accord sur le signal C001 · Cause inconnue · Production DENY.","Le délai de 800 ms est documenté dans cet exercice. Les mesures ne suffisent pas à attribuer un incident réel au réseau."],["Astreinte SRE","Confirmez-vous une injection de délai sur le chemin S3 ? Indiquer son périmètre et la fenêtre du test.","Recouper la fenêtre du test avec la hausse des temps de réponse avant de proposer le retrait du délai simulé."],["Coordination","Décision humaine requise pour la simulation. Critères de contrôle — Sonde et trois lectures sous 500 ms avec HTTP 200.","Une réponse ne vaut pas autorisation. Restaurer le profil réseau initial et escalader au réseau si la sonde reste au-dessus du seuil."]]};
 + const labels=["Réception","Investigation","Collecte CLI","Cause racine","Demande HITL","Proposition","Décision","Exécution","Santé","Rapport final"];
 + const book=el("casebook"),states=new Map();
 + let cid=0,step=0;
@@ -219,7 +228,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 +  return {format:"GAMMA_DEMO_REVIEW_V1",campaign:"49044515561",ticket:id,run_id:c.run,incident_id:c.incident,
 +   scenario_id:c.scenario,evidence_id:c.evidence,review:reviews[id],production_authorized:false,
 +   events:[...rationale(id).map(e=>({...e,kind:"Lecture guidée"})),
-+    ...(id===2?thread.map(([role,title,why])=>({source:"Mattermost · "+role,title,why,kind:"Scénario LAB"})):[]),
++    ...(id===2?thread:extraThreads[id]).map(([role,title,why])=>({source:"Mattermost · "+role,title,why,kind:"Scénario LAB"})),
 +    ...(trail.get(id)||[]).map(e=>({...e,kind:"Interaction locale"}))].map((e,i)=>({seq:i+1,...e}))};
 + }
 + function explain(id){
@@ -230,10 +239,10 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 +   "Modèles historiques, identité fournisseur non attestée. Messages Mattermost scénarisés. Interactions de cette page hors registre.",
 +   ...timeline(id).events.map(e=>e.seq+" · "+e.kind+" · "+(e.utc||"")+" "+e.source+" — "+e.title+"\n"+e.why)].join("\n");
 + }
-+ function showAudit(){
++ function showAudit(threadOnly=false){
 +  if(!refresh()||!cases[ticket])return;
 +  const data=timeline(ticket),r=data.review,events=data.events;
-+  let index=app==="Mattermost"?4:0;
++  let index=threadOnly===true||app==="Mattermost"?4:0;
 +  function show(n){
 +   index=n;
 +   const e=events[n];
@@ -247,6 +256,13 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 +    '<hr><p>'+esc(data.run_id+" · "+data.evidence_id)+'</p><small>Revue '+esc(r.review_id)+'</small>'+
 +    '<p>'+r.invocations.map(v=>esc(v.role+" · "+v.model+" · "+v.prompt_version+" · "+v.status)).join("<br>")+'</p>'+
 +    '<small>Modèles historiques · Identité fournisseur non attestée</small><p>Les verdicts proviennent du registre. Les explications sont déduites des mesures. Les messages Mattermost sont scénarisés.</p>';
++   if(e.kind==="Scénario LAB"){
++    const label=el("audit-detail").querySelector("small");
++    label.textContent="Mattermost · Fil simulé nº "+data.ticket+" · Message "+(n-3)+" / 5";
++    const byline=document.createElement("strong");
++    byline.textContent=e.source.split(" · ")[1];
++    label.after(byline);
++   }
 +   el("audit-count").textContent=(n+1)+" / "+events.length;
 +   el("audit-prev").disabled=n===0;el("audit-next").disabled=n===events.length-1;
 +  }
@@ -261,6 +277,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
 +  };
 +  audit.showModal();show(index);
 + }
++ el("thread-open").onclick=()=>showAudit(true);
 + el("audit-close").onclick=()=>audit.close();
 + el("audit-open").onclick=el("audit-chat").onclick=showAudit;
 + function sandbox(id){
@@ -439,7 +456,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
   let active="",app="",ticket=0,detail="",proposal="";
   function say(text,kind=""){
    const p=document.createElement("p");
-@@ -106,6 +431,7 @@
+@@ -106,6 +441,7 @@
   }
   function close(){
    version++;lock(false);
@@ -447,7 +464,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
    el("panel").hidden=true;el("launch").hidden=false;
    el("launch").setAttribute("aria-expanded","false");
    el("review").hidden=true;
-@@ -117,8 +443,11 @@
+@@ -117,8 +453,11 @@
    if(host.parentNode!==target)target.append(host);
    const c=context(),id=JSON.stringify(c);
    if(id===active)return true;
@@ -459,7 +476,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
    return false;
   }
   function redisBoard(){return app==="Grafana"&&(/gamma-redis|Grafana · Redis/.test(detail));}
-@@ -161,7 +490,7 @@
+@@ -161,7 +500,7 @@
   function critic(){
    if(guidedContext())return app==="GLPI"?"Aucun avis Critic associé à ce ticket indépendant.":"Les captures de diagnostic montrent une évaluation par règles. Aucun avis Critic lié ne permet de conclure à une cause ou à un rétablissement.";
    if(app==="vCenter")return "L’observation est étayée. La cause reste inconnue. La simulation ne permet ni exécution ni apprentissage automatique.";
@@ -468,7 +485,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
   }
   function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
   const pending=new Map();
-@@ -180,6 +509,7 @@
+@@ -180,6 +519,7 @@
    const result="GLPI nº "+ticket+" · "+(state==="accepted"?"Simulation validée":"Proposition refusée")+
     "\nRevue ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+
     (reason?"\nMotif : "+reason:"")+"\nSimulation locale · Production DENY · Aucune action transmise.";
@@ -476,7 +493,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
    records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
    say(result,"state");badge();
   }
-@@ -228,6 +558,7 @@
+@@ -228,6 +568,7 @@
   }
   function review(){
    say(critic());say(evidence());
@@ -484,7 +501,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
    proposal=active;
    el("plan").textContent="Nº "+ticket+" · "+dossiers[ticket][5]+" Aucun changement du ticket.";
    el("review").hidden=false;el("propose").hidden=true;
-@@ -243,7 +574,8 @@
+@@ -243,7 +584,8 @@
   }
   function launch(){
    refresh();if(host.hidden)return;
@@ -494,7 +511,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
    el("panel").hidden=false;
    el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
    badge();
-@@ -255,11 +587,12 @@
+@@ -255,11 +597,12 @@
   el("launch").addEventListener("click",launch);
   el("close").onclick=()=>{close();el("launch").focus();};
   root.addEventListener("keydown",e=>{
@@ -508,7 +525,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
   }
   el("propose").onclick=()=>{if(refresh())propose();};
   el("yes").onclick=()=>decide(true);el("no").onclick=()=>decide(false);
-@@ -268,6 +601,11 @@
+@@ -268,6 +611,11 @@
    const value=el("ask").value.trim();if(!value)return;
    el("ask").value="";say(value,"me");
    const q=value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -520,7 +537,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..6d83bc2af15841ec2ba3757fec0bb4a8
    if(guidedContext()&&/approuv|valid|refus|execut|relanc|fermer|hitl/.test(q))say("Parcours en lecture seule. Aucune validation ni exécution disponible ici.");
    else if(/approuv|valid|refus|execut|relanc|fermer/.test(q))say("Le texte ne valide aucune action. Utilisez les boutons de revue pour simuler votre décision.");
    else if(/hitl|propos|revue/.test(q))propose();
-@@ -278,6 +616,7 @@
+@@ -278,6 +626,7 @@
   };
   root.addEventListener("click",e=>e.stopPropagation());
   refresh();
@@ -751,7 +768,7 @@ index 0000000000000000000000000000000000000000..e93d359a09dae06d505797808218a9ad
 +  }
 +}
 diff --git a/v3-spike/vertical/copilot/manifest.json b/v3-spike/vertical/copilot/manifest.json
-index 81dd993016d424e72c68ca6ed52b4e1465dacc25..1a33a4e6256113f2625c995243d98086f1a8a47d 100644
+index 81dd993016d424e72c68ca6ed52b4e1465dacc25..e551b03ea39370c478d375aa110d1cec9179e2c0 100644
 --- a/v3-spike/vertical/copilot/manifest.json
 +++ b/v3-spike/vertical/copilot/manifest.json
 @@ -1,8 +1,8 @@
@@ -761,12 +778,12 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..1a33a4e6256113f2625c995243d98086
 -  "description": "Relecture locale de trois avis Analyst et Critic. Décisions pédagogiques sans action.",
 -  "version": "1.1.3",
 +  "description": "Dossier GLPI local, collecte, revue humaine, résolution simulée et rapport. Aucune action réelle.",
-+  "version": "1.3.0",
++  "version": "1.4.0",
    "content_scripts": [
      {
        "matches": [
 diff --git a/v3-spike/vertical/http_demo.py b/v3-spike/vertical/http_demo.py
-index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..614407cb317f0e8f88f72e807be41f9a7205a5dc 100644
+index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..7891591a1acf5841d71afd71f161cdf18b86508f 100644
 --- a/v3-spike/vertical/http_demo.py
 +++ b/v3-spike/vertical/http_demo.py
 @@ -98,7 +98,7 @@ DEMO_SHOTS = {
@@ -774,15 +791,15 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..614407cb317f0e8f88f72e807be41f9a
  
  NOC_WIDGET = "/copilot/copilot.js"
 -NOC_WIDGET_SHA256 = "de4448ba00ee10c62a48d90f39ab165cfea5228d6ec0b4ccd8c6b59032088708"
-+NOC_WIDGET_SHA256 = "63da99e1656ef644d6a2d38628763d1460894c9fc3370909431e415b3f833da5"
++NOC_WIDGET_SHA256 = "d9dc522d88972b39992ecb5001e1fff44a22f7eef7a808aef5074fef1307e429"
  NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS, NOC_WIDGET: NOC_WIDGET_SHA256}
  
  
 diff --git a/v3-spike/vertical/operator-guide.js b/v3-spike/vertical/operator-guide.js
-index 746deabcf035695af2aa4a5c426dd4c71cd5891c..cf130cbc308c1ea4691e30ec2224727a9adbd8dd 100644
+index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d03597d226a8 100644
 --- a/v3-spike/vertical/operator-guide.js
 +++ b/v3-spike/vertical/operator-guide.js
-@@ -2842,6 +2842,12 @@ const renderRecordedWindow=(()=>{
+@@ -2897,6 +2897,12 @@ function novaPathStatus(expected,roots,links){
   // Resolve fresh references on each export. A detached card cannot contribute to another Run.
   const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
   let videoInfo=null;
@@ -795,12 +812,12 @@ index 746deabcf035695af2aa4a5c426dd4c71cd5891c..cf130cbc308c1ea4691e30ec2224727a
   function execution(){
    const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
    if(!identity||identity!==current||core?.identity!==identity)return null;
-@@ -2914,6 +2920,14 @@ const renderRecordedWindow=(()=>{
-      cited.length?true:null);
-    }
-   }
+@@ -3012,6 +3018,14 @@ function novaPathStatus(expected,roots,links){
+   const diagnosis={schema:"gamma.diagnosis.v1",status:diagnosticStatus(axes.map(a=>a.status)),axes,
+    ai:trial,expected_path:expected,observed_links:links.map(({node_id,relation_type})=>({node_id,relation_type:relation_type||null})),
+    causal_assessment:"UNKNOWN",inference_performed:false};
 +  // Historical E33 receipts do not satisfy the live E27 contract. Preserve opinions.
-+  const archived=historicalReview(run,incident,binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario,evidence);
++  const archived=historicalReview(run,incident,scenario,evidence);
 +  if(archived)for(const role of ["analyst","critic"]){
 +   const prior=archived.votes[role],currentVote=opinions[role];
 +   add("Archive E33 · "+role,prior.verdict+" · "+prior.candidate+" · "+archived.evidence+" · "+archived.review,
@@ -808,9 +825,28 @@ index 746deabcf035695af2aa4a5c426dd4c71cd5891c..cf130cbc308c1ea4691e30ec2224727a
 +    currentVote?currentVote.verdict===prior.verdict&&currentVote.candidate===prior.candidate:null);
 +  }
    return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
-    scenario_id:binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null,
+    scenario_id:scenario,diagnosis,
     binding_sha256:binding?.binding_sha256||null,evidence,opinions,
-@@ -3180,6 +3194,24 @@ const renderRecordedWindow=(()=>{
+@@ -3142,6 +3156,18 @@ function novaPathStatus(expected,roots,links){
+    item.append(label," · "+axis.detail);list.append(item);
+   }
+   diagnosisView.append(title,hint,list);
++  const receipts=report.checks.filter(row=>row.name.startsWith("Archive E33 · "));
++  if(receipts.length){
++   const history=document.createElement("details"),summary=document.createElement("summary");
++   summary.textContent="Avis archivés E33 · hors notation";
++   history.append(summary);
++   for(const row of receipts){
++    const p=document.createElement("p");
++    p.textContent=row.name+" — "+row.expected+" · "+row.observed;
++    history.append(p);
++   }
++   diagnosisView.append(history);
++  }
+   const count=status=>report.checks.filter(row=>row.status===status).length;
+   heading.textContent+=" · "+count("MATCH")+" concordants · "+count("MISMATCH")+" écarts · "+count("NOT_EVALUATED")+" non évalués";
+   note.textContent=[report.scenario_id,report.run_id,report.incident_id,report.twin.potential_nodes.length+" nœuds potentiels",
+@@ -3292,6 +3318,24 @@ function novaPathStatus(expected,roots,links){
    if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
    s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
   }
@@ -835,7 +871,7 @@ index 746deabcf035695af2aa4a5c426dd4c71cd5891c..cf130cbc308c1ea4691e30ec2224727a
   // A selection never creates a Run. Only the explicit button calls the existing handler.
   const picker=$("gx-scenario-choice"),go=$("gx-scenario-go"),message=$("gx-scenario-message");
   const options=new WeakMap();
-@@ -3241,6 +3273,7 @@ const renderRecordedWindow=(()=>{
+@@ -3353,6 +3397,7 @@ function novaPathStatus(expected,roots,links){
    const label=source?.status==="MISMATCH"?"Liaison discordante":report.generator?"Générateur":
     report.recovery?"Archive NovaShop":source?.status==="MATCH"?"Archive CMDB":"Dossier Core";
    $("gx-path-title").textContent=[label,report.scenario_id,report.run_id].filter(Boolean).join(" · ");
@@ -843,21 +879,39 @@ index 746deabcf035695af2aa4a5c426dd4c71cd5891c..cf130cbc308c1ea4691e30ec2224727a
    const verdicts=Object.keys(report.opinions).length;
    const scores=checks.filter(c=>/^(Analyste|Critic) · /.test(c.name)&&c.status!=="NOT_EVALUATED").length;
    const gaps=checks.filter(c=>c.status==="MISMATCH").length;
-@@ -3248,7 +3281,7 @@ const renderRecordedWindow=(()=>{
+@@ -3360,7 +3405,7 @@ function novaPathStatus(expected,roots,links){
     rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
      report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
     report.twin.potential_nodes.length+" nœuds potentiels",
--   verdicts?verdicts+" avis liés":scores?scores+" contrôles IA":"Sans avis lié",
-+   verdicts?verdicts+" avis liés":scores?scores+" contrôles IA":archived?archived+" avis archivés":"Sans avis lié",
+-   scores?diagnosticLabels[report.diagnosis.ai.status]+" · "+scores+"/4 IA":verdicts?verdicts+" avis non notés":"IA non évaluée",
++   scores?diagnosticLabels[report.diagnosis.ai.status]+" · "+scores+"/4 IA":verdicts?verdicts+" avis non notés":archived?archived+" avis archivés · IA non évaluée":"IA non évaluée",
     session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
     gaps?gaps+" écarts":"Consulter"];
    steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
-@@ -3266,7 +3299,7 @@ const renderRecordedWindow=(()=>{
-    document.querySelector('.gamma-journey [data-ux="1"]').click();
-   const target={proof:$("overview-evidence"),smoke:$("gx-novashop-replay")||$("gx-novashop-measurement")||review,
-    twin:$("gx-relations")||$("overview-impact"),
--   diagnosis:Object.keys(report.opinions).length?$("overview-ai-cards"):report.qualification?review:$("overview-ai-scope"),
-+   diagnosis:Object.keys(report.opinions).length?$("overview-ai-cards"):(report.qualification||report.checks.some(c=>c.name.startsWith("Archive E33 · ")))?review:$("overview-ai-scope"),
-    review}[key];
-   show(target);
-  };
+@@ -3568,7 +3613,7 @@ const demoScreens=(()=>{
+   <div id="gx-caption"></div><div id="probe-strip" hidden></div>
+   <div id="gx-ticket" hidden>Reçus historiques distincts · RUN-AA9E10DF0C1BDAC1 · GLPI #2 ouvert · n8n a référencé le ticket sans soumettre d’intervention.</div><div id="gx-frame"></div>
+   <div class="gx-row"><span id="gx-origin"></span><div id="gx-choice" role="group" aria-label="Comparer les cas vCenter" hidden>
+-   <button id="gx-diagnosis">Diagnostic</button><button id="gx-down">Cas A · 0/5</button><button id="gx-up">Cas B · 5/5</button>
++   <button id="gx-vcenter-diagnosis">Diagnostic</button><button id="gx-down">Cas A · 0/5</button><button id="gx-up">Cas B · 5/5</button>
+   </div><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
+  </dialog>`);
+  const viewer=$("gx-viewer"),frame=$("gx-frame"),shot=$("gx-shot");
+@@ -3607,7 +3652,7 @@ const demoScreens=(()=>{
+   }
+   $("gx-ticket").hidden=list!==nova||n!==2;
+   $("gx-choice").hidden=list!==vcenter;
+-  for(const [i,id] of ["gx-diagnosis","gx-down","gx-up"].entries()){
++  for(const [i,id] of ["gx-vcenter-diagnosis","gx-down","gx-up"].entries()){
+    $(id).setAttribute("aria-pressed",String(list===vcenter&&i===n));
+   }
+   $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
+@@ -3626,7 +3671,7 @@ const demoScreens=(()=>{
+   img.src="/demo-shots/"+file+".png";
+   if(!viewer.open)viewer.showModal();
+  }
+- $("gx-vcenter").onclick=$("gx-diagnosis").onclick=()=>show(vcenter,0);
++ $("gx-vcenter").onclick=$("gx-vcenter-diagnosis").onclick=()=>show(vcenter,0);
+  $("gx-down").onclick=()=>show(vcenter,1);
+  $("gx-up").onclick=()=>show(vcenter,2);
+  // Called only after enterpriseHistoryView has checked the complete dossier.

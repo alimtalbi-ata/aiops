@@ -42,13 +42,18 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   await page.evaluate(({c,view,recorded,id})=>{
    selectedDynamicRun=c.run;overviewIncident=c.incident;
    $("overview-identity").textContent=c.run+" · "+c.incident;$("overview-content").hidden=false;
-   const targets=(id===3?["IMAGES"]:["IMAGES","TEXTS","VIDEOS"]).map(key=>({node_id:"NODE-CI-NOVASHOP-"+key}));
-   renderOverviewContextSummary({root:"NODE-S3",evidence:view.evidence,affected:[{node_id:"NODE-S3",depth:0},...targets.map(x=>({...x,depth:1}))],
+   const targets=["IMAGES","TEXTS","VIDEOS"].map(key=>({node_id:"NODE-CI-NOVASHOP-"+key,relation_type:"supports"}));
+   renderOverviewContextSummary({root:"NODE-CI-NOVASHOP-S3",evidence:view.evidence,affected:[{node_id:"NODE-CI-NOVASHOP-S3",depth:0},...targets.map(x=>({...x,depth:1}))],
     novashop_observation:{...recorded,...view.evidence[0],action_authorized:false,causality_established:false,
     operational_decision:"DENY",potential_capabilities:targets}},{},{},$("overview-context-summary"));
   },{c,view,recorded,id});
   const consent=page.locator("#recording-consent");
   await page.locator("#gx-path [data-step=diagnosis]").filter({hasText:"2 avis archivés"}).waitFor();
+  assert.equal(await page.locator("#gx-diagnosis").count(),1);
+  await page.locator("#gx-path [data-step=diagnosis]").click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"gx-diagnosis");
+  await page.locator("#gx-diagnosis summary").click();
+  assert.ok((await page.locator("#gx-diagnosis").innerText()).includes(view.review_id));
   await page.locator("#gx-path [data-step=capture]").click();
   await consent.waitFor({state:"visible"});
   await consent.check();await click("record-start");
@@ -66,9 +71,16 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   if(id===2){
   await tap("case-close");
   await click("wall-mm");await pause();await tap("launch");await tap("audit-chat");
-  await pause();for(let i=0;i<4;i++){await tap("audit-next");await pause();}
-  await tap("audit-close");await tap("close");await click("link-0");await tap("flow-open");
+  }else await tap("thread-open");
+  for(let i=0;i<5;i++){
+   if(i)await tap("audit-next");
+   const message=await bot("audit-detail").innerText();
+   assert.ok(message.includes("Fil simulé nº "+id)&&message.includes(c.run)&&message.includes(c.evidence));
+   if(i===3)assert.ok(message.includes(c.question));
+   await pause();
   }
+  await tap("audit-close");
+  if(id===2){await tap("close");await click("link-0");await tap("flow-open");}
   const save=async(locator,name)=>{
    const [file]=await Promise.all([page.waitForEvent("download"),locator.click()]);
    const path=out+"/"+(name||file.suggestedFilename());await file.saveAs(path);return path;
@@ -100,12 +112,12 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   for(const name of ["Avis Analyst","Avis Critic","Politique","Rapport","Décision"])
    assert.ok(doc.markers.some(m=>m.label==="Démo GLPI nº "+id+" · "+name),name);
   const messages=doc.markers.filter(m=>m.label.includes("Mattermost · "));
-  assert.equal(new Set(messages.map(m=>m.label)).size,id===2?5:0);
+  assert.equal(new Set(messages.map(m=>m.label)).size,5);
   assert.doesNotMatch(fs.readFileSync(journal,"utf8"),/Aucune maintenance confirmée|Interrompre si/);
   assert.equal(JSON.parse(fs.readFileSync(journal)).review.review_sha256,view.review_sha256);
   const j=JSON.parse(fs.readFileSync(journal));
   assert.equal(j.ticket,id);
-  assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,id===2?5:0);
+  assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,5);
   assert.equal(doc.markers.some(m=>m.label.endsWith(" · Simulation")),id!==3);
   assert.equal(doc.markers.some(m=>m.label.endsWith(" · Contrôle de santé")),id!==3);
   for(const other of Object.values(cases).filter(v=>v.run!==c.run)){
@@ -123,6 +135,10 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   const review=JSON.parse(fs.readFileSync(await save(page.locator("#gx-run-export"),"bilan.json")));
   assert.equal(review.video.video_sha256,doc.video_sha256);assert.equal(review.operational_decision,"DENY");
   assert.deepEqual(review.opinions,{});
+  assert.equal(review.diagnosis.schema,"gamma.diagnosis.v1");
+  assert.equal(review.diagnosis.inference_performed,false);
+  assert.equal(review.diagnosis.causal_assessment,"UNKNOWN");
+  assert.equal(review.checks.find(c=>c.name==="Relations Twin").status,"MATCH");
   assert.equal(review.scenario_id,c.scenario);
   assert.equal(review.observation.value,recorded.value);
   assert.equal(review.observation.threshold,recorded.threshold);
