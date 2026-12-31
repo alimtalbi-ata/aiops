@@ -203,6 +203,11 @@ def s3_tickets(page):
                 assert "PASS" in control("health-result").inner_text()
                 tap("finish")
             assert info["evidence"] in control("case-report").inner_text()
+            report=control("case-report").text_content()
+            assert "Astreinte LAB" in report and "Responsable de test" in report
+            assert ("Exécution · Non effectuée" if tid==3 else "Contrôle de santé historique · PASS") in report
+            assert "Production DENY" in report and "RCA UNKNOWN" in report
+            (root/"approved"/f"GLPI-{tid}-rapport.txt").write_text(report)
             tap("case-close")
             final,notes=client.read_ticket(tid)
             assert final["status"]==current["status"] and {r["id"] for r in notes}==set(ids)
