@@ -18,6 +18,31 @@ const RELATION_TYPES = new Set([
 ]);
 const NODE_ID = /^NODE-CI-[A-Z0-9-]{1,92}$/;
 
+const RELATION_ENDPOINTS = {
+  contains: new Set([
+    "enterprise|site", "site|infrastructure", "infrastructure|asset",
+    ...[...NODE_TYPES].filter(type => !["enterprise", "site", "infrastructure", "asset", "service", "application", "user_group", "user"].includes(type))
+      .map(type => "infrastructure|" + type)
+  ]),
+  hosts: new Set(["asset|service"]),
+  depends_on: new Set(["application|service", "application|asset"]),
+  uses: new Set(["user_group|application", "user|application"]),
+  member_of: new Set(["user|user_group"]),
+  depends: new Set(["service|service"]),
+  requires: new Set([
+    "asset|compute", "compute|network", "network|network",
+    "application|database", "database|storage", "application|identity",
+    ...[..."container_platform container registry dns load_balancer firewall certificate cache message_broker backup object_storage vpn esxi_host nova_compute virtual_network san_path nas_share object_pool site_power ups pdu power_supply cooling san_volume san_controller san_fabric nas_node nas_volume object_endpoint object_bucket".split(" ")]
+      .map(type => "application|" + type),
+    "container|container_platform", "container|registry",
+    "load_balancer|dns", "load_balancer|firewall", "firewall|network",
+    "message_broker|compute", "vpn|network", "backup|object_storage",
+    "object_storage|storage"
+  ]),
+  uses_device: new Set(["user|endpoint"])
+};
+
+
 function validateTwinInventory(payload) {
   if (!payload || payload.classification !== "SYNTHETIC_ENTERPRISE_INVENTORY" ||
       payload.production_authorized !== false || payload.operational_decision !== "DENY" ||
@@ -41,7 +66,8 @@ function validateTwinInventory(payload) {
   const seen = new Set();
   for (const edge of payload.edges) {
     if (!edge || !nodes.has(edge.source_id) || !nodes.has(edge.target_id) ||
-        !RELATION_TYPES.has(edge.relation_type)) {
+        !RELATION_TYPES.has(edge.relation_type) ||
+        !RELATION_ENDPOINTS[edge.relation_type]?.has(nodes.get(edge.source_id).type + "|" + nodes.get(edge.target_id).type)) {
       throw new Error("invalid edge");
     }
     const key = JSON.stringify([edge.source_id, edge.target_id, edge.relation_type]);
@@ -156,6 +182,6 @@ function normalizeTwinImpact(exposure, inventory) {
 }
 
 module.exports = {
-  NODE_TYPES, RELATION_TYPES,
+  NODE_TYPES, RELATION_TYPES, RELATION_ENDPOINTS,
   validateTwinInventory, directTwinRelations, shortestTwinPath, normalizeTwinImpact
 };
