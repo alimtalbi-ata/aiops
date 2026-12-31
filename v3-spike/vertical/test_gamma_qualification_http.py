@@ -162,6 +162,53 @@ class QualificationHTTP(unittest.TestCase):
                 self.assertEqual(launch("extended", rows)["status"], "failed")
             self.assertEqual(len(self.jobs.history.list()), 6)
 
+    def test_family_history_uses_adjacent_matched_variants(self):
+        def row(name, passed=True, **changes):
+            item = dict(scenario=name, variant="fault", root_cause="UNKNOWN", input_sha256="1"*64,
+                        topology_sha256="2"*64, projection_sha256="3"*64,
+                        alerts=[["a","b"]] if passed else [], legacy_alerts=[], expected_alerts=[["a","b"]],
+                        expected_checks=[], checks=[], citations=[], detection_match=passed,
+                        check_match=True, guidance_match=None)
+            return dict(item, **changes)
+
+        def index(rows, **extra):
+            mapping = {r["scenario"]: "storage" for r in rows}
+            return api.diagnostics(dict(format="GAMMA-LAB-1", rows=rows, scenario_domains=mapping, **extra))
+
+        old = index([row("A"), row("B", False), row("C", False), row("D"), row("G")])
+        new = index([row("F", expected_checks=None, check_match=None), row("E", False),
+                     row("D", False, topology_sha256="5"*64), row("C"), row("B", False), row("A", False)])
+        initial = index([row("E")])
+        result = api.compare_series([({}, new), ({}, old), ({}, initial)])["family_history"]
+        latest, previous, first = result["families"]["storage"]
+        self.assertEqual((latest["total"], latest["evaluated"], latest["correct"]), (6, 5, 1))
+        self.assertEqual(latest["coverage"], 5/6)
+        self.assertEqual(latest["correctness"], 1/5)
+        self.assertEqual((latest["comparable"], latest["regressions"], latest["fixes"]), (3, 1, 1))
+        self.assertEqual(latest["delta_pp"], 0)
+        self.assertIsNone(previous["delta_pp"])
+        self.assertIsNone(first["delta_pp"])
+        priorities = result["priorities"]
+        self.assertEqual([p["scenario"] for p in priorities], ["A","B","D","E"])
+        for p, reason in zip(priorities, ("regressions","persistent","unpaired","unpaired")):
+            self.assertEqual(p[reason], ["fault"])
+        failed = index([row("A")], sre_evidence={"failed_inputs":["1"*64]})
+        clean = index([row("A")], sre_evidence={"failed_inputs":[]})
+        diff = api.compare_series([({}, failed), ({}, clean), ({}, old)])
+        self.assertEqual(diff["cases"][0]["regressions"], ["sre"])
+        points = diff["family_history"]["families"]["storage"]
+        self.assertEqual(points[0]["delta_pp"], -100)
+        self.assertIsNone(points[1]["delta_pp"])
+        moved = index([row("A", False)])
+        moved[("A","fault")]["domain"] = "network"
+        change = api.compare_series([({}, moved), ({}, old)])["family_history"]
+        self.assertIsNone(change["families"]["storage"][0]["coverage"])
+        self.assertIsNone(change["families"]["network"][0]["delta_pp"])
+        with self.assertRaises(ValueError):
+            index([row("A")], sre_evidence={"failed_inputs":["f"*64]})
+        with self.assertRaises(ValueError):
+            api.diagnostics(dict(format="GAMMA-LAB-1", rows=[row("A")], scenario_domains={}))
+
     def test_guidance_and_drift(self):
         check = dict(resource="a", metric="b", family="c", next_check="one")
         row = dict(scenario="S", variant="fault", root_cause="UNKNOWN", input_sha256="1"*64,

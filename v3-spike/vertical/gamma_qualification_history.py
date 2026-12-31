@@ -101,6 +101,17 @@ def diagnostics(report):
         return {}
     if report["format"] != "GAMMA-LAB-1" or not report["rows"]:
         raise ValueError("invalid diagnostic report")
+    domains = report.get("scenario_domains")
+    if "scenario_domains" in report and (
+            not isinstance(domains, dict) or set(domains) != {r["scenario"] for r in report["rows"]}
+            or not all(isinstance(d, str) and re.fullmatch("[a-z_]{1,48}", d) for d in domains.values())):
+        raise ValueError("invalid scenario domains")
+    has_sre = "sre_evidence" in report
+    failures = report["sre_evidence"]["failed_inputs"] if has_sre else []
+    scored = {r["input_sha256"] for r in report["rows"] if r["expected_checks"] is not None}
+    if not isinstance(failures, list) or len(set(failures)) != len(failures) or not set(failures) <= scored:
+        raise ValueError("unbound SRE failures")
+    failures = set(failures)
     index = {}
     for row in report["rows"]:
         key = row["scenario"], row["variant"]
@@ -110,6 +121,9 @@ def diagnostics(report):
                            for k in ("input", "topology", "projection"))):
             raise ValueError("invalid diagnostic identity")
         expected = row["expected_checks"]
+        if expected is not None:
+            # The snapshot uses tuples before JSON serialization.
+            expected = [list(triple) for triple in expected]
         alerts = set(map(tuple, row["alerts"] + row["legacy_alerts"]))
         wanted = set(map(tuple, row["expected_alerts"]))
         checks = [[c["resource"], c["metric"], c["family"]] for c in row["checks"]]
@@ -119,11 +133,66 @@ def diagnostics(report):
                 or (type(guidance) is not bool if expected else guidance is not None)
                 or (guidance is True and checks != expected)):
             raise ValueError("inconsistent diagnostic scores")
+        scores = {name: row[name + "_match"] for name in ("detection", "check", "guidance")}
+        if has_sre and expected is not None:
+            scores["sre"] = row["input_sha256"] not in failures
         index[key] = dict(
+            domain=domains[key[0]] if domains else "unclassified", has_sre=has_sre,
+            passed=None if expected is None else False not in scores.values(),
             context=(row["input_sha256"], row["topology_sha256"], wanted, expected),
             output=(row["projection_sha256"], alerts, row["checks"], row["citations"]),
-            scores={name: row[name + "_match"] for name in ("detection", "check", "guidance")})
+            scores=scores)
     return index
+
+
+def same_reference(before, after):
+    return all(before[k] == after[k] for k in ("context", "domain", "has_sre"))
+
+
+def family_history(runs):
+    """Report each snapshot and changes on its intersection with the immediately older one."""
+    families = {}
+    priorities = {}
+    for i, (_, index) in enumerate(runs):
+        previous = runs[i + 1][1] if i + 1 < len(runs) else {}
+        for (scenario, variant), row in index.items():
+            domain = row["domain"]
+            if domain not in families:
+                families[domain] = [dict(total=0, evaluated=0, correct=0, comparable=0,
+                                         previous_correct=0, current_correct=0, regressions=0, fixes=0)
+                                    for _ in runs]
+            point = families[domain][i]
+            point["total"] += 1
+            if row["passed"] is None:
+                continue
+            point["evaluated"] += 1
+            point["correct"] += int(row["passed"])
+            before = previous.get((scenario, variant))
+            comparable = (before is not None and before["passed"] is not None
+                          and same_reference(before, row))
+            if comparable:
+                point["comparable"] += 1
+                point["previous_correct"] += int(before["passed"])
+                point["current_correct"] += int(row["passed"])
+                point["regressions"] += int(before["passed"] and not row["passed"])
+                point["fixes"] += int(not before["passed"] and row["passed"])
+            if i == 0 and not row["passed"]:
+                item = priorities.setdefault(scenario, dict(scenario=scenario, domain=domain,
+                                              regressions=[], persistent=[], unpaired=[]))
+                reason = "unpaired" if not comparable else "regressions" if before["passed"] else "persistent"
+                item[reason].append(variant)
+    for series in families.values():
+        for point in series:
+            point["coverage"] = point["evaluated"] / point["total"] if point["total"] else None
+            point["correctness"] = point["correct"] / point["evaluated"] if point["evaluated"] else None
+            gain = point["current_correct"] - point["previous_correct"]
+            point["delta_pp"] = 100 * gain / point["comparable"] if point["comparable"] else None
+    for item in priorities.values():
+        for key in ("regressions", "persistent", "unpaired"):
+            item[key].sort()
+    ordered = sorted(priorities.values(), key=lambda p: (
+        -len(p["regressions"]), -len(p["persistent"]), -len(p["unpaired"]), p["scenario"]))
+    return dict(schema="gamma.family-history.v1", channel="reference", families=families, priorities=ordered)
 
 
 def compare_series(runs):
@@ -139,15 +208,16 @@ def compare_series(runs):
             case["status"] = "removed" if before else "historical"
         elif not before:
             case["status"] = "added" if len(runs) > 1 else "initial"
-        elif before["context"] != after["context"]:
+        elif not same_reference(before, after):
             case["status"] = "incomparable"
         else:
             case["status"] = "changed" if before["output"] != after["output"] else "stable"
             for name, result in after["scores"].items():
-                prior = before["scores"][name]
+                prior = before["scores"].get(name)
                 if prior is True and result is False:
                     case["regressions"].append(name)
                 if prior is False and result is True:
                     case["fixes"].append(name)
         cases.append(case)
-    return dict(schema="gamma.diagnostics.v1", runs=[meta for meta, _ in runs], cases=cases)
+    return dict(schema="gamma.diagnostics.v1", runs=[meta for meta, _ in runs], cases=cases,
+                family_history=family_history(runs))

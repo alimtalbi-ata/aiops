@@ -99,17 +99,23 @@ if(process.argv.includes("--diagnosis-only"))process.exit(0);
     let catalogReply = catalog, catalogStatus = 200;
     const historical={job:"a".repeat(24),campaigns:["extended"],revision:report.sha,
       active:hash("c"),completed_at:"2026-01-01T00:00:00Z"};
-    const comparison=JSON.parse(require("node:child_process").execFileSync("python3",["-c",`
+    const {comparison,regressed,archiveDomains,brokenHash}=JSON.parse(require("node:child_process").execFileSync("python3",["-c",`
 import json, sys
 from gamma_qualification_history import diagnostics, compare_series
+from gamma_dashboard import scenario_domains
 meta, report = json.load(sys.stdin)
+report["scenario_domains"] = scenario_domains()
 current = diagnostics(report)
-row = next(r for r in report["rows"] if r["guidance_match"] is True)
+row = next(r for r in report["rows"] if r["guidance_match"] is True and r["variant"]=="duplicate")
 row["guidance_match"] = False
+report["sre_evidence"]["failed_inputs"].append(row["input_sha256"])
+broken = diagnostics(report)
 older = dict(meta, job="b"*24, completed_at="2025-12-31T23:59:00Z")
-print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])))
+print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken)]),
+                      regressed=compare_series([(meta, broken), (older, current)]),
+                      archiveDomains=report["scenario_domains"],brokenHash=row["input_sha256"])))
 `],{cwd:__dirname,input:JSON.stringify([historical,report]),encoding:"utf8"}));
-    let invalidHistory=false;
+    let invalidHistory=false,showRegression=false;
     await page.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
       if(path==="/api/v1/gamma/demo/catalog"){
@@ -133,7 +139,13 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
           data.addon={live_requested:invalidHistory,campaigns:historical.campaigns,
             revision:historical.revision,active:historical.active};
           data.campaigns={extended:{total:203,idle:203,assessed:0,correct:0,chronology:0,abstained:0,incomplete:0}};
-          return route.fulfill({json:{metadata:historical,report:data,comparison}});
+          data.scenario_domains=archiveDomains;
+          if(showRegression){
+            data.rows.find(r=>r.input_sha256===brokenHash).guidance_match=false;
+            data.sre_evidence.failed_inputs.push(brokenHash);
+            data.sre_evidence.groups.recommend.matched--;
+          }
+          return route.fulfill({json:{metadata:historical,report:data,comparison:showRegression?regressed:comparison}});
         }
         if(!active)return route.fulfill({json:{status:"idle"}});
         const data=JSON.parse(fs.readFileSync(file,"utf8"));
@@ -241,6 +253,17 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.equal(download.suggestedFilename(),"gamma-qualification-"+historical.revision.slice(0,12)+".json");
     assert.match(await panel.locator("[data-results]").innerText(),/203/);
     assert.equal(await panel.getByText("Campagne absente",{exact:true}).count(),5);
+    showRegression=true;
+    await archived.click();
+    const trend=diagnostics.locator("#gamma-family-history");
+    const priority=regressed.family_history.priorities[0];
+    const familyLine=trend.locator('tr[data-domain="'+priority.domain+'"]');
+    await familyLine.getByRole("button").click();
+    assert.equal(await trend.locator("caption").count(),1);
+    assert.match(await familyLine.innerText(),/-[0-9]/);
+    await trend.locator("ol button").first().click();
+    assert.match(await diagnostics.locator("select option:checked").innerText(),new RegExp(priority.scenario));
+    assert.match(await diagnostics.innerText(),/Régression · Consignes/);
     invalidHistory=true;
     await archived.click();
     await panel.getByText("Rapport historique indisponible ou incompatible · DENY",{exact:true}).waitFor();

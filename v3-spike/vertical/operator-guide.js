@@ -2647,6 +2647,69 @@ function novaPathStatus(expected,roots,links){
       &&typeof meta.active==="string"&&/^sha256:[a-f0-9]{64}$/.test(meta.active)
       &&typeof meta.completed_at==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(meta.completed_at);
   }
+  function showFamilyHistory(box,diff,selectCase){
+    const history=diff.family_history;
+    if(history===undefined)return;
+    const {families,priorities}=history;
+    if(history.schema!=="gamma.family-history.v1"||history.channel!=="reference"||
+       !Array.isArray(priorities)||!families)throw Error();
+    const label=name=>Object.hasOwn(domains,name)?domains[name]:"Non classé";
+    const area=add(box,"section","");area.id="gamma-family-history";
+    add(area,"h4","Évolution par famille · références LAB");
+    add(area,"p","Couverture et justesse portent sur chaque relevé. La variation en points compare uniquement les mêmes variantes à données, famille et barème constants. Un tiret indique une mesure indisponible.");
+    const tableIn=parent=>{
+      const wrap=add(parent,"div","");wrap.style.overflowX="auto";
+      const table=add(wrap,"table","");table.style.width="100%";return table;
+    };
+    const table=tableIn(area),head=add(table,"tr","");
+    const headers=["Couverture","Justesse","Comparables","Variation","Régressions","Corrections"];
+    for(const text of ["Famille",...headers])add(head,"th",text);
+    const ratio=(n,d)=>d?n+" / "+d+" · "+(100*n/d).toLocaleString("fr-FR",{maximumFractionDigits:1})+" %":"—";
+    const cells=(row,p)=>{
+      const change=p.comparable?(p.delta_pp>0?"+":"")+p.delta_pp.toLocaleString("fr-FR",{maximumFractionDigits:2})+" pt":"—";
+      for(const value of [ratio(p.evaluated,p.total),ratio(p.correct,p.evaluated),p.comparable,change,
+         p.comparable?p.regressions:"—",p.comparable?p.fixes:"—"])add(row,"td",value);
+    };
+    const detail=add(area,"div","");
+    const entries=Object.entries(families).sort(([a],[b])=>label(a).localeCompare(label(b),"fr"));
+    let active=null;
+    for(const [name,series] of entries){
+      if(!Array.isArray(series)||series.length!==diff.runs.length)throw Error();
+      const row=add(table,"tr","");row.dataset.domain=name;
+      const button=add(add(row,"th",""),"button",label(name));button.type="button";
+      button.setAttribute("aria-expanded","false");
+      cells(row,series[0]);
+      button.onclick=()=>{
+        detail.replaceChildren();active?.setAttribute("aria-expanded","false");
+        if(active===button){active=null;return;}
+        active=button;button.setAttribute("aria-expanded","true");
+        const timeline=tableIn(detail);
+        add(timeline,"caption","Historique · "+label(name));
+        const first=add(timeline,"tr","");
+        for(const text of ["Relevé",...headers])add(first,"th",text);
+        series.forEach((point,i)=>{
+          const run=diff.runs[i],line=add(timeline,"tr","");
+          add(line,"th",run.completed_at+" · "+run.revision.slice(0,8)).title=run.job;
+          cells(line,point);
+        });
+        detail.scrollIntoView({block:"nearest"});
+      };
+    }
+    add(area,"h4","Scénarios à examiner · "+priorities.length);
+    if(!priorities.length){add(area,"p","Aucun écart parmi les variantes évaluées du relevé sélectionné.");return;}
+    add(area,"p","Priorité au nombre de nouvelles régressions, puis aux écarts persistants et aux écarts sans comparaison possible.");
+    const list=add(area,"ol","");list.style.cssText="max-height:18rem;overflow:auto";
+    for(const item of priorities){
+      const line=add(list,"li","");
+      add(line,"strong",label(item.domain)+" · "+item.scenario+" ");
+      for(const [key,title] of [["regressions","Régression"],["persistent","Persistant"],["unpaired","Sans référence comparable"]]){
+        for(const variant of item[key]){
+          const button=add(line,"button",title+" · "+labels[variant]);
+          button.type="button";button.onclick=()=>selectCase(item.scenario,variant);
+        }
+      }
+    }
+  }
   function showComparison(diff,job,report){
     if(diff===undefined)return;
     const {runs,cases}=diff;
@@ -2657,8 +2720,8 @@ function novaPathStatus(expected,roots,links){
       ||!cases.every(c=>Array.isArray(c.history)&&c.history.length===runs.length
         &&Array.isArray(c.regressions)&&Array.isArray(c.fixes)))throw Error();
     const states={initial:"Premier relevé",added:"Nouveau",removed:"Absent",historical:"Archivé",
-      incomparable:"Entrées, topologie ou attentes différentes",stable:"Sortie identique",changed:"Sortie modifiée"};
-    const criteria={detection:"Détection",check:"Contrôles",guidance:"Consignes"};
+      incomparable:"Contexte, famille ou barème différents",stable:"Sortie identique",changed:"Sortie modifiée"};
+    const criteria={detection:"Détection",check:"Contrôles",guidance:"Consignes",sre:"Preuves SRE"};
     const count=key=>cases.filter(c=>c[key].length).length;
     const box=document.createElement("details");
     box.id="gamma-diagnostics";
@@ -2667,6 +2730,11 @@ function novaPathStatus(expected,roots,links){
       cases.filter(c=>c.status==="incomparable").length+" non comparables"));
     box.open=count("regressions")>0;
     add(box,"p","Même sélection de campagnes · "+runs.length+" relevé(s), du plus récent au plus ancien. Les écarts portent sur les deux derniers relevés affichés. Aucune inférence IA.");
+    showFamilyHistory(box,diff,(scenario,variant)=>{
+      const index=ordered.findIndex(c=>c.scenario===scenario&&c.variant===variant);
+      if(index<0)return;
+      pick.selectedIndex=index;pick.onchange();pick.focus();pick.scrollIntoView({block:"center"});
+    });
     const pick=add(box,"select","");
     pick.setAttribute("aria-label","Historique par scénario et variante");
     const rank=c=>c.regressions.length?0:c.fixes.length?1:c.status==="stable"?3:2;

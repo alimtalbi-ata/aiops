@@ -117,3 +117,30 @@ Filtrer les lignes en écart puis ouvrir un compteur pour examiner les motifs
 et les références disponibles. **Exporter les familles JSON** conserve aussi
 les lignes masquées par le filtre, les volumes, les taux et la révision du
 rapport. L’export gamma.family-quality.v1 reste en lecture seule.
+
+### Évolution par famille et priorités de correction
+
+Activer GAMMA_OCI_HISTORY puis ouvrir **Diagnostics hors ligne** après une
+campagne ou à la relecture d’une archive. Cliquer sur une famille pour
+consulter ses relevés, du plus récent au plus ancien. Le rapport sélectionné
+est comparé au précédent de même périmètre, dans la limite des 20 rapports
+conservés. Une archive ouverte ne voit aucun résultat ultérieur.
+
+La couverture et la justesse décrivent chaque relevé. La variation en points
+de pourcentage utilise seulement les variantes évaluées aux deux dates avec
+les mêmes entrées, la même topologie, les mêmes attentes, la même famille et
+la même présence du contrôle SRE. Sans paire comparable, elle reste nulle
+au sens JSON (null). Les anciens rapports sans classement sont regroupés
+séparément. Une variante échoue si au moins un contrôle applicable échoue,
+y compris la vérification des preuves SRE. Un passage de conforme à en écart
+compte une fois par variante, même si plusieurs critères se dégradent.
+Les corrections et régressions restent visibles quand leur solde est nul.
+
+Les scénarios en écart sont triés par nombre décroissant de régressions,
+puis d’écarts persistants, puis d’écarts sans référence comparable. Les
+égalités suivent l’identifiant du scénario. Cliquer sur une variante ouvre
+le détail des critères. Ce classement technique ne mesure pas la criticité
+métier. L’export de comparaison inclut family_history, dont les séries
+suivent les indices de runs. Il couvre les références déterministes LAB.
+Les réponses IA importées et les campagnes préparées sans inférence restent
+distinctes de cet historique.
