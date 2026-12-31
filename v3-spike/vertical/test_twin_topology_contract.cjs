@@ -14,8 +14,8 @@ const inventoryPayload = (nodes, edges, roots = [nodes[0]?.node_id]) => ({
   production_authorized: false, operational_decision: "DENY", nodes, edges, incident_roots: roots
 });
 
-const a = node("A"), b = node("B", "database"), c = node("C", "cache"), d = node("D", "network");
-const raw = inventoryPayload([a, b, c, d], [edge("A", "B"), edge("B", "C", "uses"), edge("C", "D", "requires")], [a.node_id]);
+const a = node("A", "asset"), b = node("B", "service"), c = node("C", "application"), d = node("D", "database");
+const raw = inventoryPayload([a, b, c, d], [edge("A", "B", "hosts"), edge("C", "A", "depends_on"), edge("C", "D", "requires")], [a.node_id]);
 const graph = validateTwinInventory(raw);
 
 assert.equal(graph.nodes.size, 4);
@@ -27,6 +27,8 @@ assert.throws(() => validateTwinInventory({ ...raw, nodes: [{ ...a, node_id: "ba
 assert.throws(() => validateTwinInventory({ ...raw, nodes: [{ ...a, type: "unknown" }] }));
 assert.throws(() => validateTwinInventory({ ...raw, edges: [...raw.edges, edge("A", "Z")] }));
 assert.throws(() => validateTwinInventory({ ...raw, edges: [...raw.edges, edge("A", "B")] }));
+assert.throws(() => validateTwinInventory({ ...raw, edges: [edge("A", "D", "hosts")] }));
+assert.throws(() => validateTwinInventory({ ...raw, edges: [edge("B", "C", "member_of")] }));
 assert.throws(() => validateTwinInventory({ ...raw, incident_roots: ["NODE-CI-MISSING"] }));
 assert.throws(() => validateTwinInventory({ ...raw, incident_roots: [a.node_id, a.node_id] }));
 assert.throws(() => validateTwinInventory({ ...raw, edges: Array(1001).fill(edge("A", "B")) }));
@@ -40,8 +42,8 @@ assert.throws(() => directTwinRelations(graph, "NODE-CI-MISSING", 1));
 
 const path = shortestTwinPath(graph, a.node_id, d.node_id, 3);
 assert.deepEqual(path.map(step => [step.source, step.target, step.relation]), [
-  ["NODE-CI-A", "NODE-CI-B", "depends_on"],
-  ["NODE-CI-B", "NODE-CI-C", "uses"],
+  ["NODE-CI-A", "NODE-CI-B", "hosts"],
+  ["NODE-CI-A", "NODE-CI-C", "depends_on"],
   ["NODE-CI-C", "NODE-CI-D", "requires"]
 ]);
 assert.equal(shortestTwinPath(graph, a.node_id, d.node_id, 2), null);
