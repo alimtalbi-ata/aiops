@@ -131,7 +131,7 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   await reopen(doc);await status.filter({hasText:/empreinte vidéo concordante/}).waitFor();
   await page.locator("#gx-clip-marks").getByText(/Avis Critic/).first().click();
   await page.waitForFunction(()=>document.querySelector("#record-preview").currentTime>0);
-  await page.locator("#gx-run-review summary").first().click();
+  if(!await page.locator("#gx-run-review").evaluate(el=>el.open))await page.locator("#gx-run-review > summary").click();
   const review=JSON.parse(fs.readFileSync(await save(page.locator("#gx-run-export"),"bilan.json")));
   assert.equal(review.video.video_sha256,doc.video_sha256);assert.equal(review.operational_decision,"DENY");
   assert.deepEqual(review.opinions,{});
