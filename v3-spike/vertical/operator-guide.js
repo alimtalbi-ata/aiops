@@ -2,6 +2,12 @@
 "use strict";
 // Facts live only as long as their verified view. Never join by a display label alone.
 const runFacts=new WeakMap();
+// Each importer owns its validated choices and revokes them on reset.
+const studioSources=new Map();
+let studioChanged=()=>{};
+function studioSource(name,entries){
+ studioSources.set(name,entries);studioChanged();
+}
 const cmdbOutcomes={ALIGNED:"Contrôle pertinent",EXPECTED_ABSTENTION:"Abstention attendue",EXCESS_ABSTENTION:"Abstention excessive",
        UNSUPPORTED_SELECTION:"Choix sans signal",UNSUPPORTED_CAUSE:"Cause non étayée",SIGNAL_MISMATCH:"Preuve incorrecte",
        WRONG_CHECK:"Contrôle inadapté",INVALID:"Réponse invalide",NOT_RUN:"Sans réponse"};
@@ -132,8 +138,16 @@ function setGuidedModels(index){
    renderGuidedBrief(receipt.rows,model,created);
    message("");
    document.querySelector('.gamma-journey [data-ux="1"]').click();
+   return created.run_id;
   }finally{lock(false);}
  }
+ studioSource("Nouveau dossier LAB",[
+  {label:"Paiement ralenti",open:()=>launch(true)},
+  {label:"Pic de latence",open:()=>launch(false)}
+ ]);
+ new MutationObserver(()=>studioSource("Catalogue Twin",[...guidedModels].map(([key,model])=>({
+  label:key,open:()=>guidedModels.get(key)===model?launch(true,model):null
+ })))).observe(choices,{childList:true});
  $("overview-create").addEventListener("click",()=>launch(true));
  $("gx-latency").addEventListener("click",()=>launch(false));
  $("gx-start").addEventListener("click",()=>{
@@ -921,6 +935,7 @@ const renderRecordedWindow=(()=>{
  const matches=(value,re)=>typeof value==="string"&&re.test(value);
  let rows=new Map(),generation=0;
  function reset(){
+  studioSource("Archives CMDB",[]);
   generation++;rows.clear();select.replaceChildren();select.hidden=open.disabled=true;
   note.textContent="";$("gx-cmdb-match")?.remove();
  }
@@ -965,6 +980,10 @@ const renderRecordedWindow=(()=>{
    rows=validate(data);
    for(const r of rows.values())select.add(new Option(r.scenario_id+" · "+r.asset_id,r.run_id));
    select.hidden=open.disabled=false;
+   studioSource("Archives CMDB",[...rows.values()].map(row=>({
+    label:row.scenario_id+" · "+row.run_id,run:row.run_id,
+    open:()=>{if(rows.get(row.run_id)!==row)return;select.value=row.run_id;return open.onclick();}
+   })));
    note.textContent=rows.size+" scénarios modélisés · "+data.distinct_evidence+" références · archive locale non authentifiée · "+data.source_sha;
   }catch{if(ticket===generation){reset();note.textContent="Campagne incompatible ou incomplète · DENY";}}
  };
@@ -979,7 +998,10 @@ const renderRecordedWindow=(()=>{
   const scope=contextGeneration;
   await pending;
   if(ticket!==generation||scope!==contextGeneration||selectedDynamicRun!==row.run_id)return;
-  if(!$("overview-content").hidden)$("overview-identity").scrollIntoView({block:"center"});
+  if(!$("overview-content").hidden){
+   $("overview-identity").scrollIntoView({block:"center"});
+   if(runFacts.get($("gx-cmdb-match"))===true)return row.run_id;
+  }
  };
  return function render(binding,context){
   const target=$("overview-modeled-values"),saved=rows.get(binding.run_id);
@@ -1086,12 +1108,13 @@ const renderRecordedWindow=(()=>{
        choice=library.querySelector("select"),results=library.querySelector("div");
  let reports=[],version=0;
  function clearLibrary(){
+  studioSource("Archives NovaShop",[]);
   version++;reports=[];results.replaceChildren();choice.replaceChildren();choice.hidden=true;note.textContent="";
  }
  library.querySelector("button").onclick=()=>discardIndex();
  $("clear").addEventListener("click",()=>library.querySelector("button").click());
  function display(){
-  const ticket=++version;
+  const ticket=++version,actions=[];
   results.replaceChildren();
   for(const [index,data] of reports.entries()){
    const row=data.runs.find(r=>r.scenario_id===choice.value);
@@ -1124,11 +1147,13 @@ const renderRecordedWindow=(()=>{
         $("overview-content").hidden||!attachReport.get($("gx-novashop-recovery-file"))?.(data))throw Error();
      state.textContent="Observation de l’incident concordante. Les autres étapes proviennent du rapport local.";
      $("gx-novashop-measurement").scrollIntoView({block:"center"});
+     return row.run_id;
     }catch{state.textContent="Sélection modifiée ou dossier non vérifié · DENY";}
     finally{open.disabled=false;}
    };
-   results.append(card);
+   actions.push(open.onclick);results.append(card);
   }
+  return actions;
  }
  results.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin-top:12px";
  choice.onchange=display;
@@ -1172,6 +1197,14 @@ const renderRecordedWindow=(()=>{
   if(batch.length===2&&overlaps(...batch))throw Error();
   clearLibrary();
   reports=batch;
+  studioSource("Archives NovaShop",batch.flatMap((data,index)=>data.runs.map(row=>({
+   label:names[row.scenario_id]+" · "+row.run_id,run:row.run_id,
+   open:()=>{
+    if(reports[index]!==data)return;
+    choice.value=row.scenario_id;
+    return display()[index]();
+   }
+  }))));
   for(const id of profiles.keys())choice.add(new Option(names[id],id));
   if(profiles.has(scenario))choice.value=scenario;
   choice.hidden=false;
@@ -2749,6 +2782,16 @@ const renderRecordedWindow=(()=>{
   <button type="button" data-to="gamma-qualification">Qualification IA</button>
   <button type="button" data-to="gx-capture" aria-controls="gx-capture" aria-expanded="false">Vidéo locale</button>
  </div>
+ <div id="gx-choice-bar">
+  <label for="gx-scenario-choice">Nouveau scénario ou dossier enregistré</label>
+  <select id="gx-scenario-choice"></select>
+  <button type="button" id="gx-scenario-go" disabled>Lancer en LAB</button>
+ </div>
+ <p id="gx-scenario-message" aria-live="polite"></p>
+ <nav id="gx-path" aria-label="Parcours du dossier actif" hidden>
+  <strong id="gx-path-title"></strong>
+  <div><button type="button" data-step="proof"><b>Preuves</b><span></span></button><button type="button" data-step="smoke"><b>Smoke métier</b><span></span></button><button type="button" data-step="twin"><b>Twin</b><span></span></button><button type="button" data-step="diagnosis"><b>Diagnostic</b><span></span></button><button type="button" data-step="capture"><b>Vidéo</b><span></span></button><button type="button" data-step="review"><b>Bilan</b><span></span></button></div>
+ </nav>
  <details id="gx-run-review" hidden>
   <summary>Bilan d’exécution</summary>
   <p id="gx-run-note"></p>
@@ -2982,7 +3025,7 @@ const renderRecordedWindow=(()=>{
  };
  function updateReview(){
   const report=execution();
-  compareReview(report);
+  pathState(report);compareReview(report);
   review.hidden=!report;reportButton.disabled=!report;tbody.replaceChildren();
   const heading=review.querySelector("summary"),note=$("gx-run-note");
   heading.textContent="Bilan d’exécution";note.textContent="";
@@ -3137,6 +3180,96 @@ const renderRecordedWindow=(()=>{
   if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
   s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
  }
+ // A selection never creates a Run. Only the explicit button calls the existing handler.
+ const picker=$("gx-scenario-choice"),go=$("gx-scenario-go"),message=$("gx-scenario-message");
+ const options=new WeakMap();
+ let opening=false;
+ const selected=()=>options.get(picker.selectedOptions[0]);
+ function buttonState(){
+  const entry=selected();
+  go.textContent=entry?.run?"Relire dans Core":"Lancer en LAB";
+  go.disabled=!entry||opening||$("gx-launch").getAttribute("aria-busy")==="true"||!!session||loading;
+  picker.disabled=opening;
+ }
+ function rebuild(){
+  const keep=selected();
+  picker.replaceChildren(new Option("Choisir un scénario",""));
+  for(const [name,entries] of studioSources){
+   if(!entries.length)continue;
+   const group=document.createElement("optgroup");group.label=name;
+   for(const entry of entries){
+    const option=new Option(entry.label,entry.run||entry.label);
+    options.set(option,entry);group.append(option);
+    if(entry===keep)option.selected=true;
+   }
+   picker.append(group);
+  }
+  message.textContent="";buttonState();
+ }
+ studioChanged=rebuild;
+ rebuild();
+ new MutationObserver(buttonState).observe($("gx-launch"),{attributes:true,attributeFilter:["aria-busy"]});
+ picker.onchange=()=>{
+  message.textContent=selected()?.run?"Lecture seule · contrôle des preuves dans Core.":"";
+  buttonState();
+ };
+ go.onclick=async()=>{
+  const entry=selected();
+  if(!entry||go.disabled)return;
+  opening=true;buttonState();
+  message.textContent=entry.run?"Vérification du dossier…":"Création du dossier…";
+  try{
+   const run=await entry.open();
+   if(entry!==selected())return;
+   const report=execution();
+   if(!run||run!==report?.run_id||entry.run&&entry.run!==run)throw Error();
+   message.textContent="";
+   picker.selectedIndex=0;
+   if(entry.run)show($("gx-path"));
+  }catch{
+   if(entry===selected())message.textContent="Dossier non confirmé · consultez la source avant de réessayer · DENY";
+  }finally{opening=false;buttonState();}
+ };
+ const path=$("gx-path"),steps=[...path.querySelectorAll("button")];
+ function pathState(report){
+  buttonState();
+  path.hidden=!report;
+  if(!report){$("gx-path-title").textContent="";for(const b of steps)b.lastElementChild.textContent="";return;}
+  const checks=report.checks,smoke=checks.filter(c=>c.name.startsWith("Smoke · "));
+  const rated=smoke.filter(c=>c.status!=="NOT_EVALUATED");
+  const source=checks.find(c=>c.name==="Générateur"||c.name==="Archive CMDB");
+  const label=source?.status==="MISMATCH"?"Liaison discordante":report.generator?"Générateur":
+   report.recovery?"Archive NovaShop":source?.status==="MATCH"?"Archive CMDB":"Dossier Core";
+  $("gx-path-title").textContent=[label,report.scenario_id,report.run_id].filter(Boolean).join(" · ");
+  const verdicts=Object.keys(report.opinions).length;
+  const scores=checks.filter(c=>/^(Analyste|Critic) · /.test(c.name)&&c.status!=="NOT_EVALUATED").length;
+  const gaps=checks.filter(c=>c.status==="MISMATCH").length;
+  const values=[report.evidence.length+" références",
+   rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
+    report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
+   report.twin.potential_nodes.length+" nœuds potentiels",
+   verdicts?verdicts+" avis liés":scores?scores+" contrôles IA":"Sans avis lié",
+   session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
+   gaps?gaps+" écarts":"Consulter"];
+  steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
+ }
+ for(const button of steps)button.onclick=()=>{
+  const report=execution();
+  if(!report)return;
+  const key=button.dataset.step;
+  if(key==="capture"){
+   if(capture.hidden)toggle.click();else show(capture);
+   return;
+  }
+  mark(button.firstElementChild.textContent);
+  if(["proof","smoke","twin","diagnosis"].includes(key)&&$("operator-overview").dataset.stage)
+   document.querySelector('.gamma-journey [data-ux="1"]').click();
+  const target={proof:$("overview-evidence"),smoke:$("gx-novashop-replay")||$("gx-novashop-measurement")||review,
+   twin:$("gx-relations")||$("overview-impact"),
+   diagnosis:Object.keys(report.opinions).length?$("overview-ai-cards"):report.qualification?review:$("overview-ai-scope"),
+   review}[key];
+  show(target);
+ };
  function show(target){
   if(!target)return;
   for(let n=target;n;n=n.parentElement)if(n.tagName==="DETAILS")n.open=true;

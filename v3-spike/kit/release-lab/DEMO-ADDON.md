@@ -360,3 +360,23 @@ Run, mismatched evidence or binding is rejected. Missing or unscored controls
 do not count as improvements. Switching dossiers clears the reference.
 The reference stays in memory and never feeds the active export, Core or
 the generator. Playback neither injects another fault nor invokes a model.
+
+### Follow one incident in the GAMMA studio
+
+Use **Nouveau scénario ou dossier enregistré**. The selector lists the two
+latency scenarios and adds validated Twin scenarios after catalogue loading.
+Import CMDB readback or NovaShop recovery reports using the existing source
+buttons. The selector then lists the loaded Runs, including both reports
+when comparing NovaShop campaigns. Clearing a source removes its choices.
+
+Selecting an option does not send a request. **Lancer en LAB** invokes the
+existing generator. **Relire dans Core** reads the selected Run and checks
+the archive against its evidence. A failed read never triggers a new launch.
+Local reports remain unauthenticated.
+
+The active Run appears above the six shortcuts. Check its ID before reading
+the proofs, business probes, potential Twin exposure, diagnostic opinions,
+optional video and execution review. Missing probes remain unmeasured.
+Opening a shortcut never calls a model or starts a capture. Recording still
+requires consent and the browser tab picker. Export the review before
+switching Runs. PROD DENY and L4 HOLD remain in effect.

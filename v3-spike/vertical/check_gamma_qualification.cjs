@@ -100,6 +100,20 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
       return route.fulfill(asset ? {path:asset} : {status:404});
     });
     await page.goto("http://127.0.0.1:7777/");
+    const scenarioChoice=page.locator("#gx-scenario-choice"),scenarioGo=page.locator("#gx-scenario-go");
+    const attempts=[];
+    await page.route("**/api/v1/ingest/create",route=>{
+      attempts.push(route.request().postDataJSON());
+      return route.fulfill({status:503});
+    });
+    await scenarioChoice.selectOption("Paiement ralenti");
+    assert.equal(attempts.length,0);
+    await scenarioGo.click();
+    await page.locator("#gx-scenario-message").filter({hasText:/Dossier non confirmé/}).waitFor();
+    assert.equal(attempts.length,1);
+    assert.equal(attempts[0].length,4);
+    assert.ok(await page.locator("#gx-path").isHidden());
+    await page.reload();
     const inventory = page.locator("#gamma-oci-catalog");
     await inventory.locator("summary").click();
     await inventory.getByText("4 / 4 modules affichés",{exact:true}).waitFor();
@@ -555,6 +569,10 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.equal(recovered.checks.filter(c=>c.name.startsWith("Smoke")&&c.status==="MATCH").length,2);
     assert.equal(recovered.recovery.archive_sha256,archive.runs[0].archive_sha256);
     assert.equal(recovered.root_cause,"UNKNOWN");
+    const pathPanel=page.locator("#gx-path");
+    await pathPanel.getByText("2 / 2 conformes",{exact:true}).waitFor();
+    await pathPanel.locator('[data-step="smoke"]').click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"gx-novashop-replay");
     await compareWith(recovered);
     await diffRows.getByText("Smoke · Catalogue",{exact:true}).waitFor();
     assert.equal(await diffRows.getByText("Reprise",{exact:true}).count(),1);
@@ -609,6 +627,11 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     second.runs.reverse();
     await loadFiles(archive,second);
     await library.getByText(/14 exécutions déclarées/).waitFor();
+    const novaChoices=scenarioChoice.locator('optgroup[label="Archives NovaShop"] option');
+    assert.equal(await novaChoices.count(),14);
+    await scenarioChoice.selectOption(second.runs[1].run_id);
+    assert.equal(await scenarioGo.innerText(),"Relire dans Core");
+    assert.deepEqual(requests,[]);
     assert.equal(await library.locator("option").count(),7);
     await library.locator("select").selectOption("NOVASHOP_GATEWAY_DOWN");
     assert.match(await library.locator("article").first().innerText(),/Catalogue délai dépassé · Relecture de commande HTTP 502/);
@@ -621,6 +644,8 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.match(await cards.nth(1).innerText(),/RUN-D{16}/);
     await library.getByText("Effacer les rapports").click();
     assert.equal(await cards.count(),0);
+    assert.equal(await novaChoices.count(),0);
+    assert.ok(await scenarioGo.isDisabled());
     await loadFiles(archive,archive);
     await library.getByText(/Rapport incompatible ou exécutions communes/).waitFor();
     assert.equal(await cards.count(),0);
@@ -632,7 +657,9 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await loadFiles(archive);
     await library.getByText(/7 exécutions déclarées/).waitFor();
     assert.deepEqual(requests,[]);
-    await library.getByText("Vérifier dans Core").click();
+    await scenarioChoice.selectOption(archive.runs[0].run_id);
+    await scenarioGo.click();
+    await page.locator("#gx-scenario-message").filter({hasText:/Dossier non confirmé/}).waitFor();
     await library.getByText(/dossier non vérifié/).waitFor();
     assert.deepEqual(requests,["http://127.0.0.1:7777/api/v1/incident-context/dynamic?run_id="+archive.runs[0].run_id]);
     // Use real browser directory handles inside isolated origin storage. No host files.
@@ -877,6 +904,7 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.deepEqual(requests.slice(afterNoc).filter(url=>!url.startsWith("blob:")),[]);
     await page.evaluate(()=>document.getElementById("overview-identity").textContent="");
     await page.waitForFunction(()=>!document.getElementById("record-preview").hasAttribute("src"));
+    assert.ok(await pathPanel.isHidden());
     assert.equal(await studio.locator("#gx-clip-marks button").count(),0);
     assert.equal(await diffRows.locator("tr").count(),0);
     await page.evaluate(()=>document.getElementById("overview-identity").textContent=selectedDynamicRun+" · "+overviewIncident);

@@ -715,3 +715,13 @@ header summary{cursor:pointer}
 #gx-run-review tr[data-status] td:last-child{font-weight:650;color:#46596d}
 #gx-run-review tr[data-status=MATCH] td:last-child{color:#12654d}
 #gx-run-review tr[data-status=MISMATCH] td:last-child{background:#fff0e8;color:#963807}
+
+#gx-choice-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+#gx-choice-bar select{flex:1 1 270px;min-width:0;max-width:100%;padding:8px}
+#gx-choice-bar label,#gx-choice-bar button,#gx-path button{margin:0}
+#gx-scenario-message:empty{display:none}
+#gx-path{display:block;margin-top:12px;border-top:1px solid #d5dfed;padding-top:12px;overflow-wrap:anywhere}
+#gx-path>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:6px;margin-top:8px}
+#gx-path button{padding:9px;text-align:left;background:#f2f6fc;color:#163d76;border:1px solid #c8d6e5}
+#gx-path button:hover,#gx-path button:focus-visible{background:#deebff;border-color:#2464da}
+#gx-path span{display:block;font-size:13px;margin-top:3px}
