@@ -36,6 +36,9 @@ class BenchAdapterTests(unittest.TestCase):
             task() | {"metadata": {"ground_truth": "svc-a"}},
             task() | {"metadata": {"Ground Truth": "svc-a"}},
             task() | {"metadata": {"root cause": "svc-a"}},
+            task() | {"metadata": {"expected root cause": "svc-a"}},
+            task() | {"metadata": {"answer text": "svc-a"}},
+            task() | {"metadata": {"target": "svc-a"}},
             task() | {"task_view_ref": "dataset/answers/case-1.json"},
             task() | {"task_view_ref": "OpenRCA/record.csv"},
             task() | {"task_view_ref": "fixture/%2567round_truth/case.json"},
@@ -63,6 +66,7 @@ class BenchAdapterTests(unittest.TestCase):
             prediction("case-1", [], False),
             prediction("case-1", [], True, "NONE"),
             prediction("case-1", ["svc-a"], False, "INSUFFICIENT_EVIDENCE"),
+            prediction("case-1", ["svc-a"]) | {"reason_code": []},
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_prediction(bad, t)
@@ -97,6 +101,8 @@ class BenchAdapterTests(unittest.TestCase):
             evaluate([task("a"), task("a")], [], {"a": "svc-a"})
         with self.assertRaises(ValueError):
             evaluate([task("a")], [], {"a": "svc-x"})
+        with self.assertRaises(ValueError):
+            evaluate([task(candidates=["svc-a"]) | {"case_id": []}], [], {})
         for bad_ks in ((0,), (1, 1), None):
             with self.subTest(ks=bad_ks), self.assertRaises(ValueError):
                 evaluate([task("a")], [], {"a": "svc-a"}, ks=bad_ks)
