@@ -298,7 +298,7 @@ def mattermost(page,tid=2):
                 ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
         page.wait_for_timeout(5000)
     api.dispose()
-        print("post-login path",urlsplit(page.url).path,flush=True)
+    print("post-login path",urlsplit(page.url).path,flush=True)
     page.goto(origin+"/aiops-lab/channels/"+channel_name(tid)+"?openInBrowser=true")
     page.wait_for_timeout(5000)
     for _ in range(4):
