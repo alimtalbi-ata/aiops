@@ -185,3 +185,27 @@ même avec des preuves identiques. Une empreinte SHA-256 détecte les altératio
 accidentelles sans authentifier le contenu. Aucun bilan ne déclenche de rejeu,
 d’inférence ou d’action. **Supprimer** retire le bilan local et sa comparaison
 ouverte. Les exports JSON et l’historique de qualification restent indépendants.
+
+### Parcours opérateur et suivi de qualification
+
+Dans **Scénarios**, sélectionner un nouveau dossier puis **Lancer en LAB**, ou
+choisir une archive CMDB ou NovaShop chargée et **Relire dans Core**. Suivre les
+étapes Preuves, Smoke métier, Twin, Diagnostic, Vidéo et Bilan. La capture reste
+facultative et demande un consentement. Dans Bilan, **Conserver le bilan actif**
+enregistre la référence locale.
+
+**Scénarios joués** affiche les bilans lisibles du navigateur dans le même
+sélecteur. **Comparer** dans le parcours actif filtre cette liste par scénario.
+L’aperçu indique les contrôles conformes parmi les contrôles évalués dans le
+bilan sauvegardé. Une mesure absente reste non évaluée. La sélection seule
+ne lance aucun appel à Core.
+
+- **Comparer au dossier actif** conserve le Run courant et compare localement
+  ses résultats à ceux du bilan sélectionné. Deux Runs distincts restent descriptifs.
+- **Relire et comparer dans Core** demande une lecture du Run enregistré avec
+  contrôle de l’incident et des preuves. La comparaison exige aussi un scénario
+  et une liaison compatibles. Si Core ne confirme pas le dossier, aucune
+  comparaison automatique ne remplace la vérification manquante.
+
+Le bilan local ne réinjecte aucune réponse IA, mesure, archive ou vidéo dans
+le dossier actif. Recharger les sources correspondantes pour compléter ce dossier.

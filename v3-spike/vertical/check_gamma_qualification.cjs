@@ -5,6 +5,12 @@ const assert = require("node:assert/strict");
 // Test the shipped scorer against the collector's own topology, without a browser or model.
 function diagnosticContract(){
   const source=fs.readFileSync(require("node:path").join(__dirname,"operator-guide.js"),"utf8");
+  const progressLabel=require("node:vm").runInNewContext(source.slice(source.indexOf("function savedProgress("),
+    source.indexOf("function retainRun("))+"\nsavedProgress");
+  const progressText=progressLabel({evidence:[{}],checks:[{name:"Analyste · complet",status:"MATCH"},
+    {name:"Critic · complet",status:"MISMATCH"},{name:"Critic · masqué",status:"NOT_EVALUATED"}]});
+  assert.match(progressText,/IA · 1\/2 conformes/);
+  assert.match(progressText,/Smoke · non évalué/);
   const retain=require("node:vm").runInNewContext(source.slice(source.indexOf("function retainRun("),
     source.indexOf('const shelf=$("gx-saved-runs")'))+"\nretainRun");
   let saved=[];
@@ -589,6 +595,25 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
       await shelfNote.filter({hasText:"1 / 20 bilans"}).waitFor();
       assert.equal(await shelf.locator("li").count(),1);
     }
+    const recent=page.locator("#gx-recent"),compareLocal=page.locator("#gx-compare-local");
+    const savedOptions=scenarioChoice.locator('optgroup[label="Bilans locaux"] option');
+    const savedPreview=page.locator("#gx-saved-preview");
+    const reads=[];
+    const recordedRead=req=>{if(req.url().includes("/api/v1/"))reads.push([req.method(),req.url()]);};
+    page.on("request",recordedRead);
+    await page.locator('#gx-path [data-step="history"]').click();
+    await savedPreview.getByText(/IA · 1\/2 conformes/).waitFor();
+    assert.equal(await savedOptions.count(),1);
+    assert.equal(await scenarioGo.innerText(),"Relire et comparer dans Core");
+    await compareLocal.click();
+    await page.locator("#gx-scenario-message").filter({hasText:"Bilan comparé en lecture seule."}).waitFor();
+    assert.deepEqual(reads,[]);
+    assert.deepEqual(await exportReview(),linked);
+    await recent.click();
+    assert.equal(await savedOptions.count(),0);
+    assert.ok(await savedPreview.isHidden());
+    assert.ok(await scenarioGo.isDisabled());
+    page.off("request",recordedRead);
     await page.locator("#gx-hide-runs").click();
     assert.equal(await shelf.locator("li").count(),0);
     await page.locator("#gx-list-runs").click();
@@ -617,6 +642,16 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
       assert.equal(unrelated.qualification,null);
       assert.equal(unrelated.diagnosis.ai.status,"NOT_EVALUATED");
     }
+    page.on("request",recordedRead);
+    await recent.click();
+    await savedPreview.waitFor();
+    assert.deepEqual(reads,[]);
+    await scenarioGo.click();
+    await page.locator("#gx-scenario-message").filter({hasText:/Dossier non confirmé/}).waitFor();
+    page.off("request",recordedRead);
+    assert.deepEqual(reads,[["GET","http://127.0.0.1:7777/api/v1/incident-context/dynamic?run_id="+first.run_id]]);
+    assert.equal(await diffRows.locator("tr").count(),0);
+    await recent.click();
     await projectCase(first);
     await exportReview();
     await page.locator("#gx-list-runs").click();
@@ -624,6 +659,10 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     await shelf.getByText("Supprimer",{exact:true}).click();
     await shelfNote.filter({hasText:"0 / 20 bilans"}).waitFor();
     assert.equal(await diffRows.locator("tr").count(),0);
+    await recent.click();
+    await page.locator("#gx-scenario-message").filter({hasText:"Aucun bilan local lisible"}).waitFor();
+    assert.equal(await savedOptions.count(),0);
+    await recent.click();
     const wrongDomain=structuredClone(report);
     wrongDomain.scenario_domains[ids[0]]="UNKNOWN";
     await upload(wrongDomain);

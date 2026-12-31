@@ -3116,13 +3116,16 @@ function novaPathStatus(expected,roots,links){
  </div>
  <div id="gx-choice-bar">
   <label for="gx-scenario-choice">Nouveau scénario ou dossier enregistré</label>
+  <button type="button" id="gx-recent" aria-expanded="false" aria-controls="gx-scenario-choice gx-saved-preview">Scénarios joués</button>
   <select id="gx-scenario-choice"></select>
+  <button type="button" id="gx-compare-local" hidden>Comparer au dossier actif</button>
   <button type="button" id="gx-scenario-go" disabled>Lancer en LAB</button>
  </div>
+ <div id="gx-saved-preview" hidden></div>
  <p id="gx-scenario-message" aria-live="polite"></p>
  <nav id="gx-path" aria-label="Parcours du dossier actif" hidden>
   <strong id="gx-path-title"></strong>
-  <div><button type="button" data-step="proof"><b>Preuves</b><span></span></button><button type="button" data-step="smoke"><b>Smoke métier</b><span></span></button><button type="button" data-step="twin"><b>Twin</b><span></span></button><button type="button" data-step="diagnosis"><b>Diagnostic</b><span></span></button><button type="button" data-step="capture"><b>Vidéo</b><span></span></button><button type="button" data-step="review"><b>Bilan</b><span></span></button></div>
+  <div><button type="button" data-step="proof"><b>Preuves</b><span></span></button><button type="button" data-step="smoke"><b>Smoke métier</b><span></span></button><button type="button" data-step="twin"><b>Twin</b><span></span></button><button type="button" data-step="diagnosis"><b>Diagnostic</b><span></span></button><button type="button" data-step="capture"><b>Vidéo</b><span></span></button><button type="button" data-step="review"><b>Bilan</b><span></span></button><button type="button" data-step="history"><b>Comparer</b><span></span></button></div>
  </nav>
  <details id="gx-run-review" hidden>
   <summary>Bilan d’exécution</summary>
@@ -3411,6 +3414,15 @@ function novaPathStatus(expected,roots,links){
   }
  }
  // Only active execution() snapshots enter this store. Imports never feed the Run.
+ function savedProgress(r){
+  const summary=(name,pattern)=>{
+   const checks=r.checks.filter(c=>pattern.test(c.name)&&c.status!=="NOT_EVALUATED");
+   return name+" · "+(checks.length?checks.filter(c=>c.status==="MATCH").length+"/"+checks.length+" conformes":"non évalué");
+  };
+  return [r.evidence.length+" preuves",summary("Générateur",/^Générateur$/),summary("Smoke",/^Smoke · /),
+   summary("Twin",/^(Twin|Relations Twin)$/),summary("IA",/^(Analyste|Critic) · /),
+   summary("Rétablissement",/^Après incident$/),r.video?r.video.marker_count+" repères":"Sans vidéo"].join("  |  ");
+ }
  function retainRun(rows,item){
   return rows.some(r=>r.id===item.id)?rows:[item,...rows].slice(0,20);
  }
@@ -3446,6 +3458,15 @@ function novaPathStatus(expected,roots,links){
    };
   });
  }
+ async function readReview(row){
+  try{
+   if(typeof row?.payload!=="string"||!Number.isFinite(Date.parse(row.at)))return null;
+   const blob=new Blob([row.payload]);
+   if(blob.size>256*1024||await digest(blob)!==row.id)return null;
+   const r=JSON.parse(row.payload);
+   return r.scenario_id&&validReference(r,r)?r:null;
+  }catch{return null;}
+ }
  async function showShelf(action="list",key=null){
   closeShelf();
   const token=shelfEpoch,owner=scope(),active=()=>token===shelfEpoch&&owner===scope();
@@ -3467,14 +3488,8 @@ function novaPathStatus(expected,roots,links){
    const rows=await storedRuns(change);
    if(!active())return;
    if(action==="delete"&&savedReference===key)resetReference();
-   const entries=await Promise.all(rows.map(async row=>{
-    try{
-     const blob=new Blob([row.payload]);
-     if(blob.size>256*1024||await digest(blob)!==row.id)return null;
-     const r=JSON.parse(row.payload);
-     return r.scenario_id&&validReference(r,r)?r:null;
-    }catch{return null;}
-   }));
+   if(change&&recentButton.getAttribute("aria-expanded")==="true")hideRecent();
+   const entries=await Promise.all(rows.map(readReview));
    if(!active())return;
    shelfNote.textContent=rows.length+" / 20 bilans locaux · seuls les bilans du même scénario peuvent être comparés.";
    const now=execution();
@@ -3691,10 +3706,72 @@ function novaPathStatus(expected,roots,links){
  const options=new WeakMap();
  let opening=false;
  const selected=()=>options.get(picker.selectedOptions[0]);
+ const savedGroup="Bilans locaux",recentButton=$("gx-recent"),localPreview=$("gx-saved-preview");
+ let recentEpoch=0;
+ function previewSaved(){
+  const r=selected()?.snapshot;
+  localPreview.hidden=!r;localPreview.replaceChildren();
+  if(!r)return;
+  const title=document.createElement("strong"),details=document.createElement("p");
+  title.textContent="Bilan local non authentifié · "+r.scenario_id+" · "+r.run_id;
+  details.textContent=savedProgress(r);
+  localPreview.append(title,details);
+ }
+ function hideRecent(){
+  recentEpoch++;recentButton.setAttribute("aria-expanded","false");
+  recentButton.textContent="Scénarios joués";
+  studioSource(savedGroup,[]);
+ }
+ async function listRecent(filter=null){
+  const token=++recentEpoch,owner=scope();
+  recentButton.setAttribute("aria-expanded","true");
+  recentButton.textContent="Masquer les bilans";
+  picker.selectedIndex=0;
+  studioSource(savedGroup,[]);
+  try{
+   const rows=await storedRuns(),entries=await Promise.all(rows.map(readReview));
+   if(token!==recentEpoch||filter&&owner!==scope())return;
+   const items=[];
+   for(const [i,r] of entries.entries()){
+    if(!r||filter&&r.scenario_id!==filter)continue;
+    const {id,at}=rows[i];
+    items.push({id,snapshot:r,run:r.run_id,label:r.scenario_id+" · "+r.run_id+" · "+new Date(at).toLocaleString("fr-FR")});
+   }
+   studioSource(savedGroup,items);
+   if(items.length){
+    const first=[...picker.options].find(o=>options.get(o)===items[0]);
+    first.selected=true;previewSaved();buttonState();show(picker);
+    message.textContent=items.length+(items.length===1?" bilan disponible":" bilans disponibles")+" · sélection locale, sans création de Run.";
+   }else message.textContent=filter?"Aucun bilan lisible pour ce scénario.":"Aucun bilan local lisible.";
+  }catch{if(token===recentEpoch)message.textContent="Historique local indisponible. Utilisez le bilan JSON.";}
+ }
+ recentButton.onclick=()=>recentButton.getAttribute("aria-expanded")==="true"?hideRecent():listRecent();
+ async function openSaved(entry,compare){
+  const owner=scope();
+  const r=await readReview((await storedRuns()).find(row=>row.id===entry.id));
+  if(!r||entry!==selected()||owner!==scope()||session||loading)throw Error();
+  if(!compare){
+   invalidateCatalogueContext();selectDynamicRun(r.run_id,r.incident_id);resetDynamicApproval();
+   $("enterprise-run-id").value=r.run_id;
+   const pending=loadContext(false,r.run_id,r.evidence),generation=contextGeneration;
+   await pending;
+   if(generation!==contextGeneration||entry!==selected())throw Error();
+  }
+  const now=execution();
+  if(!now||!validReference(r,now)||!compare&&now.run_id!==r.run_id)throw Error();
+  resetReference();savedReference=entry.id;reference=r;
+  compareReview(now);$("gx-reference-clear").hidden=false;
+  show(referenceNote);
+ }
  function buttonState(){
   const entry=selected();
-  go.textContent=entry?.run?"Relire dans Core":"Lancer en LAB";
+  const now=entry?.snapshot&&execution();
+  const compare=now&&validReference(entry.snapshot,now);
+  recentButton.disabled=opening;
+  go.textContent=entry?.snapshot?"Relire et comparer dans Core":entry?.run?"Relire dans Core":"Lancer en LAB";
   go.disabled=!entry||opening||$("gx-launch").getAttribute("aria-busy")==="true"||!!session||loading;
+  $("gx-compare-local").hidden=!entry?.snapshot;
+  $("gx-compare-local").disabled=!compare||go.disabled;
   picker.disabled=opening;
  }
  function rebuild(){
@@ -3704,27 +3781,35 @@ function novaPathStatus(expected,roots,links){
    if(!entries.length)continue;
    const group=document.createElement("optgroup");group.label=name;
    for(const entry of entries){
-    const option=new Option(entry.label,entry.run||entry.label);
+    const option=new Option(entry.label,entry.snapshot?"saved-"+entry.id:entry.run||entry.label);
     options.set(option,entry);group.append(option);
     if(entry===keep)option.selected=true;
    }
    picker.append(group);
   }
-  message.textContent="";buttonState();
+  message.textContent="";previewSaved();buttonState();
  }
  studioChanged=rebuild;
  rebuild();
  new MutationObserver(buttonState).observe($("gx-launch"),{attributes:true,attributeFilter:["aria-busy"]});
  picker.onchange=()=>{
+  recentEpoch++;previewSaved();
   message.textContent=selected()?.run?"Lecture seule · contrôle des preuves dans Core.":"";
   buttonState();
  };
- go.onclick=async()=>{
+ go.onclick=()=>openSelected(false);
+ $("gx-compare-local").onclick=()=>openSelected(true);
+ async function openSelected(compare){
   const entry=selected();
-  if(!entry||go.disabled)return;
-  opening=true;buttonState();
+  if(!entry||go.disabled||compare&&(!entry.snapshot||$("gx-compare-local").disabled))return;
+  recentEpoch++;opening=true;buttonState();
   message.textContent=entry.run?"Vérification du dossier…":"Création du dossier…";
   try{
+   if(entry.snapshot){
+    await openSaved(entry,compare);
+    message.textContent="Bilan comparé en lecture seule.";
+    return;
+   }
    const run=await entry.open();
    if(entry!==selected())return;
    const report=execution();
@@ -3756,13 +3841,18 @@ function novaPathStatus(expected,roots,links){
    report.twin.potential_nodes.length+" nœuds potentiels",
    scores?diagnosticLabels[report.diagnosis.ai.status]+" · "+scores+"/4 IA":verdicts?verdicts+" avis non notés":"IA non évaluée",
    session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
-   gaps?gaps+" écarts":"Consulter"];
+   gaps?gaps+" écarts":"Consulter",report.scenario_id?"Bilans du scénario":"Scénario absent"];
+  path.querySelector('[data-step="history"]').disabled=!report.scenario_id;
   steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
  }
  for(const button of steps)button.onclick=()=>{
   const report=execution();
   if(!report)return;
   const key=button.dataset.step;
+  if(key==="history"){
+   if(!opening&&report.scenario_id)listRecent(report.scenario_id);
+   return;
+  }
   if(key==="capture"){
    if(capture.hidden)toggle.click();else show(capture);
    return;
