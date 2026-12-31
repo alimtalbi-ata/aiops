@@ -338,3 +338,25 @@ identities. It grants no runtime or production authorization. The Chromium
 qualification builds and installs a disposable layout, deletes that layout,
 then checks S3, Redis, vCenter, historical decisions and local replay through
 the installed snapshot. Recording requires consent and stays in the browser.
+
+### Compare a recorded incident with the active LAB diagnosis
+
+1. Open a generated Run or choose **Scénarios joués · NovaShop**, select a
+   recovery report and use **Vérifier dans Core**. Inspect the three phases
+   and the catalogue and order probes. Missing smoke data remains unscored.
+2. In **Bilan d’exécution**, export the JSON after loading the relevant
+   evidence and optional video. To review it later, open the active dossier
+   and select **Comparer ce rejeu avec un bilan** or use the reference field
+   directly. Choose one previous gamma.execution.v1 file (256 KiB maximum).
+3. Reopen the video and marker JSON separately in the recorder. Matching
+   Run, incident, video digest and marker count link the video to its review.
+   Markers only seek within the clip. Local files are not authenticated.
+
+The table compares recorded controls, potential Twin nodes, recovery values
+and available analyst/critic opinions. A changed opinion alone does not
+establish a regression. Different evidence, bindings or node sets permit
+descriptive comparison only across Runs of the same scenario. For a single
+Run, mismatched evidence or binding is rejected. Missing or unscored controls
+do not count as improvements. Switching dossiers clears the reference.
+The reference stays in memory and never feeds the active export, Core or
+the generator. Playback neither injects another fault nor invokes a model.

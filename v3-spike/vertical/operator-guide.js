@@ -1433,6 +1433,14 @@ const renderRecordedWindow=(()=>{
      grid.append(cell);
     });
     replay.append("Scénario joué · sélectionner une étape pour la revoir en lecture seule",grid,checks,detail,source);
+    const compare=document.createElement("button");
+    compare.type="button";compare.textContent="Comparer ce rejeu avec un bilan";
+    compare.onclick=()=>{
+     const review=$("gx-run-review");
+     if(!replay.isConnected||identity()!==run||!review||review.hidden)return;
+     review.open=true;$("gx-reference-file").focus();
+    };
+    replay.append(compare);
     status.replaceChildren(replay,"Selon le rapport local · Mesure revenue dans la plage attendue · Commande relue · HTTP 200");
     inspect(1);
     return true;
@@ -2747,6 +2755,14 @@ const renderRecordedWindow=(()=>{
   <div class="gx-run-scroll"><table><thead><tr><th>Contrôle</th><th>Attendu</th><th>Observé</th><th>Résultat</th></tr></thead><tbody></tbody></table></div>
   <p>Les archives locales ne sont pas authentifiées. Une concordance ne confirme ni la cause ni un impact métier. Lecture seule · DENY.</p>
   <button type="button" id="gx-run-export">Exporter le bilan JSON</button>
+  <h4>Comparer avec un bilan enregistré</h4>
+  <label>Référence du même scénario · JSON local
+   <input type="file" id="gx-reference-file" accept=".json">
+  </label>
+  <button type="button" id="gx-reference-clear" hidden>Retirer la référence</button>
+  <p id="gx-reference-note" aria-live="polite"></p>
+  <div class="gx-run-scroll" id="gx-reference-table" hidden><table><thead><tr><th>Étape</th><th>Référence</th><th>Dossier actif</th><th>Évolution</th></tr></thead>
+  <tbody id="gx-reference-delta"></tbody></table></div>
  </details>
  <div id="gx-capture" hidden>
   <p id="gx-clip-scope"></p>
@@ -2843,18 +2859,21 @@ const renderRecordedWindow=(()=>{
   }else add("Qualification IA","Run, scénario et empreinte identiques","Aucun score lié");
   const assessment=runFacts.get($("overview-ai-cards").firstElementChild);
   const evidence=c.evidence.map(({evidence_id,payload_hash})=>({evidence_id,payload_hash}));
+  const opinions={};
   if(assessment?.run_ids.includes(run)){
    for(const role of ["analyst","critic"]){
     const vote=assessment.assessment[role];
     if(!vote)continue;
     const cited=vote.evidence_ids.filter(id=>evidence.some(e=>e.evidence_id===id));
+    if(cited.length||assessment.run_ids.length===1&&vote.verdict==="ABSTAIN")
+     opinions[role]={verdict:vote.verdict,candidate:vote.candidate_id||null};
     add("Citations · "+role,"Au moins une preuve de ce Run",cited.join(", ")||"Aucune citation commune",
      cited.length?true:null);
    }
   }
   return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
    scenario_id:binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null,
-   binding_sha256:binding?.binding_sha256||null,evidence,
+   binding_sha256:binding?.binding_sha256||null,evidence,opinions,
    generator:launch?{scenario:launch.scenario,proof_count:launch.evidence.length}:null,
    observation:nova?{value:nova.observation.value,unit:nova.observation.unit,threshold:nova.observation.threshold,
     observed_at:nova.observation.observed_at,evidence_id:nova.observation.evidence_id}:null,
@@ -2865,8 +2884,105 @@ const renderRecordedWindow=(()=>{
    video:videoInfo,classification:"LOCAL_REVIEW_ONLY",root_cause:"UNKNOWN",production_authorized:false,
    action_authorized:false,operational_decision:"DENY",l4:"HOLD"};
  }
+ // Imported reviews are read-only snapshots, never a source for runFacts or execution().
+ const referenceFile=$("gx-reference-file"),delta=$("gx-reference-delta"),referenceNote=$("gx-reference-note");
+ let reference=null,referenceEpoch=0;
+ function resetReference(message=""){
+  $("gx-reference-table").hidden=true;referenceEpoch++;reference=null;referenceFile.value="";delta.replaceChildren();
+  referenceNote.textContent=message;$("gx-reference-clear").hidden=true;
+ }
+ $("gx-reference-clear").onclick=()=>resetReference();
+ function validReference(r,now){
+  const text=x=>typeof x==="string"&&x.trim().length>0&&x.length<=512;
+  const nodes=a=>Array.isArray(a)&&a.length<=1000&&a.every(text);
+  const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+  const same=r.run_id===now.run_id;
+  if(r.opinions!==undefined){
+   if(!r.opinions||typeof r.opinions!=="object"||Array.isArray(r.opinions))return false;
+   for(const [role,vote] of Object.entries(r.opinions)){
+    if(!["analyst","critic"].includes(role))return false;
+    const allowed=role==="analyst"?["SELECT_CANDIDATE"]:["AGREE_CANDIDATE","CHALLENGE_CANDIDATE"];
+    if(vote.verdict==="ABSTAIN"?vote.candidate!==null:!allowed.includes(vote.verdict)||!text(vote.candidate))return false;
+   }
+  }
+  return r.schema==="gamma.execution.v1"&&r.environment==="LAB"&&r.classification==="LOCAL_REVIEW_ONLY"
+   &&r.action_authorized===false&&r.production_authorized===false&&r.operational_decision==="DENY"
+   &&r.l4==="HOLD"&&r.root_cause==="UNKNOWN"&&text(r.run_id)&&/^RUN-[A-F0-9]{16}$/.test(r.run_id)
+   &&text(r.incident_id)&&r.scenario_id===now.scenario_id&&(text(r.scenario_id)||same&&r.scenario_id===null)
+   &&(r.binding_sha256===null||hash(r.binding_sha256))
+   &&sameEvidenceSet(r.evidence,same?now.evidence:r.evidence)
+   &&(!same||r.incident_id===now.incident_id&&r.binding_sha256===now.binding_sha256)
+   &&nodes(r.twin.roots)&&nodes(r.twin.potential_nodes)&&r.twin.roots.every(n=>r.twin.potential_nodes.includes(n))
+   &&Array.isArray(r.checks)&&r.checks.length>0&&r.checks.length<=40&&new Set(r.checks.map(c=>c.name)).size===r.checks.length
+   &&r.checks.every(c=>text(c.name)&&text(c.expected)&&text(c.observed)&&["MATCH","MISMATCH","NOT_EVALUATED"].includes(c.status))
+   &&(r.video===null||(r.video.video_sha256===null||hash(r.video.video_sha256))&&Number.isInteger(r.video.marker_count)
+     &&r.video.marker_count>0&&r.video.marker_count<=200)
+   &&(r.recovery===null||hash(r.recovery.archive_sha256)&&Array.isArray(r.recovery.phases)&&r.recovery.phases.length===3
+     &&r.recovery.phases.every(p=>Number.isFinite(p.value)&&Number.isFinite(p.observed_at))&&text(r.observation.unit));
+ }
+ function compareReview(now){
+  if(!reference)return;
+  const old=reference;
+  if(!now||!validReference(old,now)){resetReference("Dossier modifié · référence retirée.");return;}
+  const same=old.run_id===now.run_id;
+  const equalNodes=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+  const twin=old.twin.roots.length&&equalNodes(old.twin.roots,now.twin.roots)
+   &&equalNodes(old.twin.potential_nodes,now.twin.potential_nodes);
+  const evidence=sameEvidenceSet(old.evidence,now.evidence);
+  const comparable=twin&&evidence&&old.binding_sha256===now.binding_sha256;
+  const video=same&&old.video?.video_sha256&&old.video.video_sha256===now.video?.video_sha256
+   &&old.video.marker_count===now.video.marker_count;
+  referenceNote.textContent=[old.run_id,old.incident_id,same?"Même Run":"Run distinct",
+   twin?"Mêmes nœuds Twin":"Périmètre Twin différent ou incomplet",
+   comparable?"Preuves et liaison identiques":"Comparaison descriptive uniquement",
+   video?"Vidéo du bilan reconnue":"Vidéo non reliée"].join(" · ");
+  $("gx-reference-table").hidden=false;delta.replaceChildren();
+  const line=(name,left,right,result)=>{
+   const tr=delta.insertRow();
+   for(const value of [name,left,right,result])tr.insertCell().textContent=value;
+  };
+  line("Racines Twin",old.twin.roots.join(", ")||"—",now.twin.roots.join(", ")||"—","Impact potentiel");
+  if(!twin)line("Nœuds potentiels",old.twin.potential_nodes.join(", ")||"—",now.twin.potential_nodes.join(", ")||"—","Périmètre");
+  const votes={SELECT_CANDIDATE:"Proposition",AGREE_CANDIDATE:"Accord",CHALLENGE_CANDIDATE:"Contestation",ABSTAIN:"Abstention"};
+  const opinion=v=>v?[votes[v.verdict],v.candidate].filter(Boolean).join(" · "):"Non enregistré";
+  for(const role of ["analyst","critic"]){
+   const a=old.opinions?.[role],b=now.opinions?.[role];
+   if(a||b)line(role==="analyst"?"Avis analyste":"Avis critic",opinion(a),opinion(b),
+    !a||!b||!comparable?"Non comparable":a.verdict===b.verdict&&a.candidate===b.candidate?"Identique":"Avis modifié");
+  }
+  const phase=(r,i)=>r.recovery?r.recovery.phases[i].value+" "+r.observation.unit:"—";
+  if(old.recovery||now.recovery)["Avant","Incident","Reprise"].forEach((label,i)=>line(label,phase(old,i),phase(now,i),"Mesure"));
+  const names=new Set([...old.checks,...now.checks].map(c=>c.name));
+  const labels={MATCH:"Concordant",MISMATCH:"Écart",NOT_EVALUATED:"Non évalué"};
+  const describe=c=>c?labels[c.status]+" · "+c.observed:"Absent";
+  for(const name of names){
+   const a=old.checks.find(c=>c.name===name),b=now.checks.find(c=>c.name===name);
+   let result="Non comparable";
+   const sameMode=!/^(Analyste|Critic) · /.test(name)||old.qualification?.mode===now.qualification?.mode;
+   if(a&&b&&sameMode&&a.expected===b.expected&&comparable&&a.status!=="NOT_EVALUATED"&&b.status!=="NOT_EVALUATED"){
+    result=a.status===b.status?(a.observed===b.observed?"Identique":"Observation modifiée"):
+     b.status==="MISMATCH"?"Régression":"Correction";
+   }
+   line(name,describe(a),describe(b),result);
+  }
+ }
+ referenceFile.onchange=async()=>{
+  const file=referenceFile.files[0],owner=scope();
+  resetReference();
+  if(!file||!owner)return;
+  const token=referenceEpoch;
+  try{
+   if(file.size>256*1024)throw Error();
+   const data=JSON.parse(await file.text());
+   if(token!==referenceEpoch||owner!==scope())return;
+   const now=execution();
+   if(!now||!validReference(data,now))throw Error();
+   reference=data;compareReview(now);$("gx-reference-clear").hidden=false;
+  }catch{if(token===referenceEpoch)resetReference("Bilan refusé · vérifiez le scénario, le Run et ses preuves.");}
+ };
  function updateReview(){
   const report=execution();
+  compareReview(report);
   review.hidden=!report;reportButton.disabled=!report;tbody.replaceChildren();
   const heading=review.querySelector("summary"),note=$("gx-run-note");
   heading.textContent="Bilan d’exécution";note.textContent="";
@@ -3007,7 +3123,7 @@ const renderRecordedWindow=(()=>{
  function sync(){
   const next=scope();
   if(next!==current){
-   current=next;review.open=false;
+   resetReference();current=next;review.open=false;
    cancel("Dossier modifié · capture réinitialisée.");
   }
   if(!supported()&&!clip&&!loading)status.textContent="Capture indisponible. Utilisez un navigateur compatible sur HTTPS ou localhost.";

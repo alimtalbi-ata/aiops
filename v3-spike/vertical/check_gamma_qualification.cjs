@@ -393,6 +393,9 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
     await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();
     const runReview=page.locator("#gx-run-review");
+    const diffRows=page.locator("#gx-reference-delta"),refNote=page.locator("#gx-reference-note");
+    const compareWith=data=>page.locator("#gx-reference-file").setInputFiles({
+      name:"bilan.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
     const exportReview=async()=>{
       if(!await runReview.evaluate(el=>el.open))await runReview.locator("summary").click();
       await page.locator("#gx-run-export").waitFor();
@@ -419,6 +422,23 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.equal(linked.checks.find(c=>c.name==="Critic · complet").status,"MISMATCH");
     assert.equal(linked.checks.find(c=>c.name==="Analyste · complet").status,"MATCH");
     assert.equal(linked.checks.find(c=>c.name==="Analyste · masqué").status,"NOT_EVALUATED");
+    const previousReview=structuredClone(linked);
+    previousReview.evidence.reverse();
+    previousReview.checks.find(c=>c.name==="Critic · complet").status="MATCH";
+    previousReview.checks.find(c=>c.name==="Analyste · complet").status="MISMATCH";
+    await compareWith(previousReview);
+    await diffRows.getByText("Régression",{exact:true}).waitFor();
+    assert.equal(await diffRows.getByText("Correction",{exact:true}).count(),1);
+    assert.deepEqual(await exportReview(),linked);
+    for(const change of [{scenario_id:"OTHER"},{binding_sha256:"f".repeat(64)},{action_authorized:true},
+      {checks:[linked.checks[0],linked.checks[0]]},{evidence:[]}]){
+      await compareWith({...linked,...change});
+      await refNote.filter({hasText:/Bilan refusé/}).waitFor();
+      assert.equal(await diffRows.locator("tr").count(),0);
+    }
+    await compareWith({...previousReview,run_id:"RUN-FFFFFFFFFFFFFFFF",evidence:[{evidence_id:"EVD-X",payload_hash:"a".repeat(64)}]});
+    await refNote.filter({hasText:/descriptive uniquement/}).waitFor();
+    assert.equal(await diffRows.getByText("Régression",{exact:true}).count(),0);
     for(const wrong of [{binding_sha256:"f".repeat(64)},{scenario_id:"OTHER"},{run_id:"RUN-FFFFFFFFFFFFFFFF"}]){
       await projectCase({...first,...wrong});
       if(wrong.run_id)assert.equal(await runReview.evaluate(el=>el.open),false);
@@ -523,7 +543,8 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     }
     assert.deepEqual(requests,[]);
     assert.match(await replay.innerText(),/Smoke pendant l’incident · non enregistré/);
-    await runReview.locator("summary").click();
+    await replay.getByText("Comparer ce rejeu avec un bilan").click();
+    assert.ok(await runReview.evaluate(el=>el.open));
     assert.equal((await exportReview()).checks.filter(c=>c.name.startsWith("Smoke")&&c.status==="NOT_EVALUATED").length,2);
     archive.runs[0].incident_smoke={catalog:200,order_replay:200};
     archive.runs[2].incident_smoke={catalog:503,order_replay:503};
@@ -534,6 +555,11 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.equal(recovered.checks.filter(c=>c.name.startsWith("Smoke")&&c.status==="MATCH").length,2);
     assert.equal(recovered.recovery.archive_sha256,archive.runs[0].archive_sha256);
     assert.equal(recovered.root_cause,"UNKNOWN");
+    await compareWith(recovered);
+    await diffRows.getByText("Smoke · Catalogue",{exact:true}).waitFor();
+    assert.equal(await diffRows.getByText("Reprise",{exact:true}).count(),1);
+    await page.locator("#gx-reference-clear").click();
+    assert.equal(await diffRows.locator("tr").count(),0);
     assert.equal(recovered.production_authorized,false);
     assert.match(await replay.innerText(),/Contrôle SRE proposé/);
     await replay.locator('[data-recovery-phase="2"]').click();
@@ -815,7 +841,8 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
     const clipBytes=Buffer.from(await clip.evaluate(async a=>Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))));
     await runReview.locator("summary").click();
-    assert.equal((await exportReview()).video.video_sha256,clipIndex.video_sha256);
+    const recordedReview=await exportReview();
+    assert.equal(recordedReview.video.video_sha256,clipIndex.video_sha256);
     await consent.uncheck();
     assert.equal((await exportReview()).video,null);
     await runReview.locator("summary").click();
@@ -836,6 +863,8 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await reopen(clipIndex);
     await clipStatus.filter({hasText:/empreinte vidéo concordante/}).waitFor();
     assert.ok(await start.isDisabled());
+    await compareWith(recordedReview);
+    await page.waitForFunction(()=>document.getElementById("gx-reference-note").textContent.includes("Vidéo du bilan reconnue"));
     await studio.locator("#gx-clip-marks").getByText(/Relais HITL/).click();
     assert.equal(await page.evaluate(()=>window.nocClicks),recordedClicks);
     await studio.locator("#gx-clip-marks").getByText(/ · Twin$/).click();
@@ -849,6 +878,7 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await page.evaluate(()=>document.getElementById("overview-identity").textContent="");
     await page.waitForFunction(()=>!document.getElementById("record-preview").hasAttribute("src"));
     assert.equal(await studio.locator("#gx-clip-marks button").count(),0);
+    assert.equal(await diffRows.locator("tr").count(),0);
     await page.evaluate(()=>document.getElementById("overview-identity").textContent=selectedDynamicRun+" · "+overviewIncident);
     await consent.check();await start.click();
     await studio.locator("#record-stop").waitFor();
