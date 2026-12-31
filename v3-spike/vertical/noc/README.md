@@ -112,3 +112,11 @@ Pour démarrer directement sur la référence du cas A, exporter depuis v3-spike
     python3 copilot/export_demo.py GAMMA-vCenter.html --vcenter
 
 Sans option, l’export s’ouvre toujours sur le ticket GLPI nº 2. Les boutons du lecteur ne soumettent aucune action. Le chatbot commente les captures et cite la campagne E36 sans relancer de modèle.
+
+## Détails des diagnostics guidés
+
+Dans **Parcours**, choisir Paiement, Pic de latence ou Twin. Les boutons au-dessus de la capture agrandissent les zones du fichier d’origine. **Capture complète** rétablit la vue d’ensemble. **Suivant** change d’étape et **Synthèse Grafana** compare les diagnostics. Le retour depuis Grafana retrouve la dernière étape. L’exemple GLPI nº 1 est indépendant et ses mesures de latence associées au diagnostic restent masquées sur cet écran.
+
+Les six captures GAMMA proviennent de l’artefact 17947716317. La décision UNKNOWN / DENY, la vérification et Learn sont documentés uniquement pour Paiement. Le chatbot cite la source de chaque écran et distingue le diagnostic par règles d’un avis Critic. Les extraits sont en lecture seule.
+
+    python3 copilot/export_demo.py GAMMA-Parcours.html --parcours

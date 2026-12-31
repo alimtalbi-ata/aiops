@@ -109,6 +109,40 @@ async function check(page,width) {
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-0.png'});
   await click('wall-open');
   const wall=page.locator('#wall');
+  await click('wall-guide');
+  for(const [key,counts] of [['payment',[2,2,2,1]],['latency',[2,1]],['twin',[2]]]){
+    await click('gd-'+key);
+    for(const [i,count] of counts.entries()){
+      if(i)await click('gd-next');
+      assert.equal(await page.locator('#gd-zones button').count(),count);
+      for(let j=0;j<count;j++){
+        await click('gd-zone-'+j);
+        assert.equal(await page.locator('#gd-crop').getAttribute('href'),await page.locator('#gd-image').getAttribute('src'));
+        assert.ok(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight));
+        if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-detail-'+key+'-'+i+'-'+j+'.png'});
+      }
+      await botClick('launch');
+      assert.ok(await bot('propose').isHidden());
+      assert.ok((await bot('feed').innerText()).includes(await page.locator('#gd-answer').innerText()));
+      await botClick('proof');
+      if(key==='latency'&&i===1){
+        assert.match(await bot('feed').innerText(),/52759325327/);
+        assert.ok(await page.locator('#gd-values').isHidden());
+      }else assert.match(await bot('feed').innerText(),/52039306350/);
+      await click('gd-all');
+      await bot('panel').waitFor({state:'hidden'});
+    }
+    await click('gd-next');
+    assert.match(await page.locator('#gd-image').getAttribute('src'),/grafana-guided/);
+    await click('gd-board');
+    if(counts.length>1)await click('gd-prev');
+  }
+  await click('gd-payment');
+  await botClick('launch');
+  await click('gd-latency');
+  await bot('panel').waitFor({state:'hidden'});
+  await click('wall-guide');
+
   for(const [i,count] of ['0 / 3','3 / 3','2 / 2','2 / 3'].entries()){
     await click('wall-s'+i);
     assert.equal(await wall.locator('.metric b').first().innerText(),count);
@@ -537,6 +571,14 @@ async function check(page,width) {
       await offline.locator('#vc-forward').click();
       assert.equal(await offline.locator('#vc-reading').innerText(),'0 / 5');
       if(process.env.GAMMA_SCREENSHOTS)await offline.screenshot({path:'guided-1920-vc-offline.png'});
+      const guideFile=path.join(dir,'parcours.html');
+      require('node:child_process').execFileSync('python3',['copilot/export_demo.py',guideFile,'--parcours'],{cwd:__dirname});
+      await offline.goto(require('node:url').pathToFileURL(guideFile).href);
+      await offline.locator('#gd-next').click();
+      await offline.locator('#gd-zone-0').click();
+      assert.match(await offline.locator('#gd-crop').getAttribute('href'),/^data:image/);
+      assert.match(await offline.locator('#gd-answer').innerText(),/UNKNOWN \/ DENY/);
+      if(process.env.GAMMA_SCREENSHOTS)await offline.screenshot({path:'guided-1920-parcours-offline.png'});
       await offline.close();
       console.log('GAMMA_COPILOT_OFFLINE_PASS');
       await require('./copilot/check_session.cjs')(chromium,dir);

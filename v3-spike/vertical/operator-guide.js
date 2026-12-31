@@ -456,9 +456,16 @@ function setGuidedModels(index){
 #wall #gd-steps button{margin-top:.6em;display:flex;align-items:center;gap:1em;width:100%;text-align:left}
 #wall #gd-steps button span{font:600 .88em ui-monospace,monospace;color:#85abce}
 #wall .gd-main{align-self:start;padding:.8em}
-#wall #gd-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:68vh}
-#wall #gd-image{width:100%;display:block}
-#wall #gd-frame.zoom #gd-image{width:auto;max-width:none}
+#wall #gd-inspect{margin-top:.7em;font-size:.88em}
+#wall #gd-next{background:#63e7ca;color:#071b29;border-color:#63e7ca}
+#wall #gd-detail{margin:1em 0;min-height:44vh}
+#wall .gd-window{background:#071423;border:1px solid var(--edge);padding:1em;border-radius:12px}
+#wall #gd-focus{display:block;width:100%;height:34vh;overflow:hidden}
+#wall #gd-question{margin:1.2em 0 .45em;color:var(--a);text-transform:uppercase}
+#wall #gd-answer{font-size:1.16em;max-width:62em}
+#wall #gd-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:61vh}
+#wall #gd-image{width:100%;height:61vh;object-fit:contain;display:block}
+#wall #gd-frame.zoom #gd-image{height:auto;width:auto;max-width:none}
 #wall .vc-grid{display:grid;grid-template-columns:20% 1fr;gap:1em;height:70vh}
 #wall #vc-nav{display:grid;gap:.65em;margin-top:1.6em}
 #wall #vc-nav button{text-align:left;padding:1em}
@@ -545,7 +552,13 @@ function setGuidedModels(index){
      <div class="tile"><div class="mono">PARCOURS DE DÉMONSTRATION</div><div id="gd-steps"></div></div>
      <div class="tile"><div class="mono">À RETENIR</div><div class="note rail" aria-live="polite" id="gd-note"></div></div>
     </div>
-    <div class="tile gd-main"><div class="bar"><span class="title" id="gd-title"></span><button id="gd-zoom">Taille réelle</button></div>
+    <div class="tile gd-main">
+     <div class="bar"><span class="title" id="gd-title"></span><div class="tools"><button id="gd-prev">← Précédent</button><button id="gd-next">Suivant →</button><button id="gd-zoom">Taille réelle</button></div></div>
+     <div class="tools" id="gd-inspect"><button id="gd-all">Capture complète</button><span id="gd-zones" class="tools"></span></div>
+     <div id="gd-detail" hidden>
+      <div class="gd-window"><svg id="gd-focus" role="img"><defs><clipPath id="gd-clip"><rect id="gd-rect"/></clipPath></defs><image id="gd-crop" clip-path="url(#gd-clip)" width="1920" height="1080"/></svg></div>
+      <div class="mono" id="gd-question"></div><div id="gd-answer"></div>
+     </div>
      <div id="gd-frame"><img alt="" id="gd-image"></div>
      <div class="bar foot"><span id="gd-source"></span><span>Simulation · Production DENY</span></div>
     </div>
@@ -893,6 +906,45 @@ function setGuidedModels(index){
  };
  const gdBoard=["Comparaison des diagnostics","/demo-shots/grafana-guided.png","Les trois diagnostics sont indépendants. Les barres de latence ne concernent que Paiement et Pic de latence."];
  let guideKey="payment",guideIndex=0,comparing=false;
+ const gdNames={payment:"Paiement",latency:"Pic de latence",twin:"Twin NAS_1"};
+ const gdAreas={
+  diagnostic:[
+   ["Périmètre",321,530,750,277,"Un nœud initial et deux dépendances délimitent un périmètre potentiel. Une dépendance ne prouve pas une panne."],
+   ["Hypothèse",1080,530,755,275,"Le diagnostic provient des règles. La cause reste inconnue et la capture ne montre aucune revue LLM liée à cette sélection."]
+  ],
+  decision:[
+   ["Décision Policy",320,350,930,260,"UNKNOWN / DENY. Aucune simulation de décision n’a été demandée. Le contrôle humain porte uniquement sur une simulation."],
+   ["Cible LAB",320,667,1480,260,"Aucune cible LAB vérifiée. Le dossier ne démontre ni approbation ni exécution."]
+  ],
+  verify:[
+   ["Suivi",320,362,1130,308,"Aucun suivi autonome n’a été consulté pour ce Run. Une soumission ne suffit pas à démontrer le rétablissement."],
+   ["Mesures",320,693,950,225,"Les archives de composants n’ont pas été consultées. Aucune mesure après intervention n’est disponible ici."]
+  ],
+  learn:[["Historique",320,363,870,267,"Aucun historique de résolution n’a été consulté pour cette sélection. Les références du LAB ne donnent aucun droit d’action."]],
+  ticket:[["Ticket nº 1",439,138,695,317,"Le ticket et son suivi sont des exemples GLPI indépendants. Aucun lien avec le Run de latence n’est établi."]]
+ };
+ let gdAreasNow=[];
+ function gdFocus(index){
+  const on=index>=0;
+  $("gd-frame").hidden=on;
+  $("gd-detail").hidden=!on;
+  $("gd-zoom").hidden=on;
+  $("gd-all").setAttribute("aria-pressed",String(!on));
+  gdAreasNow.forEach((a,i)=>$("gd-zone-"+i).setAttribute("aria-pressed",String(i===index)));
+  $("gd-note").textContent=comparing?gdBoard[2]:guidedCases[guideKey][guideIndex][2];
+  $("gd-title").dataset.step=guideKey+"-"+guideIndex+"-"+index+"-"+comparing;
+  if(!on)return;
+  const [label,x,y,w,h]=gdAreasNow[index];
+  $("gd-focus").setAttribute("viewBox",[x,y,w,h].join(" "));
+  $("gd-focus").setAttribute("aria-label","Extrait de la capture · "+label);
+  ["x","y","width","height"].forEach((key,j)=>$("gd-rect").setAttribute(key,[x,y,w,h][j]));
+  $("gd-crop").setAttribute("href",$("gd-image").getAttribute("src"));
+  $("gd-question").textContent=label;
+  $("gd-answer").textContent=gdAreasNow[index][5];
+ }
+ $("gd-all").onclick=()=>gdFocus(-1);
+ $("gd-prev").onclick=()=>gdSelect(guideIndex-1);
+ $("gd-next").onclick=()=>guideIndex+1<guidedCases[guideKey].length?gdSelect(guideIndex+1):gdSelect(guideIndex,true);
  function gdZoom(on){
   $("gd-frame").className=on?"zoom":"";
   $("gd-frame").scrollTop=$("gd-frame").scrollLeft=0;
@@ -900,12 +952,20 @@ function setGuidedModels(index){
  }
  function gdSelect(i,board=false){
   guideIndex=i;comparing=board;
-  const [name,path,note]=board?gdBoard:guidedCases[guideKey][i];
+  const [name,path]=board?gdBoard:guidedCases[guideKey][i];
   const ticket=guideKey==="latency"&&i===1&&!board;
-  $("gd-title").textContent=(board?"Grafana":ticket?"GLPI":"GAMMA")+" · "+name;
   $("gd-image").alt=name;
   $("gd-image").src=path;
-  $("gd-note").textContent=note;
+  $("gd-title").textContent=board?"Grafana · Comparaison des diagnostics":ticket?"GLPI · Exemple indépendant":gdNames[guideKey]+" · "+name;
+  $("gd-prev").hidden=board||i===0;
+  $("gd-next").hidden=board;
+  $("gd-next").textContent=i+1<guidedCases[guideKey].length?"Suivant →":"Synthèse Grafana →";
+  $("gd-inspect").hidden=board;
+  gdAreasNow=board?[]:ticket?gdAreas.ticket:[gdAreas.diagnostic,gdAreas.decision,gdAreas.verify,gdAreas.learn][i];
+  $("gd-zones").innerHTML=gdAreasNow.map((a,j)=>'<button id="gd-zone-'+j+'">'+a[0]+'</button>').join("");
+  gdAreasNow.forEach((_,j)=>$("gd-zone-"+j).onclick=()=>gdFocus(j));
+  $("gd-values").parentElement.hidden=ticket;
+  gdFocus(-1);
   $("gd-source").textContent=ticket?"Ticket indépendant · CI 52759325327":"Données simulées · CI 52039306350";
   $("gd-board").textContent=board?"Retour à la capture":"Comparer dans Grafana";
   guidedCases[guideKey].forEach((_,j)=>$("gd-step-"+j).setAttribute("aria-pressed",String(!board&&i===j)));
