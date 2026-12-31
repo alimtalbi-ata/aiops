@@ -375,9 +375,9 @@ const assert = require("node:assert/strict");
     await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();
     const runReview=page.locator("#gx-run-review");
     const exportReview=async()=>{
-      const ready=page.waitForEvent("download");
-      await page.locator("#gx-run-export").click();
-      const file=await ready;
+      if(!await runReview.evaluate(el=>el.open))await runReview.locator("summary").click();
+      await page.locator("#gx-run-export").waitFor();
+      const [file]=await Promise.all([page.waitForEvent("download"),page.locator("#gx-run-export").click()]);
       return JSON.parse(fs.readFileSync(await file.path(),"utf8"));
     };
     // Exercise the same projection callbacks as the verified Core and Twin views.
@@ -402,6 +402,7 @@ const assert = require("node:assert/strict");
     assert.equal(linked.checks.find(c=>c.name==="Analyste · masqué").status,"NOT_EVALUATED");
     for(const wrong of [{binding_sha256:"f".repeat(64)},{scenario_id:"OTHER"},{run_id:"RUN-FFFFFFFFFFFFFFFF"}]){
       await projectCase({...first,...wrong});
+      if(wrong.run_id)assert.equal(await runReview.evaluate(el=>el.open),false);
       assert.equal((await exportReview()).qualification,null);
     }
     await projectCase(first);

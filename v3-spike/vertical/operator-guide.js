@@ -2959,7 +2959,7 @@ const renderRecordedWindow=(()=>{
  function sync(){
   const next=scope();
   if(next!==current){
-   current=next;
+   current=next;review.open=false;
    cancel("Dossier modifié · capture réinitialisée.");
   }
   if(!supported()&&!clip&&!loading)status.textContent="Capture indisponible. Utilisez un navigateur compatible sur HTTPS ou localhost.";
