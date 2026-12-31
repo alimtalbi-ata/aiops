@@ -8,6 +8,7 @@ s=s.replace('wall.showModal();','')
 s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick'):]
 entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
 if sys.argv[2:]==['--parcours']:entry='gdOpen("payment");'
+if sys.argv[2:]==['--incidents']:entry='linkOpen(0);wall.dataset.journal="yes";'
 s=s.replace('})();',' open(0);'+entry+'\n})();')
 assert s.count('open(0);')==1
 def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()

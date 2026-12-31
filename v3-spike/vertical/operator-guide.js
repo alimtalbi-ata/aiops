@@ -1036,6 +1036,11 @@ function setGuidedModels(index){
     ["Grafana · Santé S3","/demo-shots/grafana-s3-1920x1080.png","Le signal de santé passe de 1 à 0 puis revient à 1. Le ticket historique reste ouvert.","Grafana · CI 49044515561"]
    );
   }
+  if(!keep){
+   const tid=tickets[k][0];
+   const notes={2:"/demo-shots/journal-2.png",3:"/demo-shots/journal-3.png",4:"/demo-shots/journal-4.png"};
+   views.push(["GLPI · 7 suivis privés",notes[tid],"Le LAB a ajouté sept suivis privés au ticket nº "+tid+". La capture montre la fin du fil. Dossier GLPI ouvre votre exercice local, indépendant de cette archive.","GLPI 12 · CI 52984359044 · Ticket ouvert"]);
+  }
   const screens=views;
   const replayScreens=keep?[]:k===3?[
    ["GLPI · Objet absent","/demo-shots/review-3.png","L’image renvoie HTTP 404. La vidéo et la description restent disponibles. La revue propose de vérifier le chemin de l’objet."],

@@ -42,3 +42,19 @@ Importer les tableaux gamma-s3-2, gamma-s3-3 et gamma-s3-4 avec une source TestD
 ## Redis · version 1.1.3
 
 Sur le tableau gamma-redis, le chatbot restitue les mesures archivées quand la référence de campagne, le nom du fichier et le titre concordent. **Preuves** affiche la source des mesures. Ce scénario reste indépendant des trois tickets S3 et ne permet aucune décision.
+
+## Dossier GLPI · version 1.2.0
+
+Dans un onglet de travail authentifié, ouvrir le ticket de démonstration nº 2, 3 ou 4. Cliquer sur **Dossier GLPI** à côté de **Chatbot IA**. L’exercice est local à la page. La demande d’information est renseignée sur le même écran, sans envoi externe. Un second champ identifie le décideur du plan. Cette saisie ne constitue pas une authentification. La revue de diagnostic du chatbot et la décision sur la résolution sont indépendantes. Le contrôle final compare des mesures historiques et ne ferme pas le ticket.
+
+Exporter le journal ou le rapport TXT avant tout rechargement. Les champs saisis sont inclus dans le rapport. Utiliser des données fictives. Les étapes non exécutées après refus, absence de réponse ou échec restent sans résultat de santé. Aucun changement de GLPI, de Mattermost ou de l’infrastructure depuis l’extension.
+
+### Commandes de lecture
+
+Dans le dossier décompressé, avec Python 3, choisir le ticket 2, 3 ou 4 et la phase during ou after. Aucun réseau ni identifiant requis.
+
+    python incident_cli.py 2 during
+    python incident_cli.py 2 after
+    python incident_cli.py 3 after --archive 16647206897.zip
+
+Les deux premières commandes analysent les extraits livrés. La troisième vérifie aussi les mesures et les références contre le ZIP historique de la PR #1042, à fournir séparément. La CLI renvoie un code non nul si les critères de santé échouent ou si l’archive est incohérente. Le bouton de collecte dans le navigateur analyse localement les mêmes données sans exécuter de shell.

@@ -120,3 +120,15 @@ Dans **Parcours**, choisir Paiement, Pic de latence ou Twin. Les boutons au-dess
 Les six captures GAMMA proviennent de l’artefact 17947716317. La décision UNKNOWN / DENY, la vérification et Learn sont documentés uniquement pour Paiement. Le chatbot cite la source de chaque écran et distingue le diagnostic par règles d’un avis Critic. Les extraits sont en lecture seule.
 
     python3 copilot/export_demo.py GAMMA-Parcours.html --parcours
+
+## Cycle complet des incidents GLPI
+
+Depuis un dossier GLPI S3, choisir **Dossier GLPI**. Pour ouvrir directement la simulation dans un fichier autonome, utiliser la commande suivante.
+
+    python3 copilot/export_demo.py GAMMA-GLPI-Incidents.html --incidents
+
+Dix étapes relient réception, investigation, collecte locale, hypothèse, demande d’information, proposition, décision humaine, simulation, contrôle de santé et rapport TXT. Les décisions de cette simulation concernent un plan de résolution distinct de la revue de lecture du chatbot. Un refus ou une demande sans réponse ne conduit à aucune exécution. Le rapport distingue le modèle local des contrôles historiques et de la santé actuelle, qui reste à confirmer. Les identités saisies sont déclaratives. Les rapports contiennent les réponses et motifs. Utiliser uniquement des exemples fictifs.
+
+Le [LAB GLPI jetable](https://github.com/alimtalbi-ata/aiops/actions/runs/52984359044) a vérifié la concordance avec les tickets archivés avant de créer sept suivis privés par ticket dans la seule instance de test. L’API a relu 21 identifiants distincts par rattachement, ainsi que le statut ouvert de chaque ticket. **Voir les suivis GLPI** montre la fin du fil natif. Ces captures sont indépendantes des réponses de la simulation. L’archive native-relay 18336989033 porte l’empreinte SHA-256 7754dc8315059993ffb5e3ee75cbf428869906fdd15246e98381d824cb2393b0.
+
+Les données dans copilot/incidents.json reprennent les extraits s3.json et s3-latency.json de l’artefact 16647206897. Le script incident_cli.py vérifie avec --archive les empreintes des mesures, les identifiants liés, les codes, les durées et les critères de santé. La phase after du ticket nº 3 utilise uniquement restored_image et son empreinte comparée à la référence. Elle ne reconstitue pas de série complète. Pour le nº 4, le délai de 800 ms est une injection de test documentée. Aucun incident réel ni lien causal de production ne s’en déduit.
