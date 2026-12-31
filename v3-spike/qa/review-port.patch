@@ -1,12 +1,12 @@
 diff --git a/v3-spike/vertical/copilot/REVIEW.md b/v3-spike/vertical/copilot/REVIEW.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..2fb906495d8380220068b0d51e42bc2a38e45779
+index 0000000000000000000000000000000000000000..0aa85021ea894308dd0a2cc3275ef24a2386840d
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/REVIEW.md
 @@ -0,0 +1,21 @@
 +# Journal de démonstration et Studio GAMMA
 +
-+Portage sélectif sur la PR 1194 au commit c6502853ee691be6ae28871b10585126a7cd8607. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
++Portage sélectif sur la PR 1194 au commit b46b738e83df83db72b9eef5a3f88c7b6a4807f9. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
 +
 +Depuis v3-spike/vertical, exécuter les contrôles suivants.
 +
@@ -14,7 +14,7 @@ index 0000000000000000000000000000000000000000..2fb906495d8380220068b0d51e42bc2a
 +    python copilot/check_archive.py 16647206897.zip
 +    python copilot/export_demo.py /tmp/GAMMA.html --incidents
 +
-+L’archive de la campagne 49044515561 est nécessaire uniquement pour le contrôle des avis. Les mesures sont accessibles avec incident_cli.py. Le bouton « Décisions IA » ouvre le journal du ticket. Le chat affiche « Journal IA » sur les écrans liés. Seul le ticket 2 possède un fil Mattermost vérifié en LAB.
++L’archive de la campagne 49044515561 est nécessaire uniquement pour le contrôle des avis. Les mesures sont accessibles avec incident_cli.py. Le bouton « Décisions IA » ouvre le journal du ticket. Le chat affiche « Journal IA » sur les écrans liés.
 +
 +Les verdicts et leurs références sont tirés des reçus. Les explications sont des lectures des métriques. Les messages du canal jetable sont scénarisés. Aucune preuve de causalité, d’indépendance des modèles ou de résolution réelle. Les modèles E33 affichés sont historiques.
 +
@@ -24,7 +24,7 @@ index 0000000000000000000000000000000000000000..2fb906495d8380220068b0d51e42bc2a
 +
 +Les contrôles Archive E33 comparent les avis historiques à ceux du dossier courant. Sans avis courant, le statut reste NOT_EVALUATED. Les avis archivés ne renseignent jamais le champ opinions.
 +
-+Chaque dossier propose un fil Mattermost simulé distinct. Seul le ticket 2 est lié au canal natif jetable. Les avis archivés restent séparés de la notation du diagnostic.
++Chaque dossier propose un fil Mattermost simulé distinct. Chaque ticket possède un canal natif jetable dédié dans la campagne de qualification de l’extension 1.5. Les avis archivés restent séparés de la notation du diagnostic.
 diff --git a/v3-spike/vertical/copilot/check_archive.py b/v3-spike/vertical/copilot/check_archive.py
 index dccdc09446536ab1ffeb2c0e4632daccead74828..491ef7704f7d5abc16fa81dec7aecfd274e23909 100644
 --- a/v3-spike/vertical/copilot/check_archive.py
@@ -99,11 +99,66 @@ index 0000000000000000000000000000000000000000..ed48f6531843c818c8f6eed701d1b3cc
 + assert.equal(session.markers.length,200);
 +}
 +console.log("RECORDING_SCOPE_PASS",refs.length)
+diff --git a/v3-spike/vertical/copilot/check_session.cjs b/v3-spike/vertical/copilot/check_session.cjs
+index 705ccdabbc67c02adddcd1948e8e289d2994f22c..b7cadc1ddc8c76f1b0c528d6b77b2b6ab53485c3 100644
+--- a/v3-spike/vertical/copilot/check_session.cjs
++++ b/v3-spike/vertical/copilot/check_session.cjs
+@@ -57,6 +57,38 @@ module.exports=async function checkSession(chromium,dir){
+   await a.locator("#fixture").evaluate(p=>p.append(" EVD-DD01C92922FACC73"));
+   await button(a,"panel").waitFor({state:"hidden"});
+   assert.ok(await button(a,"launch").isHidden());
++  // Pages carrying the wrong ticket, Run or Evidence cannot open a review.
++  const channel="http://127.0.0.1:18065/aiops-lab/channels/incident-lab";
++  const cases=require("./incidents.json");
++  for(const id of [3,4]){
++   const c=cases[id],foreign=cases[id===3?4:3];
++   await b.goto(channel+"-"+id);
++   await button(b,"launch").click();
++   assert.ok(await button(b,"propose").isHidden());
++   await b.locator("#fixture").evaluate((p,t)=>p.textContent=t,c.run+" "+foreign.evidence);
++   await b.waitForTimeout(1400);
++   assert.ok(await button(b,"propose").isHidden());
++   await b.locator("#fixture").evaluate((p,t)=>p.textContent=t,c.run+" "+c.evidence);
++   await button(b,"panel").waitFor({state:"hidden"});
++   await b.locator("#fixture").evaluate((p,t)=>p.textContent=t,"Ticket GLPI #"+id+" "+c.run+" "+c.evidence);
++   await button(b,"launch").click();
++   await button(b,"propose").click();
++   await button(b,"reason").fill("Motif temporaire "+id);
++   await button(b,id===3?"no":"yes").click();
++   await button(b,"status").filter({hasText:"Décision enregistrée"}).waitFor();
++   await a.goto(ticket.replace("id=2","id="+id));
++   await a.locator("#fixture").evaluate((p,t)=>p.textContent=t,"NOVASHOP_S3_LAB_HISTORICAL POLICY=DENY "+c.run+" "+c.evidence);
++   await button(a,"scope").waitFor({state:"attached"});
++   await a.waitForTimeout(1400);
++   await button(a,"launch").click();
++   await button(a,"status").filter({hasText:"Décision enregistrée"}).waitFor();
++   const text=await button(a,"feed").innerText();
++   assert.ok(text.includes(c.run)&&!text.includes(foreign.run)&&!text.includes("Motif temporaire"));
++   assert.match(text,id===3?/Proposition refusée/:/Simulation validée/);
++  }
++  await b.goto(channel+"-30");
++  await button(b,"launch").waitFor({state:"attached"});
++  assert.ok(await button(b,"launch").isHidden());
+   console.log("GAMMA_COPILOT_SESSION_PASS");
+  }finally{await ctx.close();}
+ };
 diff --git a/v3-spike/vertical/copilot/copilot.js b/v3-spike/vertical/copilot/copilot.js
-index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa96a02582 100644
+index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2bc84e88b 100644
 --- a/v3-spike/vertical/copilot/copilot.js
 +++ b/v3-spike/vertical/copilot/copilot.js
-@@ -87,15 +87,350 @@
+@@ -32,8 +32,9 @@
+     return /^\/d\/gamma-(archive|core-noc|shop-noc|vcenter|guided)\//.test(url.pathname)?[native,0,url.pathname]:null;
+    }
+    const mm=native==="Mattermost";
+-   if(mm?url.pathname!=="/aiops-lab/channels/incident-lab":url.pathname!=="/front/ticket.form.php")return null;
+-   const key=mm?"2":url.searchParams.get("id"),d=dossiers[key];
++   const channel=mm&&/^\/aiops-lab\/channels\/incident-lab(?:-([34]))?$/.exec(url.pathname);
++   if(mm?!channel:url.pathname!=="/front/ticket.form.php")return null;
++   const key=mm?(channel[1]||"2"):url.searchParams.get("id"),d=dossiers[key];
+    const content=document.body.innerText.replace(/[\u200b\u00ad]/g,"");
+    const runs=new Set(content.match(/RUN-[A-F0-9]{16}/g)||[]);
+    const proofs=new Set(content.match(/EVD-[A-F0-9]{16}/g)||[]);
+@@ -87,15 +88,350 @@
    <header><div><b>GAMMA Copilot</b><small id="scope"></small></div><button id="close" aria-label="Fermer le chatbot">×</button></header>
    <div id="progress" hidden><b id="status" role="status"></b><button id="handoff"></button></div>
    <div id="feed" role="log" aria-live="polite"></div>
@@ -456,7 +511,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
   let active="",app="",ticket=0,detail="",proposal="";
   function say(text,kind=""){
    const p=document.createElement("p");
-@@ -106,6 +441,7 @@
+@@ -106,6 +442,7 @@
   }
   function close(){
    version++;lock(false);
@@ -464,7 +519,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
    el("panel").hidden=true;el("launch").hidden=false;
    el("launch").setAttribute("aria-expanded","false");
    el("review").hidden=true;
-@@ -117,8 +453,11 @@
+@@ -117,8 +454,11 @@
    if(host.parentNode!==target)target.append(host);
    const c=context(),id=JSON.stringify(c);
    if(id===active)return true;
@@ -476,7 +531,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
    return false;
   }
   function redisBoard(){return app==="Grafana"&&(/gamma-redis|Grafana · Redis/.test(detail));}
-@@ -161,7 +500,7 @@
+@@ -161,7 +501,7 @@
   function critic(){
    if(guidedContext())return app==="GLPI"?"Aucun avis Critic associé à ce ticket indépendant.":"Les captures de diagnostic montrent une évaluation par règles. Aucun avis Critic lié ne permet de conclure à une cause ou à un rétablissement.";
    if(app==="vCenter")return "L’observation est étayée. La cause reste inconnue. La simulation ne permet ni exécution ni apprentissage automatique.";
@@ -485,7 +540,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
   }
   function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
   const pending=new Map();
-@@ -180,6 +519,7 @@
+@@ -180,6 +520,7 @@
    const result="GLPI nº "+ticket+" · "+(state==="accepted"?"Simulation validée":"Proposition refusée")+
     "\nRevue ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+
     (reason?"\nMotif : "+reason:"")+"\nSimulation locale · Production DENY · Aucune action transmise.";
@@ -493,7 +548,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
    records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
    say(result,"state");badge();
   }
-@@ -228,6 +568,7 @@
+@@ -228,6 +569,7 @@
   }
   function review(){
    say(critic());say(evidence());
@@ -501,7 +556,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
    proposal=active;
    el("plan").textContent="Nº "+ticket+" · "+dossiers[ticket][5]+" Aucun changement du ticket.";
    el("review").hidden=false;el("propose").hidden=true;
-@@ -243,7 +584,8 @@
+@@ -243,7 +585,8 @@
   }
   function launch(){
    refresh();if(host.hidden)return;
@@ -511,7 +566,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
    el("panel").hidden=false;
    el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
    badge();
-@@ -255,11 +597,12 @@
+@@ -255,11 +598,12 @@
   el("launch").addEventListener("click",launch);
   el("close").onclick=()=>{close();el("launch").focus();};
   root.addEventListener("keydown",e=>{
@@ -525,7 +580,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
   }
   el("propose").onclick=()=>{if(refresh())propose();};
   el("yes").onclick=()=>decide(true);el("no").onclick=()=>decide(false);
-@@ -268,6 +611,11 @@
+@@ -268,6 +612,11 @@
    const value=el("ask").value.trim();if(!value)return;
    el("ask").value="";say(value,"me");
    const q=value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -537,7 +592,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..563cbb886f5d0c23d726965efd374baa
    if(guidedContext()&&/approuv|valid|refus|execut|relanc|fermer|hitl/.test(q))say("Parcours en lecture seule. Aucune validation ni exécution disponible ici.");
    else if(/approuv|valid|refus|execut|relanc|fermer/.test(q))say("Le texte ne valide aucune action. Utilisez les boutons de revue pour simuler votre décision.");
    else if(/hitl|propos|revue/.test(q))propose();
-@@ -278,6 +626,7 @@
+@@ -278,6 +627,7 @@
   };
   root.addEventListener("click",e=>e.stopPropagation());
   refresh();
@@ -768,7 +823,7 @@ index 0000000000000000000000000000000000000000..e93d359a09dae06d505797808218a9ad
 +  }
 +}
 diff --git a/v3-spike/vertical/copilot/manifest.json b/v3-spike/vertical/copilot/manifest.json
-index 81dd993016d424e72c68ca6ed52b4e1465dacc25..e551b03ea39370c478d375aa110d1cec9179e2c0 100644
+index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2ec22e35a3 100644
 --- a/v3-spike/vertical/copilot/manifest.json
 +++ b/v3-spike/vertical/copilot/manifest.json
 @@ -1,8 +1,8 @@
@@ -778,12 +833,25 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..e551b03ea39370c478d375aa110d1cec
 -  "description": "Relecture locale de trois avis Analyst et Critic. Décisions pédagogiques sans action.",
 -  "version": "1.1.3",
 +  "description": "Dossier GLPI local, collecte, revue humaine, résolution simulée et rapport. Aucune action réelle.",
-+  "version": "1.4.0",
++  "version": "1.5.0",
    "content_scripts": [
      {
        "matches": [
+diff --git a/v3-spike/vertical/copilot/session.js b/v3-spike/vertical/copilot/session.js
+index 140896074a0ed7ac7e35568597875d232d7c4f47..3433a942002e9e962499b549696833ffcdc75d98 100644
+--- a/v3-spike/vertical/copilot/session.js
++++ b/v3-spike/vertical/copilot/session.js
+@@ -11,7 +11,7 @@ function source(sender,id){
+   const u=new URL(sender.url);
+   if(u.origin==="http://127.0.0.1:18080"&&u.pathname==="/front/ticket.form.php"&&
+      u.searchParams.getAll("id").length===1&&u.searchParams.get("id")===String(id))return "GLPI";
+-  if(u.origin==="http://127.0.0.1:18065"&&u.pathname==="/aiops-lab/channels/incident-lab"&&id===2)return "Mattermost";
++  if(u.origin==="http://127.0.0.1:18065"&&u.pathname==="/aiops-lab/channels/incident-lab"+(id===2?"":"-"+id))return "Mattermost";
+   return null;
+ }
+ async function update(msg,sender){
 diff --git a/v3-spike/vertical/http_demo.py b/v3-spike/vertical/http_demo.py
-index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..7891591a1acf5841d71afd71f161cdf18b86508f 100644
+index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..f8a0b69ff0fdd8fc8aedce31130440b184cf7c16 100644
 --- a/v3-spike/vertical/http_demo.py
 +++ b/v3-spike/vertical/http_demo.py
 @@ -98,7 +98,7 @@ DEMO_SHOTS = {
@@ -791,15 +859,15 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..7891591a1acf5841d71afd71f161cdf1
  
  NOC_WIDGET = "/copilot/copilot.js"
 -NOC_WIDGET_SHA256 = "de4448ba00ee10c62a48d90f39ab165cfea5228d6ec0b4ccd8c6b59032088708"
-+NOC_WIDGET_SHA256 = "d9dc522d88972b39992ecb5001e1fff44a22f7eef7a808aef5074fef1307e429"
++NOC_WIDGET_SHA256 = "4bc0fa65638cc5fee4919ccce33cb92efda0c8f236710e2ed56915e384853685"
  NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS, NOC_WIDGET: NOC_WIDGET_SHA256}
  
  
 diff --git a/v3-spike/vertical/operator-guide.js b/v3-spike/vertical/operator-guide.js
-index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d03597d226a8 100644
+index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583ccaf81c1f04 100644
 --- a/v3-spike/vertical/operator-guide.js
 +++ b/v3-spike/vertical/operator-guide.js
-@@ -2897,6 +2897,12 @@ function novaPathStatus(expected,roots,links){
+@@ -3068,6 +3068,12 @@ function novaPathStatus(expected,roots,links){
   // Resolve fresh references on each export. A detached card cannot contribute to another Run.
   const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
   let videoInfo=null;
@@ -812,7 +880,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
   function execution(){
    const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
    if(!identity||identity!==current||core?.identity!==identity)return null;
-@@ -3012,6 +3018,14 @@ function novaPathStatus(expected,roots,links){
+@@ -3183,6 +3189,14 @@ function novaPathStatus(expected,roots,links){
    const diagnosis={schema:"gamma.diagnosis.v1",status:diagnosticStatus(axes.map(a=>a.status)),axes,
     ai:trial,expected_path:expected,observed_links:links.map(({node_id,relation_type})=>({node_id,relation_type:relation_type||null})),
     causal_assessment:"UNKNOWN",inference_performed:false};
@@ -827,7 +895,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
    return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
     scenario_id:scenario,diagnosis,
     binding_sha256:binding?.binding_sha256||null,evidence,opinions,
-@@ -3142,6 +3156,18 @@ function novaPathStatus(expected,roots,links){
+@@ -3313,6 +3327,18 @@ function novaPathStatus(expected,roots,links){
     item.append(label," · "+axis.detail);list.append(item);
    }
    diagnosisView.append(title,hint,list);
@@ -846,7 +914,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
    const count=status=>report.checks.filter(row=>row.status===status).length;
    heading.textContent+=" · "+count("MATCH")+" concordants · "+count("MISMATCH")+" écarts · "+count("NOT_EVALUATED")+" non évalués";
    note.textContent=[report.scenario_id,report.run_id,report.incident_id,report.twin.potential_nodes.length+" nœuds potentiels",
-@@ -3292,6 +3318,24 @@ function novaPathStatus(expected,roots,links){
+@@ -3463,6 +3489,24 @@ function novaPathStatus(expected,roots,links){
    if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
    s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
   }
@@ -871,7 +939,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
   // A selection never creates a Run. Only the explicit button calls the existing handler.
   const picker=$("gx-scenario-choice"),go=$("gx-scenario-go"),message=$("gx-scenario-message");
   const options=new WeakMap();
-@@ -3353,6 +3397,7 @@ function novaPathStatus(expected,roots,links){
+@@ -3524,6 +3568,7 @@ function novaPathStatus(expected,roots,links){
    const label=source?.status==="MISMATCH"?"Liaison discordante":report.generator?"Générateur":
     report.recovery?"Archive NovaShop":source?.status==="MATCH"?"Archive CMDB":"Dossier Core";
    $("gx-path-title").textContent=[label,report.scenario_id,report.run_id].filter(Boolean).join(" · ");
@@ -879,7 +947,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
    const verdicts=Object.keys(report.opinions).length;
    const scores=checks.filter(c=>/^(Analyste|Critic) · /.test(c.name)&&c.status!=="NOT_EVALUATED").length;
    const gaps=checks.filter(c=>c.status==="MISMATCH").length;
-@@ -3360,7 +3405,7 @@ function novaPathStatus(expected,roots,links){
+@@ -3531,7 +3576,7 @@ function novaPathStatus(expected,roots,links){
     rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
      report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
     report.twin.potential_nodes.length+" nœuds potentiels",
@@ -888,7 +956,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
     session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
     gaps?gaps+" écarts":"Consulter"];
    steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
-@@ -3568,7 +3613,7 @@ const demoScreens=(()=>{
+@@ -3739,7 +3784,7 @@ const demoScreens=(()=>{
    <div id="gx-caption"></div><div id="probe-strip" hidden></div>
    <div id="gx-ticket" hidden>Reçus historiques distincts · RUN-AA9E10DF0C1BDAC1 · GLPI #2 ouvert · n8n a référencé le ticket sans soumettre d’intervention.</div><div id="gx-frame"></div>
    <div class="gx-row"><span id="gx-origin"></span><div id="gx-choice" role="group" aria-label="Comparer les cas vCenter" hidden>
@@ -897,7 +965,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
    </div><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
   </dialog>`);
   const viewer=$("gx-viewer"),frame=$("gx-frame"),shot=$("gx-shot");
-@@ -3607,7 +3652,7 @@ const demoScreens=(()=>{
+@@ -3778,7 +3823,7 @@ const demoScreens=(()=>{
    }
    $("gx-ticket").hidden=list!==nova||n!==2;
    $("gx-choice").hidden=list!==vcenter;
@@ -906,7 +974,7 @@ index 6754dbadf93b9ded4f785839bf00ca4904d97f23..9b946333c51e9bcca54553fbc727d035
     $(id).setAttribute("aria-pressed",String(list===vcenter&&i===n));
    }
    $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
-@@ -3626,7 +3671,7 @@ const demoScreens=(()=>{
+@@ -3797,7 +3842,7 @@ const demoScreens=(()=>{
    img.src="/demo-shots/"+file+".png";
    if(!viewer.open)viewer.showModal();
   }
