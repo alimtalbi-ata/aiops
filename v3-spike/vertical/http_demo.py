@@ -98,8 +98,8 @@ DEMO_SHOTS = {
 
 
 NOC_WIDGET = "/copilot/copilot.js"
-NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS,
-              NOC_WIDGET: "254e6d3098eff0c5d9790bf08c2ab33a1775b63a7bac16b7f0bf000d93546391"}
+NOC_WIDGET_SHA256 = "4eac5ab9a4ca0afdd39af125a8f002f553db2922afc11b488e65f696d9875db3"
+NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS, NOC_WIDGET: NOC_WIDGET_SHA256}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -433,11 +433,19 @@ class Handler(BaseHTTPRequestHandler):
         from e17_operator_http import dispatch_read
         if dispatch_read(self, getattr(self.server, 'e17_operator', None)):
             return
+        installed = None
+        if (self.path in ("/", "/operator-guide.js", "/operator.css") or self.path in NOC_ASSETS):
+            snapshot = getattr(self.server, "noc_snapshot", None)
+            if snapshot is not None:
+                try:
+                    installed = snapshot()
+                except ValueError:
+                    return self.reply(503, b'{"error":"NOC_REVISION_CHANGED","policy":"DENY"}')
         if self.path == "/":
             root = Path(__file__).parent
             operator = (root / "operator.html").read_bytes()
             # Thin installs without the optional NOC bundle keep their existing guide.
-            if all((root / key[1:]).is_file() for key in NOC_ASSETS):
+            if installed is not None or all((root / key[1:]).is_file() for key in NOC_ASSETS):
                 operator = operator.replace(
                     b'<script src="/operator-guide.js"></script>',
                     b'<script src="/operator-guide.js" data-noc="lab"></script>'
@@ -446,7 +454,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in NOC_ASSETS:
             from hashlib import sha256
             try:
-                payload = (Path(__file__).parent / self.path[1:]).read_bytes()
+                payload = (installed[self.path] if installed is not None else
+                           (Path(__file__).parent / self.path[1:]).read_bytes())
             except OSError:
                 payload = b""
             if sha256(payload).hexdigest() != NOC_ASSETS[self.path]:
@@ -859,6 +868,13 @@ class ContainerLabHandler(Handler):
             super().do_POST()
 
 def server(port=0, core_config=None, context_config=None, policy_port=None, mattermost_config=None, enterprise_clock=None, enterprise_collector=None, technical_collector=None, ai_providers=None, *, container_lab=False, collector_guard=None, e17_operator=None, e34_readback=None, e34_oci_readback=None):
+    noc_snapshot = None
+    if os.environ.get("GAMMA_OCI_NOC") == "1":
+        if (os.environ.get("GAMMA_OCI_UI") != "LAB_OFFLINE" or container_lab
+                or collector_guard is not None or e17_operator is not None):
+            raise ValueError("NOC requires the offline loopback LAB profile")
+        from gamma_qualification_http import installed_noc
+        noc_snapshot = installed_noc(NOC_ASSETS)
     if e17_operator is not None:
         from e17_scoped_submission import ScopedSubmission
         if (type(e17_operator) is not ScopedSubmission or container_lab or collector_guard is not None
@@ -917,6 +933,7 @@ def server(port=0, core_config=None, context_config=None, policy_port=None, matt
             and os.environ.get("GAMMA_OCI_UI") == "LAB_OFFLINE"):
         from gamma_qualification_http import Jobs
         http.qualification_jobs = Jobs()
+    http.noc_snapshot = noc_snapshot
     http.e17_operator = e17_operator
     http.e34_readback = e34_readback
     http.e34_oci_readback = e34_oci_readback

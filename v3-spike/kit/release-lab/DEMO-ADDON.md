@@ -303,3 +303,38 @@ La CI conserve sre-active.json et enterprise-revision.txt avec le reçu.
 Elle rejoue séparément le test Kubernetes de la révision Enterprise épinglée
 dans le workflow, avec fournisseurs IA simulés et relecture SQLite. Ce contrôle
 ne démarre ni cluster, ni modèle, ni application et ne qualifie pas un déploiement.
+
+## GAMMA NOC and local recording on an installed snapshot
+
+The LAB release adds 47 independently addressed resources (nine Grafana JSON
+boards, 37 reference PNGs and the browser copilot source) and one gamma-studio
+contract to the 102 existing modules. The contract binds the HTML, CSS and guide
+containing the recorder to the matching Enterprise checkout. A single board
+change requalifies its own module and gamma-studio. It does not replace the
+other dashboards or restart Enterprise. The add-on excludes application images,
+private recordings and user marker files.
+
+Run from v3-spike/kit/release-lab after installing the matching layout. Use the
+active digest from the installation receipt and a private absolute store path.
+
+```sh
+export GAMMA_OCI_STORE=/tmp/addon-store
+export GAMMA_OCI_ACTIVE="$ACTIVE_V2"
+python3 demo_addon_install.py gamma-active "$GAMMA_OCI_STORE" --expected "$GAMMA_OCI_ACTIVE"
+export GAMMA_OCI_UI=LAB_OFFLINE GAMMA_OCI_NOC=1
+cd ../../vertical
+python3 http_demo.py
+```
+
+Open the loopback address printed by the server. With this profile the server
+loads verified resources from the active store and rejects a missing, stale or
+incompatible revision. It never substitutes loose NOC files. After an update
+or rollback, relaunch this LAB listener with the matching checkout and active
+digest. The existing qualification campaigns also require GAMMA_OCI_CANDIDATE
+as documented in GAMMA-OCI-QUALIFICATION.md.
+
+The readback receipt checks byte identity, host compatibility and dashboard
+identities. It grants no runtime or production authorization. The Chromium
+qualification builds and installs a disposable layout, deletes that layout,
+then checks S3, Redis, vCenter, historical decisions and local replay through
+the installed snapshot. Recording requires consent and stays in the browser.

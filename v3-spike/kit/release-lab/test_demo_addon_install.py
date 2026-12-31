@@ -26,11 +26,52 @@ class InstallTest(unittest.TestCase):
     def first(self):
         return i.install(self.old, self.store, i.NONE, "LAB")
 
+    def test_gamma_granular_update_and_rollback(self):
+        import base64
+        first = self.first()["active"]
+        initial = i.gamma_active(self.store, first)
+        self.assertEqual((initial["boards"], initial["asset_count"]), (9, 47))
+        self.assertNotIn("resources", initial)
+        self.assertFalse(initial["runtime_qualification_attested"])
+        url = "/noc/gamma-redis.json"
+        module = a.gamma_module(url)
+        rows = a.modules()
+        data = rows[module]["data"]
+        board = json.loads(base64.b64decode(data["base64"]))
+        board["title"] += " LAB"
+        raw = a.encode(board)
+        data.update(base64=base64.b64encode(raw).decode(), sha256=a.digest(raw)[7:])
+        layout = self.root / "redis"
+        with patch.object(a, "modules", return_value=rows):
+            a.build(layout)
+        # Rehashed but unauthorized content must not activate on this release.
+        with self.assertRaisesRegex(ValueError, "release module mismatch"):
+            i.install(layout, self.store, first, "LAB", release_check=True)
+        self.assertEqual(i.status(self.store)["active"], first)
+        # Model the next trusted checkout using its revised allowlist and catalog.
+        pins, host = a.gamma_contract()
+        pins[url] = data["sha256"]
+        with patch.object(a, "modules", return_value=rows), patch.object(a, "gamma_contract", return_value=(pins, host)):
+            update = i.install(layout, self.store, first, "LAB", release_check=True)
+            self.assertEqual(update["changed"], [module])
+            self.assertEqual(update["requalify"], [module, "gamma-studio"])
+            self.assertFalse(update["enterprise_restart"])
+            with self.assertRaisesRegex(ValueError, "stale"):
+                i.gamma_active(self.store, first)
+            current = i.gamma_active(self.store, update["active"], resources=True)
+            self.assertEqual(base64.b64decode(current["resources"][url]), raw)
+        with self.assertRaisesRegex(ValueError, "binding mismatch"):
+            i.gamma_active(self.store, update["active"])
+        i.rollback(self.store, first, update["active"], "LAB")
+        self.assertEqual(i.gamma_active(self.store, first), initial)
+
     def test_install_granular_update_rollback(self):
         first = self.first()
         campaigns = {"qualification-extended", "qualification-differential", "qualification-uncertainty"}
         self.assertEqual({name for name in first["added"] if name.startswith("qualification-")}, campaigns)
-        self.assertEqual(len(first["added"]) - len(campaigns), 99)
+        gamma = {name for name in first["added"] if name.startswith("gamma-")}
+        self.assertEqual(len(gamma), 48)
+        self.assertEqual(len(first["added"]) - len(campaigns) - len(gamma), 99)
         before = i.status(self.store)["modules"]
         old_objects = {p.name: (p.stat().st_ino, p.stat().st_mtime_ns)
                        for p in (self.store / "objects").iterdir()}

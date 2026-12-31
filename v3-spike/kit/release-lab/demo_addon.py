@@ -1,5 +1,7 @@
 """Build/compare a thin, content-addressed OCI LAB add-on; never deploy or execute it."""
 import argparse
+import ast
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -68,6 +70,46 @@ def qualification(name, root=ROOT):
             "sources": {f: digest(read_text(root, "v3-spike/vertical/" + f).encode()) for f in files}}
 
 
+def gamma_contract(root=ROOT):
+    """Read the LAB handler's literal allowlist without loading its service dependencies."""
+    vertical = root / "v3-spike/vertical"
+    pins = {}
+    names = {"NOC_BOARDS", "DEMO_SHOTS", "NOC_WIDGET", "NOC_WIDGET_SHA256"}
+    for node in ast.parse(read_text(vertical, "http_demo.py")).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            name = getattr(node.targets[0], "id", None)
+            if name in names:
+                pins[name] = ast.literal_eval(node.value)
+    require(pins.keys() == names and pins["NOC_WIDGET"] == "/copilot/copilot.js"
+            and pins["NOC_BOARDS"] and pins["DEMO_SHOTS"], "missing NOC allowlist")
+    assets = {**pins["NOC_BOARDS"], **pins["DEMO_SHOTS"], pins["NOC_WIDGET"]: pins["NOC_WIDGET_SHA256"]}
+    for url, sha in assets.items():
+        require(re.fullmatch(r"/(?:noc/[a-z0-9-]+\.json|demo-shots/[a-z0-9-]+\.png|copilot/copilot\.js)", url)
+                and re.fullmatch(r"[a-f0-9]{64}", sha), "invalid NOC asset")
+    host = {f: digest(read_text(vertical, f).encode())
+            for f in ("operator.html", "operator-guide.js", "operator.css")}
+    return assets, {"host": host, "recording": "LOCAL_NAVIGATION_ONLY",
+                    "binaries_included": False, "deploy_authorized": False}
+
+
+def gamma_module(url):
+    return "gamma-" + url[1:].rsplit(".", 1)[0].replace("/", "-")
+
+
+def add_gamma(add, root):
+    assets, contract = gamma_contract(root)
+    for url, sha in sorted(assets.items()):
+        path = root / "v3-spike/vertical" / url[1:]
+        require(path.is_file() and path.resolve() == path.absolute()
+                and path.stat().st_size <= 2 * 1024 * 1024, "invalid NOC input")
+        raw = path.read_bytes()
+        require(digest(raw) == "sha256:" + sha, "NOC input hash mismatch: " + url)
+        add(gamma_module(url), "gamma-resource",
+            {"url": url, "sha256": sha, "base64": base64.b64encode(raw).decode("ascii")})
+    add("gamma-studio", "gamma-interface", contract,
+        dependencies=tuple(map(gamma_module, assets)))
+
+
 def modules(root=ROOT):
     """Reuse the actual GAMMA scenario and discovery sources, not a duplicate catalog."""
     sys.path.insert(0, str(root / "v3-spike/vertical"))
@@ -89,6 +131,7 @@ def modules(root=ROOT):
                         "requires_modules": sorted(set(dependencies)), **FENCES, "data": data,
                         "configuration": {path: read_text(root, path) for path in config}}
 
+    add_gamma(add, root)
     for name in QUALIFICATION:
         add("qualification-" + name, "qualification", qualification(name, root))
     links = p["scenario_links_by_campaign"]

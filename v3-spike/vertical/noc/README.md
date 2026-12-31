@@ -102,3 +102,13 @@ Les trois tableaux séparent les codes HTTP des durées des requêtes. Le ticket
 Ouvrir **Intégrations → Redis · Grafana** ou **Scénarios → Redis · Cache → Vue Grafana**. Le JSON utilise la source TestData d’UID `gamma-archive`. La commande A est créée avant la panne, la B pendant la panne. La création et la relecture sont des opérations distinctes. Les codes 200 et 201 concernent les requêtes observées. Ils ne garantissent pas la disponibilité de tous les services.
 
 Les mesures proviennent de redis.json, artefact 16647206897 de la [campagne 49044515561](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561), SHA-256 du fichier c6151cad90fe83fce8438a9dac5c0c528ddeac85f47a6216ce059c1049e007a5. [Capture Grafana LAB](https://github.com/alimtalbi-ata/aiops/actions/runs/52940915160/artifacts/18319327617). Le bouton **Chronologie** ouvre le repère +00:24 de la campagne Prometheus distincte 52804505439. Aucun dossier GLPI ni avis Critic associé à Redis.
+
+## Parcours vCenter en six étapes
+
+Dans vCenter, ouvrir un dossier A ou B et choisir **Parcours guidé**. Le lecteur montre les zones correspondantes des captures E36 inchangées. Les phases de référence et d’incident précèdent la lecture des avis IA et de l’intervention simulée. La vérification compare les réponses après intervention. La dernière étape montre les références de preuve. Changer de cas conserve l’étape. **Dossier complet** ouvre la capture source, puis **Vue Grafana** compare les résultats. Le diagnostic historique indépendant reste séparé.
+
+Pour démarrer directement sur la référence du cas A, exporter depuis v3-spike/vertical avec la commande suivante.
+
+    python3 copilot/export_demo.py GAMMA-vCenter.html --vcenter
+
+Sans option, l’export s’ouvre toujours sur le ticket GLPI nº 2. Les boutons du lecteur ne soumettent aucune action. Le chatbot commente les captures et cite la campagne E36 sans relancer de modèle.

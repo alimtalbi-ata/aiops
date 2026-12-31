@@ -51,6 +51,34 @@ def validate_metadata(metadata):
     return metadata
 
 
+def installed_noc(pins):
+    """Use one verified revision for this LAB listener. Never fall back to loose assets."""
+    import base64
+    import hashlib
+    root = Path(os.environ["GAMMA_OCI_STORE"]).absolute()
+    active = os.environ["GAMMA_OCI_ACTIVE"]
+    args = [sys.executable, "-E", "-s", str(RUNNER.with_name("demo_addon_install.py")),
+            "gamma-active", str(root), "--expected", active, "--resources"]
+    report = json.loads(subprocess.run(args, capture_output=True, check=True, timeout=60).stdout)
+    if (report["schema"] != "aiops.gamma.assets.v1" or report["active"] != active
+            or report["readback"] != "PASS" or report["environment"] != "LAB"
+            or report["production_authorized"] is not False or report["action_authorized"] is not False
+            or report["resources"].keys() != pins.keys()):
+        raise ValueError("unverified NOC bundle")
+    assets = {k: base64.b64decode(v, validate=True) for k, v in report["resources"].items()}
+    if any(hashlib.sha256(raw).hexdigest() != pins[k] for k, raw in assets.items()):
+        raise ValueError("NOC content mismatch")
+
+    def snapshot():
+        try:
+            if json.loads((root / "state.json").read_bytes())["active"] == active:
+                return assets
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+        raise ValueError("stale NOC bundle")
+    return snapshot
+
+
 class Jobs:
     def __init__(self):
         self.lock = threading.Lock()

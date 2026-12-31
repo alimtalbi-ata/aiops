@@ -251,6 +251,7 @@ def main():
     result["candidate_revision"] = ENTERPRISE_CANDIDATE
     stage("OCI_ACTIVE")
     verify(args.store, args.expected, names)
+    result["gamma_noc"] = store.gamma_active(args.store, args.expected)
     result["sre"] = store.sre_active(args.store, args.expected, enterprise)
     dc = store.datacenter_active(args.store, args.expected)["cases"]
     result["datacenter_modules"] = len(dc)

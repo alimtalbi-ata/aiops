@@ -1,5 +1,6 @@
 """Activate verified OCI add-on configuration in an isolated LAB store, never run it."""
 import argparse
+import base64
 from contextlib import contextmanager
 import fcntl
 import json
@@ -135,6 +136,40 @@ def render_active(root, lock, out, expected):
         a.require(state["active"] == expected, "stale active digest")
         with verified_layout(root, expected) as (layout, _):
             return {"active": expected, **a.render_novashop(layout, lock, out)}
+
+
+def gamma_active(root, expected, *, resources=False):
+    """Verify installed bytes against the current host without consulting loose NOC files."""
+    assets, contract = a.gamma_contract()
+    with locked(root) as state:
+        a.require(state["active"] == expected, "stale active digest")
+        with verified_layout(root, expected) as (layout, _):
+            payloads = {}
+            a.validate(layout, payloads=payloads)
+    studio = payloads.get("gamma-studio", {})
+    names = {a.gamma_module(url) for url in assets}
+    a.require(studio.get("kind") == "gamma-interface" and studio.get("data") == contract
+              and studio.get("requires_modules") == sorted(names)
+              and {k for k in payloads if k.startswith("gamma-")} == names | {"gamma-studio"},
+              "GAMMA host or module set mismatch")
+    encoded = {}
+    for url, sha in assets.items():
+        row = payloads[a.gamma_module(url)]
+        data = row["data"]
+        a.require(row["kind"] == "gamma-resource" and not row["requires_modules"]
+                  and data["url"] == url and data["sha256"] == sha, "NOC binding mismatch")
+        raw = base64.b64decode(data["base64"], validate=True)
+        a.require(a.digest(raw) == "sha256:" + sha, "installed NOC hash mismatch")
+        if url.startswith("/noc/"):
+            board = json.loads(raw)
+            a.require(board["uid"] == Path(url).stem and board["panels"], "invalid Grafana board")
+        encoded[url] = data["base64"]
+    result = {"schema": "aiops.gamma.assets.v1", "active": expected, "readback": "PASS",
+              "asset_count": len(encoded), "boards": sum(k.startswith("/noc/") for k in encoded),
+              **contract, **a.FENCES}
+    if resources:
+        result["resources"] = encoded
+    return result
 
 
 def catalog_active(root, expected):
@@ -295,6 +330,10 @@ def main():
     render.add_argument("--expected", required=True)
     s = sub.add_parser("status")
     s.add_argument("store", type=Path)
+    gamma = sub.add_parser("gamma-active")
+    gamma.add_argument("store", type=Path)
+    gamma.add_argument("--expected", required=True)
+    gamma.add_argument("--resources", action="store_true")
     catalog = sub.add_parser("catalog-active")
     catalog.add_argument("store", type=Path)
     catalog.add_argument("--expected", required=True)
@@ -310,6 +349,8 @@ def main():
         result = rollback(root, args.target, args.expected, args.environment)
     elif args.command == "sre-active":
         result = sre_active(root, args.expected, args.enterprise.absolute())
+    elif args.command == "gamma-active":
+        result = gamma_active(root, args.expected, resources=args.resources)
     elif args.command == "catalog-active":
         result = catalog_active(root, args.expected)
     elif args.command == "render-active":

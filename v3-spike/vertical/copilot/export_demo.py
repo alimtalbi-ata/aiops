@@ -6,7 +6,8 @@ s=s[:s.index(' const toolbar=')]+s[s.index(' document.body.insertAdjacentHTML'):
 s=s.replace('<dialog id="wall"', '<div id="wall"').replace('</dialog>', '</div>').replace('<button id="wall-close" autofocus>Fermer &nbsp; ×</button>','')
 s=s.replace('wall.showModal();','')
 s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick'):]
-s=s.replace('})();',' open(0);linkOpen(0);\n})();')
+entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
+s=s.replace('})();',' open(0);'+entry+'\n})();')
 assert s.count('open(0);')==1
 def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()
 for f in Path("demo-shots").glob("*.png"):

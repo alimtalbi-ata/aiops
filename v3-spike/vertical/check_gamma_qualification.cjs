@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
   const file = process.argv[2] || "qualification.json";
   const report = JSON.parse(fs.readFileSync(file, "utf8"));
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
-  let lab;
+  let lab,addonRoot;
   try {
     const page = await browser.newPage();
     await page.addInitScript(()=>{
@@ -602,10 +602,19 @@ const assert = require("node:assert/strict");
         return stream;
       };
     });
-    // Use the real LAB adapter for static assets. Keep API fixtures on the existing route.
+    // Install into a fresh store, then drive the actual OCI-backed LAB adapter.
+    addonRoot=fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"gamma-addon-"));
+    const kit="../kit/release-lab/",layout=addonRoot+"/layout",store=addonRoot+"/store";
+    const runKit=(script,...args)=>JSON.parse(require("node:child_process").execFileSync(
+      "python3",[kit+script,...args],{encoding:"utf8",timeout:60000}));
+    runKit("demo_addon.py","build",layout);
+    const activation=runKit("demo_addon_install.py","install",layout,store,"--environment","LAB","--expected","NONE");
+    assert.equal(activation.readback,"PASS");
+    fs.rmSync(layout,{recursive:true});
     lab=require("node:child_process").spawn("python3",["-u","-c",
-      "import http_demo; s=http_demo.server(); print(s.server_port); s.serve_forever()"],
-      {stdio:["ignore","pipe","inherit"]});
+      "import http_demo; s=http_demo.server(); assert s.noc_snapshot; print(s.server_port); s.serve_forever()"],
+      {stdio:["ignore","pipe","inherit"],env:{...process.env,GAMMA_OCI_NOC:"1",GAMMA_OCI_UI:"LAB_OFFLINE",
+        GAMMA_OCI_STORE:store,GAMMA_OCI_ACTIVE:activation.active}});
     const {value:port}=await require("node:readline").createInterface({input:lab.stdout})[Symbol.asyncIterator]().next();
     assert.match(port,/^\d+$/);
     const origin="http://127.0.0.1:"+port;
@@ -695,6 +704,11 @@ const assert = require("node:assert/strict");
       await nocClick("link-next");await screen("decision-"+id);
     }
     await nocClick("link-redis");await verifyRedis();
+    await nocClick("wall-switch");await nocClick("vc-start");await nocClick("vc-step-4");
+    assert.equal(await page.locator("#vc-reading").innerText(),"0 / 5");
+    await nocClick("vc-branch-2");
+    assert.equal(await page.locator("#vc-reading").innerText(),"5 / 5");
+    assert.match(await page.locator("#vc-crop").getAttribute("href"),/dossier-recovered/);
     await nocClick("wall-close");
     const recordedClicks=await page.evaluate(()=>window.nocClicks);
     assert.ok(recordedClicks>0);
@@ -725,7 +739,8 @@ const assert = require("node:assert/strict");
       ["NOC","NOC · Grafana S3 nº 2","NOC · Grafana S3 nº 3","NOC · Grafana S3 nº 4","NOC · Grafana Redis",
        "NOC · Grafana S3 nº 2","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","NOC · Reprise Mattermost",
        "NOC · Décision GLPI","NOC · Revue GLPI nº 3","NOC · Refus GLPI nº 3",
-       "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","NOC · Grafana Redis","Retour du NOC"]);
+       "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","NOC · Grafana Redis",
+       "vCenter · Cas A · Étape 1","vCenter · Cas A · Étape 5","vCenter · Cas B · Étape 5","Retour du NOC"]);
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
     const clipBytes=Buffer.from(await clip.evaluate(async a=>Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))));
     await consent.uncheck();
@@ -765,8 +780,14 @@ const assert = require("node:assert/strict");
     await page.evaluate(()=>selectDynamicRun("RUN-BBBBBBBBBBBBBBBB"));
     await page.waitForFunction(()=>window.captureTrack.readyState==="ended");
     assert.ok(await clip.isHidden()&&await start.isDisabled());
+    // Simulate an unavailable active pointer in this private, disposable store.
+    fs.renameSync(store+"/state.json",store+"/saved-state.json");
+    for(const path of ["/","/copilot/copilot.js","/noc/gamma-redis.json"]){
+      assert.equal((await page.request.get(origin+path)).status(),503);
+    }
   } finally {
     lab?.kill();
+    if(addonRoot)fs.rmSync(addonRoot,{recursive:true,force:true});
     await browser.close();
   }
 })().catch(error => {console.error(error); process.exitCode = 1;});
