@@ -105,3 +105,17 @@ No common metric should be inferred across the two benchmarks: their task defini
 ## Decision
 
 Proceed first with a **synthetic-fixture-only adapter and contract tests**. Do not vendor datasets, invoke upstream baselines, install their dependency stacks, or claim benchmark performance in this tranche. Dataset-backed evaluation is a later, separately approved qualification step after provenance, licensing, privacy, and reproducibility checks.
+
+## Implementation conformance snapshot (2026-12-31)
+
+The companion implementation in AIOps PR #1202 is currently a **synthetic-fixture evaluator**, not yet a native OpenRCA/RCAEval adapter. Its actual V1 schema is:
+
+- Task: `schema_version`, `benchmark` (`openrca` or `rcaeval`), `case_id`, `candidate_ids`, `modalities`, and `provenance`; optional `task_view_ref` and `time_window`.
+- Prediction: `schema_version`, `benchmark`, `case_id`, `ranks`, `abstained`, `reason_code`, and `provenance`; optional `evidence_refs`, `model`, and `usage`.
+- Evaluation: generic `hit_at_k` and `mrr`, computed against a separate evaluator-supplied ground-truth mapping. Missing and abstained cases remain in the denominator.
+
+This differs intentionally from the future benchmark-native mappings described above. In particular, the current task validator does not require `task_view_ref`, uses `candidate_ids` rather than the proposed `candidate_scope`, and does not implement OpenRCA's native prediction fields or RCAEval's AC@k/Avg@k. Therefore the current metrics are **generic synthetic-fixture metrics only** and must not be reported as OpenRCA/RCAEval benchmark results. Native adapters require separate mapping tests against the published schemas and evaluator versions.
+
+The current anti-oracle guard rejects task/prediction keys containing tokens such as `answer`, `label`, `ground`, `truth`, `root`, `cause`, `expected`, and `target`. This is deliberately conservative and can reject otherwise legitimate metadata names containing those tokens; do not weaken it without adversarial tests and a reviewed allowlist strategy.
+
+The current fixture implementation validates record shape and candidate membership, but it does not itself enforce dataset immutability, prove provenance authenticity, load external datasets, or establish that a task reference resolves to a permitted immutable artifact. Those remain integration gates, not capabilities demonstrated by this implementation.
