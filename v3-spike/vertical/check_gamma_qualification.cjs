@@ -196,7 +196,7 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await inventory.locator("summary").click();
     const panel = page.locator("#gamma-qualification");
     await panel.locator("summary").click();
-    const input = panel.locator("input");
+    const input = panel.locator("input[type=file]");
     const mode = panel.locator("select").first();
     await panel.getByText("Lancer les 3 campagnes hors ligne").click();
     await panel.getByText(/413 essais préparés/).waitFor();
