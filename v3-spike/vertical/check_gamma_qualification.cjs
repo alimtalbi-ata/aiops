@@ -2,6 +2,39 @@ const { chromium } = require("playwright");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
 
+// Test the shipped scorer against the collector's own topology, without a browser or model.
+function diagnosticContract(){
+  const source=fs.readFileSync(require("node:path").join(__dirname,"operator-guide.js"),"utf8");
+  const code=source.slice(source.indexOf("function diagnosticStatus("),source.indexOf("// The persisted measured NovaShop"));
+  const {cmdbDiagnostic,novaExpectedPath,novaPathStatus}=require("node:vm").runInNewContext(
+    code+"\n({cmdbDiagnostic,novaExpectedPath,novaPathStatus})");
+  const catalogue=JSON.parse(require("node:child_process").execFileSync("python3",["-c",
+    "import json, novashop_lab as n; print(json.dumps([n.topology_impact(k) for k in n.SCENARIOS]))"],
+    {cwd:__dirname,encoding:"utf8"}));
+  assert.equal(catalogue.length,10);
+  for(const entry of catalogue){
+    const expected=novaExpectedPath(entry.scenario_id),roots=[entry.twin_root],links=entry.potential_capabilities;
+    assert.equal(novaPathStatus(expected,roots,[...links].reverse()),"MATCH");
+    assert.equal(novaPathStatus(expected,["NODE-OTHER"],links),"MISMATCH");
+    assert.equal(novaPathStatus(expected,roots,links.slice(1)),"MISMATCH");
+    assert.equal(novaPathStatus(expected,roots,links.map(x=>({...x,relation_type:"other"}))),"MISMATCH");
+    assert.equal(novaPathStatus(expected,roots,links.map(({node_id})=>({node_id}))),"INCOMPLETE");
+  }
+  const score=(full,masked)=>cmdbDiagnostic([
+    {condition:"MASKED",outcomes:{ANALYST:masked,CRITIC:masked}},
+    {condition:"FULL",outcomes:{ANALYST:"ALIGNED",CRITIC:full}}]);
+  assert.equal(cmdbDiagnostic([]).status,"NOT_EVALUATED");
+  assert.equal(score("ALIGNED","NOT_RUN").status,"INCOMPLETE");
+  assert.equal(score("ALIGNED","EXPECTED_ABSTENTION").correct,4);
+  assert.equal(score("ALIGNED","EXPECTED_ABSTENTION").status,"MATCH");
+  assert.equal(score("ALIGNED","UNSUPPORTED_SELECTION").status,"MISMATCH");
+  for(const outcome of ["EXCESS_ABSTENTION","WRONG_CHECK","UNSUPPORTED_CAUSE","SIGNAL_MISMATCH","INVALID"])
+    assert.equal(score(outcome,"NOT_RUN").status,"MISMATCH");
+  console.log("GAMMA_DIAGNOSTIC_PASS · 10 topology profiles and 10 scoring checks");
+}
+diagnosticContract();
+if(process.argv.includes("--diagnosis-only"))process.exit(0);
+
 (async () => {
   const file = process.argv[2] || "qualification.json";
   const report = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -436,6 +469,11 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.equal(linked.checks.find(c=>c.name==="Critic · complet").status,"MISMATCH");
     assert.equal(linked.checks.find(c=>c.name==="Analyste · complet").status,"MATCH");
     assert.equal(linked.checks.find(c=>c.name==="Analyste · masqué").status,"NOT_EVALUATED");
+    assert.equal(linked.diagnosis.status,"MISMATCH");
+    assert.equal(linked.diagnosis.ai.assessed,2);
+    assert.equal(linked.diagnosis.ai.correct,1);
+    assert.equal(linked.diagnosis.axes.find(a=>a.key==="masked").status,"NOT_EVALUATED");
+    await summaryCMDB.getByText(/1 avec écart · 0 incomplets · 42 non évalués/).waitFor();
     const previousReview=structuredClone(linked);
     previousReview.evidence.reverse();
     previousReview.checks.find(c=>c.name==="Critic · complet").status="MATCH";
@@ -456,7 +494,9 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     for(const wrong of [{binding_sha256:"f".repeat(64)},{scenario_id:"OTHER"},{run_id:"RUN-FFFFFFFFFFFFFFFF"}]){
       await projectCase({...first,...wrong});
       if(wrong.run_id)assert.equal(await runReview.evaluate(el=>el.open),false);
-      assert.equal((await exportReview()).qualification,null);
+      const unrelated=await exportReview();
+      assert.equal(unrelated.qualification,null);
+      assert.equal(unrelated.diagnosis.ai.status,"NOT_EVALUATED");
     }
     await projectCase(first);
     cmdbScore.joint_matches=1;
@@ -524,14 +564,14 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
       document.getElementById("overview-identity").textContent=run+" · incident";
       selectedDynamicRun=run;overviewIncident="incident";$("overview-content").hidden=false;
       const root=$("overview-context-summary");
-      const node_id="NODE-CI-NOVASHOP-IMAGES";
+      const capabilities=["IMAGES","TEXTS","VIDEOS"].map(id=>({node_id:"NODE-CI-NOVASHOP-"+id,relation_type:"supports"}));
       const binding={scenario_id:"NOVASHOP_S3_DOWN",unit:"boolean",threshold:1,comparison:"lt",
         evidence_id:"EVD-"+"1".repeat(16),payload_hash:"a".repeat(64)};
       const phases=[1,0,1].map((value,i)=>({value,observed_at:1700000000+i*30,oldest_sample_at:1699999999+i*30}));
-      renderOverviewContextSummary({root:"NODE-S3",evidence:[binding],affected:[{node_id:"NODE-S3",depth:0},{node_id,depth:1}],
+      renderOverviewContextSummary({root:"NODE-CI-NOVASHOP-S3",evidence:[binding],affected:[{node_id:"NODE-CI-NOVASHOP-S3",depth:0},...capabilities.map(({node_id})=>({node_id,depth:1}))],
         novashop_observation:{...binding,...phases[1],classification:"PROMETHEUS_LAB_OBSERVATION",
           production_authorized:false,action_authorized:false,causality_established:false,
-          operational_decision:"DENY",triggered:true,potential_capabilities:[{node_id}]}},{},{},root);
+          operational_decision:"DENY",triggered:true,potential_capabilities:capabilities}},{},{},root);
       return {schema:"novashop.recovery.v1",active:"sha256:"+"c".repeat(64),source_sha:"b".repeat(40),worker_executions:0,
         production_authorized:false,operational_decision:"DENY",
         runs:["S3_DOWN","REDIS_DOWN","POSTGRES_DOWN","GATEWAY_DOWN","API_LOSS","S3_LATENCY","HIGH_LOAD"]
@@ -569,7 +609,15 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     assert.equal(recovered.checks.filter(c=>c.name.startsWith("Smoke")&&c.status==="MATCH").length,2);
     assert.equal(recovered.recovery.archive_sha256,archive.runs[0].archive_sha256);
     assert.equal(recovered.root_cause,"UNKNOWN");
+    const axes=Object.fromEntries(recovered.diagnosis.axes.map(a=>[a.key,a.status]));
+    assert.deepEqual(axes,{scenario:"MATCH",symptoms:"MATCH",twin:"MATCH",smoke:"MATCH",
+      sre:"NOT_EVALUATED",masked:"NOT_EVALUATED",recovery:"MATCH"});
+    assert.equal(recovered.diagnosis.status,"INCOMPLETE");
+    assert.equal(recovered.diagnosis.ai.assessed,0);
     const pathPanel=page.locator("#gx-path");
+    await pathPanel.locator('[data-step="diagnosis"]').click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"gx-diagnosis");
+    assert.match(await page.locator("#gx-diagnosis").innerText(),/justesse non mesurée/);
     await pathPanel.getByText("2 / 2 conformes",{exact:true}).waitFor();
     await pathPanel.locator('[data-step="smoke"]').click();
     assert.equal(await page.evaluate(()=>document.activeElement.id),"gx-novashop-replay");

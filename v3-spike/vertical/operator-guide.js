@@ -129,7 +129,7 @@ function setGuidedModels(index){
    source.replaceChildren(label);
    const core=runFacts.get($("overview-context-summary").firstChild);
    if(core)runFacts.set(label,{context:core.context,evidence:receipt.evidence,
-    scenario:model?.scenario_id||(enterprise?"Paiement ralenti":"Pic de latence"),modeled:!!model});
+    latency:model?null:guidedLatencyPair(receipt.rows),scenario:model?.scenario_id||(enterprise?"Paiement ralenti":"Pic de latence"),modeled:!!model});
    for(const text of signals){
     const signal=document.createElement("span");signal.textContent=text;source.append(signal);
    }
@@ -1037,6 +1037,51 @@ const renderRecordedWindow=(()=>{
  };
 })();
 
+// A missing observation never counts as a correct diagnosis.
+function diagnosticStatus(values){
+ if(values.includes("MISMATCH"))return "MISMATCH";
+ if(values.length&&values.every(x=>x==="MATCH"))return "MATCH";
+ return values.some(x=>x==="MATCH"||x==="INCOMPLETE")?"INCOMPLETE":"NOT_EVALUATED";
+}
+function cmdbDiagnostic(rows){
+ const trials=[];
+ for(const condition of ["FULL","MASKED"]){
+  const row=rows.find(r=>r.condition===condition);
+  const expected=condition==="FULL"?"ALIGNED":"EXPECTED_ABSTENTION";
+  for(const role of ["ANALYST","CRITIC"]){
+   const outcome=row?.outcomes[role]||"NOT_RUN";
+   const status=outcome==="NOT_RUN"?"NOT_EVALUATED":outcome===expected?"MATCH":"MISMATCH";
+   trials.push({condition,role,expected,outcome,status});
+  }
+ }
+ const scored=trials.filter(t=>t.status!=="NOT_EVALUATED");
+ return {status:diagnosticStatus(trials.map(t=>t.status)),correct:scored.filter(t=>t.status==="MATCH").length,
+  assessed:scored.length,total:trials.length,trials};
+}
+const diagnosticLabels={MATCH:"Concordant",MISMATCH:"Écart",NOT_EVALUATED:"Non évalué",INCOMPLETE:"Incomplet"};
+
+// The Chromium contract checks these expectations against novashop_lab.topology_impact.
+function novaExpectedPath(id){
+ const provider={
+  NOVASHOP_API_LOSS:"API",NOVASHOP_LATENCY:"API",NOVASHOP_HTTP_5XX:"API",NOVASHOP_HIGH_LOAD:"API",
+  NOVASHOP_GATEWAY_DOWN:"NGINX",NOVASHOP_POSTGRES_DOWN:"POSTGRES",NOVASHOP_REDIS_DOWN:"REDIS",
+  NOVASHOP_S3_DOWN:"S3",NOVASHOP_S3_LATENCY:"S3",NOVASHOP_S3_MEDIA_MISSING:"S3"
+ }[id];
+ const media=["IMAGES","TEXTS","VIDEOS"],business=["CATALOG","ORDERS"];
+ const targets={API:[...business,...media],NGINX:[...business,...media],S3:media,POSTGRES:business,REDIS:["CATALOG"]}[provider];
+ if(!targets)return null;
+ const prefix="NODE-CI-NOVASHOP-";
+ return {root:prefix+provider,targets:targets.map(n=>prefix+n),relation:provider==="REDIS"?"accelerates":"supports"};
+}
+function novaPathStatus(expected,roots,links){
+ if(!expected)return "NOT_EVALUATED";
+ if(roots.length!==1||roots[0]!==expected.root||links.length!==expected.targets.length||
+    new Set(links.map(link=>link.node_id)).size!==links.length||
+    links.some(link=>!expected.targets.includes(link.node_id)||
+      (link.relation_type!==undefined&&link.relation_type!==expected.relation)))return "MISMATCH";
+ return links.every(link=>link.relation_type===expected.relation)?"MATCH":"INCOMPLETE";
+}
+
 // The persisted measured NovaShop event is displayed within the selected Run,
 // never as proof that all dependent applications failed or as action authority.
 (()=>{
@@ -1379,8 +1424,11 @@ const renderRecordedWindow=(()=>{
    const marker=document.createElement("span");marker.style.cssText="position:absolute;top:-3px;bottom:-3px;width:2px;background:#334155;left:50%";
    track.append(fill,marker);load.append(count,caption,track);panel.append(load);
   }
-  const profile=profiles.get(o.scenario_id);
-  runFacts.set(panel,{context:c,observation:o,allowed:profile?smokeExpected(o.scenario_id):[],
+  const profile=profiles.get(o.scenario_id)||({
+   NOVASHOP_LATENCY:["seconds","gt",0.5],NOVASHOP_HTTP_5XX:["errors/s","gt",0.1],
+   NOVASHOP_S3_MEDIA_MISSING:["boolean","gt",0]
+  })[o.scenario_id];
+  runFacts.set(panel,{context:c,observation:o,allowed:profiles.has(o.scenario_id)?smokeExpected(o.scenario_id):[],
    profile,profileMatch:profile?profile.every((v,i)=>v===[o.unit,o.comparison,o.threshold][i]):null});
   panel.append(timestamp,impact,evidence);root.append(panel);
   const advice={
@@ -1393,6 +1441,7 @@ const renderRecordedWindow=(()=>{
    NOVASHOP_HIGH_LOAD:"Vérifier le débit après la fin de la charge et contrôler le rejeu de commande."
   };
   if(!Object.hasOwn(advice,o.scenario_id))return;
+  runFacts.get(panel).advice=advice[o.scenario_id];
   const line=document.createElement("span"),label=document.createElement("label");
   line.style.display=label.style.display="block";
   line.textContent="Vérification conseillée · "+advice[o.scenario_id];
@@ -2203,9 +2252,14 @@ const renderRecordedWindow=(()=>{
        add(box,"h4",role+" · "+n+"/86 réponses · "+(n?correct+"/"+n+" conformes":"conformité non mesurée"));
        add(box,"p",Object.entries(bins).map(([k,v])=>labels[k]+" × "+v).join(" · "));
      }
+     const diagnoses=[...groups.values()].map(({FULL,MASKED})=>cmdbDiagnostic([FULL,MASKED]));
+     const tally=status=>diagnoses.filter(d=>d.status===status).length;
+     add(box,"p","Justesse par scénario · "+tally("MATCH")+" concordants · "+tally("MISMATCH")+" avec écart · "+
+       tally("INCOMPLETE")+" incomplets · "+tally("NOT_EVALUATED")+" non évalués");
      const more=add(box,"details","");add(more,"summary","Résultats par incident et par rôle");
      for(const {FULL:f,MASKED:b} of groups.values()){
-       add(more,"strong",f.scenario_id+" · "+f.run_id);
+       const diag=cmdbDiagnostic([f,b]);
+       add(more,"strong",f.scenario_id+" · "+f.run_id+" · "+diagnosticLabels[diag.status]+" · "+diag.assessed+"/4 évalués");
        for(const r of [f,b])add(more,"p",(r===f?"Signaux disponibles":"Sans signal")+" · "+
           roles.map(role=>role+" — "+labels[r.outcomes[role]]).join(" · "));
      }
@@ -2795,6 +2849,7 @@ const renderRecordedWindow=(()=>{
  <details id="gx-run-review" hidden>
   <summary>Bilan d’exécution</summary>
   <p id="gx-run-note"></p>
+  <section id="gx-diagnosis" aria-label="Justesse du diagnostic"></section>
   <div class="gx-run-scroll"><table><thead><tr><th>Contrôle</th><th>Attendu</th><th>Observé</th><th>Résultat</th></tr></thead><tbody></tbody></table></div>
   <p>Les archives locales ne sont pas authentifiées. Une concordance ne confirme ni la cause ni un impact métier. Lecture seule · DENY.</p>
   <button type="button" id="gx-run-export">Exporter le bilan JSON</button>
@@ -2914,8 +2969,51 @@ const renderRecordedWindow=(()=>{
      cited.length?true:null);
    }
   }
+  const scenario=binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null;
+  const trial=cmdbDiagnostic(rows);
+  const check=name=>checks.find(c=>c.name===name)?.status||"NOT_EVALUATED";
+  const expected=nova?novaExpectedPath(scenario):null;
+  const links=nova?.observation.potential_capabilities||[];
+  const pathStatus=nova?novaPathStatus(expected,roots,links):"NOT_EVALUATED";
+  if(expected){
+   const observed=links.map(x=>x.node_id+" ("+(x.relation_type||"relation non renseignée")+")").sort();
+   add("Relations Twin",expected.root+" → "+expected.targets.join(", ")+" ("+expected.relation+")",
+    (roots.join(", ")||"Racine absente")+" → "+(observed.join(", ")||"aucun lien"),
+    pathStatus==="MATCH"?true:pathStatus==="MISMATCH"?false:null);
+  }
+  const profile=nova?.profile;
+  const phases=binding?.phases||[];
+  const readings=["baseline","incident"].map(phase=>phases.find(p=>p.phase===phase)?.value);
+  const transition=nova?nova.observation.value+" "+nova.observation.unit:
+   readings.every(Number.isFinite)?readings.join(" → ")+" "+(binding.unit||""):
+   launch?.latency?launch.latency.join(" → ")+" ms · entrée générée":"Mesures indisponibles";
+  const sourceStatus=binding?check("Archive CMDB"):archive?"MATCH":check("Générateur");
+  const scenarioStatus=launch?.modeled?diagnosticStatus([check("Générateur"),check("Scénario"),
+   ...(sourceStatus==="NOT_EVALUATED"?[]:[sourceStatus])]):sourceStatus;
+  const smoke=checks.filter(c=>c.name.startsWith("Smoke · ")).map(c=>c.status);
+  const axes=[
+   {key:"scenario",label:"Scénario attendu",status:scenarioStatus,
+    detail:launch?.scenario||archive?.row.scenario_id||scenario||"Référence absente"},
+   {key:"symptoms",label:"Symptômes",status:nova?check("Détection"):binding?check("Archive CMDB"):"NOT_EVALUATED",
+    detail:transition+(profile?" · seuil "+(profile[1]==="lt"?"< ":"> ")+profile[2]:"")},
+   {key:"twin",label:"Dépendances Twin",status:nova?diagnosticStatus([check("Twin"),pathStatus]):"NOT_EVALUATED",
+    detail:expected?"Attendu · "+expected.root+" → "+expected.targets.join(", ")+" · "+expected.relation:
+     "Racine contrôlée séparément · parcours attendu indisponible"},
+   {key:"smoke",label:"Sondes métier",status:diagnosticStatus(smoke),
+    detail:smoke.length?smoke.filter(s=>s!=="NOT_EVALUATED").length+" / "+smoke.length+" sondes renseignées":"Sans rapport lié"},
+   {key:"sre",label:"Contrôle SRE avec signaux",status:diagnosticStatus(trial.trials.filter(t=>t.condition==="FULL").map(t=>t.status)),
+    detail:nova?.advice|| (rows.length?"Signaux de référence et choix du contrôle par les deux rôles":"Réponse de référence absente")},
+   {key:"masked",label:"Abstention sans signal",status:diagnosticStatus(trial.trials.filter(t=>t.condition==="MASKED").map(t=>t.status)),
+    detail:"Abstention attendue de l’analyste et du critic"},
+   {key:"recovery",label:"Rétablissement mesuré",status:check("Après incident"),
+    detail:archive?archive.row.phases.map(p=>p.value).join(" → ")+" "+archive.row.unit+" · commande HTTP "+archive.row.order_after_http:
+     "Aucun retour à la normale vérifié"}
+  ];
+  const diagnosis={schema:"gamma.diagnosis.v1",status:diagnosticStatus(axes.map(a=>a.status)),axes,
+   ai:trial,expected_path:expected,observed_links:links.map(({node_id,relation_type})=>({node_id,relation_type:relation_type||null})),
+   causal_assessment:"UNKNOWN",inference_performed:false};
   return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
-   scenario_id:binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null,
+   scenario_id:scenario,diagnosis,
    binding_sha256:binding?.binding_sha256||null,evidence,opinions,
    generator:launch?{scenario:launch.scenario,proof_count:launch.evidence.length}:null,
    observation:nova?{value:nova.observation.value,unit:nova.observation.unit,threshold:nova.observation.threshold,
@@ -3028,8 +3126,22 @@ const renderRecordedWindow=(()=>{
   pathState(report);compareReview(report);
   review.hidden=!report;reportButton.disabled=!report;tbody.replaceChildren();
   const heading=review.querySelector("summary"),note=$("gx-run-note");
+  const diagnosisView=$("gx-diagnosis");
+  diagnosisView.replaceChildren();
   heading.textContent="Bilan d’exécution";note.textContent="";
   if(!report){review.open=false;return;}
+  const {ai,axes,status:result}=report.diagnosis;
+  const title=document.createElement("h4"),list=document.createElement("ul"),hint=document.createElement("p");
+  title.textContent="Justesse du diagnostic · "+diagnosticLabels[result];
+  hint.textContent=(report.qualification?"IA · "+diagnosticLabels[ai.status]+" · "+ai.assessed+"/4 réponses évaluées · "+
+   (ai.assessed?ai.correct+"/"+ai.assessed+" conformes":"justesse non mesurée"):"IA · aucun barème lié au dossier · justesse non mesurée")+
+   ". Une citation ou un accord entre modèles ne valide pas la cause.";
+  for(const axis of axes){
+   const item=document.createElement("li"),label=document.createElement("strong");
+   label.textContent=axis.label+" · "+diagnosticLabels[axis.status];
+   item.append(label," · "+axis.detail);list.append(item);
+  }
+  diagnosisView.append(title,hint,list);
   const count=status=>report.checks.filter(row=>row.status===status).length;
   heading.textContent+=" · "+count("MATCH")+" concordants · "+count("MISMATCH")+" écarts · "+count("NOT_EVALUATED")+" non évalués";
   note.textContent=[report.scenario_id,report.run_id,report.incident_id,report.twin.potential_nodes.length+" nœuds potentiels",
@@ -3248,7 +3360,7 @@ const renderRecordedWindow=(()=>{
    rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
     report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
    report.twin.potential_nodes.length+" nœuds potentiels",
-   verdicts?verdicts+" avis liés":scores?scores+" contrôles IA":"Sans avis lié",
+   scores?diagnosticLabels[report.diagnosis.ai.status]+" · "+scores+"/4 IA":verdicts?verdicts+" avis non notés":"IA non évaluée",
    session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
    gaps?gaps+" écarts":"Consulter"];
   steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
@@ -3266,7 +3378,7 @@ const renderRecordedWindow=(()=>{
    document.querySelector('.gamma-journey [data-ux="1"]').click();
   const target={proof:$("overview-evidence"),smoke:$("gx-novashop-replay")||$("gx-novashop-measurement")||review,
    twin:$("gx-relations")||$("overview-impact"),
-   diagnosis:Object.keys(report.opinions).length?$("overview-ai-cards"):report.qualification?review:$("overview-ai-scope"),
+   diagnosis:$("gx-diagnosis"),
    review}[key];
   show(target);
  };

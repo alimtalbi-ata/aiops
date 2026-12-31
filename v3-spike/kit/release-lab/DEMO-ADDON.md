@@ -380,3 +380,30 @@ optional video and execution review. Missing probes remain unmeasured.
 Opening a shortcut never calls a model or starts a capture. Recording still
 requires consent and the browser tab picker. Export the review before
 switching Runs. PROD DENY and L4 HOLD remain in effect.
+
+### Read the diagnostic assessment
+
+**Diagnostic** opens the current execution review. The JSON export includes
+`diagnosis` (`gamma.diagnosis.v1`). The assessment is recomputed from the
+active Run. An imported comparison file cannot grade the current dossier.
+
+- The seven criteria cover scenario identity, symptoms, potential Twin
+  dependencies, business probes, the SRE check, abstention without signals
+  and observed recovery. They remain separate from root-cause confirmation.
+- The CMDB report grades 43 scenarios. Each needs two roles on the full
+  input and the same two on masked input. Full answers must cite the required
+  signals and select the expected check. Masked answers must abstain.
+  The studio joins results by Run, scenario and binding digest. Correctness
+  uses assessed answers as denominator. Coverage includes all four slots.
+- NovaShop compares the recorded trigger with the collector profile and
+  checks the Twin root, dependent capabilities and relation types. Recovery
+  requires the validated three-phase report and a successful order replay.
+  Displaying an SRE recommendation does not establish that it was followed.
+- Any contradiction gives MISMATCH. Without one, missing criteria give
+  INCOMPLETE or NOT_EVALUATED if nothing was assessed. MATCH requires every
+  criterion in the corresponding group. A complete CMDB answer set can
+  therefore coexist with an incomplete operational assessment.
+
+No new inference or action is performed. Local files are not authenticated.
+Run `node check_gamma_qualification.cjs --diagnosis-only` from the vertical
+directory to compare the ten Twin profiles with the Python collector.
