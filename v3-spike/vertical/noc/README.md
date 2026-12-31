@@ -4,10 +4,11 @@ Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les vues sont des archives 
 
 * **Scénarios** utilise la [campagne historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561) pour comparer les phases de Redis et S3. Une phase sans échantillon reste désactivée.
 * **Chronologie** rejoue la [campagne isolée 52804505439](https://github.com/alimtalbi-ata/aiops/actions/runs/52804505439). Sélectionner un repère, cliquer sur une courbe ou utiliser le curseur au clavier. Chaque ligne affiche la valeur au même instant. Les trois identifiants Core apparaissent après publication groupée des observations S3. Redis et l’injection d’erreur API sont des expériences distinctes. Les codes HTTP sont les maxima des sondes médias. Le chevauchement temporel ne prouve aucune causalité.
-* **Vue Grafana** contient trois captures natives. Les boutons du bas téléchargent les tableaux JSON à importer dans Grafana. Les deux tableaux Prometheus utilisent les données et la période de l’instance de destination. Les captures HD et la chronologie restent fixes.
+* **Vue Grafana** contient six captures natives. Les boutons du bas téléchargent les tableaux JSON à importer dans Grafana. Les deux tableaux Prometheus utilisent les données et la période de l’instance de destination. Les captures HD et la chronologie restent fixes.
 
 | Fichier | Type et UID de la source | Panneaux |
 |---|---|---:|
+| gamma-s3-2.json, gamma-s3-3.json et gamma-s3-4.json | TestData `gamma-archive` | 8 chacun |
 | gamma-archive.json | TestData `gamma-archive` | 8 |
 | gamma-vcenter.json | TestData `gamma-archive` | 6 |
 | gamma-guided.json | TestData `gamma-archive` | 6 |
@@ -86,3 +87,11 @@ Depuis **Intégrations**, choisir **S3 · Objet absent** ou **S3 · Latence**, p
 [Qualification Chromium 52863946075](https://github.com/alimtalbi-ata/aiops/actions/runs/52863946075) avec l’extension 1.1.1 et des clics vérifiés par isTrusted. Après authentification, ouvrir un nouvel onglet de travail GLPI dans le même profil et le réutiliser. La séquence 2 → 3 → 4 → 3 → 2 → 4 vérifie les décisions, l’origine, la séparation des Runs et l’absence de motifs à la réouverture. Le contrôle final retrouve les tickets archivés à l’identique. Le premier clic échoue dans l’onglet initial de connexion sur le banc de test.
 
 Les images review-3, review-4, decision-3 et decision-4 proviennent de native-relay 18288126144, SHA-256 6883359e0054e38de31c11c1e4a6a0f1cccfd3acdfb0b181267e1f33449d274a. La revue reste une simulation locale sans exécution.
+
+## Du signal au ticket
+
+Dans **Scénarios**, sélectionner une panne S3, un objet absent ou une latence, puis **Vue Grafana**. Le bouton du ticket rejoint le dossier GLPI correspondant. Dans **Intégrations**, **Grafana** revient à la même capture. Le lien JSON propre à la vue fournit le tableau importable. Créer une source Grafana TestData avec l’UID `gamma-archive` pour lire les données CSV incluses.
+
+Les trois tableaux séparent les codes HTTP des durées des requêtes. Le ticket nº 3 ne dispose que des mesures de l’incident. Pour le nº 4, la sonde de stockage à 811 ms et les requêtes des médias de 812,723 à 812,891 ms proviennent de mesures distinctes. Les chiffres sont des observations de la campagne 49044515561.
+
+[Captures Grafana 12.1.1 en LAB](https://github.com/alimtalbi-ata/aiops/actions/runs/52867019531/artifacts/18288981721) · archive SHA-256 51664fce859edecabe8385b9f24e0f3dfd1577e282cca58621253549e946e4e3. Chromium a contrôlé les panneaux, les données provisionnées, la preuve du chatbot et l’absence de commande HITL dans Grafana.

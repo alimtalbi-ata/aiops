@@ -16,7 +16,17 @@
  function context(){
   if(!embedded){
    const url=new URL(location.href);
-   if(native==="Grafana")return /^\/d\/gamma-(archive|core-noc|shop-noc|vcenter|guided)\//.test(url.pathname)?[native,0,url.pathname]:null;
+   if(native==="Grafana"){
+    const match=url.pathname.match(/^\/d\/gamma-s3-([234])\//);
+    if(match){
+     const id=Number(match[1]),d=dossiers[id],body=document.body.innerText;
+     const runs=new Set(body.match(/RUN-[A-F0-9]{16}/g)||[]);
+     const proofs=new Set(body.match(/EVD-[A-F0-9]{16}/g)||[]);
+     return runs.size===1&&runs.has(d[1])&&proofs.size===1&&proofs.has(d[2])&&
+      body.includes("GLPI nº "+id)&&body.includes("49044515561")?[native,id,url.pathname]:null;
+    }
+    return /^\/d\/gamma-(archive|core-noc|shop-noc|vcenter|guided)\//.test(url.pathname)?[native,0,url.pathname]:null;
+   }
    const mm=native==="Mattermost";
    if(mm?url.pathname!=="/aiops-lab/channels/incident-lab":url.pathname!=="/front/ticket.form.php")return null;
    const key=mm?"2":url.searchParams.get("id"),d=dossiers[key];
@@ -32,7 +42,7 @@
    if(!by("wall-links").hidden)return [by("link-title").textContent.split(" · ")[0],Number(by("link-image").dataset.ticket||0),by("link-title").textContent];
    if(!by("wall-guided").hidden)return [by("gd-title").textContent.split(" · ")[0],0,by("gd-title").textContent];
    if(!by("wall-vc").hidden)return [by("vc-image").alt.startsWith("Grafana")?"Grafana":"vCenter",0,by("vc-image").alt];
-   if(!by("wall-native").hidden)return ["Grafana",0,by("wall-image").alt];
+   if(!by("wall-native").hidden)return ["Grafana",Number(by("wall-image").dataset.ticket||0),by("wall-image").alt];
    return ["Portail",0,by("wall-replay").hidden?"NovaShop":"Chronologie"];
   }
   if(viewer?.open)return [by("gx-title").textContent.split(" · ")[1],0,by("gx-title").textContent];
@@ -104,6 +114,9 @@
   return false;
  }
  function intro(){
+  if(app==="Grafana"&&ticket)return dossiers[ticket][0]+" · "+dossiers[ticket][4]+
+   (ticket===4?" La plus lente des trois lectures HTTP prend 812,891 ms.":ticket===3?" Les phases avant et après ne sont pas documentées.":" Après le test, les trois médias répondent HTTP 200.")+
+   "\nPour la revue, ouvrez le ticket GLPI nº "+ticket+".";
   if(ticket)return dossiers[ticket][0]+" · "+dossiers[ticket][4]+"\n"+dossiers[ticket][1];
   if(embedded&&app==="Portail"&&detail==="Chronologie"&&by("trace-reading"))return by("trace-clock").textContent+" · "+by("trace-reading").textContent;
   if(embedded&&app==="Portail"&&detail==="NovaShop"){
@@ -212,7 +225,7 @@
   badge();
   if(!embedded&&eligible()&&!records.has(ticket))sync("read");
   say(intro());if(app==="Mattermost"&&ticket)say("Essayez /aiops evidence ou /aiops rca ici. Les réponses restent locales.");
-  if(records.has(ticket))say(records.get(ticket),"state");
+  if(eligible()&&records.has(ticket))say(records.get(ticket),"state");
   el("ask").focus();
  };
  el("launch").addEventListener("click",launch);

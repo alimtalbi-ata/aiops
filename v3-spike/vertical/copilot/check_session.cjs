@@ -45,6 +45,18 @@ module.exports=async function checkSession(chromium,dir){
   await a.goto(ticket.replace("id=2","id=4"));
   await button(a,"launch").click();
   assert.ok(await button(a,"propose").isHidden());
+  const board="http://127.0.0.1:13000/d/gamma-s3-2/noc";
+  await a.goto(board);
+  await a.locator("#gamma-assistant").waitFor({state:"attached"});
+  assert.ok(await button(a,"launch").isHidden());
+  await a.locator("p").evaluate(p=>p.append(" GLPI nº 2 CI 49044515561"));
+  await button(a,"launch").click();
+  assert.ok(await button(a,"propose").isHidden());
+  await button(a,"proof").click();
+  assert.match(await button(a,"feed").innerText(),/EVD-C22B5DAF901ED1D5/);
+  await a.locator("p").evaluate(p=>p.append(" EVD-DD01C92922FACC73"));
+  await button(a,"panel").waitFor({state:"hidden"});
+  assert.ok(await button(a,"launch").isHidden());
   console.log("GAMMA_COPILOT_SESSION_PASS");
  }finally{await ctx.close();}
 };

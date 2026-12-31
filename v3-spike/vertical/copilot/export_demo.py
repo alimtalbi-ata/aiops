@@ -13,7 +13,7 @@ for f in Path("demo-shots").glob("*.png"):
  if "/"+str(f) in s:s=s.replace("/"+str(f),uri(f,"image/png"))
 for f in Path("noc").glob("*.json"):
  s=s.replace('download href="/'+str(f)+'"','download="'+f.name+'" href="'+uri(f,'application/json')+'"')
-assert s.count('data:application/json;base64,')==5
+assert s.count('data:application/json;base64,')==8
 assert 'wall-from' not in s.replace('#wall-from','') and 'wall-open' not in s.replace('#wall-open','')
 s='const $=id=>document.getElementById(id);\n'+s
 s+="\n;"+Path("copilot/copilot.js").read_text()

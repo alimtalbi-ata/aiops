@@ -204,7 +204,8 @@ async function check(page,width) {
     await click('link-view-1');
     await linkCapture('n8n');
     await click('link-view-2');
-    await linkCapture('grafana-noc');
+    await linkCapture('gamma-s3-'+tid);
+    assert.equal(await wall.locator('#link-export a').getAttribute('href'),'/noc/gamma-s3-'+tid+'.json');
     await botClick('launch');assert.match(await bot('scope').innerText(),/Grafana/);assert.ok(await bot('propose').isHidden());await botClick('close');
     await click('wall-integrations');
     assert.equal(await page.locator('#wall-s'+scene).getAttribute('aria-pressed'),'true');
@@ -227,8 +228,26 @@ async function check(page,width) {
   await click('wall-grafana');
   await wall.locator('#wall-image').evaluate(el=>el.decode());
   assert.equal(await wall.locator('#wall-image').evaluate(el=>el.naturalWidth),1920);
-  for(const i of [1,2]){
+  for(const tid of [2,3,4]){
+    if(tid!==2)await click('shot-'+(tid+1));
+    await wall.locator('#wall-image').evaluate(el=>el.decode());
+    assert.equal(await wall.locator('#wall-image').getAttribute('src'),'/demo-shots/gamma-s3-'+tid+'.png');
+    assert.equal(await wall.locator('#shot-export a').getAttribute('href'),'/noc/gamma-s3-'+tid+'.json');
+    assert.ok(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight));
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-board-'+tid+'.png'});
+    await botClick('launch');
+    assert.ok((await bot('scope').innerText()).includes('GLPI nº '+tid));
+    assert.ok(await bot('propose').isHidden());
+    await botClick('close');
+    await click('shot-ticket');
+    await linkCapture('glpi-s3-'+tid);
+    await click('wall-integrations');
+  }
+  await click('shot-3');
+  for(const i of [0,1,2]){
     await click('shot-'+i);
+    assert.ok(await wall.locator('#shot-ticket').isHidden());
+    assert.equal(await wall.locator('#shot-export a').count(),0);
     await wall.locator('#wall-image').evaluate(el=>el.decode());
     assert.equal(await wall.locator('#wall-image').evaluate(el=>el.naturalWidth),1920);
   }
@@ -258,7 +277,7 @@ async function check(page,width) {
   assert.equal(await page.locator('#read-Runs').innerText(),'0');
   await click('wall-history');
   assert.equal(await page.locator('#wall-explore').isVisible(),true);
-  for(const [id,count] of [['gamma-guided',6],['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
+  for(const [id,count] of [['gamma-s3-2',8],['gamma-s3-3',8],['gamma-s3-4',8],['gamma-guided',6],['gamma-vcenter',6],['gamma-archive',8],['gamma-shop-noc',22],['gamma-core-noc',16]]){
     const board=await page.request.get('http://127.0.0.1:8765/noc/'+id+'.json');
     assert.equal((await board.json()).panels.length,count);
   }
@@ -397,7 +416,7 @@ async function check(page,width) {
       await page.close();
       console.log('GAMMA_GUIDED_DEMO_PASS',width,height);
     }
-    // Build the portable file from the same five boards and exercise it without a server.
+    // Build the portable file from the same eight boards and exercise it without a server.
     const fs=require('node:fs'),path=require('node:path');
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'gamma-chat-'));
     try{
@@ -439,6 +458,13 @@ async function check(page,width) {
       await offline.locator('#link-relay').click();
       await bot('launch').click();
       assert.match(await bot('feed').innerText(),/Simulation validée/);
+      await bot('close').click();
+      await offline.locator('#link-view-2').click();
+      await offline.locator('#link-image').evaluate(el=>el.decode());
+      const fileLink=offline.locator('#link-export a');
+      assert.equal(await fileLink.getAttribute('download'),'gamma-s3-3.json');
+      const payload=(await fileLink.getAttribute('href')).split(',')[1];
+      assert.equal(JSON.parse(Buffer.from(payload,'base64').toString()).uid,'gamma-s3-3');
       await offline.close();
       console.log('GAMMA_COPILOT_OFFLINE_PASS');
       await require('./copilot/check_session.cjs')(chromium,dir);
