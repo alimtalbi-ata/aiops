@@ -671,6 +671,18 @@ const assert = require("node:assert/strict");
       assert.equal(board.uid,"gamma-s3-"+id);
       assert.equal(board.panels.length,8);
     }
+    const verifyRedis=async()=>{
+      const img=page.locator("#wall-image");
+      await img.evaluate(el=>el.decode());
+      assert.equal(await img.getAttribute("src"),"/demo-shots/gamma-redis.png");
+      assert.equal(await img.getAttribute("data-ticket"),"");
+      assert.ok(await page.locator("#shot-ticket").isHidden());
+      assert.equal(await page.locator("#shot-export a").getAttribute("href"),"/noc/gamma-redis.json");
+    };
+    await nocClick("shot-6");await verifyRedis();
+    const redisBoard=await (await page.request.get(origin+"/noc/gamma-redis.json")).json();
+    assert.equal(redisBoard.uid,"gamma-redis");
+    assert.equal(redisBoard.panels.length,8);
     await nocClick("shot-3");await nocClick("shot-ticket");
     await screen("glpi-s3-2");
     await nocClick("wall-mm");await screen("mattermost");
@@ -682,6 +694,7 @@ const assert = require("node:assert/strict");
       await nocClick("link-relay");await screen("review-"+id);
       await nocClick("link-next");await screen("decision-"+id);
     }
+    await nocClick("link-redis");await verifyRedis();
     await nocClick("wall-close");
     const recordedClicks=await page.evaluate(()=>window.nocClicks);
     assert.ok(recordedClicks>0);
@@ -709,10 +722,10 @@ const assert = require("node:assert/strict");
     assert.equal(clipIndex.markers.at(-1).label,"Twin");
     assert.deepEqual(clipIndex.markers[0],{offset_ms:0,label:"Dossier ouvert"});
     assert.deepEqual(clipIndex.markers.slice(1,-1).map(m=>m.label),
-      ["NOC","NOC · Grafana S3 nº 2","NOC · Grafana S3 nº 3","NOC · Grafana S3 nº 4",
+      ["NOC","NOC · Grafana S3 nº 2","NOC · Grafana S3 nº 3","NOC · Grafana S3 nº 4","NOC · Grafana Redis",
        "NOC · Grafana S3 nº 2","NOC · GLPI","NOC · Mattermost","NOC · Relais HITL","NOC · Reprise Mattermost",
        "NOC · Décision GLPI","NOC · Revue GLPI nº 3","NOC · Refus GLPI nº 3",
-       "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","Retour du NOC"]);
+       "NOC · Revue GLPI nº 4","NOC · Validation GLPI nº 4","NOC · Grafana Redis","Retour du NOC"]);
     assert.match(clipIndex.video_sha256,/^[0-9a-f]{64}$/);
     const clipBytes=Buffer.from(await clip.evaluate(async a=>Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))));
     await consent.uncheck();

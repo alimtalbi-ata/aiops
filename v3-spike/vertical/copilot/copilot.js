@@ -17,6 +17,10 @@
   if(!embedded){
    const url=new URL(location.href);
    if(native==="Grafana"){
+    if(url.pathname.startsWith("/d/gamma-redis/")){
+     const body=document.body.innerText;
+     return body.includes("CI 49044515561")&&body.includes("redis.json")&&body.includes("Continuité des commandes")?[native,0,url.pathname]:null;
+    }
     const match=url.pathname.match(/^\/d\/gamma-s3-([234])\//);
     if(match){
      const id=Number(match[1]),d=dossiers[id],body=document.body.innerText;
@@ -113,7 +117,9 @@
   [app,ticket,detail]=c||["",0,""];
   return false;
  }
+ function redisBoard(){return app==="Grafana"&&(/gamma-redis|Grafana · Redis/.test(detail));}
  function intro(){
+  if(redisBoard())return "Redis devient indisponible, puis revient en ligne. Pendant la panne, le catalogue répond HTTP 200 et la commande est créée avec le code 201. Les trois relectures répondent HTTP 200.";
   if(app==="Grafana"&&ticket)return dossiers[ticket][0]+" · "+dossiers[ticket][4]+
    (ticket===4?" La plus lente des trois lectures HTTP prend 812,891 ms.":ticket===3?" Les phases avant et après ne sont pas documentées.":" Après le test, les trois médias répondent HTTP 200.")+
    "\nPour la revue, ouvrez le ticket GLPI nº "+ticket+".";
@@ -133,6 +139,7 @@
   return "Dans Intégrations, ouvrez un ticket S3 pour consulter Analyst et Critic. Parcours compare les diagnostics. vCenter distingue les deux résultats après intervention.";
  }
  function evidence(){
+  if(redisBoard())return "CI 49044515561 · redis.json · Santé Redis 1 → 0 → 1. Catalogue pendant la panne 19,505 ms. Création 17,905 ms. Aucun ticket GLPI lié.";
   const d=dossiers[ticket];
   return d?"GLPI nº "+ticket+" · "+d[1]+"\n"+d[2]+"\nRevue "+d[3]+"… · CI 49044515561":"Aucune preuve de ticket liée à cet écran. Je ne peux pas en déduire une décision.";
  }
@@ -248,7 +255,7 @@
   else if(/hitl|propos|revue/.test(q))propose();
   else if(/preuve|evidence|source|run|ticket/.test(q))say(evidence());
   else if(/critic|analyst|cause|rca/.test(q))say(critic());
-  else if(/latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
+  else if(/redis|cache|commande|latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
   else say("Je peux résumer l’incident, citer les preuves ou expliquer la revue Critic. Aucun modèle distant n’est appelé.");
  };
  root.addEventListener("click",e=>e.stopPropagation());

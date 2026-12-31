@@ -4,11 +4,12 @@ Dans le Centre de conduite, ouvrir **Tableaux NOC**. Les vues sont des archives 
 
 * **Scénarios** utilise la [campagne historique](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561) pour comparer les phases de Redis et S3. Une phase sans échantillon reste désactivée.
 * **Chronologie** rejoue la [campagne isolée 52804505439](https://github.com/alimtalbi-ata/aiops/actions/runs/52804505439). Sélectionner un repère, cliquer sur une courbe ou utiliser le curseur au clavier. Chaque ligne affiche la valeur au même instant. Les trois identifiants Core apparaissent après publication groupée des observations S3. Redis et l’injection d’erreur API sont des expériences distinctes. Les codes HTTP sont les maxima des sondes médias. Le chevauchement temporel ne prouve aucune causalité.
-* **Vue Grafana** contient six captures natives. Les boutons du bas téléchargent les tableaux JSON à importer dans Grafana. Les deux tableaux Prometheus utilisent les données et la période de l’instance de destination. Les captures HD et la chronologie restent fixes.
+* **Vue Grafana** contient sept captures natives. Les boutons du bas téléchargent les tableaux JSON à importer dans Grafana. Les deux tableaux Prometheus utilisent les données et la période de l’instance de destination. Les captures HD et la chronologie restent fixes.
 
 | Fichier | Type et UID de la source | Panneaux |
 |---|---|---:|
 | gamma-s3-2.json, gamma-s3-3.json et gamma-s3-4.json | TestData `gamma-archive` | 8 chacun |
+| gamma-redis.json | TestData `gamma-archive` | 8 |
 | gamma-archive.json | TestData `gamma-archive` | 8 |
 | gamma-vcenter.json | TestData `gamma-archive` | 6 |
 | gamma-guided.json | TestData `gamma-archive` | 6 |
@@ -95,3 +96,9 @@ Dans **Scénarios**, sélectionner une panne S3, un objet absent ou une latence,
 Les trois tableaux séparent les codes HTTP des durées des requêtes. Le ticket nº 3 ne dispose que des mesures de l’incident. Pour le nº 4, la sonde de stockage à 811 ms et les requêtes des médias de 812,723 à 812,891 ms proviennent de mesures distinctes. Les chiffres sont des observations de la campagne 49044515561.
 
 [Captures Grafana 12.1.1 en LAB](https://github.com/alimtalbi-ata/aiops/actions/runs/52867019531/artifacts/18288981721) · archive SHA-256 51664fce859edecabe8385b9f24e0f3dfd1577e282cca58621253549e946e4e3. Chromium a contrôlé les panneaux, les données provisionnées, la preuve du chatbot et l’absence de commande HITL dans Grafana.
+
+## Redis et continuité des commandes
+
+Ouvrir **Intégrations → Redis · Grafana** ou **Scénarios → Redis · Cache → Vue Grafana**. Le JSON utilise la source TestData d’UID `gamma-archive`. La commande A est créée avant la panne, la B pendant la panne. La création et la relecture sont des opérations distinctes. Les codes 200 et 201 concernent les requêtes observées. Ils ne garantissent pas la disponibilité de tous les services.
+
+Les mesures proviennent de redis.json, artefact 16647206897 de la [campagne 49044515561](https://github.com/alimtalbi-ata/aiops/actions/runs/49044515561), SHA-256 du fichier c6151cad90fe83fce8438a9dac5c0c528ddeac85f47a6216ce059c1049e007a5. [Capture Grafana LAB](https://github.com/alimtalbi-ata/aiops/actions/runs/52940915160/artifacts/18319327617). Le bouton **Chronologie** ouvre le repère +00:24 de la campagne Prometheus distincte 52804505439. Aucun dossier GLPI ni avis Critic associé à Redis.
