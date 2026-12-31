@@ -258,7 +258,7 @@ def mattermost(page,tid=2):
         lab=runpy.run_path("v3-spike/kit/mattermost-native-smoke.py")
     info=projection("cases")[str(tid)]
     binding=json.loads(Path(os.environ["MM_LAB_BINDING_FILE"]).read_text())
-    api=page.request
+    api=pw.request.new_context()
     header={"Authorization":"Bearer "+binding["auth"]}
     me=api.get(origin+"/api/v4/users/me",headers=header)
     assert me.ok
@@ -267,13 +267,13 @@ def mattermost(page,tid=2):
     if tid!=2:
         created=api.post(origin+"/api/v4/channels",headers=header,data={"team_id":binding["team_id"],
             "name":channel_name(tid),"display_name":f"Incident LAB {tid}","type":"O"})
-        assert created.ok and created.json()["name"]==channel_name(tid)
+        assert created.ok and created.json()["name"]==channel_name(tid), ("create LAB channel",tid,created.status)
         channel_id=created.json()["id"]
     thread=projection("thread") if tid==2 else projection("extraThreads")[str(tid)]
     for role,summary,why in thread:
         msg=f"**LAB simulé · {role}** — {summary}\n{why}"
         post=api.post(origin+"/api/v4/posts",headers=header,data={"channel_id":channel_id,"message":msg})
-        assert post.ok
+        assert post.ok, ("post LAB fixture",tid,post.status)
         saved=api.get(origin+"/api/v4/posts/"+post.json()["id"],headers=header)
         assert saved.ok and saved.json()["message"]==msg and saved.json()["channel_id"]==channel_id
     print("GAMMA_MM_READBACK_PASS",len(thread),flush=True)
@@ -297,6 +297,7 @@ def mattermost(page,tid=2):
             page.context.add_cookies([dict(name=k,value=v,url=origin) for k,v in [
                 ("MMAUTHTOKEN",binding["auth"]),("MMUSERID",uid)]])
         page.wait_for_timeout(5000)
+    api.dispose()
         print("post-login path",urlsplit(page.url).path,flush=True)
     page.goto(origin+"/aiops-lab/channels/"+channel_name(tid)+"?openInBrowser=true")
     page.wait_for_timeout(5000)
