@@ -29,18 +29,24 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   const status=page.locator("#recording-status");
   await page.goto(origin+"/");
   await click("wall-open");await click("wall-close");
-  const c=JSON.parse(fs.readFileSync("copilot/incidents.json"))["2"];
-  const view=JSON.parse(fs.readFileSync("copilot/copilot.js","utf8").match(/ const reviews=(.+);/)[1])["2"];
-  await page.locator('[data-to="gx-capture"]').click();
-  await page.evaluate(({c,view})=>{
+  const id=Number(process.env.GLPI_TICKET);
+  assert.ok([2,3,4].includes(id));
+  const cases=JSON.parse(fs.readFileSync("copilot/incidents.json")),c=cases[id];
+  const view=JSON.parse(fs.readFileSync("copilot/copilot.js","utf8").match(/ const reviews=(.+);/)[1])[id];
+  // Observations from campaign 49044515561, s3.json and s3-latency.json.
+  const recorded=[{"classification": "PROMETHEUS_LAB_OBSERVATION", "comparison": "lt", "incident_type": "DEPENDENCY_UNAVAILABLE", "observed_at": 1797120988, "oldest_sample_at": 1797120983.193, "production_authorized": false, "resource": "novashop-s3", "scenario_id": "NOVASHOP_S3_DOWN", "threshold": 1, "triggered": true, "unit": "boolean", "value": 0.0},
+   {"classification": "PROMETHEUS_LAB_OBSERVATION", "comparison": "gt", "incident_type": "OBJECT_API_ERRORS", "observed_at": 1797121012, "oldest_sample_at": 1797121007.575, "production_authorized": false, "resource": "novashop-s3", "scenario_id": "NOVASHOP_S3_MEDIA_MISSING", "threshold": 0, "triggered": true, "unit": "boolean", "value": 1.0},
+   {"classification": "PROMETHEUS_LAB_OBSERVATION", "comparison": "gt", "incident_type": "HTTP_LATENCY", "observed_at": 1797121038, "oldest_sample_at": 1797121037.122, "production_authorized": false, "resource": "novashop-s3", "scenario_id": "NOVASHOP_S3_LATENCY", "threshold": 0.5, "triggered": true, "unit": "seconds", "value": 0.8106765540000254}][id-2];
+  assert.equal(recorded.scenario_id,c.scenario);
+  assert.equal(recorded.observed_at,Date.parse(c.when)/1000);
+  await page.evaluate(({c,view,recorded,id})=>{
    selectedDynamicRun=c.run;overviewIncident=c.incident;
    $("overview-identity").textContent=c.run+" · "+c.incident;$("overview-content").hidden=false;
-   const node_id="NODE-CI-NOVASHOP-IMAGES",binding={scenario_id:c.scenario,unit:"boolean",threshold:1,comparison:"lt",...view.evidence[0]};
-   const t=Date.parse(c.when)/1000;
-   renderOverviewContextSummary({root:"NODE-S3",evidence:[binding],affected:[{node_id:"NODE-S3",depth:0},{node_id,depth:1}],
-    novashop_observation:{...binding,value:0,observed_at:t,oldest_sample_at:t,classification:"PROMETHEUS_LAB_OBSERVATION",
-    production_authorized:false,action_authorized:false,causality_established:false,operational_decision:"DENY",triggered:true,potential_capabilities:[{node_id}]}},{},{},$("overview-context-summary"));
-  },{c,view});
+   const targets=(id===3?["IMAGES"]:["IMAGES","TEXTS","VIDEOS"]).map(key=>({node_id:"NODE-CI-NOVASHOP-"+key}));
+   renderOverviewContextSummary({root:"NODE-S3",evidence:view.evidence,affected:[{node_id:"NODE-S3",depth:0},...targets.map(x=>({...x,depth:1}))],
+    novashop_observation:{...recorded,...view.evidence[0],action_authorized:false,causality_established:false,
+    operational_decision:"DENY",potential_capabilities:targets}},{},{},$("overview-context-summary"));
+  },{c,view,recorded,id});
   const consent=page.locator("#recording-consent");
   await page.locator("#gx-path [data-step=diagnosis]").filter({hasText:"2 avis archivés"}).waitFor();
   await consent.check();await click("record-start");
@@ -48,28 +54,39 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   console.log("TAB_CAPTURE_STARTED");
   const pause=()=>page.waitForTimeout(2100);
   await click("wall-open");await click("wall-s0");await click("wall-grafana");
+  if(id!==2)await click("shot-"+(id+1));
+  assert.equal(await page.locator("#wall-image").getAttribute("data-ticket"),String(id));
   await page.locator("#wall-image").evaluate(el=>el.decode());await pause();
   await click("shot-ticket");await pause();await tap("flow-open");await pause();
   await tap("take");await pause();await tap("audit-open");await pause();await tap("audit-next");await pause();
   await tap("audit-next");await pause();await tap("audit-close");
   for(const id of ["investigate","collect","attach","qualify","send-request"]){await tap(id);await pause()}
+  if(id===2){
   await tap("case-close");
   await click("wall-mm");await pause();await tap("launch");await tap("audit-chat");
   await pause();for(let i=0;i<4;i++){await tap("audit-next");await pause();}
+  await tap("audit-close");await tap("close");await click("link-0");await tap("flow-open");
+  }
   const save=async(locator,name)=>{
    const [file]=await Promise.all([page.waitForEvent("download"),locator.click()]);
    const path=out+"/"+(name||file.suggestedFilename());await file.saveAs(path);return path;
   };
-  await tap("audit-close");await tap("close");await click("link-0");await tap("flow-open");
   await bot("reply-by").fill("Astreinte SRE · LAB");
-  await bot("reply").fill("Exercice isolé. Aucune maintenance confirmée. Limiter le test au modèle local et vérifier les trois médias.");
+  await bot("reply").fill(id===3?"Retrait non confirmé. Version de référence à valider avec le propriétaire du catalogue.":id===4?"Injection de 800 ms limitée au chemin S3 pendant le test LAB. Contrôler les trois lectures.":"Exercice isolé. Aucune maintenance confirmée. Limiter le test au modèle local et vérifier les trois médias.");
   await pause();await tap("respond");await pause();await tap("submit-plan");
   await bot("judge").fill("Supervision LAB");
-  await bot("why").fill("Périmètre limité au modèle local. Interrompre si une lecture échoue ou si la sonde reste à zéro.");
-  await pause();await tap("accept-plan");await pause();await tap("simulate");await pause();
+  await bot("why").fill(id===3?"Version non validée. Restaurer maintenant pourrait écraser une suppression volontaire. Escalader au propriétaire.":id===4?"Délai injecté dans le modèle uniquement. Exiger une sonde et trois lectures sous 500 ms.":"Périmètre limité au modèle local. Interrompre si une lecture échoue ou si la sonde reste à zéro.");
+  await pause();
+  if(id===3){
+   await tap("deny-plan");await pause();
+   assert.match(await bot("case-report").innerText(),/Exécution · Non effectuée/);
+   assert.equal(await bot("simulate").count(),0);
+  }else{
+  await tap("accept-plan");await pause();await tap("simulate");await pause();
   await tap("verify-health");await pause();await tap("finish");await pause();
   assert.match(await bot("case-report").innerText(),/Contrôle de santé historique · PASS/);
-  await save(bot("case-export"),"GLPI-2-rapport.txt");
+  }
+  await save(bot("case-export"),"GLPI-"+id+"-rapport.txt");
   await tap("audit-open");const journal=await save(bot("audit-save"),"journal.json");
   await tap("audit-close");await tap("case-close");await click("wall-close");await click("record-stop");
   const video=await save(page.locator("#record-download")),meta=await save(page.locator("#gx-marks-download"));
@@ -78,15 +95,23 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   assert.equal(doc.video_sha256,crypto.createHash("sha256").update(bytes).digest("hex"));
   assert.equal(doc.run_id,c.run);assert.equal(doc.incident_id,c.incident);assert.equal(doc.classification,"LOCAL_NAVIGATION_ONLY");
   assert.equal(doc.production_authorized,false);
-  for(const name of ["Avis Analyst","Avis Critic","Politique","Mattermost · Question SRE","Rapport"])
-   assert.ok(doc.markers.some(m=>m.label==="Démo GLPI nº 2 · "+name),name);
+  for(const name of ["Avis Analyst","Avis Critic","Politique","Rapport","Décision"])
+   assert.ok(doc.markers.some(m=>m.label==="Démo GLPI nº "+id+" · "+name),name);
   const messages=doc.markers.filter(m=>m.label.includes("Mattermost · "));
-  assert.equal(new Set(messages.map(m=>m.label)).size,5);
+  assert.equal(new Set(messages.map(m=>m.label)).size,id===2?5:0);
   assert.doesNotMatch(fs.readFileSync(journal,"utf8"),/Aucune maintenance confirmée|Interrompre si/);
   assert.equal(JSON.parse(fs.readFileSync(journal)).review.review_sha256,view.review_sha256);
+  const j=JSON.parse(fs.readFileSync(journal));
+  assert.equal(j.ticket,id);
+  assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,id===2?5:0);
+  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Simulation")),id!==3);
+  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Contrôle de santé")),id!==3);
+  for(const other of Object.values(cases).filter(v=>v.run!==c.run)){
+   for(const token of [other.run,other.incident,other.evidence])assert.ok(!JSON.stringify([doc,j]).includes(token));
+  }
   await consent.uncheck();
   const reopen=async index=>page.locator("#gx-archive").setInputFiles([{name:doc.video,mimeType:"video/webm",buffer:bytes},{name:"index.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(index))}]);
-  for(const bad of [{incident_id:"INC-B"},{production_authorized:true},{video_sha256:"0".repeat(64)}]){
+  for(const bad of [{run_id:cases[id===2?3:2].run},{incident_id:cases[id===2?3:2].incident},{production_authorized:true},{video_sha256:"0".repeat(64)}]){
    await reopen({...doc,...bad});await status.filter({hasText:/Archive refusée/}).waitFor();
   }
   await reopen(doc);await status.filter({hasText:/empreinte vidéo concordante/}).waitFor();
@@ -96,6 +121,10 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   const review=JSON.parse(fs.readFileSync(await save(page.locator("#gx-run-export"),"bilan.json")));
   assert.equal(review.video.video_sha256,doc.video_sha256);assert.equal(review.operational_decision,"DENY");
   assert.deepEqual(review.opinions,{});
+  assert.equal(review.scenario_id,c.scenario);
+  assert.equal(review.observation.value,recorded.value);
+  assert.equal(review.observation.threshold,recorded.threshold);
+  assert.deepEqual(review.evidence,view.evidence);
   for(const role of ["analyst","critic"]){
    const row=review.checks.find(c=>c.name==="Archive E33 · "+role);
    assert.ok(row.expected.includes(view[role].verdict)&&row.expected.includes(view.review_id));

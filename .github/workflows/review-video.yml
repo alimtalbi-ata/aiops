@@ -7,6 +7,12 @@ permissions:
   contents: read
 jobs:
   replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        ticket: [2, 3, 4]
+    env:
+      GLPI_TICKET: ${{ matrix.ticket }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,7 +47,7 @@ jobs:
           xvfb-run -a -s '-screen 0 2048x1280x24' node "$GITHUB_WORKSPACE/v3-spike/qa/review-video.cjs"
       - uses: actions/upload-artifact@v4
         with:
-          name: gamma-review-replay
+          name: gamma-review-replay-${{ matrix.ticket }}
           path: ${{ runner.temp }}/approved/
           if-no-files-found: error
           retention-days: 7
