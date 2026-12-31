@@ -2571,7 +2571,7 @@ function novaPathStatus(expected,roots,links){
      };pick.onchange();
    }
    mode.onchange=filter;filter();
-   if(data.cmdb_replay)runFacts.set(body.querySelector("#gamma-cmdb-scores"),data.cmdb_replay);
+   if(data.cmdb_replay)runFacts.set(body.querySelector("#gamma-cmdb-scores"),{...data.cmdb_replay,modelTags});
    displayedReport=data;exportButton.disabled=false;
  }
   const campaignSizes={extended:203,differential:60,uncertainty:150};
@@ -3131,6 +3131,12 @@ function novaPathStatus(expected,roots,links){
   <div class="gx-run-scroll"><table><thead><tr><th>Contrôle</th><th>Attendu</th><th>Observé</th><th>Résultat</th></tr></thead><tbody></tbody></table></div>
   <p>Les archives locales ne sont pas authentifiées. Une concordance ne confirme ni la cause ni un impact métier. Lecture seule · DENY.</p>
   <button type="button" id="gx-run-export">Exporter le bilan JSON</button>
+  <h4>Scénarios joués</h4>
+  <p>Les 20 derniers bilans distincts restent dans ce navigateur, avec les références des preuves et sans le fichier vidéo. Le plus ancien est remplacé lorsque la limite est atteinte.</p>
+  <button type="button" id="gx-save-run">Conserver le bilan actif</button>
+  <button type="button" id="gx-list-runs">Afficher les bilans locaux</button>
+  <button type="button" id="gx-hide-runs">Masquer la liste</button>
+  <p id="gx-saved-note" aria-live="polite"></p><ol id="gx-saved-runs"></ol>
   <h4>Comparer avec un bilan enregistré</h4>
   <label>Référence du même scénario · JSON local
    <input type="file" id="gx-reference-file" accept=".json">
@@ -3249,6 +3255,13 @@ function novaPathStatus(expected,roots,links){
   }
   const scenario=binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null;
   const trial=cmdbDiagnostic(rows);
+  if(rows.length===2&&score.collection.mode==="LAB"){
+   for(const t of trial.trials){
+    const row=rows.find(r=>r.condition===t.condition);
+    const tag=score.modelTags(row.models,true)[t.role];
+    if(tag&&t.outcome!=="NOT_RUN")t.declared_model=tag;
+   }
+  }
   const check=name=>checks.find(c=>c.name===name)?.status||"NOT_EVALUATED";
   const expected=nova?novaExpectedPath(scenario):null;
   const links=nova?.observation.potential_capabilities||[];
@@ -3307,6 +3320,7 @@ function novaPathStatus(expected,roots,links){
  const referenceFile=$("gx-reference-file"),delta=$("gx-reference-delta"),referenceNote=$("gx-reference-note");
  let reference=null,referenceEpoch=0;
  function resetReference(message=""){
+  savedReference=null;
   $("gx-reference-table").hidden=true;referenceEpoch++;reference=null;referenceFile.value="";delta.replaceChildren();
   referenceNote.textContent=message;$("gx-reference-clear").hidden=true;
  }
@@ -3348,7 +3362,7 @@ function novaPathStatus(expected,roots,links){
   const twin=old.twin.roots.length&&equalNodes(old.twin.roots,now.twin.roots)
    &&equalNodes(old.twin.potential_nodes,now.twin.potential_nodes);
   const evidence=sameEvidenceSet(old.evidence,now.evidence);
-  const comparable=twin&&evidence&&old.binding_sha256===now.binding_sha256;
+  const comparable=same&&twin&&evidence&&old.binding_sha256===now.binding_sha256;
   const video=same&&old.video?.video_sha256&&old.video.video_sha256===now.video?.video_sha256
    &&old.video.marker_count===now.video.marker_count;
   referenceNote.textContent=[old.run_id,old.incident_id,same?"Même Run":"Run distinct",
@@ -3369,6 +3383,17 @@ function novaPathStatus(expected,roots,links){
    if(a||b)line(role==="analyst"?"Avis analyste":"Avis critic",opinion(a),opinion(b),
     !a||!b||!comparable?"Non comparable":a.verdict===b.verdict&&a.candidate===b.candidate?"Identique":"Avis modifié");
   }
+  const declared=(r,role,condition)=>{
+   const trials=r.diagnosis?.ai?.trials;
+   if(r.qualification?.mode!=="LAB"||!Array.isArray(trials))return null;
+   const tag=trials.find(t=>t?.role===role&&t.condition===condition)?.declared_model;
+   if(!tag||typeof tag.model!=="string")return null;
+   return [tag.model,tag.version,tag.prompt].filter(v=>typeof v==="string").join(" · ").slice(0,400);
+  };
+  for(const role of ["ANALYST","CRITIC"])for(const condition of ["FULL","MASKED"]){
+   const a=declared(old,role,condition),b=declared(now,role,condition);
+   if(a||b)line("Modèle déclaré · "+role+" · "+condition,a||"Inconnu",b||"Inconnu","Fournisseur non attesté");
+  }
   const phase=(r,i)=>r.recovery?r.recovery.phases[i].value+" "+r.observation.unit:"—";
   if(old.recovery||now.recovery)["Avant","Incident","Reprise"].forEach((label,i)=>line(label,phase(old,i),phase(now,i),"Mesure"));
   const names=new Set([...old.checks,...now.checks].map(c=>c.name));
@@ -3385,6 +3410,97 @@ function novaPathStatus(expected,roots,links){
    line(name,describe(a),describe(b),result);
   }
  }
+ // Only active execution() snapshots enter this store. Imports never feed the Run.
+ function retainRun(rows,item){
+  return rows.some(r=>r.id===item.id)?rows:[item,...rows].slice(0,20);
+ }
+ const shelf=$("gx-saved-runs"),shelfNote=$("gx-saved-note"),saveRun=$("gx-save-run");
+ let shelfEpoch=0,savedReference=null;
+ function closeShelf(){
+  shelfEpoch++;shelf.replaceChildren();shelfNote.textContent="";
+ }
+ function storedRuns(change){
+  return new Promise((resolve,reject)=>{
+   const open=indexedDB.open("gamma-execution-reviews",1);
+   open.onupgradeneeded=()=>open.result.createObjectStore("reviews");
+   open.onerror=()=>reject(Error());
+   open.onblocked=()=>{open.onsuccess=()=>open.result.close();reject(Error());};
+   open.onsuccess=()=>{
+    const db=open.result;
+    try{
+     const tx=db.transaction("reviews",change?"readwrite":"readonly"),store=tx.objectStore("reviews");
+     const read=store.get("recent");
+     let rows;
+     tx.onabort=()=>reject(Error());
+     tx.oncomplete=()=>resolve(rows);
+     read.onsuccess=()=>{
+      rows=read.result??[];
+      if(!Array.isArray(rows)||rows.length>20){tx.abort();return;}
+      if(change){
+       rows=change(rows);
+       store.put(rows,"recent");
+      }
+     };
+    }catch(error){reject(error);}
+    finally{db.close();}
+   };
+  });
+ }
+ async function showShelf(action="list",key=null){
+  closeShelf();
+  const token=shelfEpoch,owner=scope(),active=()=>token===shelfEpoch&&owner===scope();
+  try{
+   let change;
+   if(action==="save"){
+    const report=execution();
+    if(!report?.scenario_id||!validReference(report,report)){
+     shelfNote.textContent="Scénario et preuves vérifiables requis.";return;
+    }
+    const payload=JSON.stringify(report),blob=new Blob([payload]);
+    if(blob.size>256*1024){shelfNote.textContent="Bilan trop volumineux pour cet historique.";return;}
+    const id=await digest(blob);
+    if(!active()||payload!==JSON.stringify(execution()))return;
+    change=rows=>retainRun(rows,{id,payload,at:new Date().toISOString()});
+   }else if(action==="delete"){
+    change=rows=>rows.filter(r=>r.id!==key);
+   }
+   const rows=await storedRuns(change);
+   if(!active())return;
+   if(action==="delete"&&savedReference===key)resetReference();
+   const entries=await Promise.all(rows.map(async row=>{
+    try{
+     const blob=new Blob([row.payload]);
+     if(blob.size>256*1024||await digest(blob)!==row.id)return null;
+     const r=JSON.parse(row.payload);
+     return r.scenario_id&&validReference(r,r)?r:null;
+    }catch{return null;}
+   }));
+   if(!active())return;
+   shelfNote.textContent=rows.length+" / 20 bilans locaux · seuls les bilans du même scénario peuvent être comparés.";
+   const now=execution();
+   rows.forEach(({id,at},i)=>{
+    const r=entries[i],line=document.createElement("li"),use=document.createElement("button"),remove=document.createElement("button");
+    line.textContent=r?[r.scenario_id,r.run_id,new Date(at).toLocaleString("fr-FR"),r.qualification?.mode||"Sans qualification",
+      r.recovery?"Reprise documentée":"Reprise non documentée"].join(" · ")+" ":"Bilan illisible ";
+    use.type=remove.type="button";use.textContent="Comparer";remove.textContent="Supprimer";
+    use.disabled=!r||!now||!validReference(r,now);
+    use.onclick=()=>{
+     if(!active())return;
+     const live=execution();
+     resetReference();
+     if(!live||!validReference(r,live)){referenceNote.textContent="Dossier incompatible.";return;}
+     savedReference=id;reference=r;compareReview(live);$("gx-reference-clear").hidden=false;
+    };
+    remove.onclick=()=>{if(active())showShelf("delete",id);};
+    line.append(use,remove);shelf.append(line);
+   });
+  }catch{
+   if(active())shelfNote.textContent="Historique local indisponible. L’export JSON reste accessible.";
+  }
+ }
+ saveRun.onclick=()=>showShelf("save");
+ $("gx-list-runs").onclick=()=>showShelf();
+ $("gx-hide-runs").onclick=closeShelf;
  referenceFile.onchange=async()=>{
   const file=referenceFile.files[0],owner=scope();
   resetReference();
@@ -3556,7 +3672,7 @@ function novaPathStatus(expected,roots,links){
  function sync(){
   const next=scope();
   if(next!==current){
-   resetReference();current=next;review.open=false;
+   closeShelf();resetReference();current=next;review.open=false;
    cancel("Dossier modifié · capture réinitialisée.");
   }
   if(!supported()&&!clip&&!loading)status.textContent="Capture indisponible. Utilisez un navigateur compatible sur HTTPS ou localhost.";

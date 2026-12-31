@@ -5,6 +5,13 @@ const assert = require("node:assert/strict");
 // Test the shipped scorer against the collector's own topology, without a browser or model.
 function diagnosticContract(){
   const source=fs.readFileSync(require("node:path").join(__dirname,"operator-guide.js"),"utf8");
+  const retain=require("node:vm").runInNewContext(source.slice(source.indexOf("function retainRun("),
+    source.indexOf('const shelf=$("gx-saved-runs")'))+"\nretainRun");
+  let saved=[];
+  for(let id=0;id<22;id++)saved=retain(saved,{id});
+  assert.equal(saved.length,20);
+  assert.equal(saved[19].id,2);
+  assert.equal(retain(saved,{id:5}),saved);
   const {responseDiff,modelTags}=require("node:vm").runInNewContext(
     source.slice(source.indexOf("function modelTags("),source.indexOf("function showResponseHistory("))+
     "\n({responseDiff,modelTags})");
@@ -575,6 +582,22 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     await diffRows.getByText("Régression",{exact:true}).waitFor();
     assert.equal(await diffRows.getByText("Correction",{exact:true}).count(),1);
     assert.deepEqual(await exportReview(),linked);
+    // Saving while an imported baseline is displayed must preserve the active Run only.
+    const shelf=page.locator("#gx-saved-runs"),shelfNote=page.locator("#gx-saved-note");
+    for(let i=0;i<2;i++){
+      await page.locator("#gx-save-run").click();
+      await shelfNote.filter({hasText:"1 / 20 bilans"}).waitFor();
+      assert.equal(await shelf.locator("li").count(),1);
+    }
+    await page.locator("#gx-hide-runs").click();
+    assert.equal(await shelf.locator("li").count(),0);
+    await page.locator("#gx-list-runs").click();
+    await shelf.getByText("Comparer",{exact:true}).click();
+    await refNote.filter({hasText:"Preuves et liaison identiques"}).waitFor();
+    assert.equal(await diffRows.getByText("Régression",{exact:true}).count(),0);
+    assert.deepEqual(await exportReview(),linked);
+    await compareWith({...linked,run_id:"RUN-FFFFFFFFFFFFFFFF"});
+    await refNote.filter({hasText:/descriptive uniquement/}).waitFor();
     for(const change of [{scenario_id:"OTHER"},{binding_sha256:"f".repeat(64)},{action_authorized:true},
       {checks:[linked.checks[0],linked.checks[0]]},{evidence:[]}]){
       await compareWith({...linked,...change});
@@ -588,10 +611,19 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
       await projectCase({...first,...wrong});
       if(wrong.run_id)assert.equal(await runReview.evaluate(el=>el.open),false);
       const unrelated=await exportReview();
+      await page.locator("#gx-list-runs").click();
+      await shelf.locator("li").waitFor();
+      assert.equal(await shelf.getByText("Comparer",{exact:true}).isDisabled(),!wrong.run_id);
       assert.equal(unrelated.qualification,null);
       assert.equal(unrelated.diagnosis.ai.status,"NOT_EVALUATED");
     }
     await projectCase(first);
+    await exportReview();
+    await page.locator("#gx-list-runs").click();
+    await shelf.getByText("Comparer",{exact:true}).click();
+    await shelf.getByText("Supprimer",{exact:true}).click();
+    await shelfNote.filter({hasText:"0 / 20 bilans"}).waitFor();
+    assert.equal(await diffRows.locator("tr").count(),0);
     const wrongDomain=structuredClone(report);
     wrongDomain.scenario_domains[ids[0]]="UNKNOWN";
     await upload(wrongDomain);

@@ -166,3 +166,22 @@ Les noms, versions de modèles et versions de prompts sont des déclarations dis
 sans attestation du fournisseur. Un rejeu RAG sans reçu reste sans attribution.
 Un changement de score ne prouve pas que le changement de modèle en est la cause.
 Les références de cette vue sont indépendantes de l’historique SQLite hors ligne.
+
+### Retrouver un scénario joué
+
+Dans **Bilan d’exécution**, choisir **Conserver le bilan actif**. Le navigateur
+stocke uniquement le bilan du dossier courant dans IndexedDB, même si une autre
+référence est ouverte. Les bilans contiennent les identifiants du Run et des
+preuves, les contrôles du générateur, du Twin et du smoke disponibles, les avis
+IA et les mesures de reprise disponibles. Seuls les repères et références de la
+capture figurant dans le bilan sont conservés, sans média. Le stockage est local
+au profil et à l’origine du navigateur. Sur poste partagé, supprimer les bilans
+après usage. Les données peuvent disparaître si le navigateur efface le site.
+
+**Afficher les bilans locaux** relit les 20 derniers bilans distincts. Un bilan
+strictement identique ne prend pas de nouvelle place. **Comparer** réutilise le
+contrôle de scénario et de preuves des imports JSON. Un autre Run reste descriptif,
+même avec des preuves identiques. Une empreinte SHA-256 détecte les altérations
+accidentelles sans authentifier le contenu. Aucun bilan ne déclenche de rejeu,
+d’inférence ou d’action. **Supprimer** retire le bilan local et sa comparaison
+ouverte. Les exports JSON et l’historique de qualification restent indépendants.
