@@ -169,15 +169,18 @@
   const passed=id===2?trial.route==="disponible":id===3?trial.image==="version de référence":trial.delayMs===0;
   return {passed,text:"Modèle local · "+JSON.stringify(before)+" → "+JSON.stringify(trial)};
  }
- function statusOf(s){return s.end||stageNames[s.at];}
+ function statusOf(s){return s.end||(s.at===4&&!s.request?"Demande à préparer":stageNames[s.at]);}
  function report(id,s){
   const c=cases[id];
   return [s.end?"RAPPORT FINAL DE SIMULATION":"JOURNAL PROVISOIRE","GLPI nº "+id+" · "+c.name,
    "NovaShop / novashop-s3 · "+c.scenario,c.incident,c.run+" · "+c.evidence,
    "Alerte Prometheus UTC "+c.when,"CI 49044515561 · "+c.file,"SHA-256 "+c.sha256,
-   "État local · "+statusOf(s),"GLPI historique ouvert · RCA UNKNOWN · Production DENY",
+   "État local · "+statusOf(s),
+   "Décision sur le plan · "+(s.approved?"Simulation autorisée":s.end?.startsWith("Refus")?"Refus":"Aucune autorisation"),
+   "Exécution · "+(s.executed?"Simulée":s.end?.startsWith("Échec")?"Échec simulé avant modification":"Non effectuée"),
+   "Contrôle de santé historique · "+(s.health||"Non effectué"),"GLPI historique ouvert · RCA UNKNOWN · Production DENY",
    "Exercice local sans action infrastructure. Les mesures après incident proviennent du LAB historique, pas de cette simulation.",
-   "",...s.log.map(r=>r.time+"  "+labels[r.i]+"\n"+r.text+"\n"),
+   "",...s.log.map(r=>r.time+"  "+labels[r.i]+" · "+r.title+"\n"+r.text+"\n"),
    "Suite · "+(s.next||"Poursuivre la qualification. Ne pas clôturer le ticket."),
    "Cause non attestée. Conserver les preuves, vérifier la récidive et faire confirmer le résultat par le propriétaire du service."].join("\n");
  }
