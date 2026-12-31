@@ -459,6 +459,18 @@ function setGuidedModels(index){
 #wall #gd-frame{margin:.75em 0;border-radius:8px;overflow:auto;max-height:68vh}
 #wall #gd-image{width:100%;display:block}
 #wall #gd-frame.zoom #gd-image{width:auto;max-width:none}
+#wall .vc-grid{display:grid;grid-template-columns:20% 1fr;gap:1em;height:70vh}
+#wall #vc-nav{display:grid;gap:.65em;margin-top:1.6em}
+#wall #vc-nav button{text-align:left;padding:1em}
+#wall .vc-main{display:grid;grid-template-rows:auto auto 1fr auto;min-height:0;gap:1.2em;padding:1.6em}
+#wall .vc-main h2{margin:.35em 0;font-size:1.85em;letter-spacing:-.03em}
+#wall .vc-tally{min-width:11em;text-align:right}
+#wall #vc-reading{display:block;font-size:2em}
+#wall #vc-dots{display:flex;gap:.4em}
+#wall #vc-dots i{flex:1;height:.5em;background:currentColor;border-radius:4px}
+#wall .vc-window{min-height:0;background:#091627;border:1px solid var(--edge);border-radius:12px;padding:1em}
+#wall #vc-focus{display:block;width:100%;height:100%;overflow:hidden}
+#wall #vc-forward,#wall #vc-start{background:#63e7ca;color:#071b29;border-color:#63e7ca}
 #wall #vc-cases{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1em 0}
 #wall .vc-case{white-space:normal;text-align:left;padding:.9em 1.25em}
 #wall .vc-case[aria-pressed=true]{border-color:#5acff9;background:linear-gradient(110deg,#133954,#11273e);color:white}
@@ -540,12 +552,29 @@ function setGuidedModels(index){
    </div>
   </div>
   <div id="wall-vc" hidden>
+   <div id="vc-walk" hidden>
+    <div class="bar switch"><div class="tools"><button id="vc-branch-1">Cas A</button><button id="vc-branch-2">Cas B</button><span class="muted">Deux simulations indépendantes</span></div>
+     <div class="tools"><button id="vc-full">Dossier complet</button><button id="vc-exit">Retour à la vue initiale</button></div></div>
+    <div class="vc-grid">
+     <div class="tile"><div class="mono">VCENTER_API_DOWN</div><div id="vc-nav"></div></div>
+     <div class="tile vc-main">
+      <div class="bar"><div><div id="vc-position" class="mono"></div><h2 id="vc-step-title" aria-live="polite"></h2></div>
+      <div class="vc-tally"><span class="muted" id="vc-state"></span><strong id="vc-reading"></strong><div id="vc-dots"></div></div></div>
+      <div class="rail" id="vc-explain"></div>
+      <div class="vc-window"><svg id="vc-focus" role="img"><defs><clipPath id="vc-clip"><rect id="vc-rect"/></clipPath></defs><image clip-path="url(#vc-clip)" id="vc-crop" width="1556" height="728"/></svg></div>
+      <div class="bar"><span class="mono">EXTRAIT E36 · CI 52752640208</span><div class="tools"><button id="vc-back">← Précédent</button><button id="vc-forward">Étape suivante →</button></div></div>
+     </div>
+    </div>
+    <div class="bar foot"><span>Mesures archivées · 5 sondes par phase</span><span>Lecture seule · Production DENY</span></div>
+   </div>
+   <div id="vc-summary">
    <div id="vc-cases"></div>
    <div class="bar"><span id="vc-caption" class="rail" aria-live="polite"></span>
-    <div class="tools"><button id="vc-0">Diagnostic IA</button><button id="vc-3">Vue Grafana</button><a download href="/noc/gamma-vcenter.json">↓ JSON Grafana</a></div>
+    <div class="tools"><button id="vc-start">Parcours guidé</button><button id="vc-0">Diagnostic IA</button><button id="vc-3">Vue Grafana</button><a download href="/noc/gamma-vcenter.json">↓ JSON Grafana</a></div>
    </div>
    <img id="vc-image" alt="Dossier vCenter">
    <div class="bar foot"><span>E36 · 52752640208 · Simulations indépendantes · Production DENY</span><span>Par dossier · 4 preuves initiales + 3 de comparaison · Cause inconnue · Learn inéligible</span></div>
+  </div>
   </div>
   <div id="wall-shop">
   <div id="wall-explore">
@@ -790,7 +819,51 @@ function setGuidedModels(index){
   return '<button class="tile vc-case" id="vc-'+n+'"><span class="bar"><span class="title">'+vcShots[n][0]+'</span><span class="mono" style="color:'+c+'">'+(final?"RECOVERED":"NOT_RECOVERED")+'</span></span>'+
    '<span class="vc-result"><span>'+rows+'</span>'+ratio(final,5,c)+'</span></button>';
  }
+ const vcSteps=[
+  ["Référence","Les cinq sondes répondent","Avant l’incident, les cinq contrôles de l’API de gestion réussissent. Ce point de départ est commun aux deux simulations.",[20,477,742,60]],
+  ["Incident","L’API de gestion ne répond plus","Les cinq contrôles échouent. Cette observation concerne l’API de gestion. Elle ne prouve pas une panne des machines virtuelles.",[20,477,742,87]],
+  ["Analyse IA","La cause reste inconnue","Analyst et Critic confirment l’observation. Le dossier contient quatre preuves initiales. Aucun des deux avis ne démontre la cause de la panne.",[18,331,749,126]],
+  ["Intervention","Le LAB simule une restauration","Le dossier consigne la fin de la restauration simulée du proxy HTTP de gestion. La fin de cette étape ne prouve pas que le service répond.",[788,331,750,126]],
+  ["Vérification","","",[18,473,750,135]],
+  ["Preuves","Quatre preuves initiales, trois de comparaison","Les deux références de Run sont celles du dossier affiché. L’identité du Worker reste non attestée. Learn reste inéligible dans les deux cas.",[788,473,750,135]]
+ ];
+ let vcSelected=3,vcBranch=1,vcIndex=0;
+ function vcDetail(i){
+  vcIndex=i;
+  const [name,title,description,box]=vcSteps[i],a=vcBranch===1;
+  const outcome=a?"Aucune sonde ne répond. La panne persiste malgré la fin de l’intervention simulée.":"Les cinq sondes répondent à nouveau. Ce résultat ne démontre pas la cause du rétablissement.";
+  $("vc-step-title").textContent=i===4?(a?"Panne persistante":"API rétablie"):title;
+  $("vc-explain").textContent=i===4?outcome:description;
+  $("vc-position").textContent="CAS "+(a?"A":"B")+"   /   ÉTAPE "+(i+1)+" SUR 6   ·   "+name.toUpperCase();
+  $("vc-focus").setAttribute("viewBox",box.join(" "));
+  ["x","y","width","height"].forEach((key,j)=>$("vc-rect").setAttribute(key,box[j]));
+  $("vc-focus").setAttribute("aria-label","Extrait du dossier "+(a?"A":"B")+" · "+name);
+  $("vc-crop").setAttribute("href",vcShots[vcBranch][1]);
+  $("vc-reading").textContent=i===0?"5 / 5":i<4?"0 / 5":a?"0 / 5":"5 / 5";
+  $("vc-reading").style.color=i===0||(!a&&i>=4)?green:red;
+  $("vc-state").textContent=i===0?"Avant la panne":i<4?"Pendant la panne":"Après intervention";
+  $("vc-dots").innerHTML=Array.from({length:5},()=>'<i></i>').join("");
+  $("vc-dots").style.color=$("vc-reading").style.color;
+  $("vc-back").disabled=i===0;
+  $("vc-forward").textContent=i===5?"Comparer dans Grafana →":"Étape suivante →";
+  vcSteps.forEach((s,j)=>$("vc-step-"+j).setAttribute("aria-pressed",String(j===i)));
+  for(const b of [1,2])$("vc-branch-"+b).setAttribute("aria-pressed",String(b===vcBranch));
+  $("vc-walk").dataset.step="vc-"+vcBranch+"-"+i;
+ }
+ function vcWalk(on){
+  $("vc-summary").hidden=on;$("vc-walk").hidden=!on;
+  if(on){vcBranch=vcSelected===2?2:1;vcDetail(0);}
+ }
+ $("vc-nav").innerHTML=vcSteps.map(([label],i)=>'<button id="vc-step-'+i+'">0'+(i+1)+' · '+label+'</button>').join("");
+ vcSteps.forEach((s,i)=>$("vc-step-"+i).onclick=()=>vcDetail(i));
+ for(const b of [1,2])$("vc-branch-"+b).onclick=()=>{vcBranch=b;vcDetail(vcIndex);};
+ $("vc-start").onclick=()=>vcWalk(true);
+ $("vc-back").onclick=()=>vcDetail(vcIndex-1);
+ $("vc-forward").onclick=()=>vcIndex<5?vcDetail(vcIndex+1):vcShow(3);
+ $("vc-full").onclick=()=>vcShow(vcBranch);
+ $("vc-exit").onclick=()=>vcShow(vcSelected);
  function vcShow(n){
+  vcSelected=n;vcWalk(false);
   const labels=[
    "Diagnostic indépendant · Analyst et Critic ont examiné le candidat. La cause reste inconnue.",
    "Cas A · Aucune réponse après l’action simulée sur le proxy de gestion.",

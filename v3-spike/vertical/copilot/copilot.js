@@ -45,6 +45,7 @@
    if(!by("wall-links").hidden&&by("link-image").dataset.ticket==="archive")return null;
    if(!by("wall-links").hidden)return [by("link-title").textContent.split(" · ")[0],Number(by("link-image").dataset.ticket||0),by("link-title").textContent];
    if(!by("wall-guided").hidden)return [by("gd-title").textContent.split(" · ")[0],0,by("gd-title").textContent];
+   if(!by("wall-vc").hidden&&!by("vc-walk")?.hidden&&by("vc-walk"))return ["vCenter",0,by("vc-position").textContent];
    if(!by("wall-vc").hidden)return [by("vc-image").alt.startsWith("Grafana")?"Grafana":"vCenter",0,by("vc-image").alt];
    if(!by("wall-native").hidden)return ["Grafana",Number(by("wall-image").dataset.ticket||0),by("wall-image").alt];
    return ["Portail",0,by("wall-replay").hidden?"NovaShop":"Chronologie"];
@@ -119,6 +120,10 @@
  }
  function redisBoard(){return app==="Grafana"&&(/gamma-redis|Grafana · Redis/.test(detail));}
  function intro(){
+  if(embedded&&app==="vCenter"){
+   if(by("vc-walk")&&!by("vc-walk").hidden)return by("vc-explain").textContent+" "+by("vc-state").textContent+" · "+by("vc-reading").textContent+" réponses.";
+   return by("vc-caption").textContent;
+  }
   if(redisBoard())return "Redis devient indisponible, puis revient en ligne. Pendant la panne, le catalogue répond HTTP 200 et la commande est créée avec le code 201. Les trois relectures répondent HTTP 200.";
   if(app==="Grafana"&&ticket)return dossiers[ticket][0]+" · "+dossiers[ticket][4]+
    (ticket===4?" La plus lente des trois lectures HTTP prend 812,891 ms.":ticket===3?" Les phases avant et après ne sont pas documentées.":" Après le test, les trois médias répondent HTTP 200.")+
@@ -139,11 +144,13 @@
   return "Dans Intégrations, ouvrez un ticket S3 pour consulter Analyst et Critic. Parcours compare les diagnostics. vCenter distingue les deux résultats après intervention.";
  }
  function evidence(){
+  if(app==="vCenter")return detail==="Diagnostic IA"?"E36 · CI 52752640208 · Diagnostic indépendant des dossiers A et B.":"E36 · CI 52752640208 · "+detail+" · Quatre preuves initiales et trois de comparaison. Aucun ticket GLPI associé.";
   if(redisBoard())return "CI 49044515561 · redis.json · Santé Redis 1 → 0 → 1. Catalogue pendant la panne 19,505 ms. Création 17,905 ms. Aucun ticket GLPI lié.";
   const d=dossiers[ticket];
   return d?"GLPI nº "+ticket+" · "+d[1]+"\n"+d[2]+"\nRevue "+d[3]+"… · CI 49044515561":"Aucune preuve de ticket liée à cet écran. Je ne peux pas en déduire une décision.";
  }
  function critic(){
+  if(app==="vCenter")return "L’observation est étayée. La cause reste inconnue. La simulation ne permet ni exécution ni apprentissage automatique.";
   return ticket?"Analyst a retenu C001. Critic confirme l’observation sur la même preuve. La cause reste inconnue. Aucun droit d’exécution.":"Aucun avis Critic lié à un ticket sur cet écran.";
  }
  function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
@@ -255,13 +262,13 @@
   else if(/hitl|propos|revue/.test(q))propose();
   else if(/preuve|evidence|source|run|ticket/.test(q))say(evidence());
   else if(/critic|analyst|cause|rca/.test(q))say(critic());
-  else if(/redis|cache|commande|latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
+  else if(/vcenter|sonde|proxy|retabli|redis|cache|commande|latence|incident|status|etat|resume|panne|503|404|grafana|glpi|aide/.test(q))say(intro());
   else say("Je peux résumer l’incident, citer les preuves ou expliquer la revue Critic. Aucun modèle distant n’est appelé.");
  };
  root.addEventListener("click",e=>e.stopPropagation());
  refresh();
  if(embedded){
-  new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket"],childList:true});
+  new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket","data-step"],childList:true});
  }else{
   setInterval(()=>{if(refresh()&&!el("panel").hidden&&eligible())sync("read");},1200);
  }

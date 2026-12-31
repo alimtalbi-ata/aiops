@@ -221,6 +221,38 @@ async function check(page,width) {
   await checkVC(3,1920);
   assert.deepEqual(await page.locator('.vc-row b').allTextContents(),['5/5','0/5','0/5','5/5','0/5','5/5']);
   if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-noc-vcenter.png'});
+  await click('vc-start');
+  for(const [i,expected] of ['5 / 5','0 / 5','0 / 5','0 / 5','0 / 5','0 / 5'].entries()){
+    if(i)await click('vc-forward');
+    assert.equal(await page.locator('#vc-reading').innerText(),expected);
+    assert.ok(await wall.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight));
+    assert.match(await page.locator('#vc-crop').getAttribute('href'),/not-recovered/);
+    if(i===4){
+      await botClick('launch');
+      assert.match(await bot('feed').innerText(),/panne persiste/);
+      assert.ok(await bot('propose').isHidden());
+      await click('vc-branch-2');
+      await bot('panel').waitFor({state:'hidden'});
+      assert.equal(await page.locator('#vc-reading').innerText(),'5 / 5');
+      assert.match(await page.locator('#vc-crop').getAttribute('href'),/dossier-recovered/);
+      await botClick('launch');
+      assert.match(await bot('feed').innerText(),/cinq sondes/);
+      await botClick('proof');
+      assert.match(await bot('feed').innerText(),/52752640208/);
+      await botClick('close');
+      if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-vc-b.png'});
+      await click('vc-branch-1');
+    }
+    if(process.env.GAMMA_SCREENSHOTS)await page.screenshot({path:'guided-'+width+'-vc-step-'+i+'.png'});
+  }
+  await click('vc-forward');
+  await checkVC(3,1920);
+  await click('vc-2');
+  await click('vc-start');
+  await click('vc-step-5');
+  await click('vc-back');
+  await click('vc-full');
+  await checkVC(2,1556);
   await click('vc-0');
   await checkVC(0,1556);
   await click('wall-switch');
@@ -491,6 +523,20 @@ async function check(page,width) {
       await offline.locator('#wall-image').evaluate(img=>img.decode());
       assert.equal(await offline.locator('#shot-export a').getAttribute('download'),'gamma-redis.json');
       assert.ok(await offline.locator('#shot-ticket').isHidden());
+      await offline.locator('#wall-switch').click();
+      await offline.locator('#vc-start').click();
+      await offline.locator('#vc-step-4').click();
+      const crop=offline.locator('#vc-crop');
+      assert.match(await crop.getAttribute('href'),/^data:image/);
+      await offline.locator('#vc-exit').click();
+      assert.equal(await offline.locator('#vc-3').getAttribute('aria-pressed'),'true');
+      const vcFile=path.join(dir,'vcenter.html');
+      require('node:child_process').execFileSync('python3',['copilot/export_demo.py',vcFile,'--vcenter'],{cwd:__dirname});
+      await offline.goto(require('node:url').pathToFileURL(vcFile).href);
+      assert.equal(await offline.locator('#vc-step-0').getAttribute('aria-pressed'),'true');
+      await offline.locator('#vc-forward').click();
+      assert.equal(await offline.locator('#vc-reading').innerText(),'0 / 5');
+      if(process.env.GAMMA_SCREENSHOTS)await offline.screenshot({path:'guided-1920-vc-offline.png'});
       await offline.close();
       console.log('GAMMA_COPILOT_OFFLINE_PASS');
       await require('./copilot/check_session.cjs')(chromium,dir);
