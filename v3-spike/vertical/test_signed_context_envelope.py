@@ -12,7 +12,8 @@ class EnvelopeTest(unittest.TestCase):
             "issued_at": 1000, "expires_at": 1100, "nonce": "A" * 24,
             "evidence_refs": [{"evidence_id": "E-1", "sha256": "a" * 64}],
         }
-        self.store = {"E-1": {"sha256": "a" * 64, "tenant_id": "tenant-a", "verified": True}}
+        self.store = {"E-1": {"sha256": "a" * 64, "tenant_id": "tenant-a", "run_id": "RUN-CI-0000000000000001",
+                               "incident_id": "INC-CI-00000000000000000000000000000001", "verified": True}}
         self.nonces = set()
 
     def envelope(self, payload=None):
@@ -59,6 +60,15 @@ class EnvelopeTest(unittest.TestCase):
         with self.assertRaises(EnvelopeRejected):
             self.verify()
         self.store.clear()
+        with self.assertRaises(EnvelopeRejected):
+            self.verify()
+
+    def test_rejects_evidence_for_another_run_or_incident(self):
+        self.store["E-1"]["run_id"] = "RUN-CI-0000000000000002"
+        with self.assertRaises(EnvelopeRejected):
+            self.verify()
+        self.store["E-1"]["run_id"] = self.payload["run_id"]
+        self.store["E-1"]["incident_id"] = "INC-CI-00000000000000000000000000000002"
         with self.assertRaises(EnvelopeRejected):
             self.verify()
 
