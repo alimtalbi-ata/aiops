@@ -9,22 +9,32 @@ from gamma_rollup import SPECS, summary
 from gamma_rag_score import unique, contexts, report as rag_report
 
 
-def domain_results(kind, data, revision):
-    """Use the same rubric as replay, with one domain per case, including compound probes."""
-    from collections import Counter, defaultdict
+def scenario_domains():
+    """Use one catalogue for the replay and the individual CMDB and advisory cases."""
     from enterprise_catalog_contract import catalog_projection
     from enterprise_scenarios import CATALOG
-    from gamma_quality_evidence import campaign, classify
 
-    campaign(kind, data, revision)
     catalog = catalog_projection()
     domains = {r["incident_type"]: r["domain"] for r in catalog["items"]}
-    by_scenario = {row[0]: row[1] for row in CATALOG}
+    by_scenario = {}
+    for scenario, domain, *_ in CATALOG:
+        if by_scenario.setdefault(scenario, domain) != domain:
+            raise ValueError("ambiguous scenario domain")
     for links in catalog["scenario_links_by_campaign"].values():
         for link in links:
             domain = domains[link["incident_type"]]
             if by_scenario.setdefault(link["scenario_id"], domain) != domain:
                 raise ValueError("ambiguous scenario domain")
+    return by_scenario
+
+
+def domain_results(kind, data, revision):
+    """Use the same rubric as replay, with one domain per case, including compound probes."""
+    from collections import Counter, defaultdict
+    from gamma_quality_evidence import campaign, classify
+
+    campaign(kind, data, revision)
+    by_scenario = scenario_domains()
     groups = defaultdict(lambda: defaultdict(Counter))
     for key, row in data["results"].items():
         fixture = data["fixtures"][key]
@@ -97,7 +107,7 @@ def combine(data, advisory=None, rag=None, e25=None, rag_answers=None):
         if len(rows) != len(cases) or values.keys() != cases.keys():
             raise ValueError("missing, duplicate or unrelated cases")
         reports[kind] = values
-    return dict(data, evaluations=reports)
+    return dict(data, evaluations=reports, scenario_domains=scenario_domains())
 
 
 if __name__ == "__main__":

@@ -257,6 +257,21 @@ class GlobalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summary("uncertainty", source, "abc")
 
+    def test_family_mapping_covers_cmdb_and_advisory_cases(self):
+        from enterprise_catalog_v2 import BY_ID as expanded
+        from enterprise_datacenter_scenarios import BY_ID as datacenter
+        from gamma_dashboard import scenario_domains
+        data = combine(snapshot("a"*40))
+        domains = data["scenario_domains"]
+        self.assertEqual(domains, scenario_domains())
+        cmdb = set(expanded) | set(datacenter)
+        self.assertEqual(len(cmdb), 43)
+        self.assertTrue(cmdb <= domains.keys())
+        self.assertTrue(all(r["scenario"] in domains for r in data["rows"]
+                            if r["expected_checks"] and not r.get("sre_only")))
+        self.assertEqual(domains["SAN_MULTIPATH_DEGRADED"], "storage")
+        self.assertEqual(domains["WAN_LOSS"], "network")
+
     def test_domain_breakdown_uses_joint_outcomes(self):
         from gamma_dashboard import domain_results
         from test_gamma_quality_evidence import fixture, complete, REVISION

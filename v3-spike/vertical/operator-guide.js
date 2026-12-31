@@ -1849,6 +1849,89 @@ function novaPathStatus(expected,roots,links){
  function add(parent,tag,value){
    const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
  }
+ const domains={application:"Applications",cache:"Cache",cloud:"Cloud",compute:"Serveurs",database:"Bases de données",
+   data_protection:"Sauvegarde",endpoint:"Postes de travail",facilities:"Énergie et refroidissement",identity:"Identité",
+   kubernetes:"Kubernetes",loadbalancing:"Répartition de charge",messaging:"Messagerie",network:"Réseau",
+   security:"Sécurité",storage:"Stockage",virtualization:"Virtualisation"};
+ // Coverage and correctness use different denominators. Never pool trials with individual answers.
+ function familyRollup(records){
+   const groups=new Map();
+   for(const {domain,channel,outcome,n=1,ref} of records){
+     const key=domain+"/"+channel;
+     if(!groups.has(key))groups.set(key,{domain,channel,total:0,evaluated:0,correct:0,errors:0,
+       excess_abstentions:0,unsupported_causes:0,wrong_checks:0,outcomes:Object.create(null),failures:Object.create(null),issues:[]});
+     const row=groups.get(key);
+     row.total+=n;row.outcomes[outcome]=(row.outcomes[outcome]||0)+n;
+     if(["NOT_RUN","INCOMPLETE","NO_VALID_ANALYST","UNSCORED"].includes(outcome))continue;
+     row.evaluated+=n;
+     if(["MATCH","ALIGNED","JOINT_MATCH","EXPECTED_ABSTENTION","CORRECT_SELECTION"].includes(outcome)){
+       row.correct+=n;continue;
+     }
+     row.errors+=n;row.failures[outcome]=(row.failures[outcome]||0)+n;
+     if(outcome==="EXCESS_ABSTENTION")row.excess_abstentions+=n;
+     if(outcome==="UNSUPPORTED_CAUSE")row.unsupported_causes+=n;
+     if(["WRONG_CHECK","GUIDE_MISMATCH","GUIDE_AND_CHRONOLOGY_MISMATCH","WRONG_SELECTION"].includes(outcome))row.wrong_checks+=n;
+     if(ref)row.issues.push({ref,outcome});
+   }
+   for(const row of groups.values()){
+     row.coverage=row.evaluated/row.total;
+     row.correctness=row.evaluated?row.correct/row.evaluated:null;
+   }
+   return [...groups.values()];
+ }
+ function showFamilies(container,records,sha){
+   const results=familyRollup(records);
+   if(!results.length)return;
+   const channels={reference:"Référence LAB",extended:"Incidents complexes",differential:"Concurrents",
+     CONTROL:"Témoins",MISSING:"Mesure absente",CONFLICT:"Contradictions",BOTH:"Deux anomalies",
+     FULL:"CMDB · signaux",MASKED:"CMDB · masqué",IA:"IA",RAG:"RAG",E25:"E25"};
+   const family=id=>domains[id]||"Non classé";
+   const reasons={...cmdbOutcomes,GUIDE_MISMATCH:"Guide incorrect",CHRONOLOGY_MISMATCH:"Chronologie incorrecte",
+     GUIDE_AND_CHRONOLOGY_MISMATCH:"Guide et chronologie incorrects",WRONG_SELECTION:"Mauvais choix",
+     ABSTAIN_ANALYST:"Abstention analyste",ABSTAIN_CRITIC:"Abstention critic",ABSTAIN:"Abstention",
+     MODEL_ABSTAINED:"Abstention du modèle",REFERENCE_MISMATCH:"Référence incorrecte",
+     CITATION_MISMATCH:"Citation incorrecte",OTHER_ALERT:"Autre alerte",MODEL_CHALLENGE:"Hypothèse contestée",
+     MISMATCH:"Écart de référence"};
+   results.sort((a,b)=>family(a.domain).localeCompare(family(b.domain),"fr")||a.channel.localeCompare(b.channel));
+   const section=add(container,"details","");section.id="gamma-family-quality";
+   add(section,"summary","Justesse par famille · "+new Set(results.map(r=>r.domain)).size+" groupes");
+   add(section,"p","Couverture = évalués / prévus. Justesse = conformes / évalués. Chaque ligne garde son unité de mesure. CMDB compte une réponse par rôle et par condition.");
+   add(section,"p","Les trois dernières colonnes détaillent les écarts. Seules les abstentions explicitement jugées excessives y figurent. Un tiret indique une mesure absente ou hors barème.");
+   if(results.some(r=>r.domain==="unclassified"))add(section,"p","Rapport sans correspondance de catalogue. Les cas sans famille sont regroupés sous « Non classé ».");
+   const label=add(section,"label",""),filter=add(label,"input","");
+   filter.type="checkbox";label.append(" Afficher uniquement les lignes en écart ");
+   const save=add(section,"button","Exporter les familles JSON");save.type="button";
+   save.onclick=()=>downloadJSON({schema:"gamma.family-quality.v1",revision:sha,results,
+     production_authorized:false,operational_decision:"DENY"},"gamma-familles-"+sha.slice(0,12));
+   const wrap=add(section,"div","");wrap.style.overflowX="auto";
+   const table=add(wrap,"table","");table.style.width="100%";
+   const head=add(table,"thead",""),header=add(head,"tr","");
+   for(const text of ["Famille","Parcours","Couverture","Justesse","Écarts","Abstentions excessives","Causes non étayées","Contrôles ou guides incorrects"])
+     add(header,"th",text).scope="col";
+   const lines=add(table,"tbody","");
+   const ratio=(n,d)=>d?n+" / "+d+" ("+(100*n/d).toLocaleString("fr-FR",{maximumFractionDigits:1})+" %)":"—";
+   const renderRows=()=>{
+     lines.replaceChildren();
+     for(const r of results){
+       if(filter.checked&&!r.errors)continue;
+       const tr=add(lines,"tr","");tr.dataset.domain=r.domain;tr.dataset.channel=r.channel;
+       add(tr,"th",family(r.domain)).scope="row";add(tr,"td",channels[r.channel]);
+       add(tr,"td",ratio(r.evaluated,r.total));add(tr,"td",ratio(r.correct,r.evaluated));
+       const issues=add(tr,"td","");
+       if(r.errors){
+         const more=add(issues,"details","");add(more,"summary",r.errors);
+         for(const [code,n] of Object.entries(r.failures))add(more,"p",n+" · "+(reasons[code]||code));
+         for(const item of r.issues)add(more,"p",item.ref+" · "+(reasons[item.outcome]||item.outcome));
+       }else issues.textContent=r.evaluated?"0":"—";
+       const metric=(keys,value)=>add(tr,"td",r.evaluated&&keys.includes(r.channel)?String(value):"—");
+       metric(["CONTROL","FULL"],r.excess_abstentions);
+       metric(["FULL","MASKED","RAG"],r.unsupported_causes);
+       metric(["reference","FULL","RAG","E25","CONTROL","extended","differential"],r.wrong_checks);
+     }
+     if(!lines.children.length)add(add(lines,"tr",""),"td","Aucun écart évalué.").colSpan=8;
+   };
+   filter.onchange=renderRows;renderRows();
+ }
  const pair=a=>a.map(x=>x.join(" · ")).join(" / ")||"Aucune";
  const bad=r=>r.match===false||[r.detection_match,r.check_match,r.guidance_match].includes(false);
  const labels={fault:"Panne",normal:"Témoin",stale:"Ancienne mesure",duplicate:"Doublon",conflict:"Contradiction",offsite_noise:"Bruit hors site"};
@@ -2027,6 +2110,17 @@ function novaPathStatus(expected,roots,links){
      }
    }
    const mismatch=r=>bad(r)||failed.has(r.input_sha256);
+   const mapping=data.scenario_domains,families=[];
+   if(mapping!==undefined&&(!mapping||Array.isArray(mapping)||Object.keys(mapping).length!==59||
+      !rows.every(r=>Object.hasOwn(mapping,r.scenario)&&typeof mapping[r.scenario]==="string"&&
+       Object.hasOwn(domains,mapping[r.scenario]))))throw Error();
+   const domainOf=id=>{
+     if(mapping===undefined)return "unclassified";
+     if(!Object.hasOwn(mapping,id))throw Error();
+     return mapping[id];
+   };
+   if(mapping)for(const r of rows)families.push({domain:domainOf(r.scenario),channel:"reference",
+     outcome:r.expected_checks===null?"UNSCORED":r.check_match===false?"WRONG_CHECK":mismatch(r)?"MISMATCH":"MATCH",ref:r.scenario+" · "+r.variant});
    const all=[...rows,...sql], errors=all.filter(mismatch);
    status.textContent="Révision déclarée "+sha+" · provenance non authentifiée · "+errors.length+" écart(s) de référence";
    const stats=add(body,"div","");stats.style.cssText="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0";
@@ -2130,10 +2224,6 @@ function novaPathStatus(expected,roots,links){
        }
      }
      if(data.domain_results!==undefined){
-       const domains={application:"Applications",cache:"Cache",cloud:"Cloud",compute:"Serveurs",database:"Bases de données",
-         data_protection:"Sauvegarde",endpoint:"Postes de travail",facilities:"Énergie et refroidissement",identity:"Identité",
-         kubernetes:"Kubernetes",loadbalancing:"Répartition de charge",messaging:"Messagerie",network:"Réseau",
-         security:"Sécurité",storage:"Stockage",virtualization:"Virtualisation"};
        const reasons={GUIDE_MISMATCH:"Guide incorrect",CHRONOLOGY_MISMATCH:"Chronologie incorrecte",
          GUIDE_AND_CHRONOLOGY_MISMATCH:"Guide et chronologie incorrects",ABSTAIN_ANALYST:"Abstention Analyst",
          ABSTAIN_CRITIC:"Abstention Critic",WRONG_SELECTION:"Mauvais choix",EXCESS_ABSTENTION:"Abstention excessive",
@@ -2165,6 +2255,7 @@ function novaPathStatus(expected,roots,links){
            let good=0,bad=0;const issues=[];
            for(const [outcome,n] of Object.entries(outcomes)){
              if(!(allowed.includes(outcome)||outcome==="NOT_RUN")||!Number.isInteger(n)||n<1||n>size)throw Error();
+             families.push({domain,channel:key,outcome,n});
              count+=n;totals[outcome]=(totals[outcome]||0)+n;
              if(Object.hasOwn(reasons,outcome)){bad+=n;issues.push(reasons[outcome]+" × "+n);}
              if(["JOINT_MATCH","EXPECTED_ABSTENTION","CORRECT_SELECTION"].includes(outcome))good+=n;
@@ -2232,6 +2323,8 @@ function novaPathStatus(expected,roots,links){
          const status=r.outcomes[role];
          if(typeof status!=="string"||!Object.hasOwn(labels,status)||
             (r.condition==="FULL"?["EXPECTED_ABSTENTION","UNSUPPORTED_SELECTION"]:["ALIGNED","EXCESS_ABSTENTION","WRONG_CHECK","SIGNAL_MISMATCH"]).includes(status))throw Error();
+         families.push({domain:domainOf(r.scenario_id),channel:r.condition,outcome:status,
+           ref:r.scenario_id+" · "+r.run_id+" · "+role});
          if(status!=="NOT_RUN")responses++;
          counts[role][status]=(counts[role][status]||0)+1;
        }
@@ -2301,13 +2394,23 @@ function novaPathStatus(expected,roots,links){
        if(Object.keys(source).length!==24)throw Error();
        const counts=categories.map(()=>0);
        for(const row of targets){
-         const i=category(name,source[row.input_sha256]);
+         const item=source[row.input_sha256],i=category(name,item);
+         let outcome=i===0?"MATCH":i===3?"INCOMPLETE":item.status;
+         if(name==="E25"&&item.status==="COMPLETE"&&i===1){
+           const guide=item.ANALYST.guide_match&&item.CRITIC.guide_match;
+           outcome=guide?"CHRONOLOGY_MISMATCH":item.chronology_match?"GUIDE_MISMATCH":"GUIDE_AND_CHRONOLOGY_MISMATCH";
+         }
+         if(name==="RAG"&&item.status==="INVALID")outcome="INVALID";
+         families.push({domain:domainOf(row.scenario),channel:name,outcome,ref:row.scenario+" · "+row.variant});
          groups[i].add(row);counts[i]++;
        }
        for(const n of counts)add(tr,"td",String(n));
      }
      add(body,"p","Les filtres regroupent les variantes concernées sur au moins un parcours. Une variante peut figurer dans plusieurs filtres.");
    }
+   showFamilies(body,families,sha);
+   const dashboard=body.querySelector("#gamma-family-quality");
+   if(dashboard)stats.after(dashboard);
    const mode=add(body,"select",""), pick=add(body,"select",""), detail=add(body,"div","");
    mode.setAttribute("aria-label","Filtrer les résultats"); pick.setAttribute("aria-label","Scénario et variante");
    for(const s of [mode,pick])s.style.cssText="max-width:100%;margin:4px;padding:8px";

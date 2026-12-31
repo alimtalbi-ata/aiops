@@ -90,3 +90,30 @@ une correction. Un même cas peut présenter les deux. Si l’entrée, la topolo
 les alertes ou contrôles attendus changent, le cas devient non comparable.
 Une sortie modifiée seule ne constitue pas une régression. Ces mesures
 déterministes ne qualifient ni les 413 essais IA préparés ni une RCA en production.
+
+### Justesse par famille
+
+Dans **Qualification RCA · Rejeu LAB**, ouvrir **Justesse par famille**.
+Les nouveaux rapports de gamma_dashboard.py contiennent la correspondance
+entre les 59 scénarios et les 16 domaines du catalogue. Pour les anciens
+rapports, GAMMA conserve les résultats déjà ventilés et affiche les réponses
+sans correspondance sous « Non classé ». Une correspondance présente mais
+incomplète ou contenant un domaine inconnu invalide le rapport.
+
+Chaque ligne sépare une famille et un parcours. La couverture divise les
+résultats évalués par les résultats prévus. La justesse divise les résultats
+conformes par les résultats évalués. Elle reste indéterminée sans évaluation.
+Les essais non lancés, les paires incomplètes et les contrôles sans décision
+exploitable ne sont pas notés. Une réponse CMDB ou RAG soumise et jugée
+invalide compte comme un écart. Une abstention attendue est conforme.
+Seul EXCESS_ABSTENTION alimente le compteur des abstentions excessives.
+
+Les 301 références déterministes, les campagnes de 413 essais, les réponses
+CMDB avec ou sans signaux et les parcours IA, RAG et E25 gardent leurs propres
+dénominateurs. Un guide et une chronologie tous deux incorrects sur un essai
+comptent pour un seul écart. Les colonnes de motifs ne sont pas additives.
+
+Filtrer les lignes en écart puis ouvrir un compteur pour examiner les motifs
+et les références disponibles. **Exporter les familles JSON** conserve aussi
+les lignes masquées par le filtre, les volumes, les taux et la révision du
+rapport. L’export gamma.family-quality.v1 reste en lecture seule.

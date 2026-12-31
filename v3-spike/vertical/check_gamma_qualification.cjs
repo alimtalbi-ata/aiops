@@ -30,6 +30,23 @@ function diagnosticContract(){
   assert.equal(score("ALIGNED","UNSUPPORTED_SELECTION").status,"MISMATCH");
   for(const outcome of ["EXCESS_ABSTENTION","WRONG_CHECK","UNSUPPORTED_CAUSE","SIGNAL_MISMATCH","INVALID"])
     assert.equal(score(outcome,"NOT_RUN").status,"MISMATCH");
+  const summary=source.slice(source.indexOf("function familyRollup("),source.indexOf("function showFamilies("));
+  const aggregate=require("node:vm").runInNewContext(summary+"\nfamilyRollup");
+  const input=(outcome,n=1,channel="FULL")=>({domain:"storage",channel,outcome,n});
+  const [full,masked,idle]=aggregate([input("ALIGNED",2),input("UNSUPPORTED_CAUSE"),input("WRONG_CHECK"),
+    input("EXCESS_ABSTENTION"),input("NOT_RUN",5),input("EXPECTED_ABSTENTION",2,"MASKED"),
+    input("INCOMPLETE",3,"extended")]);
+  assert.equal(full.coverage,0.5);
+  assert.equal(full.correctness,0.4);
+  assert.equal(full.errors,3);
+  assert.equal(full.excess_abstentions,1);
+  assert.equal(full.unsupported_causes,1);
+  assert.equal(full.wrong_checks,1);
+  assert.equal(masked.correctness,1);
+  assert.equal(masked.excess_abstentions,0);
+  assert.equal(idle.coverage,0);
+  assert.equal(idle.correctness,null);
+  console.log("GAMMA_FAMILY_METRICS_PASS");
   console.log("GAMMA_DIAGNOSTIC_PASS · 10 topology profiles and 10 scoring checks");
 }
 diagnosticContract();
@@ -409,10 +426,14 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await upload(report);
     await panel.getByText(/Rapport incompatible/).waitFor();
     delete report.rag_comparison;
+    const {domains,ids}=JSON.parse(require("node:child_process").execFileSync("python3",["-c",
+      "import json, gamma_dashboard as g, enterprise_catalog_v2 as v, enterprise_datacenter_scenarios as d; print(json.dumps(dict(domains=g.scenario_domains(),ids=sorted(set(v.BY_ID)|set(d.BY_ID)))))"],
+      {cwd:__dirname,encoding:"utf8"}));
+    report.scenario_domains=domains;
     const cmdbRows={};
     for(let i=0;i<86;i++){
       const n=Math.floor(i/2)+1;
-      cmdbRows[i.toString(16).padStart(64,"0")]={run_id:"RUN-"+String(n).padStart(16,"0"),scenario_id:"CASE_"+n,
+      cmdbRows[i.toString(16).padStart(64,"0")]={run_id:"RUN-"+String(n).padStart(16,"0"),scenario_id:ids[n-1],
         condition:i%2?"MASKED":"FULL",binding_sha256:String(n).padStart(64,"0"),
         outcomes:{ANALYST:"NOT_RUN",CRITIC:"NOT_RUN"}};
     }
@@ -439,6 +460,24 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
     await upload(report);
     await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
     await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();
+    const family=panel.locator("#gamma-family-quality");
+    await family.locator(":scope > summary").click();
+    const line=family.locator('tr[data-channel="FULL"][data-domain="'+domains[ids[0]]+'"]');
+    assert.match(await line.innerText(),/1 \/ 2 .*50/);
+    await family.getByRole("checkbox").check();
+    assert.equal(await family.locator('tr[data-channel="MASKED"]').count(),0);
+    const familyFile=page.waitForEvent("download");
+    await family.getByRole("button",{name:"Exporter les familles JSON"}).click();
+    const familyReport=JSON.parse(fs.readFileSync(await (await familyFile).path(),"utf8"));
+    assert.equal(familyReport.revision,report.sha);
+    const channelRows=key=>familyReport.results.filter(r=>r.channel===key);
+    assert.equal(channelRows("FULL").reduce((n,r)=>n+r.total,0),86);
+    assert.equal(channelRows("MASKED").reduce((n,r)=>n+r.total,0),86);
+    assert.equal(channelRows("FULL").find(r=>r.errors).unsupported_causes,1);
+    assert.equal(channelRows("reference").reduce((n,r)=>n+r.total,0),301);
+    assert.equal(channelRows("differential")[0].wrong_checks,1);
+    assert.equal(channelRows("differential")[0].evaluated,5);
+    assert.equal(channelRows("extended")[0].correctness,null);
     const runReview=page.locator("#gx-run-review");
     const diffRows=page.locator("#gx-reference-delta"),refNote=page.locator("#gx-reference-note");
     const compareWith=data=>page.locator("#gx-reference-file").setInputFiles({
@@ -499,6 +538,16 @@ print(json.dumps(compare_series([(meta, current), (older, diagnostics(report))])
       assert.equal(unrelated.diagnosis.ai.status,"NOT_EVALUATED");
     }
     await projectCase(first);
+    const wrongDomain=structuredClone(report);
+    wrongDomain.scenario_domains[ids[0]]="UNKNOWN";
+    await upload(wrongDomain);
+    await panel.getByText(/Rapport incompatible/).waitFor();
+    assert.equal(await family.count(),0);
+    const legacyReport=structuredClone(report);
+    delete legacyReport.scenario_domains;
+    await upload(legacyReport);
+    await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
+    assert.equal(await family.locator('tr[data-channel="FULL"][data-domain="unclassified"]').count(),1);
     cmdbScore.joint_matches=1;
     await upload(report);
     await panel.getByText(/Rapport incompatible/).waitFor();
