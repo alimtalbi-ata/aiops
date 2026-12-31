@@ -49,24 +49,39 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   await click("wall-open");await click("wall-s0");await click("wall-grafana");
   await page.locator("#wall-image").evaluate(el=>el.decode());await pause();
   await click("shot-ticket");await pause();await tap("flow-open");await pause();
-  await tap("take");await tap("audit-open");await pause();await tap("audit-next");await pause();
-  await tap("audit-next");await pause();await tap("audit-close");await tap("case-close");
+  await tap("take");await pause();await tap("audit-open");await pause();await tap("audit-next");await pause();
+  await tap("audit-next");await pause();await tap("audit-close");
+  for(const id of ["investigate","collect","attach","qualify","send-request"]){await tap(id);await pause()}
+  await tap("case-close");
   await click("wall-mm");await pause();await tap("launch");await tap("audit-chat");
   await pause();for(let i=0;i<4;i++){await tap("audit-next");await pause();}
   const save=async(locator,name)=>{
    const [file]=await Promise.all([page.waitForEvent("download"),locator.click()]);
    const path=out+"/"+(name||file.suggestedFilename());await file.saveAs(path);return path;
   };
-  const journal=await save(bot("audit-save"),"journal.json");
-  await tap("audit-close");await tap("close");await click("wall-close");await click("record-stop");
+  await tap("audit-close");await tap("close");await click("link-0");await tap("flow-open");
+  await bot("reply-by").fill("Astreinte SRE · LAB");
+  await bot("reply").fill("Exercice isolé. Aucune maintenance confirmée. Limiter le test au modèle local et vérifier les trois médias.");
+  await pause();await tap("respond");await pause();await tap("submit-plan");
+  await bot("judge").fill("Supervision LAB");
+  await bot("why").fill("Périmètre limité au modèle local. Interrompre si une lecture échoue ou si la sonde reste à zéro.");
+  await pause();await tap("accept-plan");await pause();await tap("simulate");await pause();
+  await tap("verify-health");await pause();await tap("finish");await pause();
+  assert.match(await bot("case-report").innerText(),/Contrôle de santé historique · PASS/);
+  await save(bot("case-export"),"GLPI-2-rapport.txt");
+  await tap("audit-open");const journal=await save(bot("audit-save"),"journal.json");
+  await tap("audit-close");await tap("case-close");await click("wall-close");await click("record-stop");
   const video=await save(page.locator("#record-download")),meta=await save(page.locator("#gx-marks-download"));
   const doc=JSON.parse(fs.readFileSync(meta)),bytes=fs.readFileSync(video);
   console.log("MARKERS",doc.markers.map(m=>m.label));
   assert.equal(doc.video_sha256,crypto.createHash("sha256").update(bytes).digest("hex"));
   assert.equal(doc.run_id,c.run);assert.equal(doc.incident_id,c.incident);assert.equal(doc.classification,"LOCAL_NAVIGATION_ONLY");
   assert.equal(doc.production_authorized,false);
-  for(const name of ["Avis Analyst","Avis Critic","Politique","Fil Mattermost simulé"])
+  for(const name of ["Avis Analyst","Avis Critic","Politique","Mattermost · Question SRE","Rapport"])
    assert.ok(doc.markers.some(m=>m.label==="Démo GLPI nº 2 · "+name),name);
+  const messages=doc.markers.filter(m=>m.label.includes("Mattermost · "));
+  assert.equal(new Set(messages.map(m=>m.label)).size,5);
+  assert.doesNotMatch(fs.readFileSync(journal,"utf8"),/Aucune maintenance confirmée|Interrompre si/);
   assert.equal(JSON.parse(fs.readFileSync(journal)).review.review_sha256,view.review_sha256);
   await consent.uncheck();
   const reopen=async index=>page.locator("#gx-archive").setInputFiles([{name:doc.video,mimeType:"video/webm",buffer:bytes},{name:"index.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(index))}]);
@@ -79,6 +94,14 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   await page.locator("#gx-run-review summary").first().click();
   const review=JSON.parse(fs.readFileSync(await save(page.locator("#gx-run-export"),"bilan.json")));
   assert.equal(review.video.video_sha256,doc.video_sha256);assert.equal(review.operational_decision,"DENY");
+  assert.deepEqual(review.opinions,{});
+  for(const role of ["analyst","critic"]){
+   const row=review.checks.find(c=>c.name==="Archive E33 · "+role);
+   assert.ok(row.expected.includes(view[role].verdict)&&row.expected.includes(view.review_id));
+   assert.equal(row.status,"NOT_EVALUATED");
+  }
+  await page.locator("#gx-reference-file").setInputFiles(out+"/bilan.json");
+  await page.locator("#gx-reference-table").waitFor();
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
   console.log("GAMMA_REVIEW_TAB_REPLAY_PASS",bytes.length,doc.markers.length);
  }catch(e){if(page)console.log("Studio",await page.locator("#recording-status").textContent({timeout:1500}).catch(()=>"missing"));throw e}

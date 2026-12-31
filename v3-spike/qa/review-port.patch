@@ -65,14 +65,14 @@ index dccdc09446536ab1ffeb2c0e4632daccead74828..1b9988ab0541704d6bcde736df8d2248
      print("GAMMA_COPILOT_ARCHIVE_PASS")
 diff --git a/v3-spike/vertical/copilot/check_navigation.cjs b/v3-spike/vertical/copilot/check_navigation.cjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd323a9b7b78a76caaf0827fa71f9f3b2cc1dd40
+index 0000000000000000000000000000000000000000..f8cb68ee758c520b60a11cbb14b7b3fb517242c5
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/check_navigation.cjs
 @@ -0,0 +1,21 @@
 +// Exercise the actual Studio listener and mark() with a synthetic recorder.
 +const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 +const guide=fs.readFileSync(path.join(__dirname,"../operator-guide.js"),"utf8");
-+const code=guide.slice(guide.indexOf(" function mark(label){"),guide.indexOf(" function show(target){"));
++const code=guide.slice(guide.indexOf(" const reviewBindings="),guide.indexOf(" function execution(){"))+guide.slice(guide.indexOf(" function mark(label){"),guide.indexOf(" function show(target){"));
 +let handler,live;
 +const session={scope:"active",recorder:{state:"recording"},markers:[],began:0};
 +const refs=new Function("document","session","execution","scope",code+";return reviewBindings")({addEventListener:(k,fn)=>handler=fn},session,()=>live,()=>"active");
@@ -91,7 +91,7 @@ index 0000000000000000000000000000000000000000..cd323a9b7b78a76caaf0827fa71f9f3b
 +}
 +console.log("RECORDING_SCOPE_PASS",refs.length)
 diff --git a/v3-spike/vertical/copilot/copilot.js b/v3-spike/vertical/copilot/copilot.js
-index 6731624dec2e699c335c78f029041a615766ca14..84a9c7b6850f3dca91ddd4a6327b23193af03b2e 100644
+index 6731624dec2e699c335c78f029041a615766ca14..87748d2dde0fcd1c5a633bbeb61d365f25e54249 100644
 --- a/v3-spike/vertical/copilot/copilot.js
 +++ b/v3-spike/vertical/copilot/copilot.js
 @@ -87,15 +87,340 @@
@@ -235,7 +235,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..84a9c7b6850f3dca91ddd4a6327b2319
 +  function show(n){
 +   index=n;
 +   const e=events[n];
-+   marker(data.ticket,n<4?["analyst","critic","policy","request"][n]:e.kind==="Scénario LAB"?"thread":"interaction");
++   marker(data.ticket,n<4?["analyst","critic","policy","request"][n]:e.kind==="Scénario LAB"?"thread-"+(n-4):"interaction");
 +   el("audit-detail").scrollTop=0;
 +   el("audit-title").textContent="GLPI nº "+ticket+" · "+cases[ticket].name;
 +   el("audit-list").innerHTML=events.map((v,i)=>'<button aria-pressed="'+(i===n)+'">'+String(v.seq).padStart(2,"0")+"　"+esc(v.source)+'</button>').join("");
@@ -764,7 +764,7 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..1a33a4e6256113f2625c995243d98086
      {
        "matches": [
 diff --git a/v3-spike/vertical/http_demo.py b/v3-spike/vertical/http_demo.py
-index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..c2f3ccb296bee95c5a32270d4f1850a25cb8006e 100644
+index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..3a299c6f79c432a4dfe6ff883c74b12f47e452de 100644
 --- a/v3-spike/vertical/http_demo.py
 +++ b/v3-spike/vertical/http_demo.py
 @@ -98,7 +98,7 @@ DEMO_SHOTS = {
@@ -772,26 +772,54 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..c2f3ccb296bee95c5a32270d4f1850a2
  
  NOC_WIDGET = "/copilot/copilot.js"
 -NOC_WIDGET_SHA256 = "de4448ba00ee10c62a48d90f39ab165cfea5228d6ec0b4ccd8c6b59032088708"
-+NOC_WIDGET_SHA256 = "fae9e804b25e8bf4633f298b9e7d24ef5d39e166ca6aa291c059a2b0fbe2795d"
++NOC_WIDGET_SHA256 = "2abe9965df4efcc085750b973d71dc5e1267c9edae059ced402f43ab6081c383"
  NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS, NOC_WIDGET: NOC_WIDGET_SHA256}
  
  
 diff --git a/v3-spike/vertical/operator-guide.js b/v3-spike/vertical/operator-guide.js
-index d5338f3b054876347469b998e40ae651fa7aa635..cca70d675cb7fd31ef02c6cbca1e2be7eb8817b4 100644
+index d5338f3b054876347469b998e40ae651fa7aa635..e13bd936dca45faf4ac3b033a0980116e9e59065 100644
 --- a/v3-spike/vertical/operator-guide.js
 +++ b/v3-spike/vertical/operator-guide.js
-@@ -3137,6 +3137,24 @@ const renderRecordedWindow=(()=>{
+@@ -2799,6 +2799,12 @@ const renderRecordedWindow=(()=>{
+  // Resolve fresh references on each export. A detached card cannot contribute to another Run.
+  const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
+  let videoInfo=null;
++ const reviewBindings=[{"ticket": 2, "hash": "1af1a74b3b70d45c25a49ce7fa6928ba60a3f9317c65bf93d873d011b218f5f6", "run": "RUN-AA9E10DF0C1BDAC1", "incident": "INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39", "scenario": "NOVASHOP_S3_DOWN", "evidence": "EVD-C22B5DAF901ED1D5", "review": "NAI-8617d4e241e046c693dee0a16cdd2fc2", "votes": {"analyst": {"verdict": "SELECT_CANDIDATE", "candidate": "C001"}, "critic": {"verdict": "AGREE_CANDIDATE", "candidate": "C001"}}}, {"ticket": 3, "hash": "402737ca6f65dd39a65b474a0d507f9514fc76f7a707d20a998863b857808460", "run": "RUN-AA13C79BD7899E99", "incident": "INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97", "scenario": "NOVASHOP_S3_MEDIA_MISSING", "evidence": "EVD-DD01C92922FACC73", "review": "NAI-91af09465bde4470b6ba4d0006da6b1f", "votes": {"analyst": {"verdict": "SELECT_CANDIDATE", "candidate": "C001"}, "critic": {"verdict": "AGREE_CANDIDATE", "candidate": "C001"}}}, {"ticket": 4, "hash": "8bc9b9a64494e2f73e780bd8ab6ccab7486eed2b44c3e2ddbc5553c28ce3b6ae", "run": "RUN-7D7467F3E5D1AB57", "incident": "INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f", "scenario": "NOVASHOP_S3_LATENCY", "evidence": "EVD-7FBF4F0DE2791545", "review": "NAI-d9a256ab36404c86bf37cf4b187c83cb", "votes": {"analyst": {"verdict": "SELECT_CANDIDATE", "candidate": "C001"}, "critic": {"verdict": "AGREE_CANDIDATE", "candidate": "C001"}}}];
++ function historicalReview(run,incident,scenario,evidence){
++  return reviewBindings.find(r=>r.run===run&&r.incident===incident&&r.scenario===scenario&&
++   evidence.filter(e=>e.evidence_id===r.evidence).length===1&&
++   evidence.some(e=>e.evidence_id===r.evidence&&e.payload_hash===r.hash));
++ }
+  function execution(){
+   const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
+   if(!identity||identity!==current||core?.identity!==identity)return null;
+@@ -2871,6 +2877,14 @@ const renderRecordedWindow=(()=>{
+      cited.length?true:null);
+    }
+   }
++  // Historical E33 receipts do not satisfy the live E27 contract. Preserve opinions.
++  const archived=historicalReview(run,incident,binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario,evidence);
++  if(archived)for(const role of ["analyst","critic"]){
++   const prior=archived.votes[role],currentVote=opinions[role];
++   add("Archive E33 · "+role,prior.verdict+" · "+prior.candidate+" · "+archived.evidence+" · "+archived.review,
++    currentVote?currentVote.verdict+" · "+(currentVote.candidate||"—"):"Aucun avis courant comparable",
++    currentVote?currentVote.verdict===prior.verdict&&currentVote.candidate===prior.candidate:null);
++  }
+   return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
+    scenario_id:binding?.scenario_id||nova?.observation.scenario_id||launch?.scenario||null,
+    binding_sha256:binding?.binding_sha256||null,evidence,opinions,
+@@ -3137,6 +3151,24 @@ const renderRecordedWindow=(()=>{
    if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
    s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
   }
 + // Only fixed navigation labels from the matching archived review. No text from chat.
 + const reviewLabels=new Map(Object.entries({
 +  analyst:"Avis Analyst",critic:"Avis Critic",policy:"Politique",request:"Demande HITL",
-+  thread:"Fil Mattermost simulé",interaction:"Interaction locale",
++  ...Object.fromEntries(["Rattachement","Analyst","Critic","Question SRE","Décision attendue"].map((v,i)=>["thread-"+i,"Mattermost · "+v])),interaction:"Interaction locale",
 +  ...Object.fromEntries(["Réception","Investigation","Collecte CLI","Cause","Question HITL","Proposition",
 +   "Décision","Simulation","Santé","Rapport"].map((v,i)=>["phase-"+i,v]))
 + }));
-+ const reviewBindings=[{"ticket": 2, "hash": "1af1a74b3b70d45c25a49ce7fa6928ba60a3f9317c65bf93d873d011b218f5f6", "run": "RUN-AA9E10DF0C1BDAC1", "incident": "INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39", "scenario": "NOVASHOP_S3_DOWN", "evidence": "EVD-C22B5DAF901ED1D5"}, {"ticket": 3, "hash": "402737ca6f65dd39a65b474a0d507f9514fc76f7a707d20a998863b857808460", "run": "RUN-AA13C79BD7899E99", "incident": "INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97", "scenario": "NOVASHOP_S3_MEDIA_MISSING", "evidence": "EVD-DD01C92922FACC73"}, {"ticket": 4, "hash": "8bc9b9a64494e2f73e780bd8ab6ccab7486eed2b44c3e2ddbc5553c28ce3b6ae", "run": "RUN-7D7467F3E5D1AB57", "incident": "INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f", "scenario": "NOVASHOP_S3_LATENCY", "evidence": "EVD-7FBF4F0DE2791545"}];
++
 + document.addEventListener("gamma:review-navigation",event=>{
 +  const d=event.detail;
 +  if(!session||!d||!reviewLabels.has(d.view))return;
@@ -799,7 +827,7 @@ index d5338f3b054876347469b998e40ae651fa7aa635..cca70d675cb7fd31ef02c6cbca1e2be7
 +  if(!ref||session.run!==ref.run||session.incident!==ref.incident)return;
 +  const live=execution();
 +  if(!live||live.run_id!==ref.run||live.incident_id!==ref.incident||live.scenario_id!==ref.scenario||
-+     !live.evidence.some(e=>e.evidence_id===ref.evidence&&e.payload_hash===ref.hash))return;
++     historicalReview(live.run_id,live.incident_id,live.scenario_id,live.evidence)!==ref)return;
 +  mark("Démo GLPI nº "+ref.ticket+" · "+reviewLabels.get(d.view));
 + });
   function show(target){
