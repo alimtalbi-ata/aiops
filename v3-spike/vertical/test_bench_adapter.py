@@ -34,12 +34,24 @@ class BenchAdapterTests(unittest.TestCase):
     def test_rejects_oracle_keys_recursively_and_answer_paths(self):
         for bad in (
             task() | {"metadata": {"ground_truth": "svc-a"}},
+            task() | {"metadata": {"Ground Truth": "svc-a"}},
+            task() | {"metadata": {"root cause": "svc-a"}},
             task() | {"task_view_ref": "dataset/answers/case-1.json"},
             task() | {"task_view_ref": "OpenRCA/record.csv"},
+            task() | {"task_view_ref": "fixture/%2567round_truth/case.json"},
             task() | {"candidate_ids": ["svc-a", "svc-a"]},
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_task(bad)
+
+    def test_rejects_invalid_and_non_increasing_utc_windows(self):
+        for window in (
+            {"start": "not-a-dateZ", "end": "2026-01-01T00:00:00Z"},
+            {"start": "2026-01-01T00:00:00+00:00", "end": "2026-01-02T00:00:00Z"},
+            {"start": "2026-01-02T00:00:00Z", "end": "2026-01-01T00:00:00Z"},
+        ):
+            with self.subTest(window=window), self.assertRaises(ValueError):
+                validate_task(task() | {"time_window": window})
 
     def test_rejects_prediction_identity_candidate_and_rank_errors(self):
         t = task()
@@ -50,6 +62,7 @@ class BenchAdapterTests(unittest.TestCase):
             prediction("case-1", ["svc-a"], True, "INSUFFICIENT_EVIDENCE"),
             prediction("case-1", [], False),
             prediction("case-1", [], True, "NONE"),
+            prediction("case-1", ["svc-a"], False, "INSUFFICIENT_EVIDENCE"),
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_prediction(bad, t)
@@ -84,8 +97,9 @@ class BenchAdapterTests(unittest.TestCase):
             evaluate([task("a"), task("a")], [], {"a": "svc-a"})
         with self.assertRaises(ValueError):
             evaluate([task("a")], [], {"a": "svc-x"})
-        with self.assertRaises(ValueError):
-            evaluate([task("a")], [], {"a": "svc-a"}, ks=(0,))
+        for bad_ks in ((0,), (1, 1), None):
+            with self.subTest(ks=bad_ks), self.assertRaises(ValueError):
+                evaluate([task("a")], [], {"a": "svc-a"}, ks=bad_ks)
 
 
 if __name__ == "__main__":
