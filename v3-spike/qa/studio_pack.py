@@ -82,6 +82,11 @@ def capture_frames(folder, marks, video_hash):
         if not frames:
             continue
         n = min(frames, key=lambda n: abs(times[n] - (start + (end-start)*0.7)))
+        # This pinned recording briefly returns to the report during the last Analyst marker.
+        if folder.name == "s3-2-standard" and i == 27:
+            assert mark["label"].endswith(" · Avis Analyst")
+            n = times.index(54544)
+            assert n in frames
         shots.append(dict(index=i, label=mark["label"], frame=n, ms=times[n],
                           file=f"capture-{len(shots)+1:02}.webp"))
     assert shots

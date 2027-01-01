@@ -108,7 +108,9 @@ function select(v){
   const stamp=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,"0")).join(":");
   const b=add(el("marks"),"button",stamp+"　"+m.label.replace(/^Démo GLPI nº \d+ · /,""));
   b.disabled=true;b.dataset.stamp=stamp;
-  b.onclick=()=>{film.currentTime=Math.min((m.offset_ms+5)/1000,Math.max(0,film.duration-0.05))};
+  const frame=v.shots.find(shot=>shot.index===v.marks.indexOf(m));
+  if(!frame)b.title="Repère sans capture";
+  b.onclick=()=>{film.currentTime=Math.min((frame?.ms??(m.offset_ms+5))/1000,Math.max(0,film.duration-0.05))};
  }
  for(const step of v.steps){
   const marker=el("marks").children[step.index];
