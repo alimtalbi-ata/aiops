@@ -223,6 +223,31 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     await film.evaluate(v=>v.pause());
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    }
+   for(const [pair,split,target] of [[0,5,3],[1,8,4]]){
+    await page.locator("#openPaths").click();
+    assert.equal(await page.locator("#pairs button").count(),2);
+    await page.locator("#pairs button").nth(pair).click();
+    const stage=page.locator("#stages button");
+    assert.equal(await page.locator("#stages [aria-pressed=true]").getAttribute("data-step"),String(split));
+    const cols=page.locator("#branches section");
+    assert.equal(await cols.count(),2);
+    const left=cols.first(),right=cols.last();
+    for(const button of await stage.all()){
+     await button.click();
+     const step=Number(await button.getAttribute("data-step"));
+     await page.locator("#branches img").evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+     const missing=step>split;
+     assert.equal(await right.locator("button").count(),missing?0:1);
+     if(missing)assert.ok((await right.textContent()).includes("Étape non atteinte"));
+     if(step>=0&&step<split)assert.equal(await left.locator("p").textContent(),await right.locator("p").textContent());
+     if(step===split)assert.notEqual(await left.locator("strong").textContent(),await right.locator("strong").textContent());
+    }
+    await stage.nth(split-4).click();
+    const expected=await right.locator("strong").textContent();
+    await right.locator("button").click();
+    await page.waitForFunction(title=>document.querySelector("#latest").textContent.includes(title)&&!film.seeking,expected);
+    assert.equal(await page.locator("#list button").nth(target).getAttribute("aria-pressed"),"true");
+   }
    for(const link of ["GAMMA-Preuves-S3.html","twin/GAMMA-43-incidents.html"]){
     await page.locator('a[href="'+link+'"]').click();
     await page.waitForURL("**/"+link);

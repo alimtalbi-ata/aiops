@@ -138,6 +138,17 @@ def capture_frames(folder, marks, video_hash):
     return shots
 
 
+def pair_paths(a, b, expected):
+    for field in ("ticket", "run", "proof", "incident", "scenario", "evidence_hash", "events"):
+        assert a[field] and a[field] == b[field], field
+    assert a["metrics"]["during"] == b["metrics"]["during"]
+    assert a["video"] != b["video"]
+    split = next((i for i, (x, y) in enumerate(zip(a["steps"], b["steps"]))
+                  if (x["title"], x["detail"]) != (y["title"], y["detail"])), None)
+    assert split == expected
+    a.update(peer=b["folder"], split=split)
+
+
 def build(src, dest, demo):
     dest.mkdir(parents=True,exist_ok=False)
     assert digest(demo)=="c42fa82c5e0d7cc54f22480088d5d261e491c51a64267f3561fb77fa0a4ff046"
@@ -181,7 +192,10 @@ def build(src, dest, demo):
         steps = glpi_steps(d, journal, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
         metrics = noc_metrics(ticket, steps, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
         views[key]=dict(metrics=metrics, shots=capture_frames(folder, marks, d["video_sha256"]), steps=steps,links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
+                       incident=d["incident_id"],scenario=review["scenario_id"],evidence_hash=review["evidence"][0]["payload_hash"],
                        marks=marks,events=events,video=video.name,meta=meta.name,folder=key)
+    pair_paths(views["s3-2-standard"], views["s3-2-unanswered"], 5)
+    pair_paths(views["s3-4-standard"], views["s3-4-precheck"], 8)
     payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
     html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)
     (dest/"index.html").write_text(html)

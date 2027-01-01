@@ -84,9 +84,19 @@ button:disabled{opacity:.55;cursor:default}
 #feed button{float:right;padding:2px 6px;margin-left:6px;font-size:12px}
 #feed p{white-space:pre-wrap;margin:7px 0}#feed summary{cursor:pointer;font-size:13px}
 #nextMessage{margin-top:8px;text-align:center}
+#paths{max-width:1320px;padding:20px}
+#paths nav{gap:7px;justify-content:flex-start}
+#paths button{padding:7px 12px;font-size:14px}
+#closePaths{margin-left:auto}
+#branches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+#branches section{background:#07192d}
+#branches img{display:block;width:100%;max-height:34vh;object-fit:contain;background:#050d16}
+#branches strong{display:block;margin:10px 0 4px;color:#91e7d4}
+#branches p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+#branches small{font-size:11px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
-<nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
+<nav><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
 <p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
 <nav id="list"></nav>
 <section id="noc" aria-label="NOC des lectures S3">
@@ -133,6 +143,12 @@ button:disabled{opacity:.55;cursor:default}
 <button>Comparer au parcours enregistré</button></form>
 <div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button></nav></div>
 </div></dialog>
+<dialog id="paths" aria-labelledby="fork">
+<nav><nav id="pairs"></nav><button id="closePaths">Fermer ×</button></nav>
+<h2 id="fork"></h2><small id="pairRef"></small><p id="shared"></p>
+<nav id="stages" aria-label="Étapes à comparer"></nav><div id="branches"></div>
+<p>Vue d’ensemble des enregistrements LAB. Les contrôles de santé sont historiques. Aucune action réelle.</p>
+</dialog>
 <footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
 <script>
 const views=/*DATA*/;
@@ -253,6 +269,70 @@ el("practice").onclick=()=>{
  exercise.showModal();
  exercise.scrollTop=0;
 };
+const comparisonDialog=el("paths");
+function comparePaths(a){
+ const b=views.find(v=>v.folder===a.peer);
+ const split=a.split;
+ el("pairRef").textContent="GLPI nº "+a.ticket+"　·　"+a.run+"　·　"+a.proof;
+ el("fork").textContent=split===5?"La réponse technique change la suite du parcours":"Même autorisation, deux résultats du précontrôle";
+ el("shared").textContent=split+" étapes GLPI communes. Les observations CLI, les avis IA et les messages simulés sont identiques.";
+ for(const btn of el("pairs").children)btn.setAttribute("aria-pressed",String(btn.dataset.key===a.folder));
+ const stages=el("stages");
+ stages.replaceChildren();
+ function show(j){
+  for(const button of stages.children)button.setAttribute("aria-pressed",String(+button.dataset.step===j));
+  const cards=el("branches");
+  cards.replaceChildren();
+  for(const v of [a,b]){
+   const card=add(cards,"section","");
+   add(card,"h2",v.name);
+   const step=j<0?{index:v.links.indexOf("report"),...v.outcome,detail:v.outcome.why}:v.steps[j];
+   if(!step){
+    add(card,"strong","Étape non atteinte");
+    add(card,"p","Dernier suivi · "+v.steps.at(-1).title);
+    add(card,"p",v.steps.at(-1).detail);
+    continue;
+   }
+   const shot=v.shots.find(s=>s.index===step.index);
+   if(shot){
+    const img=add(card,"img","");
+    img.alt=shot.label;img.src=v.folder+"/"+shot.file;
+    add(card,"small","ÉCRAN AU MOMENT DU SUIVI · "+caption(shot));
+   }
+   add(card,"strong",step.title);
+   add(card,"p",step.detail);
+   const jump=add(card,"button","Revoir dans la vidéo ↗");
+   jump.onclick=()=>{
+    comparisonDialog.close();
+    select(v);
+    const expected=revision;
+    film.addEventListener("loadeddata",()=>{
+     if(current!==v||revision!==expected)return;
+     el("marks").children[step.index].click();
+     film.scrollIntoView({block:"center"});
+    },{once:true});
+   };
+  }
+ }
+ for(const [j,label] of [[4,"Demande HITL"],[5,"Réponse"],[6,"Proposition"],[7,"Décision"],[8,"Exécution"],[9,"Santé"],[-1,"Rapport"]]){
+  const button=add(stages,"button",label+(j===split?" · divergence":""));
+  button.dataset.step=j;
+  button.onclick=()=>show(j);
+ }
+ show(split);
+}
+const baselines=views.filter(v=>v.peer);
+for(const v of baselines){
+ const button=add(el("pairs"),"button","GLPI nº "+v.ticket+" · "+v.name.split(" · ")[0]);
+ button.dataset.key=v.folder;
+ button.onclick=()=>comparePaths(v);
+}
+el("openPaths").onclick=()=>{
+ film.pause();
+ comparePaths(baselines.find(v=>v.ticket===current.ticket)||baselines[0]);
+ comparisonDialog.showModal();
+};
+el("closePaths").onclick=()=>comparisonDialog.close();
 function historyAt(index){
  const rows=[];
  current.links.slice(0,index+1).forEach((id,i)=>{
