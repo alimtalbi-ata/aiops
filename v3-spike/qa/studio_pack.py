@@ -66,6 +66,37 @@ def glpi_steps(d, journal, report):
     return steps
 
 
+def capture_frames(folder, marks, video_hash):
+    video = str(folder / "lecture.webm")
+    raw = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "frame=pts_time", "-of", "csv=p=0", video], text=True)
+    times = [round(float(t)*1000) for t in raw.splitlines()]
+    assert times == sorted(times) and times[0] == 0
+    shots = []
+    for i, (mark, following) in enumerate(zip(marks, marks[1:])):
+        start = mark["offset_ms"]
+        end = min(times[-1], following["offset_ms"])
+        if end - start < 500:
+            continue
+        frames = [n for n, t in enumerate(times) if start+20 <= t <= end-100]
+        if not frames:
+            continue
+        n = min(frames, key=lambda n: abs(times[n] - (start + (end-start)*0.7)))
+        shots.append(dict(index=i, label=mark["label"], frame=n, ms=times[n],
+                          file=f"capture-{len(shots)+1:02}.webp"))
+    assert shots
+    select = "+".join(f"eq(n\\,{shot['frame']})" for shot in shots)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vf", "select="+select,
+        "-vsync", "0", "-c:v", "libwebp", "-quality", "91", "-f", "image2",
+        str(folder / "capture-%02d.webp")], check=True)
+    assert len(list(folder.glob("capture-*.webp"))) == len(shots)
+    for shot in shots:
+        shot["sha256"] = digest(folder / shot["file"])
+    (folder / "captures.json").write_text(json.dumps(dict(video_sha256=video_hash,
+        playback_sha256=digest(Path(video)), captures=shots), ensure_ascii=False, indent=2))
+    return shots
+
+
 def build(src, dest, demo):
     dest.mkdir(parents=True,exist_ok=False)
     assert digest(demo)=="c42fa82c5e0d7cc54f22480088d5d261e491c51a64267f3561fb77fa0a4ff046"
@@ -107,7 +138,7 @@ def build(src, dest, demo):
         assert digest(video)==d["video_sha256"]
         links, outcome = synchronize(ticket, marks, events, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
         steps = glpi_steps(d, journal, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
-        views[key]=dict(steps=steps,links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
+        views[key]=dict(shots=capture_frames(folder, marks, d["video_sha256"]), steps=steps,links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
                        marks=marks,events=events,video=video.name,meta=meta.name,folder=key)
     payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
     html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)

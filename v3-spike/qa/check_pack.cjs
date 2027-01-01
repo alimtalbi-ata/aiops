@@ -19,6 +19,26 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     assert.equal(await page.locator("#events article").count(),9);
     assert.equal(await page.locator("#events article b").filter({hasText:"Mattermost"}).count(),5);
     for(const url of await page.locator("a").evaluateAll(links=>links.map(a=>a.href)))assert.ok(fs.existsSync(fileURLToPath(url)));
+    const cards=page.locator("#strip button");
+    assert.ok(await cards.count()>=19);
+    await page.locator("#strip img").evaluateAll(images=>Promise.all(images.map(async img=>{
+     await img.decode();
+     if(img.naturalWidth!==1920||img.naturalHeight!==1018)throw Error("unexpected screenshot dimensions");
+    })));
+    await cards.first().click();
+    for(let k=0;k<await cards.count();k++){
+     const card=cards.nth(k);
+     assert.equal(await page.locator("#full").getAttribute("src"),await card.locator("img").getAttribute("src"));
+     assert.ok((await page.locator("#caption").textContent()).includes(await card.textContent()));
+     if(k+1<await cards.count())await page.keyboard.press("ArrowRight");
+    }
+    await page.locator("#seekShot").click();
+    await page.waitForFunction(()=>!film.seeking);
+    assert.equal(await cards.last().getAttribute("aria-pressed"),"true");
+    assert.equal(await marks.nth(Number(await cards.last().getAttribute("data-index"))).getAttribute("aria-pressed"),"true");
+    await cards.first().click();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("dialog[open]").count(),0);
     const steps=page.locator("#steps button");
     assert.equal(await steps.count(),[10,8,10,6,9][i]);
     for(const [j,step] of (await steps.all()).entries()){

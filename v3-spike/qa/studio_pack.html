@@ -25,6 +25,15 @@ article button{padding:5px 9px;font-size:13px;font-variant-numeric:tabular-nums}
 #steps span{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.85}
 #detail{white-space:pre-wrap;overflow-wrap:anywhere;background:#071729;border-radius:9px;padding:14px;color:#d4e6f4;font:14px/1.6 ui-monospace,monospace;margin:8px 0 0}
 #latest{margin-top:12px;display:block;width:100%;font-size:14px;color:#89decf;padding:8px 10px}
+#gallery{margin-top:16px}
+#strip{display:flex;gap:12px;overflow-x:auto;padding:5px 3px 14px;scrollbar-color:#5786a1 #081323}
+#strip button{flex:0 0 265px;padding:7px;font-size:13px}
+#strip img{display:block;width:249px;aspect-ratio:1920/1018;border-radius:4px;margin-bottom:6px}
+dialog{background:#0e2036;border:1px solid #33516d;color:inherit;width:96vw;padding:15px;border-radius:14px}
+dialog::backdrop{background:#020a14ed}
+#full{width:100%;height:calc(100vh - 175px);object-fit:contain;margin:8px 0}
+dialog nav,#gallery .line{justify-content:space-between}
+button:disabled{opacity:.55;cursor:default}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -32,6 +41,11 @@ article button{padding:5px 9px;font-size:13px;font-variant-numeric:tabular-nums}
 <nav id="list"></nav><div class="grid"><section><small id="ref"></small><h2 id="title"></h2>
 <video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav><button id="latest"></button></section>
 <aside><h2 id="count"></h2><div id="synced" aria-live="polite"></div><div id="marks"></div></aside></div>
+<section id="gallery"><div class="line"><h2 id="total"></h2><nav><button id="backShot">←</button><button id="forwardShot">→</button></nav></div>
+<p>Images du replay LAB. Ouvrez une capture pour l’agrandir ou retrouver la scène. Les repères trop courts ou sans image stable sont omis.</p>
+<div id="strip"></div></section>
+<dialog id="viewer" aria-labelledby="caption"><nav><strong id="caption"></strong><button id="closeShot">Fermer ×</button></nav>
+<img id="full" alt=""><nav><button id="prev">← Précédente</button><button id="seekShot">Voir dans le replay</button><button id="next">Suivante →</button></nav></dialog>
 <section id="case"><small>GLPI　/　SIMULATION LAB</small>
 <h2>Historique du ticket</h2><p>Chaque horaire ouvre le moment où l’étape a été enregistrée. Les commandes et mesures proviennent du rapport archivé. Aucune commande ne sera exécutée.</p>
 <nav id="steps" aria-label="Historique GLPI"></nav><small id="when"></small><pre id="detail"></pre></section>
@@ -50,6 +64,36 @@ function showStep(index){
  el("detail").textContent=step?.detail||"Choisissez une étape pour consulter son extrait du rapport GLPI.";
 }
 el("latest").onclick=()=>el("case").scrollIntoView({block:"center"});
+function caption(shot){
+ return (shot.ms/1000).toFixed(3).replace(".",",")+" s · "+shot.label.replace(/^Démo GLPI nº [0-9]+ · /,"");
+}
+function preview(j){
+ const shot=current.shots[j];
+ if(!shot)return;
+ film.pause();
+ el("caption").textContent=current.name+"　/　"+caption(shot);
+ el("full").alt=caption(shot);
+ el("full").src=current.folder+"/"+shot.file;
+ for(const [id,n] of [["prev",j-1],["next",j+1]]){
+  el(id).disabled=!current.shots[n];
+  el(id).onclick=()=>preview(n);
+ }
+ el("seekShot").onclick=()=>{
+  el("viewer").close();
+  film.currentTime=shot.ms/1000;
+  film.scrollIntoView({block:"center"});
+ };
+ if(!el("viewer").open)el("viewer").showModal();
+}
+el("viewer").onkeydown=e=>{
+ if(e.key==="ArrowLeft")el("prev").click();
+ if(e.key==="ArrowRight")el("next").click();
+};
+el("closeShot").onclick=()=>el("viewer").close();
+for(const [id,n] of [["backShot",-1],["forwardShot",1]]){
+ el(id).setAttribute("aria-label",n<0?"Captures précédentes":"Captures suivantes");
+ el(id).onclick=()=>el("strip").scrollBy({left:n*el("strip").clientWidth*0.9,behavior:"smooth"});
+}
 function select(v){
  current=v;active=-2;
  el("synced").replaceChildren();
@@ -75,8 +119,20 @@ function select(v){
   jump.onclick=()=>{film.pause();marker.click()};
  }
  showStep(-1);
+ const strip=el("strip");
+ strip.replaceChildren();
+ el("total").textContent=v.shots.length+" captures sur "+v.marks.length+" repères";
+ v.shots.forEach((shot,j)=>{
+  const b=add(strip,"button","");
+  b.dataset.index=shot.index;
+  const img=add(b,"img","");
+  img.alt="";img.src=v.folder+"/"+shot.file;
+  add(b,"span",caption(shot));
+  b.onclick=()=>preview(j);
+ });
+ strip.scrollLeft=0;
  el("marks").scrollTop=0;
- for(const [label,file] of [["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
+ for(const [label,file] of [["Index des captures","captures.json"],["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
   const a=add(el("links"),"a",label);a.href=v.folder+"/"+file;a.download=file;
  }
  for(const [j,e] of v.events.entries()){
@@ -105,6 +161,12 @@ film.onseeked=film.ontimeupdate=film.onloadeddata=()=>{
  if(active===index)return;
  active=index;
  showStep(index);
+ const strip=el("strip");
+ for(const card of strip.children){
+  const matched=Number(card.dataset.index)===index;
+  card.setAttribute("aria-pressed",String(matched));
+  if(matched&&!strip.matches(":hover"))strip.scrollLeft+=card.getBoundingClientRect().left-strip.getBoundingClientRect().left-10;
+ }
  const id=current.links[index],panel=el("synced");
  const e=id==="report"?current.outcome:current.events[id];
  panel.replaceChildren();
