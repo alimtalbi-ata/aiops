@@ -52,4 +52,32 @@ assert.throws(() => adapt({ nodes: [], edges: [] }, { incident_roots: [] }));
 assert.throws(() => adapt(graph(), { incident_roots: [] }));
 assert.throws(() => adapt({ ...graph(), nodes: [] }, { incident_roots: ["NODE-CI-ROOT"] }));
 
-process.stdout.write("ENTERPRISE_TWIN_SCHEMA_ADAPTER_PASS · 18 assertions\n");
+const cmdb = { run_id: "RUN-ABCDEF0123456789", incident_id: "INC-CI-INGEST-" + "a".repeat(32) };
+const projected = adapt(graph(), cmdb);
+assert.equal(projected.inventory.run_id, cmdb.run_id);
+assert.equal(projected.inventory.incident_id, cmdb.incident_id);
+assert.throws(() => adapt(graph(), { run_id: cmdb.run_id }));
+assert.throws(() => adapt(graph(), { incident_id: cmdb.incident_id }));
+assert.throws(() => adapt(graph(), { ...cmdb, run_id: "RUN-abcdef0123456789" }));
+assert.throws(() => adapt(graph(), { ...cmdb, incident_id: cmdb.incident_id.toUpperCase() }));
+
+const dependencies = {
+  ups: ["site_power"], pdu: ["ups"], power_supply: ["pdu"],
+  esxi_host: ["power_supply", "cooling"],
+  san_path: ["san_volume", "san_controller", "san_fabric"],
+  nas_share: ["nas_node", "nas_volume"],
+  object_bucket: ["object_endpoint", "object_pool"]
+};
+for (const [source, targets] of Object.entries(dependencies)) {
+  for (const target of targets) {
+    const nodes = [source, target].map((type, i) => ({
+      type, name: type, node_id: i ? "NODE-CI-TARGET" : "NODE-CI-ROOT"
+    }));
+    const [a, b] = nodes.map(node => node.node_id);
+    assert.equal(adapt({ nodes, edges: [[a, b, "requires"]] }, cmdb).edge_count, 1);
+    assert.throws(() => adapt({ nodes, edges: [[b, a, "requires"]] }, cmdb), /invalid edge/);
+    assert.throws(() => adapt({ nodes, edges: [[a, b, "unknown"]] }, cmdb), /invalid edge/);
+  }
+}
+
+process.stdout.write("ENTERPRISE_TWIN_SCHEMA_ADAPTER_PASS · 60 assertions\n");

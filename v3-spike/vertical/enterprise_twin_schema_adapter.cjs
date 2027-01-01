@@ -6,16 +6,20 @@
 
 const { validateTwinInventory } = require("./twin_topology_contract.cjs");
 
-const RUN_ID = /^RUN-CI-[0-9a-f]{16}$/;
-const INCIDENT_ID = /^INC-CI-[0-9a-f]{32}$/;
+// Formats are paired. Evidence binding is verified by the archive reader.
+function validIdentifiers(run, incident) {
+  return typeof run === "string" && typeof incident === "string" && (
+    (/^RUN-CI-[0-9a-f]{16}$/.test(run) && /^INC-CI-[0-9a-f]{32}$/.test(incident)) ||
+    (/^RUN-[A-F0-9]{16}$/.test(run) && /^INC-CI-INGEST-[0-9a-f]{32}$/.test(incident))
+  );
+}
 
 function adaptEnterpriseGraph(input, { run_id, incident_id, incident_roots } = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
       !Array.isArray(input.nodes) || input.nodes.length < 1 || input.nodes.length > 100 ||
       !Array.isArray(input.edges) || input.edges.length > 1000 ||
       !Array.isArray(incident_roots) || incident_roots.length < 1 ||
-      typeof run_id !== "string" || !RUN_ID.test(run_id) ||
-      typeof incident_id !== "string" || !INCIDENT_ID.test(incident_id)) {
+      !validIdentifiers(run_id, incident_id)) {
     throw new Error("invalid enterprise graph adapter input");
   }
 
