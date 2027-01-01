@@ -17,7 +17,7 @@ jobs:
           sparse-checkout: v3-spike/qa
       - uses: actions/checkout@v4
         with:
-          ref: 90c0d6addbeb1ac417fcb4c11e644b945214595c
+          ref: 85cdeda75c0c37c172cd139a9cd5bc63a99a795b
           persist-credentials: false
           path: candidate
           sparse-checkout: v3-spike/vertical
@@ -35,4 +35,12 @@ jobs:
           python3 copilot/export_demo.py "$RUNNER_TEMP/dossiers.html" --dossiers "$RUNNER_TEMP/native.zip"
           sha256sum "$RUNNER_TEMP/relay.html" "$RUNNER_TEMP/dossiers.html"
           npm install --prefix "$RUNNER_TEMP/deps" playwright@1.58.0 --ignore-scripts
+          export NOC_OUT="$RUNNER_TEMP/noc-s3"
+          mkdir "$NOC_OUT"
           NODE_PATH="$RUNNER_TEMP/deps/node_modules" node "$GITHUB_WORKSPACE/v3-spike/qa/relay-export.cjs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noc-s3-views
+          path: ${{ runner.temp }}/noc-s3/
+          if-no-files-found: error
+          retention-days: 7

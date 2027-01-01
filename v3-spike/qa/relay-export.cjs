@@ -35,6 +35,37 @@ const {pathToFileURL}=require('node:url');
    const bot=id=>page.locator("#gamma-assistant #"+id),tap=id=>bot(id).click();
    const cases=require(process.cwd()+"/copilot/incidents.json");
    const screens=new Set(),bookmarks=[];
+   async function dashboard(id,after,snapshot=false){
+    const c=cases[id],samples=after?c.after:c.during;
+    await tap("noc-open");
+    const board=bot("noc-s3");
+    await board.waitFor();
+    assert.ok((await bot("phase-caption").innerText()).includes(c.evidence));
+    assert.ok((await bot("noc-origin").innerText()).includes("Nº "+id));
+    assert.equal(await bot("phase-assets").locator('[data-asset="after"]').count(),after?1:0);
+    const fmt=n=>n.toFixed(3).replace(".",",")+" ms";
+    const stats=await bot("noc-metrics").locator("strong").allInnerTexts();
+    assert.deepEqual(stats,[samples.filter(r=>r[1]===200).length+" / "+samples.length,
+     fmt(Math.max(...samples.map(r=>r[2]))),id===4?samples.filter(r=>r[2]>=500).length+" / 3":samples.length+" / 3"]);
+    const rows=bot("phase-measures").locator("tbody tr");
+    assert.equal(await rows.count(),3);
+    for(const [index,sample] of c.during.entries()){
+     const row=rows.nth(index),values=after?[sample,c.after.find(r=>r[0]===sample[0])]:[sample];
+     assert.equal(await row.locator("td").first().innerText(),sample[0]);
+     assert.deepEqual(await row.locator("td:nth-child(2) span").allInnerTexts(),values.map(r=>r?String(r[1]):"—"));
+     assert.deepEqual(await row.locator("td:last-child span").allInnerTexts(),values.map(r=>r?fmt(r[2]):"Non mesuré"));
+     const bars=await row.locator(".noc-track i").evaluateAll(nodes=>nodes.map(b=>b.getBoundingClientRect().width/b.parentElement.getBoundingClientRect().width));
+     assert.equal(bars.length,values.filter(Boolean).length);
+     bars.forEach((v,n)=>assert.ok(Math.abs(v-values[n][2]/(id===4?1000:15))<.001));
+     assert.equal(await row.locator("em").count(),id===4?values.length:0);
+    }
+    assert.ok(await bot("phase-stage").evaluate(s=>s.scrollWidth<=s.clientWidth+1&&s.scrollHeight<=s.clientHeight+1));
+    if(snapshot&&process.env.NOC_OUT)await page.screenshot({path:process.env.NOC_OUT+"/"+width+"-"+id+"-"+(after?"comparison":"incident")+".png",animations:"disabled"});
+    await tap("noc-mode");assert.ok(await board.locator(".noc-graph").first().isHidden());
+    await tap("noc-mode");await bot("phase-assets").locator('[data-asset="grafana"]').click();
+    assert.ok(await board.isHidden());await bot("phase-image").evaluate(el=>el.decode());
+    await tap("phase-return");
+   }
    async function review(id,count,last){
     const report=await bot("case-report").innerText();
     await tap("summary-replay");
@@ -106,6 +137,7 @@ const {pathToFileURL}=require('node:url');
      assert.equal(await bot("case-state").innerText(),before);
      assert.equal(await bot("phase-"+phase).getAttribute("aria-pressed"),"true");
     }
+    await dashboard(id,false,true);
     await inspect(0,"ticket");await tap("take");
     await inspect(1,"grafana");await tap("investigate");
     await inspect(2,"during");await tap("collect");await tap("attach");
@@ -155,27 +187,35 @@ const {pathToFileURL}=require('node:url');
      assert.equal(await bot("summary-"+section).getAttribute("aria-pressed"),"true");
      assert.equal(await bot("case-report").innerText(),report);
     }
+    await dashboard(id,id!==3,id!==3);
     await review(id,id===3?8:10,id===3?"Refus":"PASS");
    }
    await page.reload();
-   for(const id of [2,4]){
-    if(id===4)await tap("pick-4");
+   for(const id of [2,3,4]){
+    if(id!==2)await tap("pick-"+id);
     for(const action of ["take","investigate","collect","attach","qualify","send-request"])await tap(action);
     if(id===2)await tap("escalate");
     else{
      await bot("reply-by").fill("LAB");await bot("reply").fill("Confirmer le périmètre");
      await tap("respond");await tap("submit-plan");
      await bot("judge").fill("LAB");await bot("why").fill("Tester le précontrôle");
-     await tap("accept-plan");await tap("simulate-failure");
+     await tap("accept-plan");
+     if(id===3){
+      await tap("simulate");await tap("verify-health");await tap("finish");
+      await dashboard(id,true,true);continue;
+     }
+     await tap("simulate-failure");
     }
     const report=await bot("case-report").innerText();
     assert.ok(report.includes("Contrôle de santé historique · Non effectué"));
     assert.ok(report.includes(id===2?"Aucune autorisation":"Échec simulé avant modification"));
+    await dashboard(id,false);
     await review(id,id===2?6:9,id===2?"Sans réponse":"État inchangé");
     await tap("summary-health");await tap("summary-proof");
     assert.deepEqual(await bot("phase-assets").locator("button").evaluateAll(bs=>bs.map(b=>b.dataset.asset)),["during"]);
     await tap("phase-return");
    }
+   console.log("NOC_S3_PASS",width,height,9);
    console.log("CASE_HISTORY_PASS",width,height,5);
    assert.equal(screens.size,30);assert.deepEqual(errors,[]);
    console.log("PHASE_VIEWER_PASS",width,height,screens.size);
