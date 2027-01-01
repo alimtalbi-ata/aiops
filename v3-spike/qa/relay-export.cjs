@@ -48,11 +48,27 @@ const {pathToFileURL}=require('node:url');
    const bot=id=>page.locator("#gamma-assistant #"+id),tap=id=>bot(id).click();
    const cases=require(process.cwd()+"/copilot/incidents.json");
    const screens=new Set(),bookmarks=[];
+   async function save(p,control,name){
+    const [download]=await Promise.all([p.waitForEvent("download"),control.click()]);
+    assert.equal(download.suggestedFilename(),name);
+    return require("node:fs").readFileSync(await download.path());
+   }
+   async function verifyCSV(p,getField,id,after){
+    const c=cases[id],key=after?"after":"during";
+    assert.ok(await getField("phase-board").isHidden());
+    assert.equal(await getField("phase-board").getAttribute("href"),null);
+    const bytes=await save(p,getField("phase-download"),"GLPI-"+id+"-"+c.run+"-"+key+".csv");
+    const rows=bytes.toString().trimEnd().split("\r\n").map(line=>line.slice(1,-1).split('","'));
+    assert.deepEqual(rows.shift(),["ticket","scenario","run","incident","evidence","phase","object","http","duration_ms"]);
+    assert.deepEqual(rows,(after?["during","after"]:["during"]).flatMap(phase=>c[phase].map(([obj,status,ms])=>
+     [String(id),c.scenario,c.run,c.incident,c.evidence,phase,obj,String(status),ms.toFixed(3)])));
+   }
    async function dashboard(id,after,snapshot=false){
     const c=cases[id],samples=after?c.after:c.during;
     await tap("noc-open");
     const board=bot("noc-s3");
     await board.waitFor();
+    await verifyCSV(page,bot,id,after);
     assert.ok((await bot("phase-caption").innerText()).includes(c.evidence));
     assert.ok((await bot("noc-origin").innerText()).includes("Nº "+id));
     assert.equal(await bot("phase-assets").locator('[data-asset="after"]').count(),after?1:0);
@@ -78,6 +94,12 @@ const {pathToFileURL}=require('node:url');
     await tap("noc-mode");assert.ok(await board.locator(".noc-graph").first().isHidden());
     await tap("noc-mode");await bot("phase-assets").locator('[data-asset="grafana"]').click();
     assert.ok(await board.isHidden());await bot("phase-image").evaluate(el=>el.decode());
+    const fs=require("node:fs"),uid="gamma-s3-"+id;
+    assert.ok((await save(page,bot("phase-board"),uid+".json")).equals(fs.readFileSync("noc/"+uid+".json")));
+    assert.ok((await save(page,bot("phase-download"),"GLPI-"+id+"-"+c.run+"-grafana.png")).equals(fs.readFileSync("demo-shots/"+uid+".png")));
+    await bot("phase-assets").locator('[data-asset="during"]').click();
+    assert.ok(await bot("phase-board").isHidden());
+    assert.equal(await bot("phase-board").getAttribute("href"),null);
     await tap("phase-return");
    }
    async function review(id,count,last){
@@ -128,6 +150,9 @@ const {pathToFileURL}=require('node:url');
       assert.ok(caption.includes(c.run)&&caption.includes(c.evidence));
       const asset=await btn.getAttribute("data-asset");
       if(asset==="decision"){
+       const png=await save(page,bot("phase-download"),"GLPI-"+id+"-"+c.run+"-decision.png");
+       assert.ok(png.equals(Buffer.from((await bot("phase-image").getAttribute("src")).split(",")[1],"base64")));
+       assert.ok(await bot("phase-board").isHidden());
        const receipt=require(process.env.RUNNER_TEMP+"/review-"+id+".json");
        assert.equal(phase,9);
        assert.equal(receipt.version,"1.5.1");
@@ -263,6 +288,7 @@ const {pathToFileURL}=require('node:url');
     await field("route-reader").locator("li button").nth(2).click();
     await clickField("route-proof");
     await field("noc-s3").waitFor();
+    await verifyCSV(fresh,field,current,false);
     assert.ok((await field("noc-origin").innerText()).includes("Nº "+current));
     assert.ok((await field("phase-caption").innerText()).includes(mark.evidence));
     assert.equal(await field("phase-assets").locator('[data-asset="after"]').count(),0);
@@ -286,6 +312,7 @@ const {pathToFileURL}=require('node:url');
     assert.equal(await field("route-reader").isVisible(),false);
    }
    assert.deepEqual(errors,[]);
+   console.log("CASE_EXPORT_PASS",width,height,bookmarks.length);
    console.log("BOOKMARK_PASS",width,height,bookmarks.length,bad.length+2);
    await fresh.close();
   }
