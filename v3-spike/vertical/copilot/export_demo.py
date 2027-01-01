@@ -57,6 +57,15 @@ if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
   pins=Path("http_demo.py").read_text()
   for key,c in cases.items():
    assets={}
+   uid="gamma-s3-"+key
+   board=Path("noc")/(uid+".json")
+   raw_board=board.read_bytes()
+   data_board=json.loads(raw_board)
+   if ('"/'+str(board)+'": "'+hashlib.sha256(raw_board).hexdigest()+'"' not in pins
+       or data_board["uid"]!=uid
+       or data_board["description"].split(" · ")[1:4]!=[c["scenario"],c["run"],c["evidence"]]
+       or s.count('id="s3-file-'+key+'" download href="/'+str(board)+'"')!=1):
+    raise ValueError("Tableau Grafana non vérifié pour le ticket "+key)
    c["relay"]=relays[key]
    names=["request","channel","resume","audit","return","readback"]
    if reload_chat:names.insert(4,"decision")

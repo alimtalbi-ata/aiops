@@ -121,3 +121,9 @@ Le LAB jetable charge l’extension du commit f9aa91ce. Cinq messages synthétiq
 Dans la colonne droite, « NOC S3 · Mesures et Grafana » ouvre les mesures de la campagne 49044515561 et la capture Grafana du ticket. Les mêmes graphiques sont disponibles dans les preuves de collecte et de santé, notamment en relecture. Le bouton « Tableau seul » masque les barres.
 
 Les codes HTTP et les durées sont distincts. La règle des 500 ms appartient au scénario de latence. Les durées partagent une échelle linéaire par ticket. Le contrôle historique est comparé par chemin S3. Un objet non remesuré reste sans valeur et sort du dénominateur des indicateurs de contrôle. Les archives ne prouvent aucun effet de la simulation. Un refus, une escalade ou un précontrôle échoué ne donnent pas accès aux mesures postérieures dans le bilan.
+
+### Télécharger les preuves depuis le dossier ou la relecture
+
+Dans la fenêtre de consultation, le lien sous les documents enregistre la capture affichée au format PNG ou les mesures au format CSV. Sur la vue Grafana, le second lien fournit le JSON importable avec la source TestData gamma-archive. La génération vérifie l’empreinte du tableau, son identifiant et ses références au scénario, au Run et à la preuve.
+
+Le CSV de collecte contient uniquement les lectures pendant l’incident. Celui de santé contient aussi les lectures de contrôle réellement archivées. Un objet non remesuré n’a aucune ligne de contrôle. Les temps sont exprimés en millisecondes avec trois décimales. Les fichiers proviennent des archives synthétiques et excluent les saisies de la session en cours. Les captures peuvent montrer des saisies fictives du LAB.

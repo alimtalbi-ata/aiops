@@ -17,6 +17,10 @@ function installPhaseViewer(dossiers,readReview){
  #phase-view main{display:grid;grid-template-columns:252px minmax(0,1fr);min-height:0}
  #phase-view nav{padding:14px;overflow:auto;background:#0c1e34}
  #phase-view nav button{width:100%;display:block;text-align:left;margin-bottom:7px;font-size:14px}
+ #phase-files{margin-top:22px;border-top:1px solid #335571;padding-top:16px}
+ #phase-files a{display:block;color:#a6e8ff;font-size:14px;text-decoration:none;padding:10px 12px;border-radius:9px;background:#143451;margin-top:8px}
+ #phase-files a:hover,#phase-files a:focus-visible{outline:2px solid #51c6b3}
+ #phase-files small{line-height:1.55}
  #phase-view button[aria-pressed=true]{color:#8cf5db;border-color:#51c6b3;background:#123f47}
  #phase-stage{min-height:0;overflow:auto;display:grid;place-items:center}
  #phase-image{width:100%;height:100%;min-height:0;object-fit:contain;cursor:zoom-in}
@@ -89,7 +93,10 @@ function installPhaseViewer(dossiers,readReview){
  <dialog id="phase-view" aria-labelledby="phase-title">
   <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
   <button id="phase-zoom">Agrandir</button><button id="phase-return">Retour au dossier ×</button></header>
-  <main><nav id="phase-assets" aria-label="Documents de cette étape"></nav>
+  <main><nav aria-label="Documents de cette étape"><div id="phase-assets"></div>
+   <div id="phase-files"><small></small><a id="phase-download" download></a>
+    <a id="phase-board" download hidden>↓ Tableau Grafana · JSON</a></div>
+  </nav>
   <div id="phase-stage"><img id="phase-image" alt="">
    <div id="noc-s3" hidden>
     <small id="noc-origin"></small><h2></h2>
@@ -111,6 +118,34 @@ function installPhaseViewer(dossiers,readReview){
  }
  zoom.onclick=photo.onclick=()=>magnify(!photo.classList.contains("large"));
  by("phase-return").onclick=()=>viewer.close();
+ function downloads(id,c,key,doc){
+  const file=by("phase-download"),board=by("phase-board");
+  board.hidden=true;board.removeAttribute("href");board.removeAttribute("download");
+  by("phase-files").querySelector("small").textContent="ARCHIVE LAB · GLPI Nº "+id;
+  const base="GLPI-"+id+"-"+c.run+"-"+key;
+  if(doc.image){
+   file.textContent="↓ Capture affichée · PNG";
+   file.download=base+".png";file.href=doc.image;
+   if(key==="grafana"){
+    const source=document.getElementById("s3-file-"+id);
+    if(source?.download==="gamma-s3-"+id+".json"&&source.href.startsWith("data:application/json;base64,")){
+     board.download=source.download;board.href=source.href;board.hidden=false;
+     by("phase-files").querySelector("small").textContent+=" · TestData gamma-archive";
+    }
+   }
+   return;
+  }
+  // Only observations from this ticket. An absent control is never a zero.
+  const rows=[["ticket","scenario","run","incident","evidence","phase","object","http","duration_ms"]];
+  for(const period of key==="after"?["during","after"]:["during"]){
+   for(const [object,status,ms] of c[period]){
+    rows.push([id,c.scenario,c.run,c.incident,c.evidence,period,object,status,ms.toFixed(3)]);
+   }
+  }
+  const csv=rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(",")).join("\r\n")+"\r\n";
+  file.textContent=key==="after"?"↓ Comparaison · CSV":"↓ Mesures initiales · CSV";
+  file.download=base+".csv";file.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);
+ }
  const steps=[
   ["ticket","grafana"],["grafana","audit","during"],["during","grafana"],
   ["audit","during"],["request","channel","resume"],["resume","channel","audit"],
@@ -262,6 +297,7 @@ function installPhaseViewer(dossiers,readReview){
    menu.replaceChildren();
    function show(key){
     const doc=assets[key];
+    downloads(id,c,key,doc);
     magnify(false);
     by("phase-origin").textContent="GLPI nº "+id+" · "+origin+" · Lecture seule";
     by("phase-title").textContent=doc.title;
