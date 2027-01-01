@@ -94,9 +94,20 @@ button:disabled{opacity:.55;cursor:default}
 #branches strong{display:block;margin:10px 0 4px;color:#91e7d4}
 #branches p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 #branches small{font-size:11px}
+#stageDialog{width:100vw;max-width:none;height:100vh;max-height:none;padding:2vh 2vw;border:none;border-radius:0;background:#061221}
+#stageDialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:2vh}
+#stageGrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(325px,1fr);gap:20px;min-height:0}
+#stageMedia{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:14px;min-height:0}
+#stageMedia img,#stageMedia video{width:100%;height:100%;object-fit:contain;background:#030a13;margin:0;aspect-ratio:auto}
+#stageMovie[hidden]{display:none}
+#stageNotes{overflow:auto;overflow-wrap:anywhere;padding:22px;border-top:4px solid #78dac9}
+#stageNotes p{font-size:clamp(16px,1.05vw,22px);white-space:pre-wrap;margin:10px 0 24px;color:#dce9f7}
+#stageCaption{font-size:21px}
+#progress{flex:1;accent-color:#78dac9;height:12px}
+#playStop,#present{background:#78dac9;color:#09273a;font-weight:650}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
-<nav><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
+<nav><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
 <p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
 <nav id="list"></nav>
 <section id="noc" aria-label="NOC des lectures S3">
@@ -148,6 +159,14 @@ button:disabled{opacity:.55;cursor:default}
 <h2 id="fork"></h2><small id="pairRef"></small><p id="shared"></p>
 <nav id="stages" aria-label="Étapes à comparer"></nav><div id="branches"></div>
 <p>Vue d’ensemble des enregistrements LAB. Les contrôles de santé sont historiques. Aucune action réelle.</p>
+</dialog>
+<dialog id="stageDialog" aria-label="Présentation guidée">
+<nav><div><small>GAMMA　/　REPLAY LAB</small><h2 id="stageRef"></h2></div>
+<span>Justifications reconstituées · Messages simulés · Production DENY</span><button id="endGuide">Retour au lecteur ×</button></nav>
+<div id="stageGrid"><div id="stageMedia"><img id="still" alt=""><video id="stageMovie" muted playsinline hidden></video>
+<strong id="stageCaption"></strong></div><section id="stageNotes"></section></div>
+<nav><strong id="stopCount"></strong><progress id="progress" aria-label="Progression"></progress>
+<button id="backStop">← Précédent</button><button id="playStop">Lire jusqu’à la pause</button><button id="nextStop">Suivant →</button></nav>
 </dialog>
 <footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
 <script>
@@ -348,6 +367,93 @@ function historyAt(index){
  }
  return rows.sort((a,b)=>b.i-a.i);
 }
+const stageDialog=el("stageDialog"),stageMovie=el("stageMovie");
+let stops=[],position=0,frameRequest=0;
+function guideStops(v){
+ const report=v.links.indexOf("report");
+ return v.shots.filter(s=>s.index<=report&&(
+  s.label.startsWith("NOC · Grafana")||s.label==="NOC · GLPI"||
+  [0,1,2,3,5,6,7,8,"report"].includes(v.links[s.index])||
+  v.steps.some(step=>step.index===s.index)));
+}
+function paintStop(j){
+ if(!stops[j])return;
+ cancelAnimationFrame(frameRequest);
+ stageMovie.pause();
+ position=j;
+ const shot=stops[j];
+ stageMovie.hidden=true;
+ el("still").hidden=false;
+ el("still").src=current.folder+"/"+shot.file;
+ el("still").alt=shot.label;
+ el("stageCaption").textContent=caption(shot);
+ el("stopCount").textContent="Étape "+(j+1)+" / "+stops.length;
+ el("progress").max=stops.length;
+ el("progress").value=j+1;
+ el("backStop").disabled=j===0;
+ el("nextStop").disabled=el("playStop").disabled=j===stops.length-1;
+ el("playStop").textContent=j===stops.length-1?"Fin du parcours":"Lire jusqu’à la pause";
+ const notes=el("stageNotes");
+ notes.replaceChildren();
+ const rows=historyAt(shot.index).filter(r=>r.i===shot.index);
+ if(!rows.length){
+  add(notes,"small","OBSERVATIONS S3 · LAB");
+  for(const row of current.metrics.during)add(notes,"p",row.name+" · HTTP "+row.code+" · "+row.ms.toFixed(3).replace(".",",")+" ms");
+  if(current.metrics.limit)add(notes,"b","Seuil de latence · "+current.metrics.limit+" ms");
+ }
+ for(const r of rows){
+  add(notes,"small",r.source);
+  add(notes,"h2",r.title);
+  add(notes,"p",r.detail);
+ }
+ notes.scrollTop=0;
+ stageMovie.currentTime=shot.ms/1000;
+}
+function playSegment(){
+ if(!stageMovie.hidden){paintStop(position);return}
+ const target=stops[position+1];
+ if(!target)return;
+ stageMovie.hidden=false;
+ el("still").hidden=true;
+ el("playStop").textContent="Revenir à la pause";
+ function tick(){
+  if(!stageDialog.open||stageMovie.hidden)return;
+  if(stageMovie.currentTime*1000>=target.ms||stageMovie.ended)paintStop(position+1);
+  else frameRequest=requestAnimationFrame(tick);
+ }
+ stageMovie.play().then(tick).catch(error=>{
+  if(error.name!=="AbortError"&&stageDialog.open){
+   paintStop(position);
+   add(el("stageNotes"),"p","Lecture indisponible. Utilisez les flèches pour parcourir les captures.");
+  }
+ });
+}
+el("present").onclick=()=>{
+ film.pause();
+ stops=guideStops(current);
+ el("stageRef").textContent="GLPI nº "+current.ticket+"　·　"+current.run+"　·　"+current.proof;
+ stageMovie.src=film.src;
+ stageDialog.showModal();
+ paintStop(0);
+};
+el("playStop").onclick=playSegment;
+el("backStop").onclick=()=>paintStop(position-1);
+el("nextStop").onclick=()=>paintStop(position+1);
+el("endGuide").onclick=()=>stageDialog.close();
+stageDialog.onkeydown=e=>{
+ if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+  e.preventDefault();
+  paintStop(position+(e.key==="ArrowLeft"?-1:1));
+ }
+};
+stageDialog.onclose=()=>{
+ cancelAnimationFrame(frameRequest);
+ stageMovie.pause();
+ stageMovie.removeAttribute("src");
+ stageMovie.load();
+ film.currentTime=stops[position].ms/1000;
+ film.scrollIntoView({block:"center"});
+};
 const feed=el("feed");
 function switchPane(chat){
  el("marks").hidden=el("synced").hidden=chat;
@@ -533,7 +639,7 @@ function select(v){
  revision++;
  pendingPractice=null;
  el("importStatus").textContent="";
- current=v;active=-2;el("ask").disabled=el("practice").disabled=true;
+ current=v;active=-2;el("present").disabled=el("ask").disabled=el("practice").disabled=true;
  el("synced").replaceChildren();
  feed.replaceChildren();switchPane(false);renderConversation(-1);
  film.pause();film.src=v.folder+"/lecture.webm";
@@ -610,7 +716,7 @@ film.addEventListener("error",()=>{
 });
 film.onloadedmetadata=()=>{
  if(!Number.isFinite(film.duration))return;
- el("ask").disabled=el("practice").disabled=false;
+ el("present").disabled=el("ask").disabled=el("practice").disabled=false;
  renderConversation(Math.max(-1,active));
  for(const jump of document.querySelectorAll("#events button,#steps button,#noc button"))jump.disabled=false;
  for(const [i,b] of [...el("marks").children].entries()){
