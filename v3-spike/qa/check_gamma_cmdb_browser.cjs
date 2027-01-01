@@ -64,6 +64,9 @@ async function operator(page) {
     await locate("overview-persisted").selectOption(run_id);
     assert.equal(await locate("gx-twin-path").count(), 0, "previous path retained");
     await locate("overview-persisted-open").click();
+    await locate("overview-modeled-scenario").waitFor();
+    // The fingerprint is inside a native <details>; reveal it before waiting for visibility.
+    await locate("overview-modeled-scenario").locator("details summary").click();
     await locate("overview-modeled-hash").filter({ hasText: scenario_bindings[0].binding_sha256 }).waitFor();
     assert.equal(await locate("overview-identity").textContent(), run_id + " · " + incident_id);
     assert.match(await locate("overview-context-summary").textContent(), /UNKNOWN.*DENY/);
