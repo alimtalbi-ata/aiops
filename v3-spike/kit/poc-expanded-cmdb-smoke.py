@@ -54,7 +54,7 @@ def run(prior,*,datacenter=False):
             assert saved["scenario_id"]==ident
             run=read_run(cp,token,saved["run_id"])["run"];refs=saved["evidence"]
         corr=ingest(rows)["incidents"][0]
-        observed=read_ingestion_evidence(ep,run,corr,refs)
+        observed=read_ingestion_evidence(ep,run,corr,refs,token=token)
         core,details=dynamic_context(cp,token,run["run_id"],tp,ep,rows[0]["resource"],include_signals=True,multiasset=True)
         project=graph.project(details,run)
         idx=index_references(refs)

@@ -2,16 +2,18 @@
 import hashlib
 import http.client
 import json
+import os
 import re
 from rca_preview import preview
 from evidence_retrieval import validated_reference
 
-def get(port, path):
+def get(port, path, *, token=None):
     if type(port) is not int or not 1024 <= port <= 65535 or port in (7770,7777,7790):
         raise ValueError("invalid lab port")
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
-        conn.request("GET", path)
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        conn.request("GET", path, headers=headers)
         response = conn.getresponse()
         raw = response.read(65537)
         if response.status != 200 or len(raw)>65536:
@@ -20,7 +22,7 @@ def get(port, path):
     finally:
         conn.close()
 
-def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None, include_signals=False, evidence_snapshot=None):
+def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None, include_signals=False, evidence_snapshot=None, evidence_token=None):
     # Only explicitly named synthetic CI fixtures, never arbitrary tenant data.
     if not re.fullmatch(r"NODE-CI-[A-Z0-9-]{1,80}",node_id):
         raise ValueError("synthetic CI node required")
@@ -30,7 +32,8 @@ def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None,
     elif not (re.fullmatch(r"RUN-[A-F0-9]{16}",run_id) and re.fullmatch(r"INC-CI-INGEST-[a-f0-9]{32}",dynamic_incident)):
         raise ValueError("invalid dynamic binding")
     twin=get(twin_port,"/api/twin/impact/"+node_id)
-    evidence=evidence_snapshot if evidence_snapshot is not None else get(evidence_port,"/api/evidence?run_id="+run_id+"&limit=20")
+    evidence_token = evidence_token or os.getenv("AIOPS_INTERNAL_TOKEN") or os.getenv("AIOPS_ADMIN_TOKEN")
+    evidence=evidence_snapshot if evidence_snapshot is not None else get(evidence_port,"/api/evidence?run_id="+run_id+"&limit=20",token=evidence_token)
     if twin.get("root")!=node_id or not isinstance(twin.get("affected"),list):
         raise ValueError("invalid impact")
     affected=[]
@@ -123,7 +126,7 @@ def dynamic_context(core_port, token, run_id, twin_port, evidence_port, node_id,
     snapshot=None
     if multiasset:
         from enterprise_context import ENTERPRISE_ROOTS, Graph, normalize
-        snapshot=get(evidence_port,"/api/evidence?run_id="+run_id+"&limit=20")
+        snapshot=get(evidence_port,"/api/evidence?run_id="+run_id+"&limit=20",token=token)
         items=snapshot["items"]
         if not 1<=len(items)<=20:
             raise ValueError("bounded evidence required")
@@ -139,5 +142,5 @@ def dynamic_context(core_port, token, run_id, twin_port, evidence_port, node_id,
                 sig=item["payload"]["signal"]
                 graph.validate_signal(root,normalize(sig["enterprise"],sig["source"].split(":",1)[0]))
             node_id=root
-    details=context(twin_port,evidence_port,run_id,node_id,dynamic_incident=run["incident_id"],include_signals=include_signals,evidence_snapshot=snapshot)
+    details=context(twin_port,evidence_port,run_id,node_id,dynamic_incident=run["incident_id"],include_signals=include_signals,evidence_snapshot=snapshot,evidence_token=token)
     return core,details

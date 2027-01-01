@@ -1,6 +1,7 @@
 """Bounded JSON GET, Core POST and legacy Evidence POST for the isolated loopback LAB, never a remote transport."""
 import json
 import math
+import os
 import re
 import socket
 import threading
@@ -50,35 +51,31 @@ def post_ingestion_policy(port, token, run_id, evidence_ids, *, timeout=5, limit
                          timeout=timeout, limit=limit)
 
 
-def get_ingestion_evidence(port,run_id,*,timeout=5,limit=65536):
+def get_ingestion_evidence(port,run_id,token=None,*,timeout=5,limit=65536):
     """Fixed read-only legacy Evidence route for one canonical synthetic run."""
     if not isinstance(run_id,str) or not re.fullmatch(r"RUN-[A-F0-9]{16}",run_id):
         raise ValueError("invalid synthetic Evidence scope")
-    return _request_json(port,None,"/api/evidence?run_id="+run_id+"&limit=20",
-                         method="GET",body=None,timeout=timeout,limit=limit,legacy_evidence=True)
+    token = token or os.getenv("AIOPS_INTERNAL_TOKEN") or os.getenv("AIOPS_ADMIN_TOKEN")
+    return _request_json(port,token,"/api/evidence?run_id="+run_id+"&limit=20",
+                         method="GET",body=None,timeout=timeout,limit=limit)
 
 
-def post_legacy_evidence_json(port, body, *, timeout=5, limit=65536):
-    """Existing unauthenticated synthetic Evidence route, never a Core bypass."""
+def post_legacy_evidence_json(port, body, token=None, *, timeout=5, limit=65536):
+    """Bounded synthetic Evidence write authenticated with the internal service token."""
     if type(body) is not dict:
         raise ValueError("invalid Evidence publication")
     raw = json.dumps(body, allow_nan=False).encode("utf-8")
     if len(raw) > 65536:
         raise ValueError("Evidence request too large")
-    return _request_json(port, None, "/api/evidence", method="POST", body=raw,
-                         timeout=timeout, limit=limit, legacy_evidence=True)
+    token = token or os.getenv("AIOPS_INTERNAL_TOKEN") or os.getenv("AIOPS_ADMIN_TOKEN")
+    return _request_json(port, token, "/api/evidence", method="POST", body=raw,
+                         timeout=timeout, limit=limit)
 
 
-def _request_json(port, token, path, *, method, body, timeout, limit, legacy_evidence=False):
+def _request_json(port, token, path, *, method, body, timeout, limit):
     if type(port) is not int or not 1024 <= port <= 65535 or port in {7770, 7777, 7790}:
         raise ValueError("invalid isolated lab port")
-    if legacy_evidence:
-        allowed_post=method=="POST" and path=="/api/evidence" and body is not None
-        allowed_get=(method=="GET" and body is None and isinstance(path,str)
-                     and re.fullmatch(r"/api/evidence\?run_id=RUN-[A-F0-9]{16}&limit=20",path))
-        if token is not None or not (allowed_post or allowed_get):
-            raise ValueError("invalid legacy Evidence transport")
-    elif not isinstance(token, str) or not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
+    if not isinstance(token, str) or not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
         raise ValueError("invalid internal token")
     if not isinstance(path, str) or not path.startswith("/api/") or any(not 33 <= ord(c) <= 126 for c in path) or "#" in path:
         raise ValueError("invalid API path")
@@ -103,13 +100,12 @@ def _request_json(port, token, path, *, method, body, timeout, limit, legacy_evi
         timer.daemon = True
         timer.start()
         headers = {"Accept": "application/json", "Connection": "close"}
-        if not legacy_evidence:
-            headers["Authorization"] = "Bearer " + token
+        headers["Authorization"] = "Bearer " + token
         if body is not None:
             headers["Content-Type"] = "application/json"
         conn.request(method, path, body=body, headers=headers)
         response = conn.getresponse()
-        if response.status not in ((200, 201) if legacy_evidence else (200,)):
+        if response.status not in (200, 201):
             raise ValueError("HTTP read unavailable")
         if response.headers.defects:
             raise ValueError("malformed HTTP response headers")
