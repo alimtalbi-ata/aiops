@@ -28,6 +28,19 @@ const {pathToFileURL}=require('node:url');
     }
     await click('link-relay');
     assert.equal(await get('link-image').getAttribute('data-ticket'),String(id));
+    await click("link-view-2");
+    const fs=require("node:fs"),uid="gamma-s3-"+id;
+    const [download]=await Promise.all([page.waitForEvent("download"),get("link-export").locator("a").click()]);
+    assert.equal(download.suggestedFilename(),uid+".json");
+    const raw=fs.readFileSync(await download.path());
+    assert.ok(raw.equals(fs.readFileSync("noc/"+uid+".json")));
+    const board=JSON.parse(raw);
+    assert.equal(board.uid,uid);
+    assert.equal(board.version,2);
+    assert.equal(board.panels.length,8);
+    const photo=await get("link-image").getAttribute("src");
+    assert.ok(Buffer.from(photo.split(",")[1],"base64").equals(fs.readFileSync("demo-shots/"+uid+".png")));
+    console.log("NATIVE_GRAFANA_DOWNLOAD_PASS",width,id);
    }
    assert.equal(images.size,21);assert.deepEqual(errors,[]);
    console.log('OFFLINE_RELAY_PASS',width,height,images.size);

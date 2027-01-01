@@ -32,6 +32,12 @@ jobs:
           ref: 244ae11051af6c2368ca6fa6a56bd3b8ee425cfd
           path: candidate
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a2907afcf9b609be548e72b6e448727a86ea4be7
+          path: s3-source
+          persist-credentials: false
+          sparse-checkout: v3-spike/vertical
       - name: Apply selective overlay and verify Studio bindings
         working-directory: candidate
         run: |
@@ -39,6 +45,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           git apply --check ../v3-spike/qa/review-port.patch
           git apply ../v3-spike/qa/review-port.patch
+          python3 ../v3-spike/qa/review_s3.py
           node v3-spike/vertical/copilot/check_navigation.cjs
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install PyYAML
@@ -75,9 +82,17 @@ jobs:
           persist-credentials: false
           path: candidate
           sparse-checkout: v3-spike/vertical
+      - uses: actions/checkout@v4
+        with:
+          ref: a2907afcf9b609be548e72b6e448727a86ea4be7
+          path: s3-source
+          persist-credentials: false
+          sparse-checkout: v3-spike/vertical
       - name: Apply the same Studio overlay
         working-directory: candidate
-        run: git apply ../v3-spike/qa/review-port.patch
+        run: |
+          git apply ../v3-spike/qa/review-port.patch
+          python3 ../v3-spike/qa/review_s3.py
       - name: Fetch the disposable run's reviewed screenshots
         env:
           GH_TOKEN: ${{ github.token }}
