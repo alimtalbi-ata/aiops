@@ -5,7 +5,7 @@ from bounded_http_transport import post_legacy_evidence_json
 from evidence_retrieval import validated_reference
 from ingestion_demo import ingest
 
-def persist(records,port,run_id,*,core_config=None):
+def persist(records,port,run_id,*,core_config=None,token=None):
     result=ingest(records)
     if type(port) is not int or not 1024<=port<=65535 or port in (7770,7777,7790):
         raise ValueError("Invalid lab port")
@@ -33,7 +33,7 @@ def persist(records,port,run_id,*,core_config=None):
             body={"source":"v3-synthetic-ingestion","external_id":event["event_id"],
                   "claim":"Normalized synthetic signal","confidence":0.0,
                   "provenance":{"synthetic":True,"run_id":run_id},"payload":payload}
-            receipt=validated_reference(post_legacy_evidence_json(port,body))
+            receipt=validated_reference(post_legacy_evidence_json(port,body,token=token))
             if receipt["payload_hash"]!=digest or receipt["evidence_id"] in seen:
                 raise ValueError("Unverified receipt")
             seen.add(receipt["evidence_id"])
