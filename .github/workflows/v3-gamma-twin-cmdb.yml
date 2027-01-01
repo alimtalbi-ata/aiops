@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/v3-gamma-twin-cmdb.yml"
       - "v3-spike/qa/gamma_cmdb_replay.py"
+      - "v3-spike/qa/gamma_cmdb_report.html"
       - "v3-spike/qa/check_gamma_cmdb_browser.cjs"
       - "v3-spike/vertical/*gamma_demo_twin_bridge.py"
       - "v3-spike/vertical/operator-guide.js"

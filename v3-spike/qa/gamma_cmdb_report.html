@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GAMMA · Revue des 43 incidents</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142d44;--slate:#50657b;--line:#d6e1ea;--blue:#1257bb;--teal:#007763;--gold:#ab5104}
+body{margin:0;color:var(--ink);background:#f2f6fa;font:15px/1.48 system-ui,sans-serif}
+main,header>div{max-width:1180px;margin:auto;padding:0 28px}
+header{background:#10273e;color:white}
+header>div,.row,.brand,nav,.tools,.stat,.source,.track,.case,.scope{display:flex;align-items:center;gap:12px}
+header>div,.row,.tools{justify-content:space-between}
+header>div{min-height:70px}
+.brand b{letter-spacing:.1em}.brand span{border-left:1px solid #587488;color:#cad9e5;padding-left:14px}
+.source{color:#b7e7e1;font-size:13px;font-weight:600}.source:before{content:"";width:8px;height:8px;background:#67e3cb;border-radius:50%}
+.tools{margin:24px 0 30px}
+button,select{cursor:pointer;border:1px solid #c9d6e1;color:inherit;background:#fff;font:inherit;font-weight:600;font-size:14px;border-radius:9px;padding:10px 14px}
+button:hover,select:hover{border-color:var(--blue)}:focus-visible{outline:3px solid #299adc;outline-offset:3px}
+nav{gap:7px;flex-wrap:wrap}
+nav button[aria-pressed=true]{background:var(--blue);color:white;border-color:var(--blue)}
+select{width:100%;max-width:400px;min-width:0;text-overflow:ellipsis}
+label,.muted,footer,small{font-size:13px;color:var(--slate)}
+label{white-space:nowrap;font-weight:650}.case{min-width:0;max-width:100%}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.2;letter-spacing:-.03em}
+h2{font-size:19px;letter-spacing:-.02em}
+.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.1em;font-weight:700;color:var(--blue);margin-bottom:6px}
+code,.mono{font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+#run{color:var(--slate)}.head{flex-wrap:wrap;gap:9px;margin-bottom:20px}
+.split{display:grid;grid-template-columns:1fr 2fr;gap:16px}
+section{min-width:0;padding:24px;background:white;border-radius:16px;border:1px solid var(--line)}
+.metric{display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+.stat{justify-content:space-between}
+.stat b{font-size:clamp(18px,2vw,24px);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.measure{margin-top:5px;height:8px;background:#e6edf2;border-radius:5px}
+.measure span{display:block;border-radius:inherit;height:100%;background:#6086aa}
+#during{color:var(--gold)}#afterBar{background:#d87819}
+.map{background:#102c45;color:#fff;border-color:#102c45;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.map .eyebrow{color:#77decc}.map p{font-size:14px;color:#c3d7e6}.map h2{color:#fff;font-size:21px}
+#chain{display:flex;align-items:center}
+.node{flex:1;min-width:0;position:relative;text-align:center;padding:11px 6px;border-radius:10px;border:1px solid #44637d;background:#193952}
+.node:first-child{color:#8df2de;border-color:#368a89;background:#103e4a}
+.node:last-child{color:#ffdcaa;border-color:#926f48;background:#423b35}
+.node b,.node small{display:block;overflow-wrap:anywhere}
+.node b{font-size:14px}.node small{color:inherit;font-size:12px;opacity:.86}
+.node svg{width:25px;height:25px;margin-bottom:3px}
+.arrow{flex:0 0 30px;color:#8ab4c8;text-align:center;font-size:23px}
+#empty{padding:16px 18px;border:1px dashed #5d849d;border-radius:10px}
+.scope{margin:16px 0 20px;border-radius:11px;background:#e1ebf5;color:#26496b;padding:15px 20px;font-size:14px;flex-wrap:wrap}
+.scope strong{white-space:nowrap}.scope span{flex:1;min-width:200px}.scope b{font-size:12px;letter-spacing:.06em}
+#phases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:17px 0}
+#phases button{text-align:left;padding:13px 15px;display:grid;gap:4px}
+#phases button[aria-pressed=true]{background:#edf5ff;border-color:#3275cf;box-shadow:inset 0 0 0 1px #3275cf;color:#104c9e}
+#phases b{font-size:15px}#phases time{color:var(--slate);font-size:12px;font-variant-numeric:tabular-nums}
+#phases span{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.track{justify-content:space-between;gap:8px;flex-wrap:wrap}
+#receipt{color:var(--teal);font-weight:bold}
+details{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+summary{cursor:pointer;font-size:14px;font-weight:650;color:var(--blue)}
+dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;margin-bottom:0}
+dt{color:var(--slate);font-size:13px}dd{margin:0}
+footer{padding:16px 0 28px}footer p{margin:5px 0}footer strong{color:var(--ink)}
+[hidden]{display:none!important}
+@media(max-width:1030px){.split{grid-template-columns:1fr}.metric{display:grid;grid-template-columns:1.15fr 1fr 1fr;align-items:center}.tools{align-items:flex-start;flex-direction:column}.case{width:100%}.map{gap:20px}}
+@media(max-width:680px){
+ main,header>div{padding:0 15px}.brand span{display:none}.brand,.source{gap:6px}.source{font-size:11px}
+ header>div{min-height:60px}.tools{margin:16px 0 22px}.row{align-items:flex-start;flex-wrap:wrap}
+ nav{gap:5px}nav button{font-size:12px;padding:9px}.case{display:grid;grid-template-columns:1fr;gap:6px}select{max-width:none}
+ section{padding:17px}.metric{grid-template-columns:1fr 1fr}.metric>div:first-child{grid-column:span 2}
+ .stat{display:grid;gap:2px}.map h2{font-size:19px}
+ #chain{flex-direction:column}.node{width:100%;display:flex;align-items:center;gap:8px;text-align:left;padding:10px 12px}.node svg{margin:0}.node small{margin-left:auto}
+ .arrow{transform:rotate(90deg);height:22px;flex:0 0 22px;line-height:22px}
+ #phases{grid-template-columns:1fr 1fr;gap:7px}#phases button{padding:10px}
+ dl{display:block}dd{margin-bottom:9px}.scope{gap:6px}
+}
+</style>
+<header><div>
+  <div class="brand"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#69e1c8"/><path d="M4 17h6l4-9 5 16 3-7h6" fill="none" stroke="#112f46" stroke-linejoin="round" stroke-width="2.6"/></svg><b>GAMMA</b><span>AIOps V3 · Revue des incidents</span></div>
+  <div class="source" id="source"></div>
+</div></header>
+<main>
+<div class="tools">
+  <nav aria-label="Parcours guidé">
+    <button data-case="PDU_OUTLET_FAILURE">1 · Alimentation</button>
+    <button data-case="SAN_LATENCY">2 · Latence SAN</button>
+    <button data-case="UPS_ON_BATTERY">3 · Sans chemin</button>
+  </nav>
+  <div class="case"><label for="dossier">43 dossiers</label><select id="dossier"></select></div>
+</div>
+<div class="row head"><div aria-live="polite"><div class="eyebrow" id="root"></div><h1 id="title"></h1></div><code id="run"></code></div>
+<div class="split">
+  <section class="metric">
+    <div><div class="eyebrow">01 · Signal</div><h2 id="metric"></h2></div>
+    <div><div class="stat"><span>Référence</span><b id="before"></b></div><div class="measure"><span id="beforeBar"></span></div></div>
+    <div><div class="stat"><span>Incident</span><b id="during"></b></div><div class="measure"><span id="afterBar"></span></div></div>
+  </section>
+  <section class="map">
+    <div><div class="eyebrow">02 · Jumeau numérique</div><h2 id="summary"></h2></div>
+    <div id="chain"></div>
+    <p id="empty" hidden>Le graphe ne fournit aucun chemin orienté vers cet actif en trois niveaux. Vérifier les dépendances plus éloignées avant de conclure sur l’impact.</p>
+    <p id="meaning"></p>
+  </section>
+</div>
+<div class="scope"><strong>Cause non établie</strong><span id="check"></span><b>EXÉCUTION BLOQUÉE · DENY</b></div>
+<section>
+  <div class="row"><h2>03 · Les quatre preuves du dossier</h2><small id="date"></small></div>
+  <div id="phases" aria-label="Chronologie des preuves"></div>
+  <div class="track"><span id="observation"></span><code id="receipt"></code></div>
+  <details id="details"><summary>Consulter les identifiants et les empreintes SHA-256</summary>
+    <dl>
+      <dt>Preuve affichée</dt><dd class="mono" id="hash"></dd>
+      <dt>Incident</dt><dd class="mono" id="incident"></dd>
+      <dt>Scénario</dt><dd class="mono" id="scenario"></dd>
+      <dt>Indicateur</dt><dd class="mono" id="indicator"></dd>
+      <dt>Empreinte du scénario</dt><dd class="mono" id="binding"></dd>
+    </dl>
+  </details>
+</section>
+<footer>
+  <p><strong>38 dossiers avec chemin · 5 sans chemin à trois niveaux · 172 preuves.</strong> Les références concernent le dossier entier. Elles ne prouvent pas chaque relation du graphe.</p>
+  <p>GAMMA #1207 · Twin #1206 · Datacenter et Expanded. Données de scénario en lecture seule. Aucune mesure en direct, inférence de modèle ou action sur l’infrastructure.</p>
+</footer>
+</main>
+<script type="application/json" id="data">@@GAMMA_CASES@@</script>
+<script>
+"use strict";
+const by = id => document.getElementById(id);
+const set = (id, value) => { by(id).textContent = value; };
+const {source, items} = JSON.parse(by("data").textContent);
+const names = {
+  ESXI_HOST_DOWN:["Hôte ESXi indisponible","Santé de l’hôte"],
+  NOVA_COMPUTE_DOWN:["Service OpenStack Nova indisponible","Santé du service"],
+  NEUTRON_NETWORK_FAILURE:["Pertes réseau sur OpenStack Neutron","Sondes perdues"],
+  SAN_MULTIPATH_DEGRADED:["Perte de chemins vers le SAN","Chemins actifs"],
+  NAS_QUOTA_EXHAUSTION:["Quota du NAS épuisé","Espace disponible"],
+  LB_SATURATION:["Saturation du répartiteur de charge","Connexions actives"],
+  FIREWALL_SESSION_FULL:["Table de sessions du pare-feu saturée","Sessions utilisées"],
+  OBJECT_CAPACITY:["Capacité du stockage objet épuisée","Espace utilisable"],
+  UPS_BATTERY_DEGRADED:["Dégradation de la batterie de l’onduleur","Santé de la batterie"],
+  UPS_ON_BATTERY:["Onduleur sur batterie","Alimentation secteur"],
+  PDU_OUTLET_FAILURE:["Perte de puissance sur une prise du rack","Puissance de la prise"],
+  PSU_REDUNDANCY_LOSS:["Perte de redondance électrique","Alimentations saines"],
+  SITE_POWER_LOSS:["Coupure électrique du site","Alimentation du site"],
+  COOLING_FAILURE:["Défaillance du refroidissement","Température du rack"],
+  SAN_LATENCY:["Hausse de la latence du SAN","Latence des entrées-sorties"],
+  SAN_CAPACITY:["Capacité du SAN épuisée","Espace libre"],
+  SAN_CONTROLLER_DOWN:["Contrôleur SAN indisponible","Santé du contrôleur"],
+  SAN_REPLICATION_LAG:["Retard de réplication du SAN","Décalage de réplication"],
+  SAN_FABRIC_FAULT:["Erreurs sur le réseau Fibre Channel","Erreurs de liaison"],
+  NAS_PROTOCOL_UNAVAILABLE:["Protocole NAS indisponible","Sonde côté client"],
+  NAS_NODE_FAILURE:["Nœud NAS indisponible","Santé du nœud"],
+  NAS_LATENCY:["Hausse de la latence du NAS","Latence du protocole"],
+  NAS_SNAPSHOT_FAILURE:["Échec de la capture instantanée du NAS","État de la capture"],
+  OBJECT_API_ERRORS:["Erreurs serveur sur l’API S3","Réponses HTTP 5xx"],
+  OBJECT_REDUNDANCY_LOSS:["Résilience du stockage objet dégradée","Santé des répliques"],
+  OBJECT_REPLICATION_LAG:["Retard de réplication des objets","Décalage de réplication"],
+  OBJECT_AUTH_FAILURE:["Accès refusé sur l’API S3","Réponses HTTP 403"],
+  K8S_CAPACITY:["Capacité Kubernetes insuffisante","Pods non planifiables"],
+  POD_CRASH_LOOP:["Redémarrages en boucle d’un pod","Redémarrages"],
+  REGISTRY_PULL_FAILURE:["Échec du téléchargement des images OCI","Taux d’échec"],
+  DNS_FAILURE:["Échecs de résolution DNS","Taux d’échec"],
+  LB_UNHEALTHY:["Aucune cible saine pour le répartiteur","Cibles saines"],
+  FIREWALL_DENIAL:["Requêtes bloquées par le pare-feu","Requêtes bloquées"],
+  TLS_EXPIRY:["Expiration du certificat TLS","Jours de validité restants"],
+  CACHE_EVICTION:["Hausse des évictions du cache","Évictions par minute"],
+  BROKER_BACKLOG:["Accumulation de messages","Messages en attente"],
+  BACKUP_FAILURE:["Échec de sauvegarde","Tâches en échec"],
+  OBJECT_STORAGE_ERRORS:["Requêtes en erreur sur le stockage objet","Taux d’erreur"],
+  VPN_TUNNEL_LOSS:["Tunnel VPN indisponible","Disponibilité du tunnel"],
+  CACHE_CONNECTION_FAILURE:["Échecs de connexion au cache","Taux d’échec"],
+  BROKER_CONSUMER_FAILURE:["Arrêt des consommateurs de messages","Consommateurs actifs"],
+  DNS_HIGH_LATENCY:["Ralentissement de la résolution DNS","Durée de résolution"],
+  POD_MEMORY_PRESSURE:["Pression mémoire sur un pod","Mémoire utilisée"]
+};
+const labels = {
+  "APP-HR":"Portail RH","APP-CRM":"CRM","APP-PAY":"Payments","PDU-PAR":"Prise du rack","ESXI-PAR":"Hôte ESXi",
+  "PSU-PAR":"Alimentations","NOVA-LYO":"Calcul Nova","NEUTRON-LYO":"Réseau Neutron","SAN-PAR":"Accès SAN",
+  "SANCTRL-PAR":"Contrôleur SAN","SANVOL-PAR":"Volume SAN","SANFABRIC-PAR":"Fibre Channel","NAS-LYO":"Partage NAS",
+  "NASNODE-LYO":"Nœud NAS","NASVOL-LYO":"Volume NAS","LB-PAR":"Répartiteur","FW-PAR":"Pare-feu","OBJPOOL-LYO":"Stockage objet",
+  "COOLING-PAR":"Refroidissement","OBJBUCKET-LYO":"Conteneur S3","OBJENDPOINT-LYO":"API S3","K8S-PAR":"Kubernetes",
+  "POD-PAY":"Pod de paiement","REGISTRY-PAR":"Registre OCI","DNS-PAR":"Serveur DNS","TLS-PAY":"Certificat TLS",
+  "CACHE-PAY":"Cache Redis","QUEUE-CRM":"File de messages","VPN-LYO":"Passerelle VPN"
+};
+const icons = [
+  "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  "M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2",
+  "M13 2 4 14h7l-1 8 10-13h-8z",
+  "M12 2 2 21h20L12 2z M12 9v5 M12 17v.2"
+];
+const short = id => id.replace(/^NODE-CI-ENT-/,"");
+const label = id => labels[short(id)] || short(id);
+function node(id,index,last) {
+  const box=document.createElement("div"), svgNS="http://www.w3.org/2000/svg";
+  box.className="node";box.dataset.node=id;
+  const svg=document.createElementNS(svgNS,"svg"), line=document.createElementNS(svgNS,"path");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  line.setAttribute("d",icons[last?3:index===0?0:short(id)==="PSU-PAR"?2:1]);
+  line.setAttribute("stroke","currentColor");line.setAttribute("fill","none");line.setAttribute("stroke-width","1.6");
+  svg.append(line);
+  const title=document.createElement("b"), detail=document.createElement("small");
+  title.textContent=label(id);detail.textContent=short(id);box.append(svg,title,detail);
+  return box;
+}
+function value(n,unit){
+  if(unit==="bytes") return (n/1073741824).toLocaleString("fr-FR")+" Gio";
+  const suffix={percent:" %",watts:" W",celsius:" °C",ms:" ms",seconds:" s",days:" j"};
+  return n.toLocaleString("fr-FR")+(suffix[unit]||"");
+}
+const steps=["Référence","Incident","Journal","Événement"];
+function show(key){
+  const r=items.find(v=>v.scenario===key), [start,incident]=r.phases;
+  const path=r.path, linked=path.length>0;
+  by("dossier").value=key;
+  for(const b of document.querySelectorAll("[data-case]")) b.setAttribute("aria-pressed",String(key===b.dataset.case));
+  set("title",names[key][0]);set("metric",names[key][1]);set("root","Actif · "+short(r.root));
+  set("before",value(start.value,r.unit));set("during",value(incident.value,r.unit));
+  const largest=Math.max(start.value,incident.value,1);
+  by("beforeBar").style.width=(100*start.value/largest)+"%";
+  by("afterBar").style.width=(100*incident.value/largest)+"%";
+  set("summary",linked?label(path[0])+" dépend de cet actif":"Aucune application identifiée dans le périmètre");
+  by("chain").replaceChildren();by("empty").hidden=linked;by("chain").hidden=!linked;
+  path.forEach((id,index)=>{
+    if(index){
+      const arrow=document.createElement("span");arrow.className="arrow";arrow.textContent="→";
+      by("chain").append(arrow);
+    }
+    by("chain").append(node(id,index,index===path.length-1));
+  });
+  set("meaning",linked?"Lire chaque flèche comme « dépend de ». La panne de l’application reste à vérifier.":"L’absence de chemin ne garantit pas la disponibilité du service.");
+  set("check",key==="PDU_OUTLET_FAILURE"?"Vérifier la seconde alimentation et l’état de Payments.":key==="SAN_LATENCY"?"Comparer la latence du volume et celle des paiements.":linked?"Contrôler la santé de l’application avec une sonde indépendante.":"Vérifier le périmètre du graphe et les mesures de service.");
+  set("run",r.run_id);set("incident",r.incident_id);set("scenario",key);set("binding",r.binding_sha256);
+  set("indicator",r.metric+" · "+r.unit);
+  const date=start.occurred_at.slice(0,10).split("-").reverse().join("/");
+  set("date",date+" · UTC");
+  by("details").open=false;
+  const phases=by("phases");phases.replaceChildren();
+  r.phases.forEach((p,i)=>{
+    const b=document.createElement("button"), time=document.createElement("time");
+    time.textContent=p.occurred_at.slice(11,19);time.dateTime=p.occurred_at;
+    b.dataset.phase=p.phase;
+    const caption=document.createElement("b"), detail=document.createElement("span");
+    caption.textContent=steps[i];detail.textContent=i<2?value(p.value,r.unit):i===2?"Entrée corrélée":"Signal associé";
+    b.append(time,caption,detail);phases.append(b);
+    b.onclick=()=>{
+      for(const item of phases.children) item.setAttribute("aria-pressed",String(item===b));
+      set("receipt",p.evidence_id);set("hash",p.payload_hash);
+      set("observation",["Valeur de référence avant l’incident.","Valeur associée à l’incident dans ce scénario.","Référence du journal rattaché à cet actif.","Référence de l’événement associé au même incident."][i]);
+    };
+  });
+  phases.children[1].click();
+}
+set("source",source+" · Lecture seule");
+for(const r of items) by("dossier").append(new Option(names[r.scenario][0],r.scenario));
+by("dossier").onchange=e=>show(e.target.value);
+for(const button of document.querySelectorAll("[data-case]")) button.onclick=()=>show(button.dataset.case);
+show("PDU_OUTLET_FAILURE");
+</script>
+</html>

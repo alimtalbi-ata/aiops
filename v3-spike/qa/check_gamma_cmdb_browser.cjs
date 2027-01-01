@@ -82,8 +82,32 @@ async function operator(page) {
     const proofs = await page.locator("#gx-twin-path-evidence li").allInnerTexts();
     assert.deepEqual(proofs.sort(), row.dynamic.context.evidence.map(
       e => e.evidence_id + " · SHA-256 " + e.payload_hash).sort());
+    // Export only paths actually offered by GAMMA and highlighted in the graph.
+    // The pinned catalogs have at most one reachable application per root.
+    const buttons = page.locator("#gx-twin-apps button");
+    const count = await buttons.count();
+    assert.ok(count <= 1);
+    row.path = [];
+    if (count) {
+      await buttons.first().click();
+      const target = await locate("gx-twin-target").inputValue();
+      const edges = await page.locator("[data-path-edge=true]").evaluateAll(
+        nodes => nodes.map(n => JSON.parse(n.dataset.edgeKey)));
+      assert.ok(edges.length > 0 && edges.length <= 3);
+      assert.equal(await page.locator("#gx-twin-path-result p").getAttribute("data-route-kind"), "dependent");
+      row.path.push(target);
+      while (edges.length) {
+        const index = edges.findIndex(([from]) => from === row.path.at(-1));
+        assert.ok(index >= 0);
+        const [[from, to, type]] = edges.splice(index, 1);
+        assert.ok(["requires", "depends", "depends_on"].includes(type));
+        assert.ok(row.inventory.edges.some(e => e.source_id === from && e.target_id === to && e.relation_type === type));
+        assert.ok(!row.path.includes(to));
+        row.path.push(to);
+      }
+      assert.equal(row.path.at(-1), root);
+    }
     if (row.scenario === "PDU_OUTLET_FAILURE") {
-      await locate("gx-twin-apps").getByRole("button", { name: /Payments/ }).click();
       assert.equal(await locate("gx-relations-depth").inputValue(), "3");
       assert.equal(await locate("gx-twin-target").inputValue(), "NODE-CI-ENT-APP-PAY");
       assert.equal(await page.locator("#gx-twin-path-result p").getAttribute("data-route-kind"), "dependent");
@@ -95,8 +119,8 @@ async function operator(page) {
       await locate("gx-twin-path").screenshot({ path: path.join(out, "power-payments.png") });
       await locate("gx-twin-target").selectOption("NODE-CI-ENT-CACHE-PAY");
       assert.equal(await page.locator("#gx-twin-path-result p").getAttribute("data-route-kind"), "neighbor");
-      await locate("gx-relations-depth").selectOption("1");
     }
+    if (count) await locate("gx-relations-depth").selectOption("1");
     if (index === 0) {
       for (const field of ["run_id", "incident_id", "incident_roots"]) {
         foreign = { ...row.inventory, [field]: rows[1].inventory[field] };
@@ -109,6 +133,49 @@ async function operator(page) {
     }
   }
   console.log("GAMMA_TWIN_BROWSER_PASS", rows.length, "runs, 172 receipts, 3 mismatches denied");
+}
+
+async function report(page) {
+  const items = rows.map(r => {
+    const { run_id, incident_id, root, scenario_bindings } = r.enterprise;
+    const { metric, unit, phases, binding_sha256 } = scenario_bindings[0];
+    return { scenario: r.scenario, run_id, incident_id, root, path: r.path, metric, unit, phases, binding_sha256 };
+  });
+  assert.equal(items.filter(item => item.path.length).length, 38);
+  const data = { source: path.basename(process.argv[2]) === "archive.json" ? "Archives LAB" : "Corpus LAB régénéré", items };
+  const html = fs.readFileSync(path.join(__dirname, "gamma_cmdb_report.html"), "utf8")
+    .replace("@@GAMMA_CASES@@", () => JSON.stringify(data).replaceAll("<", "\\u003c"));
+  const file = path.join(out, "GAMMA-43-incidents.html");
+  fs.writeFileSync(file, html, { flag: "wx" });
+  const url = require("node:url").pathToFileURL(file).href;
+  const unexpected = [];
+  page.on("request", r => { if (r.url() !== url) unexpected.push(r.url()); });
+  await page.route(url, route => route.continue());
+  await page.goto(url);
+  const select = page.locator("#dossier");
+  assert.equal(await select.inputValue(), "PDU_OUTLET_FAILURE");
+  await page.screenshot({path: path.join(out, "rapport.png"), fullPage: true});
+  for (const item of items) {
+    await select.selectOption(item.scenario);
+    assert.equal(await page.locator("#run").innerText(), item.run_id);
+    assert.deepEqual(await page.locator("#chain [data-node]").evaluateAll(ns => ns.map(n => n.dataset.node)), item.path);
+    assert.equal(await page.locator("#empty").isVisible(), item.path.length === 0);
+    for (const p of item.phases) {
+      await page.locator("#phases [data-phase='" + p.phase + "']").click();
+      assert.equal(await page.locator("#receipt").innerText(), p.evidence_id);
+      assert.equal(await page.locator("#hash").textContent(), p.payload_hash);
+    }
+  }
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({width, height: 850});
+    for (const key of ["PDU_OUTLET_FAILURE", "SAN_LATENCY", "UPS_ON_BATTERY"]) {
+      await page.locator('[data-case="' + key + '"]').click();
+      assert.equal(await select.inputValue(), key);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
+  }
+  assert.deepEqual(unexpected, []);
+  console.log("GAMMA_OFFLINE_PASS 43 cases, 38 directed paths, 5 abstentions, 172 receipts, no external request");
 }
 
 async function sessions(page) {
@@ -168,6 +235,7 @@ async function sessions(page) {
     await ctx.route("**/*", route => route.abort());
     await operator(await ctx.newPage());
     await sessions(await ctx.newPage());
+    await report(await ctx.newPage());
     assert.deepEqual(errors, []);
     console.log("GAMMA_CMDB_CHROMIUM_PASS no mutating request");
   } finally {
