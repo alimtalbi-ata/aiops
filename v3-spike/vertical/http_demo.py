@@ -356,6 +356,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/operator.css":
             self.reply(200, Path(__file__).with_name("operator.css").read_bytes(),
                        "text/css; charset=utf-8")
+        elif self.path == "/operator-guide.js":
+            self.reply(200, Path(__file__).with_name("operator-guide.js").read_bytes(),
+                       "application/javascript; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())
