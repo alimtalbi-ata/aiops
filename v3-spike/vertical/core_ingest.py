@@ -36,15 +36,15 @@ def create_and_persist(records,core_port,token,evidence_port):
         raise ValueError("One bounded correlated incident required")
     result=create_run(records,core_port,token)
     run=result["core"]["run"]
-    stored=persist(records,evidence_port,run["run_id"],core_config=(core_port,token))
+    stored=persist(records,evidence_port,run["run_id"],core_config=(core_port,token),token=token)
     result["stored_evidence"]=stored["stored_evidence"]
-    observed=read_ingestion_evidence(evidence_port,run,result["correlation"]["incidents"][0],result["stored_evidence"])
+    observed=read_ingestion_evidence(evidence_port,run,result["correlation"]["incidents"][0],result["stored_evidence"],token=token)
     record_ingestion_policy(core_port,token,run,result["stored_evidence"],observed)
     # Keep the existing publication receipt shape stable for collector archives.
     return result
 
 
-def read_ingestion_evidence(port,run,incident,refs):
+def read_ingestion_evidence(port,run,incident,refs,*,token=None):
     """Independently read the bounded legacy LAB Evidence corpus; no tenant ACL claim."""
     from bounded_http_transport import get_ingestion_evidence
     from evidence_retrieval import index_references
@@ -53,7 +53,7 @@ def read_ingestion_evidence(port,run,incident,refs):
     documents={event["event_id"]:{"run_id":rid,"incident_id":iid,"signal":event,
                                   "correlation_id":incident["id"],"resource":incident["resource"]}
                for event in incident["evidence"]}
-    snapshot=get_ingestion_evidence(port,rid)
+    snapshot=get_ingestion_evidence(port,rid,token=token)
     rows=snapshot.get("items")
     if type(rows) is not list or not 1<=len(rows)==len(documents)==len(expected)<=20:
         raise ValueError("Evidence readback count mismatch")

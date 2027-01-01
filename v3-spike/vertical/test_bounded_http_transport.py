@@ -2,6 +2,8 @@ import socketserver
 import threading
 import time
 import unittest
+import os
+from unittest.mock import patch
 from bounded_http_transport import get_json
 
 
@@ -284,13 +286,14 @@ class EvidencePublicationTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         persist(rows, server.server_port, 'RUN-CI-TEST')
                 else:
-                    result = persist(rows, server.server_port, 'RUN-CI-TEST')
+                    with patch.dict(os.environ, {'AIOPS_INTERNAL_TOKEN':'x'*32}):
+                        result = persist(rows, server.server_port, 'RUN-CI-TEST')
                     self.assertEqual(len(result['stored_evidence']), count)
                     self.assertEqual([r['evidence_id'] for r in result['stored_evidence']], ['EVD-'+str(i+1) for i in range(count)])
             finally:
                 server.shutdown()
                 thread.join()
-        self.assertTrue(all(c[:3] == ('POST', '/api/evidence', None) for c in calls))
+        self.assertTrue(all(c[:3] == ('POST', '/api/evidence', 'Bearer '+'x'*32) for c in calls))
         return calls
 
     def test_evidence_valid(self):
