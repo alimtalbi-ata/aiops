@@ -107,6 +107,7 @@ jobs:
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_triage.py -v
       - run: python3 -m unittest discover -s v3-spike/vertical -p test_enterprise_parametric.py -v
       - run: python3 -m py_compile v3-spike/kit/poc-gamma.py v3-spike/kit/poc-dynamic-smoke.py
+      - run: bash -n v3-spike/kit/poc-start.sh
       - run: docker compose -f v3-spike/kit/compose.poc-source.yml config --quiet
         env:
           V3_ROOT: /tmp/aiops-v3-ci
