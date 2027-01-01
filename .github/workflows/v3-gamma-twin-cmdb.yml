@@ -12,6 +12,11 @@ on:
       - "v3-spike/vertical/operator-guide.js"
       - "v3-spike/vertical/operator.html"
       - "v3-spike/vertical/check_guided_demo.cjs"
+      - "v3-spike/vertical/http_demo.py"
+      - "v3-spike/vertical/test_guided_catalog.py"
+      - "v3-spike/vertical/enterprise_catalog_contract.py"
+      - "v3-spike/vertical/enterprise_scenario_crosswalk.py"
+      - "v3-spike/vertical/enterprise_datacenter_scenarios.py"
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ jobs:
       - name: Test bridge and reproduce both catalogs without saved artifacts
         run: |
           python -B -m unittest -v test_gamma_demo_twin_bridge
+          python -B -m unittest -v test_guided_catalog
           python -B -m check_twin_cmdb_roundtrip
           python -B v3-spike/qa/gamma_cmdb_replay.py "$RUNNER_TEMP/fixture.json"
       - name: Retrieve retained LAB archives when available
