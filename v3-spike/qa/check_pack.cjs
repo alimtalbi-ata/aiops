@@ -31,12 +31,42 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     await page.keyboard.press("ArrowLeft");
     const total=await page.locator("#progress").evaluate(p=>p.max);
     assert.ok(total>=12);
+    let pauses=0;
+    const groupReason="Vérification collective du périmètre "+i;
     for(let n=1;n<=total;n++){
      await page.locator("#still").evaluate(img=>img.decode());
      assert.equal(await page.locator("#progress").evaluate(p=>p.value),n);
      assert.equal((await notes.textContent()).includes("Suite · "),n===total);
+     if(await page.locator("#guideDecision").isVisible()){
+      pauses++;
+      assert.ok(!(await notes.textContent()).includes("EXERCICE LOCAL"));
+      await page.locator("#guideDecision").click();
+      assert.equal(await page.locator("#choiceForm input:disabled").count(),i===3?2:0);
+      await page.locator('input[value="defer"]').check();
+      await page.locator("#motive").fill(groupReason);
+      await page.locator("#choiceForm button").click();
+      assert.ok(await guide.isVisible());
+      assert.ok((await notes.textContent()).includes(groupReason));
+      assert.ok(!(await notes.textContent()).includes("que le parcours"));
+      assert.ok(!(await notes.textContent()).includes("différent du parcours"));
+      await page.locator("#guideDecision").click();
+      assert.equal(await page.locator("#motive").inputValue(),groupReason);
+      await page.locator("#cancelPractice").click();
+      await page.keyboard.press("ArrowLeft");
+      assert.ok(!(await notes.textContent()).includes(groupReason));
+      await page.keyboard.press("ArrowRight");
+     }
      if(n<total)await page.keyboard.press("ArrowRight");
     }
+    assert.equal(pauses,1);
+    assert.ok((await notes.textContent()).includes(i===3?"Même orientation":"Choix différent"));
+    const groupPending=page.waitForEvent("download");
+    await page.locator("#groupExport").click();
+    const groupDownload=await groupPending;
+    const groupRecord=JSON.parse(fs.readFileSync(await groupDownload.path(),"utf8"));
+    assert.equal(groupRecord.justification,groupReason);
+    assert.equal(groupRecord.choice,"defer");
+    assert.equal(groupRecord.action_authorized,false);
     assert.ok(await page.locator("#playStop").isDisabled());
     await page.keyboard.press("Escape");
     await page.waitForFunction(()=>!film.seeking&&document.querySelector("#synced").textContent.includes("Suite · "));

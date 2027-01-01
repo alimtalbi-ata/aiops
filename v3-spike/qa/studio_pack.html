@@ -104,7 +104,7 @@ button:disabled{opacity:.55;cursor:default}
 #stageNotes p{font-size:clamp(16px,1.05vw,22px);white-space:pre-wrap;margin:10px 0 24px;color:#dce9f7}
 #stageCaption{font-size:21px}
 #progress{flex:1;accent-color:#78dac9;height:12px}
-#playStop,#present{background:#78dac9;color:#09273a;font-weight:650}
+#guideDecision,#playStop,#present{background:#78dac9;color:#09273a;font-weight:650}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -166,7 +166,7 @@ button:disabled{opacity:.55;cursor:default}
 <div id="stageGrid"><div id="stageMedia"><img id="still" alt=""><video id="stageMovie" muted playsinline hidden></video>
 <strong id="stageCaption"></strong></div><section id="stageNotes"></section></div>
 <nav><strong id="stopCount"></strong><progress id="progress" aria-label="Progression"></progress>
-<button id="backStop">← Précédent</button><button id="playStop">Lire jusqu’à la pause</button><button id="nextStop">Suivant →</button></nav>
+<button id="guideDecision" hidden>Décider en équipe</button><button id="backStop">← Précédent</button><button id="playStop">Lire jusqu’à la pause</button><button id="nextStop">Suivant →</button></nav>
 </dialog>
 <footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
 <script>
@@ -235,12 +235,20 @@ el("importPractice").onchange=async e=>{
   if(token===revision)el("importStatus").textContent="Import refusé. Sélectionnez un export JSON HITL compatible avec ces enregistrements (32 Kio maximum).";
  }
 };
-el("practice").onclick=()=>{
+el("practice").onclick=()=>openPractice(false);
+function exportChoice(v,choice,why){
+   const data=practiceRecord(v,choice,why);
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+   const link=document.createElement("a");link.href=url;link.download="exercice-"+v.folder+".json";link.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function openPractice(guided){
+ decisionForm.querySelector("button").textContent=guided?"Retenir ce choix et reprendre":"Comparer au parcours enregistré";
  clearPractice();
  film.pause();
  const v=current;
  const {index,find,ready,recorded,plan,response}=checkpoint(v);
- film.currentTime=(v.marks[index].offset_ms+5)/1000;
+ if(!guided)film.currentTime=(v.marks[index].offset_ms+5)/1000;
  el("caseRef").textContent="GLPI nº "+v.ticket+"　·　"+v.proof+"　·　"+el("marks").children[index].dataset.stamp;
  const brief=el("brief");
  function fact(title,body){
@@ -267,6 +275,12 @@ el("practice").onclick=()=>{
   const labels={accept:"Autoriser la simulation",reject:"Refuser le plan",defer:el("deferLabel").textContent};
   const reference=recorded||v.steps.at(-1);
   const match={accept:"Décision · Simulation autorisée",reject:"Décision · Refus",defer:"Demande HITL · Sans réponse"}[choice]===reference.title;
+  if(guided){
+   groupChoice={choice,why,label:labels[choice],match};
+   exercise.close();
+   paintStop(position);
+   return;
+  }
   const box=el("comparison");
   decisionForm.hidden=true;el("result").hidden=false;
   add(box,"h2",match?"Même orientation que le parcours":"Choix différent du parcours");
@@ -277,14 +291,15 @@ el("practice").onclick=()=>{
   add(box,"b",v.outcome.title);
   add(box,"p",v.outcome.why.split("\n").at(-1));
   el("exportPractice").onclick=()=>{
-   const data=practiceRecord(v,choice,why);
-   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
-   const link=document.createElement("a");link.href=url;link.download="exercice-"+v.folder+".json";link.click();
-   setTimeout(()=>URL.revokeObjectURL(url),1000);
+   exportChoice(v,choice,why);
   };
   el("reviewPractice").onclick=()=>{exercise.close();el("marks").children[reference.index].click();film.scrollIntoView({block:"center"})};
   el("reviewPractice").focus();
  };
+ if(guided&&groupChoice){
+  decisionForm.elements.choice.value=groupChoice.choice;
+  el("motive").value=groupChoice.why;
+ }
  exercise.showModal();
  exercise.scrollTop=0;
 };
@@ -368,7 +383,35 @@ function historyAt(index){
  return rows.sort((a,b)=>b.i-a.i);
 }
 const stageDialog=el("stageDialog"),stageMovie=el("stageMovie");
-let stops=[],position=0,frameRequest=0;
+let stops=[],position=0,frameRequest=0,groupChoice=null;
+el("guideDecision").onclick=()=>openPractice(true);
+function groupNotes(shot,notes){
+ const {index,recorded}=checkpoint(current);
+ const button=el("guideDecision");
+ button.hidden=shot.index!==index;
+ button.textContent=groupChoice?"Modifier le choix":"Décider en équipe";
+ if(shot.index<index)return;
+ if(!groupChoice){
+  if(shot.index===index)add(notes,"p","Pause HITL facultative. Justifiez votre choix avant de découvrir la décision enregistrée.");
+  return;
+ }
+ const source=recorded||current.steps.at(-1);
+ const final=shot.index===current.links.indexOf("report");
+ if(shot.index!==index&&shot.index!==source.index&&!final)return;
+ add(notes,"hr","");
+ add(notes,"small","EXERCICE LOCAL · ÉQUIPE");
+ add(notes,"h2",groupChoice.label);
+ add(notes,"p",groupChoice.why);
+ if(shot.index>=source.index){
+  add(notes,"b",groupChoice.match?"Même orientation que le parcours":"Choix différent du parcours");
+  if(final){
+   add(notes,"p","GLPI · "+source.title+"\n"+source.detail);
+   const download=add(notes,"button","Exporter le choix en JSON");
+   download.id="groupExport";
+   download.onclick=()=>exportChoice(current,groupChoice.choice,groupChoice.why);
+  }
+ }
+}
 function guideStops(v){
  const report=v.links.indexOf("report");
  return v.shots.filter(s=>s.index<=report&&(
@@ -406,6 +449,7 @@ function paintStop(j){
   add(notes,"h2",r.title);
   add(notes,"p",r.detail);
  }
+ groupNotes(shot,notes);
  notes.scrollTop=0;
  stageMovie.currentTime=shot.ms/1000;
 }
@@ -413,6 +457,7 @@ function playSegment(){
  if(!stageMovie.hidden){paintStop(position);return}
  const target=stops[position+1];
  if(!target)return;
+ el("guideDecision").hidden=true;
  stageMovie.hidden=false;
  el("still").hidden=true;
  el("playStop").textContent="Revenir à la pause";
@@ -430,6 +475,7 @@ function playSegment(){
 }
 el("present").onclick=()=>{
  film.pause();
+ groupChoice=null;
  stops=guideStops(current);
  el("stageRef").textContent="GLPI nº "+current.ticket+"　·　"+current.run+"　·　"+current.proof;
  stageMovie.src=film.src;
@@ -447,6 +493,8 @@ stageDialog.onkeydown=e=>{
  }
 };
 stageDialog.onclose=()=>{
+ groupChoice=null;
+ el("stageNotes").replaceChildren();
  cancelAnimationFrame(frameRequest);
  stageMovie.pause();
  stageMovie.removeAttribute("src");
