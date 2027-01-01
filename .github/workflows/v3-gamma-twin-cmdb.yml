@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   replay:
-    runs-on: ubuntu-latest
+    # Keep the browser on Noble, as in v3-gamma-browser-run-switch.yml.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: b3bc0e75b8d294ec97a37827aa6d7821d1a84859
+          ref: a2907afcf9b609be548e72b6e448727a86ea4be7
           path: copilot
           sparse-checkout: v3-spike/vertical/copilot
           persist-credentials: false
@@ -77,7 +78,7 @@ jobs:
           fetch_archive 53130417589 18397807270 348d8d2f5eaa5ec014b88e3071f918268cf70ee381a151cd8f968d05592d5a80
       - name: Check archived projections and the deterministic corpus
         run: |
-          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2
           node v3-spike/vertical/check_guided_demo.cjs --unit-only
           node v3-spike/qa/check_gamma_cmdb_browser.cjs "$RUNNER_TEMP/fixture.json" --unit-only
           if [[ -s "$RUNNER_TEMP/18397647595.json" && -s "$RUNNER_TEMP/18397807270.json" ]]; then
