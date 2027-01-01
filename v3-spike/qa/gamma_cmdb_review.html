@@ -1,0 +1,35 @@
+<style>
+#blind{margin-bottom:18px}
+#blind .row{flex-wrap:wrap}
+#blind h2{font-size:20px}
+#blind .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:12px 0}
+#blind article{border:1px solid #d6e1ea;border-radius:12px;padding:15px 18px;min-width:0;overflow-wrap:anywhere}
+#blind .eyebrow{margin-bottom:4px}
+#blind .outcome{font-weight:700;color:#914708;font-size:16px;margin:6px 0}
+#blind [data-pass=true]{color:#007763}
+#blind .measurements{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
+#blind button{font-size:13px;padding:7px 10px}
+#blind .line{border-top:1px solid #d6e1ea;padding-top:10px;font-size:13px;margin-top:12px}
+#blind summary{font-weight:600}
+#blind small{display:block}
+#blind p{margin:7px 0}
+#blind .score{font-variant-numeric:tabular-nums;font-weight:650;font-size:13px}
+#blind article p{font-size:14px}
+#blind .actions{display:flex;gap:7px;flex-wrap:wrap}
+@media(max-width:750px){#blind .cards{grid-template-columns:1fr}#blind article{padding:12px}}
+</style>
+<section id="blind" aria-labelledby="review-title">
+  <div class="row">
+    <div><div class="eyebrow">Évaluation à l’aveugle · LAB</div><h2 id="review-title">Quel contrôle les modèles proposent-ils ?</h2></div>
+    <div class="actions"><button id="next-pass">Dossier conforme</button><button id="next-review">Dossier à revoir</button></div>
+  </div>
+  <p class="muted" id="coverage"></p>
+  <div class="cards" id="roles"></div>
+  <details><summary>Comprendre la notation et ses limites</summary>
+    <p>Les deux rôles ont reçu séparément 59 guides dans un ordre propre à chaque rôle. Les entrées excluent le nom du scénario, le contrôle attendu et la décision de l’autre modèle.</p>
+    <p>Le contrôle de référence provient du catalogue SRE. La réponse doit choisir ce guide, citer au moins les mesures de référence et d’incident et conserver la cause inconnue. Une erreur de format ou une réponse absente ne marque aucun point.</p>
+    <p>Chaque dossier est aussi présenté sans signal. L’abstention est alors attendue. Ces 43 répétitions du même témoin par rôle permettent de vérifier la régularité des réponses. Le dossier est conforme si les deux rôles réussissent les deux exercices.</p>
+    <p>Les résultats évaluent le choix du contrôle et ses justifications. Ils ne mesurent pas la justesse d’une cause racine. Aucune action n’est permise. Les deux modèles appartiennent à la famille Qwen 2.5.</p>
+    <small id="source-rev"></small>
+  </details>
+</section>
