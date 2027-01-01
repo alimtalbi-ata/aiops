@@ -2,7 +2,7 @@
   "uid": "gamma-s3-2",
   "title": "NovaShop   /   S3 · Panne   ·   GLPI nº 2",
   "description": "Archive 49044515561 · NOVASHOP_S3_DOWN · RUN-AA9E10DF0C1BDAC1 · EVD-C22B5DAF901ED1D5 · Aucune exécution.",
-  "version": 1,
+  "version": 2,
   "schemaVersion": 39,
   "editable": false,
   "panels": [
@@ -39,7 +39,7 @@
         {
           "refId": "A",
           "scenarioId": "csv_content",
-          "csvContent": "Valeur\n503",
+          "csvContent": "Incident,Contrôle\n503,200",
           "datasource": {
             "type": "grafana-testdata-datasource",
             "uid": "gamma-archive"
@@ -55,7 +55,38 @@
           },
           "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bd3b56"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Contrôle"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#147d73"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "colorMode": "background",
@@ -66,8 +97,12 @@
           ],
           "values": false,
           "fields": ""
-        }
-      }
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      },
+      "description": "products/1/image.png · Archive LAB. Une absence de contrôle ne vaut pas rétablissement."
     },
     {
       "id": 2,
@@ -87,7 +122,7 @@
         {
           "refId": "A",
           "scenarioId": "csv_content",
-          "csvContent": "Valeur\n503",
+          "csvContent": "Incident,Contrôle\n503,200",
           "datasource": {
             "type": "grafana-testdata-datasource",
             "uid": "gamma-archive"
@@ -103,7 +138,38 @@
           },
           "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bd3b56"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Contrôle"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#147d73"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "colorMode": "background",
@@ -114,8 +180,12 @@
           ],
           "values": false,
           "fields": ""
-        }
-      }
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      },
+      "description": "products/1/description.txt · Archive LAB. Une absence de contrôle ne vaut pas rétablissement."
     },
     {
       "id": 3,
@@ -135,7 +205,7 @@
         {
           "refId": "A",
           "scenarioId": "csv_content",
-          "csvContent": "Valeur\n503",
+          "csvContent": "Incident,Contrôle\n503,200",
           "datasource": {
             "type": "grafana-testdata-datasource",
             "uid": "gamma-archive"
@@ -151,7 +221,38 @@
           },
           "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bd3b56"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Contrôle"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#147d73"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "colorMode": "background",
@@ -162,13 +263,17 @@
           ],
           "values": false,
           "fields": ""
-        }
-      }
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      },
+      "description": "products/1/demo.mp4 · Archive LAB. Une absence de contrôle ne vaut pas rétablissement."
     },
     {
       "id": 4,
       "type": "stat",
-      "title": "Lecture la plus lente · incident",
+      "title": "Durée maximale · lectures S3",
       "gridPos": {
         "x": 18,
         "y": 3,
@@ -183,7 +288,7 @@
         {
           "refId": "A",
           "scenarioId": "csv_content",
-          "csvContent": "Valeur\n11.088",
+          "csvContent": "Incident,Contrôle\n11.088,9.709",
           "datasource": {
             "type": "grafana-testdata-datasource",
             "uid": "gamma-archive"
@@ -199,7 +304,38 @@
           },
           "decimals": 3
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#514ba1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Contrôle"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#147d73"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "colorMode": "background",
@@ -210,7 +346,10 @@
           ],
           "values": false,
           "fields": ""
-        }
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
       }
     },
     {
@@ -221,7 +360,7 @@
         "x": 0,
         "y": 8,
         "w": 15,
-        "h": 16
+        "h": 14
       },
       "datasource": {
         "type": "grafana-testdata-datasource",
@@ -247,7 +386,8 @@
           "min": 0,
           "custom": {
             "fillOpacity": 85,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "axisWidth": 100
           },
           "max": 14,
           "decimals": 3
@@ -324,7 +464,7 @@
         "x": 15,
         "y": 8,
         "w": 9,
-        "h": 12
+        "h": 9
       },
       "datasource": {
         "type": "grafana-testdata-datasource",
@@ -397,13 +537,13 @@
       "title": "",
       "gridPos": {
         "x": 15,
-        "y": 20,
+        "y": 17,
         "w": 9,
-        "h": 4
+        "h": 5
       },
       "options": {
         "mode": "markdown",
-        "content": "**3 échecs sur 3** · Le catalogue répond HTTP 200. Les trois médias répondent à nouveau HTTP 200 après le test."
+        "content": "**Incident** · 3 erreurs HTTP 503 sur 3. Le catalogue reste disponible.\n\n**Contrôle LAB** · 3 lectures HTTP 200. La durée d’une erreur ne mesure pas la disponibilité."
       }
     }
   ],

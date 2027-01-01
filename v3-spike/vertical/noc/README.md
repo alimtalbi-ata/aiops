@@ -93,9 +93,11 @@ Les images review-3, review-4, decision-3 et decision-4 proviennent de native-re
 
 Dans **Scénarios**, sélectionner une panne S3, un objet absent ou une latence, puis **Vue Grafana**. Le bouton du ticket rejoint le dossier GLPI correspondant. Dans **Intégrations**, **Grafana** revient à la même capture. Le lien JSON propre à la vue fournit le tableau importable. Créer une source Grafana TestData avec l’UID `gamma-archive` pour lire les données CSV incluses.
 
-Les trois tableaux séparent les codes HTTP des durées des requêtes. Le ticket nº 3 ne dispose que des mesures de l’incident. Pour le nº 4, la sonde de stockage à 811 ms et les requêtes des médias de 812,723 à 812,891 ms proviennent de mesures distinctes. Les chiffres sont des observations de la campagne 49044515561.
+Les trois tableaux séparent les codes HTTP des durées des requêtes. Pour le ticket nº 3, seule l’image a été remesurée après l’incident. Les deux autres médias restent sans contrôle. Le refus humain de la simulation est indépendant de cette mesure historique. Pour le nº 4, la sonde de stockage à 811 ms et les requêtes des médias de 812,723 à 812,891 ms proviennent de mesures distinctes. Les chiffres sont des observations de la campagne 49044515561.
 
-[Captures Grafana 12.1.1 en LAB](https://github.com/alimtalbi-ata/aiops/actions/runs/52867019531/artifacts/18288981721) · archive SHA-256 51664fce859edecabe8385b9f24e0f3dfd1577e282cca58621253549e946e4e3. Chromium a contrôlé les panneaux, les données provisionnées, la preuve du chatbot et l’absence de commande HITL dans Grafana.
+[Comparaison Grafana 12.1.1](https://github.com/alimtalbi-ata/aiops/actions/runs/53154968494) · version 2 des trois tableaux et six captures aux deux résolutions HD. Les panneaux Incident et Contrôle séparent les deux relevés. La ligne pointillée du nº 4 indique le seuil de 500 ms. Le chatbot affiche les preuves en lecture seule.
+
+[Anciennes captures Grafana 12.1.1 en LAB](https://github.com/alimtalbi-ata/aiops/actions/runs/52867019531/artifacts/18288981721) · archive SHA-256 51664fce859edecabe8385b9f24e0f3dfd1577e282cca58621253549e946e4e3. Chromium a contrôlé les panneaux, les données provisionnées, la preuve du chatbot et l’absence de commande HITL dans Grafana.
 
 ## Redis et continuité des commandes
 
