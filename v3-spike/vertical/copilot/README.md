@@ -81,3 +81,11 @@ Pour revoir les 18 captures natives, utiliser le ZIP original de l’artefact na
     python copilot/export_demo.py GAMMA-Relais-HITL.html --relays native-relay.zip
 
 Le générateur refuse une archive dont l’empreinte diffère. L’export autonome conserve les captures après expiration de l’artefact. Les trois boutons S3 ouvrent les séquences correspondantes. Les boutons de la capture sont figés. Revenir à la démo pour pratiquer une revue locale.
+
+## Dossiers avec captures par étape
+
+    python copilot/export_demo.py GAMMA-Dossiers-S3.html --dossiers native-relay.zip
+
+Le même ZIP vérifié alimente la consultation des dossiers. Cliquer sur la vignette du volet droit pour consulter le ticket, le signal Grafana, les messages, la demande HITL ou les suivis associés à l’étape. Cliquer sur l’image pour l’agrandir. Échap ou **Retour au dossier** conserve le brouillon. Une capture ne valide aucune décision. Après un refus ou une escalade, les étapes de simulation et de santé non exécutées ne proposent pas de résultat. Le rapport permet de comparer le retour historique dans GLPI à l’exercice local.
+
+Les mesures CLI et de santé proviennent des extraits de la campagne 49044515561. Le retour dans GLPI et les échanges du LAB sont archivés séparément de la saisie en cours. Les champs libres restent dans la page et dans le rapport TXT local.

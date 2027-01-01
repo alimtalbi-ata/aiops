@@ -9,7 +9,10 @@ s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick')
 entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
 if sys.argv[2:]==['--parcours']:entry='gdOpen("payment");'
 if sys.argv[2:]==['--incidents']:entry='linkOpen(0);wall.dataset.journal="yes";'
-if len(sys.argv)==4 and sys.argv[2]=="--relays":
+guided=sys.argv[2:3]==["--dossiers"]
+if guided and len(sys.argv)!=4:
+ raise ValueError("--dossiers requiert le ZIP native-relay")
+if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
  # Only the reviewed, synthetic GLPI / Mattermost capture run may enter this export.
  import hashlib, json, zipfile, io
  raw=Path(sys.argv[3]).read_bytes()
@@ -33,12 +36,34 @@ if len(sys.argv)==4 and sys.argv[2]=="--relays":
     data=archive.read(prefix+"-"+key+".png")
     rows.append([title,"data:image/png;base64,"+base64.b64encode(data).decode(),note])
    snapshots[key]=rows
- anchor='  const replayScreens='
- if s.count(anchor)!=1:raise ValueError("Guide incompatible")
- s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
- s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
- s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
- entry='linkOpen(0);'
+ if guided:
+  entry='linkOpen(0);wall.dataset.journal="yes";'
+  pins=Path("http_demo.py").read_text()
+  for key,c in cases.items():
+   assets={}
+   for name,(title,image,note) in zip(("request","channel","resume","audit","return","readback"),snapshots[key]):
+    assets[name]=dict(title=title,image=image,note=note,source="CI 53028036321")
+   for name,stem,title,note in [
+     ("ticket","glpi-s3","GLPI · Réception",c["alert"]),
+     ("grafana","gamma-s3","Grafana · Signal",c["scope"]),
+     ("journal","journal","GLPI · Suivis privés","Les sept suivis du LAB précèdent votre exercice. Le ticket historique reste ouvert.")]:
+    f=Path("demo-shots")/(stem+"-"+key+".png")
+    data=f.read_bytes()
+    if '"/'+str(f)+'": "'+hashlib.sha256(data).hexdigest()+'"' not in pins:
+     raise ValueError("Capture non vérifiée "+str(f))
+    assets[name]=dict(title=title,image="data:image/png;base64,"+base64.b64encode(data).decode(),
+                      note=note,source="Capture LAB · "+f.name)
+   for phase,title,note in [("during","CLI · Lectures S3",c["alert"]),
+      ("after","Santé · Lectures S3","Mesures historiques, sans lien causal avec la simulation. "+c["criteria"]+".")]:
+    assets[phase]=dict(title=title,note=note,source="CI 49044515561 · "+c["file"])
+   c["assets"]=assets
+ else:
+  anchor='  const replayScreens='
+  if s.count(anchor)!=1:raise ValueError("Guide incompatible")
+  s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
+  s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
+  s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
+  entry='linkOpen(0);'
 s=s.replace('})();',' open(0);'+entry+'\n})();')
 assert s.count('open(0);')==1
 def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()
@@ -50,6 +75,9 @@ assert s.count('data:application/json;base64,')==9
 assert 'wall-from' not in s.replace('#wall-from','') and 'wall-open' not in s.replace('#wall-open','')
 s='const $=id=>document.getElementById(id);\n'+s
 s+="\n;"+Path("copilot/copilot.js").read_text()
+if guided:
+ s+="\n;"+Path("copilot/phase_viewer.js").read_text()
+ s+="\ninstallPhaseViewer("+json.dumps(cases,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c")+");"
 html='''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GAMMA · Parcours NOC</title><style>body{margin:0;background:#07111f}#wall{min-width:1150px}</style></head><body><script>'''+s+'''</script></body></html>'''
 p=Path(sys.argv[1])
 assert "/demo-shots/" not in s and "/noc/" not in s
