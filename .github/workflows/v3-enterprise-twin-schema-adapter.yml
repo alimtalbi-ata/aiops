@@ -42,4 +42,4 @@ jobs:
       - name: Python Enterprise Graph to Node Twin integration
         env:
           PYTHONPATH: v3-spike/vertical
-        run: python -m unittest v3-spike/vertical/test_enterprise_twin_wire.py -v
+        run: python -m unittest discover -s v3-spike/vertical -p test_enterprise_twin_wire.py -v
