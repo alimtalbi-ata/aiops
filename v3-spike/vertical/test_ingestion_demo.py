@@ -89,9 +89,10 @@ class IngestionPolicyWiringTest(unittest.TestCase):
         from core_ingest import create_and_persist
         records,correlation,run,ref,row=self.fixture()
         created={"core":{"run":run},"correlation":correlation,"production_authorized":False}
-        with patch("core_ingest.create_run",return_value=created), patch("ingestion_store.persist",return_value={"stored_evidence":[ref]}), patch("bounded_http_transport.get_ingestion_evidence",return_value={"items":[row]}) as read, patch("core_ingest.record_ingestion_policy") as policy:
+        with patch("core_ingest.create_run",return_value=created), patch("ingestion_store.persist",return_value={"stored_evidence":[ref]}) as persist, patch("bounded_http_transport.get_ingestion_evidence",return_value={"items":[row]}) as read, patch("core_ingest.record_ingestion_policy") as policy:
             result=create_and_persist(records,1810,"t"*32,1815)
-            read.assert_called_once_with(1815,run["run_id"])
+            persist.assert_called_once_with(records,1815,run["run_id"],core_config=(1810,"t"*32),token="t"*32)
+            read.assert_called_once_with(1815,run["run_id"],token="t"*32)
             policy.assert_called_once_with(1810,"t"*32,run,[ref],[ref])
             self.assertEqual(set(result),{"core","correlation","production_authorized","stored_evidence"})
 
