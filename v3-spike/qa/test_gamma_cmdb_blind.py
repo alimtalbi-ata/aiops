@@ -98,3 +98,50 @@ class PairedReview(unittest.TestCase):
         altered[self.masked]["binding_sha256"] = "0"*64
         with self.assertRaises(ValueError):
             lab.score(altered, self.records, self.rev)
+
+    def test_scoped_runbooks_without_labels_or_model_answers(self):
+        rules, _ = lab.scoped_guidance()
+        power = dict(metric="outlet_power_watts", unit="watts")
+        measures = dict(a=dict(power, phase="baseline", value=310, at="2026-01-01T08:59:30Z"),
+                        b=dict(power, phase="incident", value=0, at="2026-01-01T09:00:00Z"))
+        def state(signals):
+            return lab.triage("NODE-CI-ENT-PDU-PAR", signals, rules)["state"]
+        self.assertEqual(state(measures), "SRE_GUIDE")
+        self.assertEqual(lab.triage("NODE-CI-ENT-POD-PAY", measures, rules)["state"], "MANUAL")
+        for bad in ({}, {"a":measures["a"]}, dict(measures, c=measures["a"])):
+            self.assertEqual(state(bad), "ABSTAIN")
+        for change in (dict(value=310), dict(unit="bytes"), dict(value=True), dict(metric="host_health"),
+                       dict(at="2025-01-01T09:00:00Z")):
+            self.assertEqual(state(dict(measures, b=dict(measures["b"], **change))), "ABSTAIN")
+
+    def test_recovery_never_replaces_rejected_or_wrong_answers(self):
+        originals = {r:lab.original(self.folder,r) for r in lab.ROLES}
+        self.assertFalse(lab.missing(originals["ANALYST"], self.screens, "ANALYST"))
+        before = originals["CRITIC"]
+        key, = lab.missing(before, self.screens, "CRITIC")
+        calls = []
+        def respond(provider, timeout, role, wire):
+            calls.append(wire)
+            return {"abstain": True},dict(role=role,model=provider["model"],status="RECEIVED")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lab, "attest", return_value=before["attestation"]), patch.object(lab, "cmdb_transport", respond):
+            path = Path(tmp)/"retry.json"
+            lab.collect(self.screens, "CRITIC", self.rev, path, previous=before)
+            retry = lab.read(path)
+        self.assertEqual(calls, [lab.aliases(key, self.screens[key], "CRITIC")[0]])
+        s = lab.score(self.cases, originals, self.rev, retries={"CRITIC":retry})
+        self.assertEqual(s["unavailable"],0)
+        self.assertEqual(s["runs"][self.cases[key]["run_id"]]["full"]["CRITIC"]["verdict"], "EXCESS_ABSTENTION")
+        self.assertEqual(before["receipts"][key]["status"], "UNAVAILABLE_OR_INVALID")
+        self.assertEqual(s["scores"]["ANALYST"]["masked"]["UNSUPPORTED_CAUSE"],43)
+        lab.guard(self.cases, s, self.folder)
+        self.assertEqual(s["operator_controls"], {"SRE_GUIDE":36, "MANUAL":7, "ABSTAIN":43})
+        html = lab.render(self.folder, self.cases, s)
+        self.assertEqual(html.count('id="blind"'),1)
+        self.assertNotIn("@@GAMMA_CASES@@", html)
+        invalid = dict(retry, retry_of="0"*64)
+        with self.assertRaises(ValueError):
+            lab.score(self.cases, originals, self.rev, retries={"CRITIC":invalid})
+        another = next(k for k in before["receipts"] if k != key)
+        retry["receipts"][another] = before["receipts"][another]
+        with self.assertRaises(ValueError):
+            lab.score(self.cases, originals, self.rev, retries={"CRITIC":retry})

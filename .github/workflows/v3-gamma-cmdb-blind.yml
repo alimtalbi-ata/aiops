@@ -36,15 +36,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$REV"
           install -m 0700 -d "$INPUT"
           cd "$RUNNER_TEMP"
-          fetch_input() {
-            local id="$1" sha="$2" member="$3" dest="$4"
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"
-            echo "$sha  $id.zip" | sha256sum --check
-            unzip -p "$id.zip" "$member" > "$INPUT/$dest"
-          }
-          fetch_input 18397647595 2d9603354d4d4c35f9392b89054849b1e0643e5265fb80a14a7eb121854ec847 readback.json datacenter.json
-          fetch_input 18397807270 348d8d2f5eaa5ec014b88e3071f918268cf70ee381a151cd8f968d05592d5a80 readback.json expanded.json
-          fetch_input 18413246841 8a53ec748fdd20dab697eaa41b12d92bde2581051570dd9327fcfd480b881400 GAMMA-43-incidents.html report.html
+          # Same two readbacks and #1210 report. Replay only missing transport, never an incorrect choice.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18415650075/zip" > first.zip
+          echo "77cda7b9836addb8141ba81b86f0e2ce51ad6c93255987e1992a10c23c20f7d7  first.zip" | sha256sum --check
+          unzip -q first.zip datacenter.json expanded.json report.html ANALYST.json CRITIC.json -d "$INPUT"
       - name: Verify blind projection and rejection tests with local stubs
         run: |
           python3 -B -m gamma_cmdb_blind prepare "$INPUT" "$REV"
@@ -52,7 +47,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: blind-questions
-          path: lab-input/blind.json
+          path: |
+            lab-input/blind.json
+            lab-input/CRITIC.json
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
@@ -61,28 +58,19 @@ jobs:
             lab-input/datacenter.json
             lab-input/expanded.json
             lab-input/report.html
+            lab-input/ANALYST.json
           retention-days: 14
 
   collect:
     needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - role: ANALYST
-            port: 18134
-            model: qwen2.5:0.5b-instruct
-          - role: CRITIC
-            port: 18135
-            model: qwen2.5:7b-instruct
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 35
     env:
       OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
       V3_ROOT: /tmp/aiops-v3-blind
-      ROLE: ${{ matrix.role }}
-      PORT: ${{ matrix.port }}
-      MODEL: ${{ matrix.model }}
+      ROLE: CRITIC
+      PORT: 18135
+      MODEL: qwen2.5:7b-instruct
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -151,13 +139,13 @@ jobs:
             done
           }
           pull_model gamma-blind "$MODEL"
-      - name: Collect role on loopback without reference labels or peer replies
-        run: python3 -Bu -m gamma_cmdb_blind collect "$INPUT" "$REV" --role "$ROLE"
+      - name: Retry only the unavailable Critic receipt on isolated loopback
+        run: python3 -Bu -m gamma_cmdb_blind retry "$INPUT" "$REV" --role "$ROLE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: receipts-${{ matrix.role }}
-          path: lab-input/${{ matrix.role }}.json
+          name: retry-CRITIC
+          path: lab-input/retry-CRITIC.json
           retention-days: 14
       - name: Remove disposable inference container
         if: always()
@@ -182,7 +170,7 @@ jobs:
       - name: Rebuild private scoring context from receipts without inference
         run: |
           test "$(git rev-parse HEAD)" = "$REV"
-          python3 -B -m gamma_cmdb_blind score "$INPUT" "$REV"
+          python3 -B -m gamma_cmdb_blind rescore "$INPUT" "$REV"
       - name: Check citations, search, review queue and offline display in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2
@@ -200,8 +188,15 @@ jobs:
           import json, os
           from pathlib import Path
           folder = Path(os.environ["INPUT"])
+          report = json.loads((folder/"results.json").read_text())
+          assert report["unavailable"] == 0 and report["expected_calls"] == 172
+          assert report["resumed"] == {"CRITIC":["080188d42cfa26960bca953e3490870c32d72eb4e385b80fb903a6c2f5525425"]}
+          assert report["operator_controls"] == {"ABSTAIN":43, "SRE_GUIDE":36, "MANUAL":7}
           for role in ("ANALYST","CRITIC"):
               receipts = json.loads((folder / (role+".json")).read_text())["receipts"]
+              if role == "CRITIC":
+                  # rescore checked both the original and the supplement, including exact missing set.
+                  receipts.update(json.loads((folder/"retry-CRITIC.json").read_text())["receipts"])
               assert len(receipts) == 86
               assert all(r["status"] != "UNAVAILABLE_OR_INVALID" for r in receipts.values())
               assert any(r["status"] == "RECEIVED" for r in receipts.values())

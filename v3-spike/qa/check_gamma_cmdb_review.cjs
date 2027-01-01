@@ -25,13 +25,24 @@ const { chromium } = require("playwright");
     for(const row of rows){
       await get("dossier").selectOption(row.scenario);
       assert.equal(await get("run").innerText(),row.run_id);
+      const policy=expected.runs[row.run_id].triage;
+      assert.equal(await get("answer-key").textContent(),row.guide);
+      assert.equal(await get("answer-key").isVisible(),false);
+      if(policy.state==="SRE_GUIDE") assert.equal(await get("check").innerText(),policy.guide);
+      else assert.equal(await page.locator(".scope strong").innerText(),"Revue humaine");
       for(const role of ["ANALYST","CRITIC"]){
         const outcome=expected.runs[row.run_id].full[role];
         const node=page.locator('article[data-role="'+role+'"]');
         assert.equal(await node.locator(".outcome").getAttribute("data-pass"),String(outcome.verdict==="ALIGNED"));
         assert.equal(await node.locator(".line").getAttribute("data-pass"),
           String(expected.runs[row.run_id].masked[role].verdict==="EXPECTED_ABSTENTION"));
-        if(outcome.guide) assert.equal(await node.locator("p").first().textContent(),outcome.guide);
+        if(outcome.guide) {
+          const discarded=node.locator(".reject p");
+          assert.equal(await discarded.textContent(),outcome.guide);
+          assert.equal(await discarded.isVisible(),false);
+          await node.locator(".reject summary").click();
+          assert.equal(await discarded.innerText(),outcome.guide);
+        }
         const buttons=node.locator("[data-cite]");
         assert.equal(await buttons.count(),outcome.citations.filter(x=>x!=="unknown").length);
         for(const button of await buttons.all()){

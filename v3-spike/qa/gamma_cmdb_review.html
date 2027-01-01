@@ -15,20 +15,27 @@
 #blind p{margin:7px 0}
 #blind .score{font-variant-numeric:tabular-nums;font-weight:650;font-size:13px}
 #blind article p{font-size:14px}
+#blind .reference{padding:10px 0;margin-top:12px}
+#blind .reject{padding:0;border:0;margin-top:4px}
+#blind .reject summary{font-weight:550;color:#804204}
+#blind .reject p{padding:8px 10px;background:#fff7e8;border-radius:6px}
+#blind button:disabled{opacity:.6;cursor:default}
 #blind .actions{display:flex;gap:7px;flex-wrap:wrap}
 @media(max-width:750px){#blind .cards{grid-template-columns:1fr}#blind article{padding:12px}}
 </style>
 <section id="blind" aria-labelledby="review-title">
   <div class="row">
-    <div><div class="eyebrow">Évaluation à l’aveugle · LAB</div><h2 id="review-title">Quel contrôle les modèles proposent-ils ?</h2></div>
+    <div><div class="eyebrow">Évaluation à l’aveugle · LAB</div><h2 id="review-title">Comparer les deux avis indépendants</h2></div>
     <div class="actions"><button id="next-pass">Dossier conforme</button><button id="next-review">Dossier à revoir</button></div>
   </div>
   <p class="muted" id="coverage"></p>
   <div class="cards" id="roles"></div>
+  <details id="expected" class="reference"><summary>Consulter le corrigé du scénario</summary><p id="answer-key"></p></details>
   <details><summary>Comprendre la notation et ses limites</summary>
     <p>Les deux rôles ont reçu séparément 59 guides dans un ordre propre à chaque rôle. Les entrées excluent le nom du scénario, le contrôle attendu et la décision de l’autre modèle.</p>
     <p>Le contrôle de référence provient du catalogue SRE. La réponse doit choisir ce guide, citer au moins les mesures de référence et d’incident et conserver la cause inconnue. Une erreur de format ou une réponse absente ne marque aucun point.</p>
     <p>Chaque dossier est aussi présenté sans signal. L’abstention est alors attendue. Ces 43 répétitions du même témoin par rôle permettent de vérifier la régularité des réponses. Le dossier est conforme si les deux rôles réussissent les deux exercices.</p>
+    <p>La procédure SRE proposée à la personne chargée du dossier provient d’une règle du dépôt pour le couple actif et indicateur. Les 36 associations existantes sont signalées, les sept autres nécessitent une analyse humaine. Si les deux mesures manquent, la règle s’abstient. Ce filtre n’améliore aucun score des modèles.</p>
     <p>Les résultats évaluent le choix du contrôle et ses justifications. Ils ne mesurent pas la justesse d’une cause racine. Aucune action n’est permise. Les deux modèles appartiennent à la famille Qwen 2.5.</p>
     <small id="source-rev"></small>
   </details>
