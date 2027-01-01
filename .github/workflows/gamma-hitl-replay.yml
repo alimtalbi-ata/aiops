@@ -1,0 +1,22 @@
+name: GAMMA S3 replay HITL
+on:
+  push:
+    branches: [ui/gamma-hitl-replay-968e09c2]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: v3-spike/vertical/copilot
+      - run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium --only-shell
+      - working-directory: v3-spike/vertical/copilot
+        run: |
+          node --check phase_viewer.js
+          python test_hitl_replay.py -v

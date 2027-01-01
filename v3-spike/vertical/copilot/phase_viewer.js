@@ -68,6 +68,7 @@ function installPhaseViewer(dossiers,readReview){
  #summary-panel article b{display:block;color:#9bd4ff;margin-bottom:5px}
  #summary-panel article small{display:block;margin-top:6px;color:#b1c7d9}
  #summary-proof{margin-top:12px}
+ #summary-list .review-jump{display:block;margin-top:8px;color:#8ce5d2;border-color:#37617c}
  #review-controls{display:flex;align-items:center;gap:12px;margin:12px 0}
  #review-controls output{color:#8ce5d2;font-variant-numeric:tabular-nums}
  #review-controls button:disabled{opacity:.45}
@@ -353,7 +354,7 @@ function installPhaseViewer(dossiers,readReview){
   const tabs=panel.querySelector("nav");
   const sections=[
    ["hitl","Décision humaine","Demande et réponse locales. Seul le décideur peut autoriser la simulation.",
-    data.history.filter(r=>r.i===4||r.i===6).map(r=>[r.title,r.text,r.time]),["request","resume",...decision,"return","readback"]],
+    data.history.flatMap((r,n)=>r.i===4||r.i===6?[[r.title,r.text,r.time,n]]:[]),["request","resume",...decision,"return","readback"]],
    ["ai","Analyst et Critic","Verdicts archivés et explications reconstituées. Cause inconnue · Production DENY",
     data.events.filter(e=>e.kind==="Lecture guidée").map(e=>[e.source,e.title,e.why]),["audit","during","grafana"]],
    ["chat","Mattermost","#"+c.relay.channel+" · Fil scénarisé. Les réponses privées de cet exercice restent locales.",
@@ -368,10 +369,22 @@ function installPhaseViewer(dossiers,readReview){
     for(const b of tabs.children)b.setAttribute("aria-pressed",String(b===tab));
     panel.querySelector("p").textContent=hint;
     rows.replaceChildren();
-    for(const [label,value,detail] of items){
+    for(const [label,value,detail,position] of items){
      const row=document.createElement("article"),title=document.createElement("b"),note=document.createElement("small");
      title.textContent=label;note.textContent=detail;
      row.append(title,document.createTextNode(value),note);rows.append(row);
+     if(key==="hitl"){
+      const jump=document.createElement("button");
+      jump.className="review-jump";
+      jump.textContent="Revoir l’événement "+(position+1)+" →";
+      jump.setAttribute("aria-label",jump.textContent+" "+label);
+      jump.onclick=()=>{
+       index=position;
+       replay.click();
+       by("review-position").focus();
+      };
+      row.append(jump);
+     }
     }
     proof.textContent=key==="health"&&!data.health?"Voir les mesures initiales ↗":"Consulter les preuves ↗";
     proof.onclick=()=>open(docs);
@@ -402,6 +415,7 @@ function installPhaseViewer(dossiers,readReview){
     index=Math.max(0,Math.min(last,n));
     const r=data.history[index];
     range.value=String(index);
+    range.setAttribute("aria-valuetext",(index+1)+" / "+(last+1)+" · "+r.title);
     prev.disabled=index===0;next.disabled=index===last;
     rows.querySelector("output").textContent=(index+1)+" / "+(last+1);
     rows.querySelector("b").textContent=r.phase+" · "+r.title;
