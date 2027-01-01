@@ -10,6 +10,32 @@ names={"s3-2-standard":"Panne S3 · Simulation validée","s3-3-standard":"Image 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
+def synchronize(ticket, marks, events, report):
+    prefix = f"Démo GLPI nº {ticket} · "
+    roles = ["Analyst", "Critic", "Politique", "HITL proposé", "Mattermost · Coordination",
+             "Mattermost · Analyst", "Mattermost · Critic", "Mattermost · Astreinte SRE",
+             "Mattermost · Coordination"]
+    labels = ["Avis Analyst", "Avis Critic", "Politique", "Question HITL",
+              "Mattermost · Rattachement", "Mattermost · Analyst", "Mattermost · Critic",
+              "Mattermost · Question SRE", "Mattermost · Décision attendue"]
+    assert [e["source"] for e in events] == roles
+    assert events[4]["title"].startswith(f"Ticket GLPI #{ticket} · ")
+    assert events[8]["title"].startswith("Décision humaine requise")
+    mapping = {prefix + label: i for i, label in enumerate(labels)}
+    mapping[prefix + "Rapport"] = "report"
+    links = [mapping.get(m["label"]) for m in marks]
+    assert [i for i in links if i is not None] == [*range(9), "report", 0]
+    lines = report.splitlines()
+    def field(name):
+        value, = [line for line in lines if line.startswith(name + " · ")]
+        return value
+    reason = [line for line in lines if line.startswith(("Accord de simulation · ", "Refus · "))]
+    decision = field("Décision sur le plan")
+    assert len(reason) == (0 if decision.endswith("Aucune autorisation") else 1)
+    return links, dict(source="Rapport GLPI · Simulation", title=field("État local"),
+                       why="\n".join([decision, *reason, field("Suite")]))
+
+
 def build(src, dest, demo):
     dest.mkdir(parents=True,exist_ok=False)
     assert digest(demo)=="c42fa82c5e0d7cc54f22480088d5d261e491c51a64267f3561fb77fa0a4ff046"
@@ -49,7 +75,8 @@ def build(src, dest, demo):
         assert len(events)==9 and sum(e["source"].startswith("Mattermost") for e in events)==5
         subprocess.run(["ffmpeg","-v","error","-i",str(video),"-map","0:v:0","-c","copy","-bitexact",str(folder/"lecture.webm")],check=True)
         assert digest(video)==d["video_sha256"]
-        views[key]=dict(name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
+        links, outcome = synchronize(ticket, marks, events, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
+        views[key]=dict(links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
                        marks=marks,events=events,video=video.name,meta=meta.name,folder=key)
     payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
     html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)

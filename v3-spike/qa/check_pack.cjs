@@ -19,12 +19,37 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     assert.equal(await page.locator("#events article").count(),9);
     assert.equal(await page.locator("#events article b").filter({hasText:"Mattermost"}).count(),5);
     for(const url of await page.locator("a").evaluateAll(links=>links.map(a=>a.href)))assert.ok(fs.existsSync(fileURLToPath(url)));
+    const panel=page.locator("#synced");
+    const rows=page.locator("#events article");
+    const labels=["Avis Analyst","Avis Critic","Politique","Question HITL","Mattermost · Rattachement",
+      "Mattermost · Analyst","Mattermost · Critic","Mattermost · Question SRE","Mattermost · Décision attendue"];
+    assert.equal(await rows.locator("button").count(),10);
+    for(const [j,label] of labels.entries()){
+     const row=rows.nth(j);
+     const jumps=await row.locator("button").all();
+     assert.equal(jumps.length,j===0?2:1);
+     for(const [k,jump] of jumps.entries()){
+      await jump.click();
+      await page.waitForFunction(()=>!film.seeking);
+      assert.equal(await row.getAttribute("aria-current"),"true");
+      assert.equal(await panel.locator("p").textContent(),await row.locator("p").textContent());
+      assert.equal(await panel.locator("strong").textContent(),await row.locator("strong").textContent());
+      assert.equal(await marks.filter({hasText:label}).nth(k).getAttribute("aria-pressed"),"true");
+     }
+    }
+    await marks.filter({hasText:"Rapport"}).click();
+    await page.waitForFunction(()=>!film.seeking);
+    assert.ok((await panel.textContent()).includes(["Santé LAB vérifiée","Refus · ticket ouvert","Santé LAB vérifiée",
+      "Aucune autorisation","Échec · escalade"][i]));
+    assert.ok((await panel.textContent()).includes("Suite · "));
     await marks.nth(10).click();
     await page.waitForFunction(()=>film.currentTime>1&&!film.seeking);
     await marks.last().click();
     await page.waitForFunction(()=>film.currentTime>=film.duration-0.2&&!film.seeking);
     await marks.first().click();
     await page.waitForFunction(()=>film.currentTime<0.2&&!film.seeking);
+    assert.equal(await page.locator("article[aria-current=true]").count(),0);
+    assert.equal(await panel.locator("small").textContent(),"LECTURE GUIDÉE");
     await film.evaluate(v=>v.play());
     await page.waitForFunction(()=>film.currentTime>0.1);
     await film.evaluate(v=>v.pause());
