@@ -119,7 +119,7 @@ def verify(root, expected_bom_sha, *, novashop=False):
         return (path.read_bytes() if kind != 'blobs' else None), length
     seen = walk(bom, get)
     require(set(p.name for p in store.iterdir()) == {d[7:] for d in seen}, 'unexpected blob inventory')
-    return {'classification': 'V3_NOVASHOP_CONTENT_EXPORT' if novashop else 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(bom['images']), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
+    return {'classification': 'V3_NOVASHOP_CONTENT_EXPORT' if novashop else 'V3_E17_CONTENT_EXPORT', 'result': 'PASS', 'bom_profile': bom['classification'], 'source_sha': bom['source_sha'], 'bom_sha256': expected_bom_sha, 'images': len(bom['images']), 'blobs': len(seen), 'bytes': sum(seen.values()), 'production_authorized': False}
 
 
 def export(bom_path, root, port=15080, *, novashop=False):
