@@ -311,9 +311,17 @@ class ParametricTest(unittest.TestCase):
         self.assertEqual(result["projection_sha256"],digest({k:v for k,v in result.items() if k!="projection_sha256"}))
         self.assertEqual(review["operational_decision"],"DENY")
 
+    def test_legacy_profile_hashes_unchanged_after_facilities_extension(self):
+        from enterprise_context import digest
+        from enterprise_parametric import DATACENTER_PROFILE,EXPANDED_PROFILE
+        expected={DATACENTER_PROFILE:"9455a44361b3bd06f4e564a3fdd0c6f03f19d666f84e403a8453a27be88e1d51",
+                  EXPANDED_PROFILE:"0e65d59a72873146395671d8c34dd92699a6806d9e792764a86ba01c6b64a96e"}
+        for profile,want in expected.items():
+            self.assertEqual(digest(plan(dict(CFG,horizon=120,catalog_profile=profile))),want)
+
     def test_datacenter_profile_directional_alerts_and_persistence(self):
         from enterprise_parametric import DATACENTER_PROFILE,PUBLIC_OBSERVATION_FIELDS
-        from enterprise_datacenter_scenarios import SCENARIOS
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as SCENARIOS
         from test_enterprise_datacenter_scenarios import graph as dc_graph
         from enterprise_observation_correlation import correlate_observations
         from enterprise_context import P,normalize
@@ -378,7 +386,7 @@ class ParametricTest(unittest.TestCase):
         from enterprise_context import P,digest
         from test_dual_model_advisory import provider,change
         from test_enterprise_datacenter_scenarios import graph as dc_graph
-        from enterprise_datacenter_scenarios import SCENARIOS
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as SCENARIOS
         g=dc_graph()
         def obs(s,value):
             return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
@@ -564,7 +572,7 @@ class ParametricTest(unittest.TestCase):
     def test_expanded_profile_all_sixteen_catalog_observations(self):
         from enterprise_parametric import EXPANDED_PROFILE,DATACENTER_PROFILE
         from enterprise_catalog_v2 import SCENARIOS
-        from enterprise_datacenter_scenarios import SCENARIOS as DC
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS as DC
         from enterprise_observation_correlation import correlate_observations
         from test_enterprise_datacenter_scenarios import graph as dc_graph
         from enterprise_context import P,normalize
@@ -579,7 +587,7 @@ class ParametricTest(unittest.TestCase):
             ids.update(r["scenario_id"] for r in rows)
             self.assertTrue(all(not r["modeled_exposed_user_ids"] and r["application_id"] is None
                 for r in rows if r["scenario_id"] in {s[0] for s in SCENARIOS}))
-        self.assertTrue({r[0] for r in SCENARIOS+DC}<=ids)
+        self.assertTrue({r[0] for r in SCENARIOS+list(DC)}<=ids)
         def obs(s,value):
             return {"resource":P+s[1],"metric":s[3],"unit":s[4],"tick":1,
                     "occurred_at":"2026-01-01T09:01:00Z","value":value,
@@ -618,6 +626,67 @@ class ParametricTest(unittest.TestCase):
                 self.assertFalse(expected["action_authorized"])
             self.assertGreaterEqual(len(seen&{r[3] for r in SCENARIOS}),3)
             self.assertEqual(len(calls),before)
+
+    def test_full_profile_and_technical_reviews(self):
+        from enterprise_parametric import FULL_PROFILE, materialize
+        from enterprise_scenarios import CATALOG
+        from enterprise_catalog_v2 import SCENARIOS as expanded
+        from enterprise_datacenter_scenarios import SCENARIOS, FACILITIES_SCENARIOS, STORAGE_SCENARIOS
+        from enterprise_observation_correlation import correlate_observations
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        twin = dc_graph()
+        expected = {r[0] for r in [*CATALOG, *expanded, *SCENARIOS]}
+        self.assertEqual(len(expected), 59)
+        samples = {}
+        for seed in range(10):
+            cfg = dict(CFG, catalog_profile=FULL_PROFILE, horizon=120, seed=seed)
+            rows = plan(cfg)
+            self.assertEqual(rows, plan(cfg))
+            validate_graph(rows, twin)
+            samples.update({r["scenario_id"]: r for r in rows})
+        self.assertEqual(set(samples), expected)
+        alerts = []
+        for definition in FACILITIES_SCENARIOS + STORAGE_SCENARIOS:
+            row = samples[definition[0]]
+            self.assertIsNone(row["application_id"])
+            self.assertEqual(row["modeled_exposed_user_ids"], [])
+            step = {"tick": 1, "simulated_at": "2026-01-01T09:01:00Z"}
+            item, = materialize({"plan": [dict(row, start_tick=1)]}, step)
+            alerts.append({k: item[k] for k in PUBLIC_OBSERVATION_FIELDS})
+        self.assertEqual(len(alerts), 19)
+        normal = [dict(a, value=r[5]) for a,r in zip(alerts, FACILITIES_SCENARIOS+STORAGE_SCENARIOS)]
+        def review(batch):
+            result = correlate_observations(batch, twin, through_tick=1)
+            self.assertEqual(result["unsupported"], [])
+            self.assertFalse(result["action_authorized"])
+            return result["detection_review"]
+        active = review(alerts)
+        self.assertEqual(active["counts"]["UNCORROBORATED_ALERT"], 19)
+        self.assertEqual({a["domain"] for a in active["assessments"]
+                          if a["metric"]=="replication_lag_seconds"}, {"san_volume","object_bucket"})
+        self.assertEqual(review(normal)["counts"]["UNCORROBORATED_ALERT"], 0)
+        self.assertEqual(review(alerts+normal)["counts"]["CONFLICTING_SAMPLES"], 19)
+        for a in alerts:
+            with self.assertRaises(ValueError):
+                review([dict(a, unit="invalid")])
+            with self.assertRaises(ValueError):
+                review([dict(a, resource=next(x["resource"] for x in alerts if x["metric"]=="node_health")
+                             if a["metric"]!="node_health" else alerts[0]["resource"])])
+
+    def test_full_profile_reopen(self):
+        from enterprise_parametric import FULL_PROFILE
+        from test_enterprise_datacenter_scenarios import graph as dc_graph
+        twin = dc_graph()
+        with tempfile.TemporaryDirectory() as root:
+            clock = EnterpriseClock(root)
+            clock.configure_parametric(dict(CFG, catalog_profile=FULL_PROFILE, horizon=8), twin)
+            clock.advance(1, lambda _: self.fail("no publication expected"))
+            first = clock.parametric_correlation(twin, through_tick=1)
+            self.assertEqual(first["unsupported"], [])
+            self.assertEqual(first["detection_review"]["assessments"][0]["domain"], "object_bucket")
+            self.assertEqual(EnterpriseClock(root).parametric_correlation(twin, through_tick=1), first)
+            for item in clock.parametric_observations():
+                self.assertEqual(set(item), set(PUBLIC_OBSERVATION_FIELDS))
 
     def test_seed_bounds_and_population(self):
         rows=plan(CFG)

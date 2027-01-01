@@ -245,7 +245,13 @@ ROWS = [
   ["CACHE_CONNECTION_FAILURE","cache","CACHE","connection_failure_rate"],
   ["BROKER_CONSUMER_FAILURE","messaging","MESSAGE_BROKER","active_consumers"],
   ["DNS_HIGH_LATENCY","network","DNS_SERVICE","resolution_latency_ms"],
-  ["POD_MEMORY_PRESSURE","kubernetes","CONTAINER","memory_utilization"]
+  ["POD_MEMORY_PRESSURE","kubernetes","CONTAINER","memory_utilization"],
+  ["UPS_BATTERY_DEGRADED","facilities","UPS","battery_health"],
+  ["UPS_ON_BATTERY","facilities","UPS","input_power_available"],
+  ["PDU_OUTLET_FAILURE","facilities","PDU","outlet_power_watts"],
+  ["PSU_REDUNDANCY_LOSS","facilities","POWER_SUPPLY","healthy_power_supplies"],
+  ["SITE_POWER_LOSS","facilities","SITE_POWER","site_power_available"],
+  ["COOLING_FAILURE","facilities","COOLING","rack_temperature_celsius"]
 ]
 
 def list_datacenter_incidents():

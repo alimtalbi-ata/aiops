@@ -11,6 +11,7 @@ from enterprise_scenarios import CATALOG, root_of
 VERSION="E14_SEEDED_WORKLOAD_V1"
 DATACENTER_PROFILE="DATACENTER_MIX_V1"
 EXPANDED_PROFILE="ENTERPRISE_MIX_V1"
+FULL_PROFILE="ENTERPRISE_MIX_V2"
 PAY=("USER-FIN-01","USER-FIN-02","USER-DIRECT-01")
 CRM=("USER-SALES-01",)
 HR=("USER-HR-01",)
@@ -24,7 +25,7 @@ def config(value):
     keys={"seed","horizon","frequency_pct","min_duration","max_duration","max_users"}
     if (not isinstance(value,dict) or set(value) not in (keys,keys|{"catalog_profile"})
         or any(type(value[k]) is not int for k in keys)
-        or ("catalog_profile" in value and value["catalog_profile"] not in (DATACENTER_PROFILE,EXPANDED_PROFILE))):
+        or ("catalog_profile" in value and value["catalog_profile"] not in (DATACENTER_PROFILE,EXPANDED_PROFILE,FULL_PROFILE))):
         raise ValueError("invalid campaign configuration")
     if not (0<=value["seed"]<=2147483647 and 8<=value["horizon"]<=120
             and 0<=value["frequency_pct"]<=100
@@ -40,17 +41,21 @@ def plan(value):
     cfg=config(value)
     seed=cfg["seed"]
     catalog=CATALOG
-    if cfg.get("catalog_profile") in (DATACENTER_PROFILE,EXPANDED_PROFILE):
-        from enterprise_datacenter_scenarios import SCENARIOS,ASSET_TYPES
+    if cfg.get("catalog_profile") in (DATACENTER_PROFILE,EXPANDED_PROFILE,FULL_PROFILE):
+        from enterprise_datacenter_scenarios import LEGACY_SCENARIOS,ASSET_TYPES
         # Generation only: private fixture definitions never enter the consumer.
         paris={"ESXI-PAR","SAN-PAR","LB-PAR","FW-PAR"}
         catalog=tuple(CATALOG)+tuple(
             (ident,ASSET_TYPES[P+asset],asset,"APP-PAY" if asset in paris else "APP-HR",None,None,
              metric,unit,nominal,abnormal,"","")
-            for ident,asset,_,metric,unit,nominal,abnormal,_,_,_ in SCENARIOS)
+            for ident,asset,_,metric,unit,nominal,abnormal,_,_,_ in LEGACY_SCENARIOS)
     expanded_ids=set()
-    if cfg.get("catalog_profile")==EXPANDED_PROFILE:
+    if cfg.get("catalog_profile") in (EXPANDED_PROFILE,FULL_PROFILE):
         from enterprise_catalog_v2 import SCENARIOS as EXPANDED,ASSET_TYPES as EXPANDED_TYPES
+        if cfg["catalog_profile"]==FULL_PROFILE:
+            from enterprise_datacenter_scenarios import FACILITIES_SCENARIOS, STORAGE_SCENARIOS
+            EXPANDED = [*EXPANDED, *FACILITIES_SCENARIOS, *STORAGE_SCENARIOS]
+            EXPANDED_TYPES = {**EXPANDED_TYPES, **ASSET_TYPES}
         expanded_ids={row[0] for row in EXPANDED}
         # Technical observations only; no fabricated user/application exposure,
         # particularly for infrastructure-only backup and object services.

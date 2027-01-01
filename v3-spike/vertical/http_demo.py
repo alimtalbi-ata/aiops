@@ -258,6 +258,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=="/api/v1/ingest/create":
                 port,token,_=self.server.core_config
                 twin,evidence,node,_=self.server.context_config
+                # Resolve only an explicit, allowlisted modeled catalogue tuple.
+                # The browser cannot supply raw signal rows or an arbitrary generator.
+                if type(data) is dict:
+                    from enterprise_clock import model
+                    import enterprise_catalog_v2 as v2
+                    import enterprise_datacenter_scenarios as v3
+                    if (set(data)!={"campaign","scenario_id","tick"}
+                        or type(data["campaign"]) is not str
+                        or type(data["scenario_id"]) is not str
+                        or type(data["tick"]) is not int
+                        or not 1<=data["tick"]<=10000):
+                        raise ValueError("invalid modeled scenario selection")
+                    library={v2.VERSION:v2,v3.VERSION:v3}.get(data["campaign"])
+                    if library is None or data["scenario_id"] not in library.BY_ID:
+                        raise ValueError("unknown modeled scenario")
+                    step=model(data["tick"])
+                    data=library.batch(data["scenario_id"],step["tick"],step["simulated_at"])
                 if isinstance(data,list) and any(isinstance(row,dict) and "enterprise" in row for row in data):
                     graph=Graph(get(twin,"/api/twin/graph"))
                     roots={row["resource"] for row in data}
@@ -356,6 +373,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/operator.css":
             self.reply(200, Path(__file__).with_name("operator.css").read_bytes(),
                        "text/css; charset=utf-8")
+        elif self.path == "/operator-guide.js":
+            self.reply(200, Path(__file__).with_name("operator-guide.js").read_bytes(),
+                       "application/javascript; charset=utf-8")
         elif self.path in ("/api/v1/demo", "/api/v1/demo?simulate=1"):
             result = execute(EVENT, approved=self.path.endswith("?simulate=1"))
             self.reply(200, json.dumps(result).encode())

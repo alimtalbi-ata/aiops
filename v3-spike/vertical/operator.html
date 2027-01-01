@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GAMMA V3 — synthetic vertical operator</title>
+<title>GAMMA V3 · Centre des incidents</title>
 <link rel="stylesheet" href="/operator.css">
-<header><div class="gamma-brand"><span class="gamma-brand-mark" aria-hidden="true">G</span><div><h1>GAMMA / V3</h1><small>AIOps · Enterprise LAB</small></div></div><div id="ux-case" hidden><span>Dossier actif · LAB</span><strong id="ux-run"></strong><p id="ux-counts"></p><nav aria-label="Étapes du dossier actif"></nav></div><div class="gamma-nav-label">Espace opérateur</div><p>Données synthétiques · Locataire non lié · Production interdite</p><nav aria-label="Vertical sections"><a href="#operator-overview">Incidents</a><a href="#learn-desk">Archives Learn</a></nav><details><summary>Outils techniques du LAB</summary><nav aria-label="Accès techniques"><a href="#input">Input</a><a href="#incident">Incident</a><a href="#twin">Twin & Evidence</a><a href="#policy">Policy & HITL</a><a href="#receipt">Run & Receipt</a><a href="#e17-recovery">Measured E17 recovery</a><a href="#historical-assessment">Historical assessment</a><a href="#ai-telemetry">AI telemetry</a><a href="#modeled-ops">Twin observations / AI</a></nav><div class="gamma-nav-label">Parcours de démonstration</div><nav aria-label="Mono-incident demonstration"><p>LAB walkthrough: create or open a synthetic run, inspect its context and potential impact, request simulation approval, then read independent recovery evidence. Historical references are not Evidence; no live action.</p><a href="#dynamic-ingestion">1. Créer un incident</a><a href="#enterprise-workbench">2. Chronologie et historique</a><a href="#incident-context">3. Contexte et politique</a><a href="#enterprise-inventory">4. Impact sur le Twin</a><a href="#dynamic-ingestion">5. Demander l’approbation de simulation</a><a href="#e17-recovery">6. Vérifier le rétablissement</a></nav></details></header>
-<main><section id="operator-overview" tabindex="-1"><div class="gamma-workspace-heading"><div><span class="gamma-eyebrow">Exploitation · NOC / SOC</span><h2>Centre des incidents</h2></div><span class="gamma-environment">DEMO · Production DENY</span></div><p class="gamma-safety">Environnement isolé · Simulation uniquement · Aucune action sur les hôtes</p><p id="ux-instruction" aria-live="polite"></p><ol class="gamma-journey" aria-label="Parcours du dossier"><li><button type="button" data-ux="0" >01 · File<small>Sélection et recherche</small></button></li><li><button type="button" data-ux="1" disabled>02 · Diagnostic<small>Twin et preuves</small></button></li><li><button type="button" data-ux="2" disabled>03 · Décision<small>Policy et validation</small></button></li><li><button type="button" data-ux="3" disabled>04 · Vérification<small>Suivi et mesures</small></button></li><li><button type="button" data-ux="4" disabled>05 · Learn<small>Résolutions passées</small></button></li></ol><div class="gamma-catalogue"><div class="overview-controls gamma-primary"><h3 class="gamma-panel-title">File des incidents</h3><label for="overview-persisted">Catalogue · 50 derniers Runs maximum</label> <select id="overview-persisted"><option value="">Sélectionner un Run</option></select><button id="overview-persisted-refresh" type="button">Actualiser la file</button><button id="overview-persisted-open" type="button" disabled>Ouvrir le dossier</button></div><p id="overview-persisted-status" role="status" aria-live="polite">Catalogue non chargé · DENY</p><div class="gamma-queue"><details class="gamma-queue-filter-panel"><summary>Rechercher et filtrer</summary><div class="gamma-queue-filters"><label>Recherche<input id="queue-query" type="search" maxlength="128" placeholder="Incident, Run, état"></label><label>Priorité<select id="queue-severity"><option value="">Tous</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option><option>UNKNOWN</option></select></label><label>Statut<select id="queue-status"><option value="">Tous</option><option>CREATED</option><option>RUNNING</option><option>WAITING</option><option>BLOCKED</option><option>RESOLVED</option><option>FAILED</option><option>CANCELLED</option></select></label><label>Tri<select id="queue-sort"><option value="severity">Priorité / plus récents</option><option value="recent">Plus récents</option></select></label><button type="button" id="ux-reset">Effacer les filtres</button></div></details><div id="queue-view" aria-label="File des incidents enregistrés"></div></div><button id="overview-create" type="button">Créer un exemple LAB</button><details class="gamma-session-tools"><summary>Outils de session LAB</summary><div class="overview-controls gamma-secondary"><label for="overview-run">Session locale</label> <select id="overview-run"><option value="">Sélectionner un Run</option></select><button id="overview-refresh" type="button">Lire la session</button><button id="overview-open" type="button" disabled>Ouvrir la sélection</button></div><p id="overview-catalog-status" role="status">La session locale et le catalogue PostgreSQL sont distincts.</p></details></div><p id="overview-status" role="status" aria-live="polite">Aucun dossier ouvert · DENY</p><div id="overview-content" hidden><div class="gamma-studio-context" role="region" aria-label="Contexte du dossier sélectionné"><div class="overview-kpis"><div><strong>Run et incident</strong><p id="overview-identity"></p></div><div><strong>État Core</strong><p id="overview-core-status"></p></div><div><strong>Nœuds potentiellement touchés</strong><p id="overview-impact-count"></p></div><div><strong>Preuves vérifiées</strong><p id="overview-evidence-count"></p></div></div><p id="overview-context-summary" class="gamma-context-summary"></p><section id="overview-modeled-scenario" aria-label="Modeled incident scenario" hidden><h3 id="overview-modeled-title"></h3><p id="overview-modeled-scope"></p><div id="overview-modeled-values"></div><p id="overview-modeled-safety">MODELED SCENARIO · Not measured · No observed outage · No execution authority · DENY</p><details><summary>Scenario binding fingerprint</summary><p id="overview-modeled-hash"></p></details></section><div class="grid"><section><h3>Topologie et impact potentiel</h3><p>Une dépendance ne prouve pas une panne.</p><p><small>Répartition des nœuds potentiellement touchés par profondeur. Les barres indiquent des nombres de nœuds, pas des liens ni des pannes mesurées.</small></p><div id="overview-twin-levels" aria-label="Impact potentiel par profondeur"></div><details><summary>Identifiants des nœuds</summary><ul id="overview-impact"></ul></details><small>Les groupes par profondeur ne prouvent pas de liens directs. Les relations typées sont consultables dans l’inventaire Twin.</small></section><section><h3>Diagnostic et preuves</h3><p id="overview-hypothesis"></p><p id="overview-critic"></p><p>Évaluation par règles, distincte de la revue LLM. Cause UNKNOWN ; confiance indisponible. Policy DENY.</p><a href="#historical-assessment">Historique des analyses et RAG</a> · <a href="#ai-runtime">Revue IA explicite</a><p><button id="overview-ai-add" type="button">Ajouter le Run sélectionné à la revue IA</button></p><p id="overview-ai-scope" role="status">Aucune revue liée à cette sélection. Sélectionnez 2 à 5 Runs distincts pour une revue explicite.</p><div id="overview-ai-cards" class="gamma-ai-cards" aria-label="Synthèse de la revue IA vérifiée" aria-live="polite" hidden></div><details id="overview-ai-details" hidden><summary>Dernière revue consultative liée / DENY</summary><pre id="overview-ai-result"></pre></details></section></div><details open><summary>Identifiants des preuves et SHA-256</summary><p>Références du Run sélectionné. Leur présence ne confirme pas à elle seule la cause de l’incident.</p><ul id="overview-evidence"></ul></details></div><div class="gamma-studio-intervention" role="region" aria-label="Incident intervention and verification"><section aria-label="Simulation et validation humaine"><h3>Décision et validation humaine</h3><p id="overview-remediation">Aucun aperçu conditionnel.</p><p id="overview-policy" role="status">UNKNOWN / DENY — no simulation decision requested</p><pre id="overview-hitl" role="status">UNKNOWN / DENY</pre><button id="overview-policy-request" type="button">Simuler la décision Policy</button><button id="overview-hitl-open" type="button">Ouvrir la validation humaine</button><p>Une prévisualisation ne constitue pas une remédiation exécutée. La validation humaine concerne uniquement la simulation. La vérification exige des preuves distinctes.</p><div id="e17-operator-panel"><h4>Intervention mesurée en LAB — E17</h4><p>Seule une cible synthétique liée côté serveur est admissible. Une approbation ne vaut pas exécution. La vérification reste indépendante.</p><p id="e17-op-state" role="status" aria-live="polite">UNKNOWN / DENY — no active target</p><div class="gamma-command-grid" aria-label="Explicit intervention commands"><div><strong>1. Demander la validation</strong><button id="e17-op-request" type="button" disabled>Demander la validation E17</button></div><div><strong>2. Décision humaine</strong><button id="e17-op-approve" type="button" disabled>Approuver la simulation E17</button><button id="e17-op-deny" type="button" disabled>Refuser la simulation E17</button></div><div><strong>3. Soumettre au Worker LAB</strong><button id="e17-op-submit" type="button" disabled>Soumettre au Worker LAB</button></div></div><pre id="e17-op-receipt"></pre><p>Operational DENY · No host action · No production authorization</p></div></section><section aria-label="Autonomous incident progress"><h3>Suivi de la résolution</h3><p>État enregistré du dispatcher local. Une soumission interrompue ne prouve pas la fin de l’intervention.</p><button id="overview-journey-read" type="button">Lire le suivi et les connaissances</button><button id="overview-autonomy-read" type="button">Lire la progression autonome</button><small>Lecture seule : aucune nouvelle inférence, soumission ou approbation. Chaque panneau affiche son propre état vérifié.</small><p id="overview-autonomy-state" role="status">Aucun suivi autonome consulté pour ce Run.</p><div id="overview-autonomy-cards" class="gamma-ai-cards" hidden></div></section><section id="overview-component-panel" aria-label="Archives des mesures des composants"><h3>Vérification / archives des composants</h3><p>Archives de mesures LAB : cache, broker et lectures réseau NAS. Elles ne décrivent ni l’état en direct ni des actions Worker vérifiées.</p><button id="overview-component-read" type="button" disabled>Consulter les mesures des composants</button><p id="overview-component-state" role="status" aria-live="polite">Aucune archive de composant consultée pour cette sélection.</p><div id="overview-component-result" class="gamma-ai-cards" hidden></div><h4>Analyst / Critic — archived observations</h4><p>Revue consultative explicite uniquement. Aucun lien causal établi ni autorisation d’agir.</p><button id="overview-dependency-ai" type="button" disabled>Analyser les archives avec l’IA</button> <button id="overview-dependency-replay" type="button" disabled>Consulter la revue IA enregistrée</button><p id="overview-dependency-state" role="status" aria-live="polite">Aucune revue IA pour cette sélection.</p><div id="overview-dependency-result" class="gamma-ai-cards" hidden></div></section><section id="overview-preaction-panel" aria-label="Historical pre-action AI review"><h3>AI diagnosis / pre-action history</h3><p>Revue E32 enregistrée des observations du proxy LAB. Preuves historiques uniquement : aucun nouveau diagnostic, rétablissement ou droit d’action.</p><button id="overview-preaction-read" type="button" disabled>Consulter le diagnostic préalable</button><p id="overview-preaction-state" role="status" aria-live="polite">Aucune revue préalable consultée pour cette sélection.</p><div id="overview-preaction-result" class="gamma-ai-cards" hidden></div></section><section aria-label="Mémoire des résolutions mesurées"><h3>Historique des résolutions mesurées</h3><a href="#learn-desk">Ouvrir les archives S3 et Redis, indépendantes du Run courant</a><p>Références du LAB local. Elles ne constituent ni une preuve actuelle ni une autorisation.</p><button id="overview-memory-read" type="button">Consulter les résolutions vérifiées</button><p id="overview-memory-state" role="status">Aucun historique consulté pour cette sélection.</p><div id="overview-memory-cases" class="gamma-ai-cards" hidden></div></section><p><button id="overview-timeline-open" type="button">Lire la chronologie</button><button id="overview-verify-open" type="button">Comparer les mesures</button></p><p><a href="#enterprise-workbench">Timeline and historical references</a> · <a href="#dynamic-ingestion">Policy / human approval</a> · <a href="#e17-recovery">Measured recovery (explicit comparison required)</a> · <a href="#ai-telemetry">AI invocation telemetry</a></p><p class="warning">No host action. No production authorization. No automatic attribution of recovery or multi-run AI review.</p></div></div></section><section id="input"><h2>Import C vertical CLI JSON</h2><p>Paste the output of <code>python v3-spike/vertical/vertical_demo.py</code> or its <code>--approved-synthetic</code> variant. When served by the loopback demo, load a synthetic projection directly.</p><label for="projection-file">Import CLI JSON file (local only, max 1 MiB)</label><input id="projection-file" type="file" accept=".json,application/json"><p id="file-status" role="status" aria-live="polite">Aucun fichier sélectionné.</p><label for="payload">Synthetic JSON projection</label><textarea id="payload" spellcheck="false" placeholder="Paste complete JSON output from C's vertical_demo.py"></textarea><div><button id="http-deny" type="button">Load HTTP demo (DENY)</button><button id="http-sim" type="button">Load HTTP demo (SIMULATE_ONLY)</button><button id="load" type="button">Inspect synthetic projection</button><button id="clear" type="button">Clear / reset</button></div><p id="state" role="status" aria-live="polite" aria-atomic="true">UNKNOWN — no projection loaded; DENY.</p></section>
+<header><div class="gamma-brand"><span class="gamma-brand-mark" aria-hidden="true"><i data-gx="pulse"></i></span><div><h1>GAMMA / V3</h1><small>AIOps · Enterprise LAB</small></div></div><div id="ux-case" hidden><span>Dossier actif · LAB</span><strong id="ux-run"></strong><p id="ux-counts"></p><nav aria-label="Étapes du dossier actif"></nav></div><div class="gamma-nav-label">Espace opérateur</div><nav aria-label="Vertical sections"><a href="#operator-overview"><i data-gx="grid"></i>Scénarios d’exploitation</a><a href="#gx-queue"><i data-gx="list"></i>File des incidents</a><a href="#enterprise-discovery"><i data-gx="catalog"></i>Catalogue</a><a href="#enterprise-inventory"><i data-gx="network"></i>Inventaire Twin</a><a href="#learn-desk"><i data-gx="book"></i>Archives Learn</a></nav><p class="gx-guard"><i data-gx="shield"></i>Environnement LAB · Locataire non lié · Production interdite</p><details><summary>Outils techniques du LAB</summary><nav aria-label="Accès techniques"><a href="#input">Input</a><a href="#incident">Incident</a><a href="#twin">Twin & Evidence</a><a href="#policy">Policy & HITL</a><a href="#receipt">Run & Receipt</a><a href="#e17-recovery">Measured E17 recovery</a><a href="#historical-assessment">Historical assessment</a><a href="#ai-telemetry">AI telemetry</a><a href="#modeled-ops">Twin observations / AI</a></nav><div class="gamma-nav-label">Parcours de démonstration</div><nav aria-label="Mono-incident demonstration"><p>LAB: open a synthetic Run, inspect impact, request simulation approval, then read recovery evidence. Historical references are not Evidence; no live action.</p><a href="#dynamic-ingestion">1. Créer un incident</a><a href="#enterprise-workbench">2. Chronologie et historique</a><a href="#incident-context">3. Contexte et politique</a><a href="#enterprise-inventory">4. Impact sur le Twin</a><a href="#dynamic-ingestion">5. Demander l’approbation de simulation</a><a href="#e17-recovery">6. Vérifier le rétablissement</a></nav></details></header>
+<main><section id="operator-overview" tabindex="-1"><div class="gamma-workspace-heading"><div><span class="gamma-eyebrow">GAMMA  /  Exploitation</span><h2>Centre des incidents</h2></div><span class="gamma-environment">LAB · Production DENY</span></div><p class="gamma-safety"><i data-gx="shield"></i>Environnement isolé · Aucune action sur les hôtes</p><p id="ux-instruction" aria-live="polite"></p><ol class="gamma-journey" aria-label="Parcours du dossier"><li><button type="button" data-ux="0" >01 · File<small>Sélection et recherche</small></button></li><li><button type="button" data-ux="1" disabled>02 · Diagnostic<small>Twin et preuves</small></button></li><li><button type="button" data-ux="2" disabled>03 · Décision<small>Policy et validation</small></button></li><li><button type="button" data-ux="3" disabled>04 · Vérification<small>Suivi et mesures</small></button></li><li><button type="button" data-ux="4" disabled>05 · Learn<small>Résolutions passées</small></button></li></ol>
+<div class="gamma-catalogue" id="gx-queue" tabindex="-1"><div class="overview-controls gamma-primary"><h3 class="gamma-panel-title"><i data-gx="list"></i>File des incidents</h3><label for="overview-persisted">50 derniers Runs maximum</label> <select id="overview-persisted"><option value="">Sélectionner un Run</option></select><button id="overview-persisted-refresh" type="button">Actualiser la file</button><button id="overview-persisted-open" type="button" disabled>Ouvrir le dossier</button></div><p id="overview-persisted-status" role="status" aria-live="polite">Catalogue non chargé · DENY</p><div class="gamma-queue"><details class="gamma-queue-filter-panel"><summary>Rechercher et filtrer</summary><div class="gamma-queue-filters"><label>Recherche<input id="queue-query" type="search" maxlength="128" placeholder="Incident, Run, état"></label><label>Priorité<select id="queue-severity"><option value="">Tous</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option><option>UNKNOWN</option></select></label><label>Statut<select id="queue-status"><option value="">Tous</option><option>CREATED</option><option>RUNNING</option><option>WAITING</option><option>BLOCKED</option><option>RESOLVED</option><option>FAILED</option><option>CANCELLED</option></select></label><label>Tri<select id="queue-sort"><option value="severity">Priorité / plus récents</option><option value="recent">Plus récents</option></select></label><button type="button" id="ux-reset">Effacer les filtres</button></div></details><div id="queue-view" aria-label="File des incidents enregistrés"></div></div><details class="gamma-session-tools gamma-secondary"><summary>Outils de session LAB</summary><div class="overview-controls gx-session"><label for="overview-run">Session locale</label> <select id="overview-run"><option value="">Sélectionner un Run</option></select><button id="overview-refresh" type="button">Lire la session</button><button id="overview-open" type="button" disabled>Ouvrir la sélection</button></div><p id="overview-catalog-status" role="status">La session locale et le catalogue PostgreSQL sont distincts.</p></details></div><p id="overview-status" role="status" aria-live="polite">Aucun dossier ouvert · DENY</p><div id="overview-content" hidden><div class="gamma-studio-context" role="region" aria-label="Contexte du dossier sélectionné"><div class="overview-kpis"><div><strong>Run et incident</strong><p id="overview-identity"></p></div><div><strong>État Core</strong><p id="overview-core-status"></p></div><div><strong>Nœuds potentiellement touchés</strong><p id="overview-impact-count"></p></div><div><strong>Preuves vérifiées</strong><p id="overview-evidence-count"></p></div></div><p id="overview-context-summary" class="gamma-context-summary"></p><section id="overview-modeled-scenario" aria-label="Modeled incident scenario" hidden><h3 id="overview-modeled-title"></h3><p id="overview-modeled-scope"></p><div id="overview-modeled-values"></div><p id="overview-modeled-safety">SCÉNARIO MODÉLISÉ · Aucune panne attestée · Aucune autorisation · DENY</p><details><summary>Scenario binding fingerprint</summary><p id="overview-modeled-hash"></p></details></section><div class="grid"><section><h3><i data-gx="network"></i>Topologie et impact potentiel</h3><div id="gx-tree" role="group" aria-label="Répartition des nœuds par périmètre"></div><p>Une dépendance ne prouve pas une panne.</p><details><summary>Répartition par profondeur</summary><div id="overview-twin-levels" aria-label="Impact potentiel par profondeur"></div></details><details><summary>Identifiants des nœuds</summary><ul id="overview-impact"></ul></details><small>Les groupes par profondeur ne prouvent pas de liens directs. Les relations typées sont consultables dans l’inventaire Twin.</small></section><section><h3><i data-gx="search"></i>Diagnostic et preuves</h3><p id="overview-hypothesis"></p><p id="overview-critic"></p><p>Évaluation par règles, distincte de la revue LLM. Cause UNKNOWN ; confiance indisponible. Policy DENY.</p><a href="#historical-assessment">Historique des analyses et RAG</a> · <a href="#ai-runtime">Revue IA explicite</a><p><button id="overview-ai-add" type="button">Ajouter le Run sélectionné à la revue IA</button></p><p id="overview-ai-scope" role="status">Aucune revue liée. Sélectionnez 2 à 5 Runs distincts.</p><div id="overview-ai-cards" class="gamma-ai-cards" aria-label="Synthèse de la revue IA vérifiée" aria-live="polite" hidden></div><details id="overview-ai-details" hidden><summary>Dernière revue consultative liée / DENY</summary><pre id="overview-ai-result"></pre></details></section></div><details open><summary>Identifiants des preuves et SHA-256</summary><p>Références du Run sélectionné. Leur présence ne confirme pas à elle seule la cause de l’incident.</p><ul id="overview-evidence"></ul></details></div><div class="gamma-studio-intervention" role="region" aria-label="Incident intervention and verification"><section aria-label="Simulation et validation humaine"><h3><i data-gx="shield"></i>Décision et validation humaine</h3><p id="overview-remediation">Aucun aperçu conditionnel.</p><p id="overview-policy" role="status">UNKNOWN / DENY — no simulation decision requested</p><pre id="overview-hitl" role="status">UNKNOWN / DENY</pre><button id="overview-policy-request" type="button">Évaluer la décision Policy</button><button id="overview-hitl-open" type="button">Ouvrir la validation humaine</button><p>Une prévisualisation ne constitue pas une remédiation exécutée. Validation humaine limitée au LAB, sans action sur les hôtes. La vérification exige des preuves distinctes.</p><div id="e17-operator-panel"><h4>Intervention mesurée en LAB — E17</h4><p>Cible LAB liée côté serveur requise. Approbation ≠ exécution ; vérification indépendante.</p><p id="e17-op-state" role="status" aria-live="polite">UNKNOWN / DENY — no active target</p><div class="gamma-command-grid" aria-label="Explicit intervention commands"><div><strong>1. Demander la validation</strong><button id="e17-op-request" type="button" disabled>Demander la validation E17</button></div><div><strong>2. Décision humaine</strong><button id="e17-op-approve" type="button" disabled>Approuver la demande LAB</button><button id="e17-op-deny" type="button" disabled>Refuser la demande LAB</button></div><div><strong>3. Soumettre au Worker LAB</strong><button id="e17-op-submit" type="button" disabled>Soumettre au Worker LAB</button></div></div><pre id="e17-op-receipt"></pre><p>Operational DENY · No host action · No production authorization</p></div></section><section aria-label="Autonomous incident progress"><h3><i data-gx="pulse"></i>Suivi de la résolution</h3><p><button id="overview-timeline-open" type="button">Lire la chronologie</button><button id="overview-verify-open" type="button">Comparer les mesures</button></p><p>État enregistré du dispatcher local. Une soumission interrompue ne prouve pas la fin de l’intervention.</p><button id="overview-journey-read" type="button">Lire le suivi et les connaissances</button><button id="overview-autonomy-read" type="button">Lire la progression autonome</button><small>Lecture seule : aucune nouvelle inférence, soumission ou approbation. Chaque panneau affiche son propre état vérifié.</small><p id="overview-autonomy-state" role="status">Aucun suivi autonome consulté pour ce Run.</p><div id="overview-autonomy-cards" class="gamma-ai-cards" hidden></div></section><section id="overview-component-panel" aria-label="Archives des mesures des composants"><h3>Vérification / archives des composants</h3><p>Mesures LAB cache, broker et NAS ; ni état direct ni actions Worker vérifiées.</p><button id="overview-component-read" type="button" disabled>Consulter les mesures des composants</button><p id="overview-component-state" role="status" aria-live="polite">Aucune archive de composant consultée pour cette sélection.</p><div id="overview-component-result" class="gamma-ai-cards" hidden></div><h4>Analyst et Critic · Observations archivées</h4><p>Revue consultative explicite uniquement. Aucun lien causal établi ni autorisation d’agir.</p><button id="overview-dependency-ai" type="button" disabled>Analyser les archives avec l’IA</button> <button id="overview-dependency-replay" type="button" disabled>Consulter la revue IA enregistrée</button><p id="overview-dependency-state" role="status" aria-live="polite">Aucune revue IA pour cette sélection.</p><div id="overview-dependency-result" class="gamma-ai-cards" hidden></div></section><section id="overview-preaction-panel" aria-label="Historical pre-action AI review"><h3>Diagnostic IA · Historique avant intervention</h3><p>Revue E32 proxy LAB. Preuves historiques ; aucun diagnostic, rétablissement ou droit d’action.</p><button id="overview-preaction-read" type="button" disabled>Consulter le diagnostic préalable</button><p id="overview-preaction-state" role="status" aria-live="polite">Aucune revue préalable consultée pour cette sélection.</p><div id="overview-preaction-result" class="gamma-ai-cards" hidden></div></section><section aria-label="Mémoire des résolutions mesurées"><h3><i data-gx="book"></i>Historique des résolutions mesurées</h3><a href="#learn-desk">Ouvrir les archives S3 et Redis, indépendantes du Run courant</a><p>Références du LAB local. Elles ne constituent ni une preuve actuelle ni une autorisation.</p><button id="overview-memory-read" type="button">Consulter les résolutions vérifiées</button><p id="overview-memory-state" role="status">Aucun historique consulté pour cette sélection.</p><div id="overview-memory-cases" class="gamma-ai-cards" hidden></div></section><p><a href="#enterprise-workbench">Timeline and historical references</a> · <a href="#dynamic-ingestion">Policy / human approval</a> · <a href="#e17-recovery">Measured recovery (explicit comparison required)</a> · <a href="#ai-telemetry">AI invocation telemetry</a></p><p class="warning">No host action. No production authorization. No automatic attribution of recovery or multi-run AI review.</p></div></div></section><section id="input"><h2>Import C vertical CLI JSON</h2><p>Paste <code>vertical_demo.py</code> output (or <code>--approved-synthetic</code>). The loopback demo can load a synthetic projection directly.</p><label for="projection-file">Import CLI JSON file (local only, max 1 MiB)</label><input id="projection-file" type="file" accept=".json,application/json"><p id="file-status" role="status" aria-live="polite">Aucun fichier sélectionné.</p><label for="payload">Synthetic JSON projection</label><textarea id="payload" spellcheck="false" placeholder="Paste complete JSON output from C's vertical_demo.py"></textarea><div><button id="http-deny" type="button">Load HTTP demo (DENY)</button><button id="http-sim" type="button">Load HTTP demo (SIMULATE_ONLY)</button><button id="load" type="button">Inspect synthetic projection</button><button id="clear" type="button">Clear / reset</button></div><p id="state" role="status" aria-live="polite" aria-atomic="true">UNKNOWN — no projection loaded; DENY.</p></section>
 <div class="grid"><section id="incident"><h2>Incident</h2><p id="incident-value">UNKNOWN — no event</p></section><section id="twin"><h2>Twin / Evidence</h2><p id="twin-value">UNKNOWN — correlation unverified</p></section><section id="policy"><h2>Policy / HITL</h2><p id="policy-value">DENY — no verified decision</p><p class="warning">SIMULATE_ONLY is a synthetic label, never a production ALLOW.</p></section><section id="receipt"><h2>Simulated Run / Receipt</h2><p id="run-value">NOT_RUN — no receipt</p><p id="receipt-value">UNKNOWN — no receipt</p></section></div>
-<section id="enterprise-discovery"><h2>Enterprise technology catalogue</h2><p>Reference taxonomy only — not observed inventory or qualified autonomous capabilities.</p><button id="discovery-load" type="button">Load technology catalogue</button> <label for="discovery-domain">Domain</label> <select id="discovery-domain"><option value="">All domains</option></select><label><input id="discovery-mapped-only" type="checkbox" disabled> Show modeled scenarios only</label> <label for="discovery-tick">Modeled logical tick</label> <input id="discovery-tick" type="number" min="1" max="10000" value="1"><p>Explicit creation stores a synthetic DEMO incident only; repeating the same scenario and tick refers to the same modeled inputs. No measured outage or execution.</p><p id="discovery-status" role="status">Not loaded</p><table><thead><tr><th>Incident type</th><th>Asset type</th><th>Signal</th><th>Maturity</th><th>Candidate</th><th>Modeled Twin scenarios</th></tr></thead><tbody id="discovery-rows"></tbody></table><p id="discovery-coverage" role="status">No verified scenario links loaded</p></section>
+<section id="enterprise-discovery"><h2>Catalogue des technologies</h2><p>Référentiel de technologies. Consultez le Twin pour examiner les actifs modélisés.</p><button id="discovery-load" type="button">Charger le catalogue</button> <label for="discovery-domain">Domaine</label> <select id="discovery-domain"><option value="">All domains</option></select><label><input id="discovery-mapped-only" type="checkbox" disabled> Scénarios modélisés uniquement</label> <label for="discovery-tick">Instant de simulation</label> <input id="discovery-tick" type="number" min="1" max="10000" value="1"><p>Incident synthétique enregistré. Même instant = mêmes entrées au rejeu. Aucune panne mesurée ni intervention.</p><p id="discovery-status" role="status">Not loaded</p><table><thead><tr><th>Incident</th><th>Actif</th><th>Signal</th><th>Maturité</th><th>Candidat</th><th>Scénarios du Twin</th></tr></thead><tbody id="discovery-rows"></tbody></table><p id="discovery-coverage" role="status">No verified scenario links loaded</p></section>
 <section id="novashop-discovery"><h2>NovaShop — scénarios et dépendances métier</h2><p>Catalogue LAB et exposition potentielle. Ni télémétrie en direct, ni diagnostic causal, ni autorisation de remédiation.</p><p id="novashop-status" role="status">Non chargé — utiliser le bouton du catalogue Enterprise</p><div id="novashop-summary" style="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0"></div><label for="novashop-resource">Composant</label> <select id="novashop-resource" disabled><option value="">Tous</option></select><table><thead><tr><th>Scénario</th><th>Composant</th><th>Signal / seuil</th><th>Capacités potentiellement exposées</th><th>Conseil diagnostic</th></tr></thead><tbody id="novashop-rows"></tbody></table><p>Les incidents physiques et leur récupération nécessitent leurs propres preuves. Policy : DENY.</p>
 <h3>Incident NovaShop persisté — lecture seule</h3><label for="novashop-run-id">Identifiant Run</label> <input id="novashop-run-id" type="text" maxlength="20" placeholder="RUN-…" autocomplete="off"> <button id="novashop-run-load" type="button">Consulter les preuves</button>
 <p id="novashop-run-status" role="status">Aucun Run chargé / DENY</p><dl id="novashop-run-details" hidden></dl><p>Observation historique ; aucune fraîcheur pré-action ni causalité attestée. Aucune exécution.</p></section>
@@ -28,7 +29,7 @@
 </div></section>
 <section id="nova-replay" aria-labelledby="nova-replay-title">
 <h2 id="nova-replay-title">NovaShop — résolution autonome S3</h2>
-<p class="gamma-safety">RELECTURE HISTORIQUE LAB · preuves mesurées archivées, pas de télémétrie en direct. Policy : DENY. Aucune action déclenchée depuis cet écran.</p>
+<p class="gamma-safety">RELECTURE LAB · preuves archivées, pas de télémétrie directe. Policy DENY ; aucune action depuis cet écran.</p>
 <label for="nova-replay-file">Importer le fichier <code>retained-learn.json</code> de l'audit RAG qualifié 49040643796</label>
 <input id="nova-replay-file" type="file" accept=".json,application/json"><button type="button" id="nova-replay-clear">Effacer la relecture</button>
 <p id="nova-replay-status" class="nova-status" role="status">Aucune archive chargée.</p>
@@ -48,11 +49,11 @@
 </div>
 <p class="nova-ident" id="nova-replay-identity"></p>
 <p class="nova-ident" id="nova-replay-provenance"></p>
-<p>Récidive : contexte de recherche hypothétique uniquement. Aucun nouvel incident, modèle ou effet exécuté par cette relecture.</p>
+<p>Récidive : recherche hypothétique. Aucun nouvel incident, modèle ou effet exécuté.</p>
 </div></section>
 <section id="nova-terminal" aria-labelledby="nova-terminal-title">
 <h2 id="nova-terminal-title">NovaShop — clôture native Core / PostgreSQL</h2>
-<p class="gamma-safety">RELECTURE HISTORIQUE LAB · campagne 49117451819. Aucun accès en direct, aucune nouvelle action. Production : DENY.</p>
+<p class="gamma-safety">RELECTURE LAB · campagne 49117451819. Pas d’accès direct ni d’action. Production DENY.</p>
 <label for="nova-terminal-file">Importer e34.json de l'archive terminale qualifiée</label>
 <input id="nova-terminal-file" type="file" accept=".json,application/json"><button type="button" id="nova-terminal-clear">Effacer</button>
 <p id="nova-terminal-status" role="status">Aucune preuve chargée.</p>
@@ -61,10 +62,10 @@
 <table><thead><tr><th>Rôle / modèle</th><th>Durée</th><th>Tokens</th><th>Statut</th></tr></thead><tbody id="nova-terminal-models"></tbody></table>
 <p id="nova-terminal-identity"></p><p id="nova-terminal-learn"></p><p id="nova-terminal-provenance"></p>
 <p>Cause racine UNKNOWN ; aucune causalité ni autorisation de production déduite.</p></div></section>
-<section id="dynamic-ingestion" tabindex="-1"><h2>Dynamic synthetic ingestion</h2><p>Creates a DEMO incident and stores synthetic evidence in the isolated lab.</p><button id="create-dynamic" type="button">Create synthetic incident</button><button id="create-enterprise" type="button">Create enterprise scenario (metric, log, event)</button><button id="load-enterprise" type="button" disabled>Open enterprise workbench</button><button id="load-dynamic-context" type="button" disabled>Inspect created incident</button><button id="simulate-dynamic-context" type="button" disabled>Simulate created incident</button><button id="dynamic-hitl-request" type="button" disabled>Request approval for created incident</button><button id="dynamic-hitl-approve" type="button" disabled>Approve simulation</button><button id="dynamic-hitl-deny" type="button" disabled>Refuse simulation</button><pre id="dynamic-hitl-result" role="status">UNKNOWN / DENY</pre><pre id="dynamic-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-clock"><h2>Enterprise clock E2</h2><p>Persistent logical time · modeled values only · no host actions</p><button id="clock-read" type="button">Read world state</button><button id="clock-next" type="button" disabled>Advance or retry tick</button><button id="clock-capture" type="button" disabled>Capture measured Paris and Lyon incidents</button><button id="clock-technical" type="button" disabled>Capture isolated technical workloads</button><button id="clock-scenarios" type="button" disabled>Run two modeled campaign scenarios</button><button id="scenario-catalog" type="button">Browse scenario catalog</button><pre id="scenario-result" role="status">UNKNOWN / DENY</pre><pre id="clock-result" role="status">UNKNOWN / DENY</pre><label for="clock-run">Published incident run</label><select id="clock-run"></select><button id="clock-open" type="button" disabled>Open incident in Workbench</button></section><section id="enterprise-parametric"><h2>Seeded workload campaign</h2><p>Configure once before the first tick of a dedicated world. Modeled workload only.</p><label>Seed <input type="number" id="param-seed" min="0" max="2147483647" value="42"></label><label>Horizon <input type="number" id="param-horizon" min="8" max="120" value="32"></label><label>Start probability (%) <input type="number" id="param-frequency" min="0" max="100" value="50"></label><label>Min duration <input type="number" id="param-min" min="1" max="8" value="1"></label><label>Max duration <input type="number" id="param-max" min="1" max="8" value="5"></label><label>Max exposed users <input type="number" id="param-users" min="1" max="5" value="5"></label><label>Catalogue <select id="param-profile"><option value="">Legacy (16 scenarios)</option><option value="DATACENTER_MIX_V1">Datacenter (24 scenarios)</option><option value="ENTERPRISE_MIX_V1">Enterprise Mix (40 scenarios)</option></select></label><button id="param-configure" type="button">Configure fresh world</button><button id="param-read" type="button">Read materialized observations</button><pre id="param-result" role="status">UNKNOWN / DENY</pre></section><section id="modeled-ops" tabindex="-1"><h2>Digital Twin — observation operations</h2><p class="gamma-safety">MODELED LAB · not measured Evidence · cause UNKNOWN · operational DENY</p><p>Read the current observation window, review a threshold alert with Analyst / Critic, then verify the persisted MAI receipt. No automatic inference or execution.</p><div class="overview-controls"><label>Through tick <input id="modeled-tick" type="number" min="1" max="120" value="1"></label> <label>Lookback <input id="modeled-lookback" type="number" min="1" max="8" value="4"></label> <button id="modeled-read" type="button">Read observations</button><button id="modeled-review" type="button" disabled>Review modeled alerts with AI</button><button id="modeled-replay" type="button" disabled>Read persisted receipt</button></div><p id="modeled-state" role="status">UNKNOWN / DENY</p><div id="modeled-kpis" class="overview-kpis"></div><section id="modeled-coverage" aria-label="Modeled observation coverage" hidden><h3>Observation coverage</h3><p id="modeled-coverage-state" role="status"></p><ul id="modeled-unsupported-metrics"></ul></section><table class="gamma-queue-table"><thead><tr><th>Resource / metric</th><th>Value / threshold</th><th>Review state</th></tr></thead><tbody id="modeled-rows"></tbody></table><section id="legacy-cmdb" aria-label="CMDB observation references"><h3>Application and endpoint observations</h3><p>CMDB associations only · observed subject and exposure UNKNOWN · no global recovery or action.</p><button id="legacy-cmdb-read" type="button" disabled>Read associated CMDB context</button><p id="legacy-cmdb-state" role="status">UNKNOWN / DENY — read observations first</p><div id="legacy-cmdb-rows"></div></section><div id="modeled-ai" class="overview-kpis"></div><details><summary>Verified modeled references and receipt</summary><pre id="modeled-refs"></pre></details></section><section id="enterprise-triage"><h2>Diagnostic challenge cases</h2><p>Modeled signals and conservative rule assessment; no automatic incident creation.</p><button id="triage-read" type="button">Read triage cases</button><label for="triage-filter">Disposition</label><select id="triage-filter"><option value="">All dispositions</option><option>INCIDENT_CANDIDATE</option><option>SECURITY_REVIEW</option><option>MAINTENANCE_REVIEW</option><option>CONTRADICTORY_SIGNALS</option><option>INSUFFICIENT_FRESH_DATA</option><option>UNCORROBORATED_ALERT</option><option>NOMINAL_OBSERVATION</option></select><pre id="triage-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-episodes"><h2>Multi-tick incident episodes</h2><p>Modeled temporal patterns and dependency hypotheses, not observed RCA.</p><button id="episodes-read" type="button">Read episode timeline</button><label for="episode-select">Episode</label><select id="episode-select"></select><pre id="episodes-result" role="status">UNKNOWN / DENY</pre><label for="episode-run">Related modeled case</label><select id="episode-run"></select><button id="episode-open" type="button" disabled>Open related case</button></section><section id="enterprise-case-knowledge"><h2>Diverse enterprise case knowledge</h2><button id="cases-read" type="button">Read historical case reports</button><pre id="cases-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-knowledge"><h2>Enterprise lifecycle knowledge</h2><button id="knowledge-read" type="button">Read lifecycle knowledge</button><pre id="knowledge-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-corpus"><h2>Versioned enterprise corpus</h2><button id="corpus-read" type="button">Read current document versions</button><pre id="corpus-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-activity"><h2>Enterprise activity journal</h2><p>Modeled application traffic, alerts and incident links. Not measured evidence.</p><button id="activity-read" type="button">Read recent activity</button><label for="activity-filter">Application</label><select id="activity-filter"><option value="">All applications</option><option value="NODE-CI-ENT-APP-PAY">Payments</option><option value="NODE-CI-ENT-APP-CRM">CRM</option><option value="NODE-CI-ENT-APP-HR">HR</option></select><pre id="activity-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-inventory" tabindex="-1"><h2>Enterprise technical inventory</h2><button id="inventory-load" type="button">Load Twin inventory</button><label for="inventory-root">Incident resource</label><select id="inventory-root"></select><button id="inventory-impact" type="button" disabled>Preview potential impact</button><p id="inventory-graph-state" role="status">UNKNOWN / DENY — no graph loaded</p><div id="inventory-graph" aria-label="Direct typed relationships for selected resource"></div><details open><summary>Full inventory and typed relationships</summary><pre id="inventory-result" role="status">UNKNOWN / DENY</pre></details><pre id="inventory-impact-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-workbench" tabindex="-1"><h2>Enterprise Workbench</h2><label for="enterprise-run-id">Existing synthetic run ID</label><input id="enterprise-run-id" type="text" maxlength="20" placeholder="RUN-..."><button id="enterprise-open-run" type="button">Ouvrir le dossier</button><p>Fictional enterprise · potential exposure is not an observed outage · simulation timestamps</p><pre id="enterprise-result" role="status">UNKNOWN / DENY</pre><section id="enterprise-timeline"><h3>Incident signal timeline</h3><p id="timeline-state" role="status">UNKNOWN / DENY — no timeline loaded</p><p>Source timestamps where supplied; undated signals are listed last. Modeled signals are not measured outages.</p><ol id="timeline-signals"></ol></section><label for="hybrid-query">Historical corpus query for selected run</label><input id="hybrid-query" type="text" maxlength="512" placeholder="Payments latency"><button id="hybrid-search" type="button">Search historical corpus</button><pre id="hybrid-result" role="status">UNKNOWN / DENY</pre></section><section id="e17-recovery" tabindex="-1"><h2>Measured Temporal E17 recovery</h2><p>Read the persisted synthetic lab action and independently verified before/after observations. This is not a remediation control or production authorization.</p><div class="grid"><div><label for="e17-original">Original incident run</label> <input id="e17-original" type="text" maxlength="20" spellcheck="false" placeholder="RUN-..."></div><div><label for="e17-comparison">Comparison run</label> <input id="e17-comparison" type="text" maxlength="20" spellcheck="false" placeholder="RUN-..."></div></div><button id="e17-use-current" type="button">Use selected Workbench run as original</button><div><button id="e17-catalog-read" type="button">Read persisted comparison candidates</button><label for="e17-catalog-choice">Independent comparison Run</label><select id="e17-catalog-choice" disabled><option value="">Select a candidate</option></select><p id="e17-catalog-state" role="status">No candidates loaded. Selection is not proof of recovery.</p></div><button id="e17-read" type="button">Vérifier le rétablissement mesuré</button> <button id="dns-verify-read" type="button">Verify DNS component</button><p id="e17-state" role="status" aria-live="polite" aria-atomic="true">UNKNOWN / DENY</p><dl id="e17-measures" hidden><dt>Baseline latency</dt><dd id="e17-baseline"></dd><dt>Incident latency</dt><dd id="e17-incident"></dd><dt>Recovery latency</dt><dd id="e17-after"></dd></dl><figure id="e17-chart" hidden><figcaption>Measured latency comparison — common zero-based scale, milliseconds</figcaption><div id="e17-bars"></div><p id="e17-delta" role="status"></p><small>Observed comparison only; not a causal attribution or action authorization.</small></figure><section id="e17-operation-summary" hidden aria-label="Verified LAB operation summary"><h3>Worker &amp; Temporal — operation summary</h3><dl id="e17-operation-fields"></dl></section><pre id="e17-proof"></pre><section id="dns-verify-result" hidden aria-label="DNS component verification"><h3>DNS component measurements</h3><p id="dns-verify-state" role="status"></p><div id="dns-verify-bars"></div><p>Controller-only LAB comparison · No Worker receipt verified · No causal attribution · Production DENY</p><pre id="dns-verify-proof"></pre></section><p class="warning">Synthetic lab only · no host action · operational DENY · causality not established · tenant ACL and Core business stages not qualified.</p></section><section id="historical-assessment"><h2>Historical Analyst / Critic (E18)</h2><p>Read-only comparison of 2–5 persisted synthetic DEMO runs. Temporal order and topology are not causal proof. No LLM inference or operational authorization.</p><label for="assessment-runs">Run IDs, separated by whitespace or comma</label><textarea id="assessment-runs" style="min-height:4rem" maxlength="160" spellcheck="false" placeholder="RUN-..."></textarea><label for="assessment-window">Correlation window (seconds)</label><input id="assessment-window" type="number" min="1" max="3600" value="240"><div><button id="assessment-add" type="button">Add selected clock run</button><button id="assessment-read" type="button">Assess historical runs</button></div><p id="assessment-state" role="status" aria-live="polite">UNKNOWN / DENY</p><div id="assessment-result"></div></section><section id="incident-context" tabindex="-1"><h2>Unified incident context (synthetic lab)</h2><button id="load-context" type="button">Load incident context</button><button id="context-sim" type="button">Request Policy simulation decision</button><pre id="context-result" role="status">UNKNOWN / DENY — not loaded</pre></section><section id="canonical-core"><h2>Canonical Core (synthetic lab)</h2><button id="load-core" type="button">Load Core run</button><pre id="core-result" role="status">UNKNOWN / DENY — not loaded</pre></section><section id="correlated"><h2>Correlated incidents (synthetic)</h2><button id="load-incidents" type="button">Load correlated incidents</button><pre id="correlated-result" role="status">UNKNOWN — not loaded</pre></section><section><h2>Operational eligibility</h2><button id="eligibility" type="button">Check action eligibility</button><p id="decision" role="status" aria-live="polite" aria-atomic="true">DENIED — no operational action permitted.</p><small>Receipt hashes are untrusted labels until independently verified. This projection cannot attest provenance, tenant isolation, or a real HITL decision.</small></section></main>
+<section id="dynamic-ingestion" tabindex="-1"><h2>Dynamic synthetic ingestion</h2><p>Creates a DEMO incident and stores synthetic evidence in the isolated lab.</p><button id="create-dynamic" type="button">Create synthetic incident</button><button id="create-enterprise" type="button">Create enterprise scenario (metric, log, event)</button><button id="load-enterprise" type="button" disabled>Open enterprise workbench</button><button id="load-dynamic-context" type="button" disabled>Inspect created incident</button><button id="simulate-dynamic-context" type="button" disabled>Simulate created incident</button><button id="dynamic-hitl-request" type="button" disabled>Request approval for created incident</button><button id="dynamic-hitl-approve" type="button" disabled>Approve simulation</button><button id="dynamic-hitl-deny" type="button" disabled>Refuse simulation</button><pre id="dynamic-hitl-result" role="status">UNKNOWN / DENY</pre><pre id="dynamic-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-clock"><h2>Enterprise clock E2</h2><p>Persistent logical time · modeled values only · no host actions</p><button id="clock-read" type="button">Read world state</button><button id="clock-next" type="button" disabled>Advance or retry tick</button><button id="clock-capture" type="button" disabled>Capture measured Paris and Lyon incidents</button><button id="clock-technical" type="button" disabled>Capture isolated technical workloads</button><button id="clock-scenarios" type="button" disabled>Run two modeled campaign scenarios</button><button id="scenario-catalog" type="button">Browse scenario catalog</button><pre id="scenario-result" role="status">UNKNOWN / DENY</pre><pre id="clock-result" role="status">UNKNOWN / DENY</pre><label for="clock-run">Published incident run</label><select id="clock-run"></select><button id="clock-open" type="button" disabled>Open incident in Workbench</button></section><section id="enterprise-parametric"><h2>Seeded workload campaign</h2><p>Configure once before the first tick of a dedicated world. Modeled workload only.</p><label>Seed <input type="number" id="param-seed" min="0" max="2147483647" value="42"></label><label>Horizon <input type="number" id="param-horizon" min="8" max="120" value="32"></label><label>Start probability (%) <input type="number" id="param-frequency" min="0" max="100" value="50"></label><label>Min duration <input type="number" id="param-min" min="1" max="8" value="1"></label><label>Max duration <input type="number" id="param-max" min="1" max="8" value="5"></label><label>Max exposed users <input type="number" id="param-users" min="1" max="5" value="5"></label><label>Catalogue <select id="param-profile"><option value="">Legacy (16 scenarios)</option><option value="DATACENTER_MIX_V1">Datacenter (24 scenarios)</option><option value="ENTERPRISE_MIX_V1">Enterprise Mix (40 scenarios)</option><option value="ENTERPRISE_MIX_V2">Enterprise Mix V2 (59 scénarios)</option></select></label><button id="param-configure" type="button">Configure fresh world</button><button id="param-read" type="button">Read materialized observations</button><pre id="param-result" role="status">UNKNOWN / DENY</pre></section><section id="modeled-ops" tabindex="-1"><h2>Digital Twin — observation operations</h2><p class="gamma-safety">MODELED LAB · not measured Evidence · cause UNKNOWN · operational DENY</p><p>Review an Analyst / Critic alert, then verify the persisted MAI receipt. No automatic inference or execution.</p><div class="overview-controls"><label>Through tick <input id="modeled-tick" type="number" min="1" max="120" value="1"></label> <label>Lookback <input id="modeled-lookback" type="number" min="1" max="8" value="4"></label> <button id="modeled-read" type="button">Read observations</button><button id="modeled-review" type="button" disabled>Review modeled alerts with AI</button><button id="modeled-replay" type="button" disabled>Read persisted receipt</button></div><p id="modeled-state" role="status">UNKNOWN / DENY</p><div id="modeled-kpis" class="overview-kpis"></div><section id="modeled-coverage" aria-label="Modeled observation coverage" hidden><h3>Observation coverage</h3><p id="modeled-coverage-state" role="status"></p><ul id="modeled-unsupported-metrics"></ul></section><table class="gamma-queue-table"><thead><tr><th>Resource / metric</th><th>Value / threshold</th><th>Review state</th></tr></thead><tbody id="modeled-rows"></tbody></table><section id="legacy-cmdb" aria-label="CMDB observation references"><h3>Application and endpoint observations</h3><p>CMDB associations only · observed subject and exposure UNKNOWN · no global recovery or action.</p><button id="legacy-cmdb-read" type="button" disabled>Read associated CMDB context</button><p id="legacy-cmdb-state" role="status">UNKNOWN / DENY — read observations first</p><div id="legacy-cmdb-rows"></div></section><div id="modeled-ai" class="overview-kpis"></div><details><summary>Verified modeled references and receipt</summary><pre id="modeled-refs"></pre></details></section><section id="enterprise-triage"><h2>Diagnostic challenge cases</h2><p>Modeled signals and conservative rule assessment; no automatic incident creation.</p><button id="triage-read" type="button">Read triage cases</button><label for="triage-filter">Disposition</label><select id="triage-filter"><option value="">All dispositions</option><option>INCIDENT_CANDIDATE</option><option>SECURITY_REVIEW</option><option>MAINTENANCE_REVIEW</option><option>CONTRADICTORY_SIGNALS</option><option>INSUFFICIENT_FRESH_DATA</option><option>UNCORROBORATED_ALERT</option><option>NOMINAL_OBSERVATION</option></select><pre id="triage-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-episodes"><h2>Multi-tick incident episodes</h2><p>Modeled temporal patterns and dependency hypotheses, not observed RCA.</p><button id="episodes-read" type="button">Read episode timeline</button><label for="episode-select">Episode</label><select id="episode-select"></select><pre id="episodes-result" role="status">UNKNOWN / DENY</pre><label for="episode-run">Related modeled case</label><select id="episode-run"></select><button id="episode-open" type="button" disabled>Open related case</button></section><section id="enterprise-case-knowledge"><h2>Diverse enterprise case knowledge</h2><button id="cases-read" type="button">Read historical case reports</button><pre id="cases-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-knowledge"><h2>Enterprise lifecycle knowledge</h2><button id="knowledge-read" type="button">Read lifecycle knowledge</button><pre id="knowledge-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-corpus"><h2>Versioned enterprise corpus</h2><button id="corpus-read" type="button">Read current document versions</button><pre id="corpus-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-activity"><h2>Enterprise activity journal</h2><p>Modeled application traffic, alerts and incident links. Not measured evidence.</p><button id="activity-read" type="button">Read recent activity</button><label for="activity-filter">Application</label><select id="activity-filter"><option value="">All applications</option><option value="NODE-CI-ENT-APP-PAY">Payments</option><option value="NODE-CI-ENT-APP-CRM">CRM</option><option value="NODE-CI-ENT-APP-HR">HR</option></select><pre id="activity-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-inventory" tabindex="-1"><h2>Enterprise technical inventory</h2><button id="inventory-load" type="button">Load Twin inventory</button><label for="inventory-root">Incident resource</label><select id="inventory-root"></select><label for="inventory-depth">Relationship depth</label><select id="inventory-depth"><option value="1">Direct · 1 level</option><option value="2">Extended · 2 levels</option><option value="3">Extended · 3 levels</option></select><button id="inventory-impact" type="button" disabled>Preview potential impact</button><p id="inventory-graph-state" role="status">UNKNOWN / DENY — no graph loaded</p><div id="inventory-graph" aria-label="Direct typed relationships for selected resource"></div><details open><summary>Full inventory and typed relationships</summary><pre id="inventory-result" role="status">UNKNOWN / DENY</pre></details><pre id="inventory-impact-result" role="status">UNKNOWN / DENY</pre></section><section id="enterprise-workbench" tabindex="-1"><h2>Enterprise Workbench</h2><label for="enterprise-run-id">Existing synthetic run ID</label><input id="enterprise-run-id" type="text" maxlength="20" placeholder="RUN-..."><button id="enterprise-open-run" type="button">Ouvrir le dossier</button><p>Fictional enterprise · potential exposure is not an observed outage · simulation timestamps</p><pre id="enterprise-result" role="status">UNKNOWN / DENY</pre><section id="enterprise-timeline"><h3>Incident signal timeline</h3><p id="timeline-state" role="status">UNKNOWN / DENY — no timeline loaded</p><p>Source timestamps where supplied; undated signals are listed last. Modeled signals are not measured outages.</p><ol id="timeline-signals"></ol></section><label for="hybrid-query">Historical corpus query for selected run</label><input id="hybrid-query" type="text" maxlength="512" placeholder="Payments latency"><button id="hybrid-search" type="button">Search historical corpus</button><pre id="hybrid-result" role="status">UNKNOWN / DENY</pre></section><section id="e17-recovery" tabindex="-1"><h2>Measured Temporal E17 recovery</h2><p>Read synthetic lab action and independent before/after observations. No remediation or production authorization.</p><div class="grid"><div><label for="e17-original">Original incident run</label> <input id="e17-original" type="text" maxlength="20" spellcheck="false" placeholder="RUN-..."></div><div><label for="e17-comparison">Comparison run</label> <input id="e17-comparison" type="text" maxlength="20" spellcheck="false" placeholder="RUN-..."></div></div><button id="e17-use-current" type="button">Use selected Workbench run as original</button><div><button id="e17-catalog-read" type="button">Read persisted comparison candidates</button><label for="e17-catalog-choice">Independent comparison Run</label><select id="e17-catalog-choice" disabled><option value="">Select a candidate</option></select><p id="e17-catalog-state" role="status">No candidates loaded. Selection is not proof of recovery.</p></div><button id="e17-read" type="button">Vérifier le rétablissement mesuré</button> <button id="dns-verify-read" type="button">Verify DNS component</button><p id="e17-state" role="status" aria-live="polite" aria-atomic="true">UNKNOWN / DENY</p><dl id="e17-measures" hidden><dt>Baseline latency</dt><dd id="e17-baseline"></dd><dt>Incident latency</dt><dd id="e17-incident"></dd><dt>Recovery latency</dt><dd id="e17-after"></dd></dl><figure id="e17-chart" hidden><figcaption>Measured latency comparison — common zero-based scale, milliseconds</figcaption><div id="e17-bars"></div><p id="e17-delta" role="status"></p><small>Observed comparison only; not a causal attribution or action authorization.</small></figure><section id="e17-operation-summary" hidden aria-label="Verified LAB operation summary"><h3>Worker &amp; Temporal — operation summary</h3><dl id="e17-operation-fields"></dl></section><pre id="e17-proof"></pre><section id="dns-verify-result" hidden aria-label="DNS component verification"><h3>DNS component measurements</h3><p id="dns-verify-state" role="status"></p><div id="dns-verify-bars"></div><p>Controller-only LAB comparison · No Worker receipt verified · No causal attribution · Production DENY</p><pre id="dns-verify-proof"></pre></section><p class="warning">Synthetic lab only · no host action · operational DENY · causality not established · tenant ACL and Core business stages not qualified.</p></section><section id="historical-assessment"><h2>Historical Analyst / Critic (E18)</h2><p>Compare 2–5 synthetic DEMO Runs. Order and topology are not causal proof; no LLM inference or authorization.</p><label for="assessment-runs">Run IDs, separated by whitespace or comma</label><textarea id="assessment-runs" style="min-height:4rem" maxlength="160" spellcheck="false" placeholder="RUN-..."></textarea><label for="assessment-window">Correlation window (seconds)</label><input id="assessment-window" type="number" min="1" max="3600" value="240"><div><button id="assessment-add" type="button">Add selected clock run</button><button id="assessment-read" type="button">Assess historical runs</button></div><p id="assessment-state" role="status" aria-live="polite">UNKNOWN / DENY</p><div id="assessment-result"></div></section><section id="incident-context" tabindex="-1"><h2>Unified incident context (synthetic lab)</h2><button id="load-context" type="button">Load incident context</button><button id="context-sim" type="button">Request Policy simulation decision</button><pre id="context-result" role="status">UNKNOWN / DENY — not loaded</pre></section><section id="canonical-core"><h2>Canonical Core (synthetic lab)</h2><button id="load-core" type="button">Load Core run</button><pre id="core-result" role="status">UNKNOWN / DENY — not loaded</pre></section><section id="correlated"><h2>Correlated incidents (synthetic)</h2><button id="load-incidents" type="button">Load correlated incidents</button><pre id="correlated-result" role="status">UNKNOWN — not loaded</pre></section><section><h2>Operational eligibility</h2><button id="eligibility" type="button">Check action eligibility</button><p id="decision" role="status" aria-live="polite" aria-atomic="true">DENIED — no operational action permitted.</p><small>Receipt hashes are untrusted labels until independently verified. This projection cannot attest provenance, tenant isolation, or a real HITL decision.</small></section></main>
 <section><h2>Human approval — synthetic demo</h2><button id="hitl-request">Request approval</button> <button id="hitl-approve" disabled>Approve simulation</button> <button id="hitl-deny" disabled>Refuse</button><pre id="hitl-result">UNKNOWN / DENY</pre></section>
-<section id="ai-runtime"><h2>AI advisory review</h2><p>Uses the historical assessment run IDs and window above. Explicit laboratory inference only, no causal proof or action authorization. A completed review is persisted even if the selection changes.</p><button id="ai-runtime-review" type="button" disabled>Run synthetic AI review</button><button id="ai-runtime-measures" type="button" disabled>Read review measures</button><p id="ai-runtime-state" role="status">Runtime unavailable / DENY</p><pre id="ai-runtime-result"></pre></section>
-<section id="ai-telemetry"><h2>AI invocation telemetry</h2><p>Read-only synthetic ledger. Enter every run belonging to the review (1–5 distinct IDs). No inference, import, cost estimate or production authorization.</p><label for="ai-telemetry-runs">Run IDs</label><textarea id="ai-telemetry-runs" rows="3"></textarea><button type="button" id="ai-telemetry-read">Read persisted measures</button><button type="button" id="ai-telemetry-use-assessment">Use assessment runs</button><p id="ai-telemetry-state" role="status">UNKNOWN / DENY</p><pre id="ai-telemetry-result"></pre><div id="ai-decision-list" aria-label="Persisted review selection"></div><p id="ai-decision-state" role="status">No review selected / DENY</p><pre id="ai-decision-result"></pre></section>
+<section id="ai-runtime"><h2>AI advisory review</h2><p>Historical assessment Runs; LAB inference only. No causal proof or action authorization. Reviews persist on selection change.</p><button id="ai-runtime-review" type="button" disabled>Run synthetic AI review</button><button id="ai-runtime-measures" type="button" disabled>Read review measures</button><p id="ai-runtime-state" role="status">Runtime unavailable / DENY</p><pre id="ai-runtime-result"></pre></section>
+<section id="ai-telemetry"><h2>AI invocation telemetry</h2><p>Synthetic ledger, read-only. Enter 1–5 review Run IDs. No inference, import, cost estimate or production authorization.</p><label for="ai-telemetry-runs">Run IDs</label><textarea id="ai-telemetry-runs" rows="3"></textarea><button type="button" id="ai-telemetry-read">Read persisted measures</button><button type="button" id="ai-telemetry-use-assessment">Use assessment runs</button><p id="ai-telemetry-state" role="status">UNKNOWN / DENY</p><pre id="ai-telemetry-result"></pre><div id="ai-decision-list" aria-label="Persisted review selection"></div><p id="ai-decision-state" role="status">No review selected / DENY</p><pre id="ai-decision-result"></pre></section>
 <script>
 "use strict";
 const ids=["incident-value","twin-value","policy-value","run-value","receipt-value"];
@@ -169,7 +170,7 @@ $("load-core").addEventListener("click",async()=>{
 });
 let contextGeneration=0;
 $("clear").addEventListener("click",()=>{++contextGeneration;$("context-result").textContent="UNKNOWN / DENY — not loaded";});
-async function loadContext(simulate=false,dynamicRun=null){
+async function loadContext(simulate=false,dynamicRun=null,expectedEvidence=null){
  const generation=++contextGeneration,target=$("context-result"),expectedIncident=dynamicRun===selectedDynamicRun?selectedCatalogueIncident:null;
  if(dynamicRun===selectedDynamicRun&&!simulate)resetE17Operator();
  if(simulate&&dynamicRun===selectedDynamicRun)$("overview-policy").textContent="UNKNOWN / DENY — reading Policy";
@@ -177,7 +178,7 @@ async function loadContext(simulate=false,dynamicRun=null){
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("loopback required");
   const endpoint=dynamicRun?"/api/v1/incident-context/dynamic?run_id="+encodeURIComponent(dynamicRun)+(simulate?"&decision=simulate":""):"/api/v1/incident-context"+(simulate?"?decision=simulate":"");
-  const response=await fetch(endpoint,{cache:"no-store"});
+  const response=await fetch(endpoint,{cache:"no-store",signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error("context unavailable");
   const data=await response.json(),c=data.context,r=data.core?.run;
   if(generation!==contextGeneration)return;
@@ -194,6 +195,7 @@ async function loadContext(simulate=false,dynamicRun=null){
    const sourceIds=citationKeys(cp.sources), evidenceIds=citationKeys(c.evidence);
    if(new Set(sourceIds).size!==sourceIds.length||new Set(evidenceIds).size!==evidenceIds.length||cp.sources.length!==c.evidence.length||!cp.sources.every(s=>c.evidence.some(e=>e.evidence_id===s.evidence_id&&e.payload_hash===s.payload_hash)))throw Error("dynamic evidence mismatch");
   }
+  if(expectedEvidence!==null&&(!dynamicRun||simulate||!sameEvidenceSet(expectedEvidence,c.evidence)))throw Error("ingestion evidence mismatch");
   lines.push("Copilot: "+cp.answer,...cp.sources.map(e=>"Source: "+e.evidence_id+" | "+e.payload_hash));
   const a=cp.analysis, k=cp.criticism;
   if(!a||!k||a.classification!=="SYNTHETIC_RULE_BASED_ANALYST"||k.classification!=="SYNTHETIC_RULE_BASED_CRITIC"||a.root_cause!=="UNKNOWN"||a.confidence!==null||k.causality_established!==false||k.operational_decision!=="DENY"||k.production_authorized!==false||typeof k.evidence_supported!=="boolean"||!Array.isArray(a.evidence_ids)||!a.evidence_ids.every(id=>cp.sources.some(s=>s.evidence_id===id)))throw Error("unverified Analyst/Critic");
@@ -214,7 +216,7 @@ async function loadContext(simulate=false,dynamicRun=null){
    }
   }
   if(generation===contextGeneration){target.textContent=lines.join("\n");if(dynamicRun&&!simulate&&dynamicRun===selectedDynamicRun){renderOverview(data);if(selectedCatalogueIncident!==null){if(overviewIncident!==selectedCatalogueIncident||$("overview-content").hidden)throw Error("catalogue context not verified");resetDynamicApproval();$("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;}}if(simulate&&dynamicRun===selectedDynamicRun&&r.incident_id===overviewIncident)$("overview-policy").textContent=data.simulation.policy_decision+" — no host execution; operational DENY";}
- }catch(_err){if(generation===contextGeneration){target.textContent="UNKNOWN / DENY — context unavailable or unverified";if(dynamicRun===selectedDynamicRun){if(selectedCatalogueIncident!==null)invalidateCatalogueContext("UNKNOWN / DENY — context unavailable or unverified");else resetOverview("UNKNOWN / DENY — context unavailable or unverified");}}}
+ }catch(_err){if(generation===contextGeneration){target.textContent="UNKNOWN / DENY — context unavailable or unverified";if(dynamicRun===selectedDynamicRun){if(selectedCatalogueIncident!==null)invalidateCatalogueContext("UNKNOWN / DENY — context unavailable or unverified");else resetOverview("UNKNOWN / DENY — context unavailable or unverified");}return false;}}
 }
 $("load-context").addEventListener("click",()=>loadContext(false));
 $("context-sim").addEventListener("click",()=>loadContext(true));
@@ -305,15 +307,17 @@ async function createDynamic(enterprise=false,modeled=null,sourceButton=null){
     {...base,id:"gamma-ent-l1",kind:"log",enterprise:{...scope,occurred_at:at("11"),group_id:"NODE-CI-ENT-GROUP-FIN",user_id:"NODE-CI-ENT-USER-FIN-01",message:"Synthetic user reports slow payment"}},
     {...base,id:"gamma-ent-e1",kind:"event",enterprise:{...scope,occurred_at:at("12"),message:"Synthetic latency alarm"}}
   ]:[{...base,observation:{metric:"latency_ms",phase:"baseline",value:40}},{...base,id:"gamma-metric-2",observation:{metric:"latency_ms",phase:"incident",value:160}}];
-  const response=await fetch("/api/v1/ingest/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(rows)});
+  const response=await fetch("/api/v1/ingest/create",{method:"POST",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json"},body:JSON.stringify(rows)});
   if(!response.ok)throw Error("ingestion failed");
   const d=await response.json(),c=d.core,r=c.run,e=d.stored_evidence;
   if(d.production_authorized!==false||c.production_authorized!==false||c.classification!=="SYNTHETIC_CANONICAL_RUN"||c.policy!=="DENY"||c.rca!=="UNKNOWN"||r.mode!=="DEMO"||!validString(r.run_id)||!validString(r.incident_id)||!Array.isArray(e)||e.length!==(modeled===null?rows.length:4)||!e.every(x=>validString(x.evidence_id)&&/^[a-f0-9]{64}$/.test(x.payload_hash)))throw Error("unverified result");
+  if(!sameEvidenceSet(e,e))throw Error("invalid receipt");
   if(modeled!==null&&(!/^RUN-[A-F0-9]{16}$/.test(r.run_id)||!/^INC-CI-INGEST-[a-f0-9]{32}$/.test(r.incident_id)||new Set(e.map(x=>x.evidence_id)).size!==4||!e.every(x=>/^EVD-[A-F0-9]{16}$/.test(x.evidence_id))))throw Error("unverified modeled publication");
   if(generation!==dynamicGeneration)return;
   selectDynamicRun(r.run_id,modeled!==null?r.incident_id:null);resetDynamicApproval();$("load-enterprise").disabled=false;$("load-dynamic-context").disabled=false;$("simulate-dynamic-context").disabled=false;
   target.textContent=[...(modeled===null?[]:["MODEL_GENERATED · "+modeled.campaign+" / "+modeled.scenario_id+" · Tick "+modeled.tick+" · No execution"]), "Incident: "+r.incident_id,"Run: "+r.run_id,"Mode: DEMO","RCA: UNKNOWN","Policy: DENY",...e.map(x=>"Evidence: "+x.evidence_id+" | "+x.payload_hash)].join("\n");
   rememberOverviewRun(r.run_id,"Created DEMO · "+r.incident_id);
+  return {run:r,rows,evidence:e};
  }catch(_err){if(generation===dynamicGeneration)target.textContent="UNKNOWN / DENY — ingestion unavailable or unverified";}
  finally{button.disabled=false;}
 }
@@ -442,6 +446,7 @@ async function loadInventory(requestedRoot=null,requestedType=null,expandedScena
   if(generation!==inventoryGeneration)return;
   if(d.classification!=="SYNTHETIC_ENTERPRISE_INVENTORY"||d.production_authorized!==false||d.operational_decision!=="DENY"||!Array.isArray(d.nodes)||!Array.isArray(d.edges)||!Array.isArray(d.incident_roots))throw Error("unverified inventory");
   const validated=typedInventory(d),byId=validated.nodes;
+  if(("run_id" in d||"incident_id" in d)&&(!componentScope||d.run_id!==componentScope.run||d.incident_id!==componentScope.incident||d.run_id!==selectedDynamicRun||d.incident_id!==overviewIncident||d.incident_roots.length!==1||d.incident_roots[0]!==componentScope.root))throw Error("foreign Twin scope");
   for(const root of d.incident_roots){
    if(!byId.has(root)||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(root))throw Error("unknown root");
    const option=document.createElement("option");option.value=root;option.textContent=byId.get(root).type+" · "+byId.get(root).name+" ("+root+")";$("inventory-root").appendChild(option);
@@ -468,7 +473,8 @@ $("inventory-impact").addEventListener("click",async()=>{
   const lines=[d.root,d.exposure_semantics,"Potential exposure — not an observed outage"];
   for(const [kind,nodes] of Object.entries(d.potential_exposure))lines.push(kind+": "+nodes.map(n=>n.name+" ("+n.node_id+")").join(", "));
   $("inventory-impact-result").textContent=lines.join("\n");
- }catch(_err){if(generation===impactGeneration)$("inventory-impact-result").textContent="UNKNOWN / DENY";}
+  window.dispatchEvent(new CustomEvent("gamma:twin-impact",{detail:{root,d}}));
+ }catch(_err){if(generation===impactGeneration){$("inventory-impact-result").textContent="UNKNOWN / DENY";window.dispatchEvent(new CustomEvent("gamma:twin-impact",{detail:{root,valid:false}}));}}
 });
 let activitySnapshot=null,activityGeneration=0;
 function renderActivity(){
@@ -1057,6 +1063,7 @@ function verifyAIReview(d,runIds){
  }
  if(a.invocations.some(call=>call.status==="UNAVAILABLE_OR_INVALID")&&a.state!=="UNKNOWN")throw Error("unavailable provider state");
  if(a.state!=="UNKNOWN"&&(a.invocations.length!==2||a.invocations.some(c=>c.status!=="VALIDATED")||!a.analyst||!a.critic))throw Error("state");
+ checkAdvisoryConsistency(a);
  return lines;
 }
 $("ai-runtime-review").addEventListener("click",async()=>{
@@ -1119,21 +1126,32 @@ function recoveryBars(values){
  const max=Math.max(...values);
  return values.map(x=>100*(x/max));
 }
-function renderRecoveryBars(m){
+function recoveryVisualStats(m){
  const values=[m.baseline_ms,m.incident_ms,m.recovery_ms],widths=recoveryBars(values);
- const names=["Baseline","Incident","Comparison"],colors=["#54718b","#ac5428","#326d85"];
- const fragment=document.createDocumentFragment();
+ const change=values[2]-values[1],relative=100*(change/values[1]),baselineGap=values[2]-values[0];
+ return {values,widths,change,relative:Number.isFinite(relative)?relative:null,baselineGap,recovered:m.within_baseline_tolerance===true};
+}
+function renderRecoveryBars(m){
+ const {values,widths,change,relative,baselineGap,recovered}=recoveryVisualStats(m);
+ const names=["Baseline","Incident","Comparison"],colors=["#54718b","#ac5428",recovered?"#27856b":"#b44b39"];
+ const fragment=document.createDocumentFragment(),el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n;};
+ const signed=(v,unit)=> (v>0?"+":"")+v.toFixed(3)+unit;
+ const summary=el("div","gx-recovery-summary");
+ summary.dataset.verdict=recovered?"RECOVERED":"NOT_RECOVERED";
+ summary.append(el("strong","gx-recovery-verdict",recovered?"Rétablissement vérifié":"Rétablissement non confirmé"),el("small","","Verdict serveur · LAB / DENY"));
+ const metrics=el("div","gx-recovery-metrics");
+ for(const [label,value] of [["Écart vs incident",signed(change," ms")],["Évolution relative",relative===null?"Indisponible":(relative>0?"+":"")+relative.toFixed(1)+" %"],["Écart vs référence",signed(baselineGap," ms")]]){
+  const card=el("div");card.append(el("small","",label),el("strong","",value));metrics.append(card);
+ }
+ fragment.append(summary,metrics,el("p","gx-recovery-legend","Échelle commune depuis 0 ms · Trait vertical : latence de référence"));
  for(let i=0;i<3;i++){
-  const row=document.createElement("div"),label=document.createElement("p"),track=document.createElement("div"),bar=document.createElement("div");
-  label.textContent=names[i]+" — "+values[i].toFixed(3)+" ms";
-  track.style.cssText="height:1rem;background:#e7edf3;border:1px solid #a5b2c1;border-radius:4px;overflow:hidden";
-  bar.style.height="100%";bar.style.width=widths[i]+"%";bar.style.backgroundColor=colors[i];
+  const row=el("div","gx-recovery-row"),label=el("p","",names[i]+" — "+values[i].toFixed(3)+" ms"),track=el("div","gx-recovery-track"),bar=el("div","gx-recovery-fill");
+  track.style.setProperty("--baseline",widths[0]+"%");
+  bar.style.width=widths[i]+"%";bar.style.backgroundColor=colors[i];
   track.setAttribute("aria-hidden","true");track.appendChild(bar);row.append(label,track);fragment.appendChild(row);
  }
  $("e17-bars").replaceChildren(fragment);
- const change=m.recovery_ms-m.incident_ms;
- const relative=100*(change/m.incident_ms),baselineGap=m.recovery_ms-m.baseline_ms;
- $("e17-delta").textContent="Comparison minus incident: "+change.toFixed(3)+" ms · "+(Number.isFinite(relative)?relative.toFixed(1)+"%":"Relative change unavailable")+" · Comparison minus baseline: "+baselineGap.toFixed(3)+" ms · "+(m.within_baseline_tolerance?"Within":"Outside")+" baseline tolerance (server verdict). Measured LAB comparison; not proof of action causality.";
+ $("e17-delta").textContent="Comparison minus incident: "+change.toFixed(3)+" ms · "+(relative!==null?relative.toFixed(1)+"%":"Relative change unavailable")+" · Comparison minus baseline: "+baselineGap.toFixed(3)+" ms · "+(recovered?"Within":"Outside")+" baseline tolerance (server verdict). Measured LAB comparison; not proof of action causality.";
  $("e17-chart").hidden=false;
 }
 function renderE17(d,original,comparison){
@@ -1145,7 +1163,7 @@ function renderE17(d,original,comparison){
   r?.classification!=="SYNTHETIC_LAB_ACTION_RECEIPT"||r.status!=="SIMULATED"||r.operational_decision!=="DENY"||r.executed_on_host!==false||r.production_authorized!==false||!/^ACT-[a-f0-9]{32}$/.test(r.receipt_id||"")||
   b?.run_id!==original||b.workflow_id!==original||b.lab_action?.action!=="RESET_LAB_HTTP_DELAY"||b.lab_action?.resource!=="NODE-CI-ROOT"||!hash(w.action_receipt_sha256)||!hash(b.context_sha256)||!hash(b.receipt_sha256)||
   v?.classification!=="SYNTHETIC_LAB_VERIFY"||v.original_run_id!==original||v.comparison_run_id!==comparison||v.action_receipt_id!==r.receipt_id||v.action_receipt_sha256!==w.action_receipt_sha256||v.production_authorized!==false||v.operational_decision!=="DENY"||v.causality_established!==false||
-  !["RECOVERED","NOT_RECOVERED"].includes(v.status)||!refList(v.original_evidence)||!refList(v.comparison_evidence)||
+  !["RECOVERED","NOT_RECOVERED"].includes(v.status)||!refList(v.original_evidence)||!refList(v.comparison_evidence)||!independentRecoveryRefs(v)||
   m?.classification!=="MEASURED_LAB_RECOVERY_COMPARISON"||m.causality_established!==false||m.production_authorized!==false||m.operational_decision!=="DENY"||
   ![m.baseline_ms,m.incident_ms,m.recovery_ms].every(x=>Number.isFinite(x)&&x>0)||m.within_baseline_tolerance!==(v.status==="RECOVERED"))throw Error("unverified E17 projection");
  $("e17-baseline").textContent=m.baseline_ms.toFixed(3)+" ms";
@@ -1230,82 +1248,6 @@ $("dns-verify-read").addEventListener("click",async()=>{
 
 const overviewRuns=new Map();
 let overviewIncident=null;
-// Presentation only. Call after existing context/AI receipt validation.
-function renderOverviewAIcards(d, root) {
-  const a = d.assessment;
-  const fragment = document.createDocumentFragment();
-  function card(label, rows) {
-    const panel = document.createElement('div');
-    panel.className = 'gamma-summary-card';
-    const heading = document.createElement('strong');
-    heading.textContent = label;
-    panel.appendChild(heading);
-    for (const row of rows) {
-      const p = document.createElement('p');
-      p.textContent = row;
-      panel.appendChild(p);
-    }
-    fragment.appendChild(panel);
-  }
-  // This is a readback of validated advisory receipts, not an invented remediation timeline.
-  const analyst = a.invocations.find(call => call.role === 'ANALYST');
-  const critic = a.invocations.find(call => call.role === 'CRITIC');
-  const stage = call => call ? call.status + ' · ' + (a[call.role.toLowerCase()]?.verdict || 'aucun avis validé') : 'aucune invocation enregistrée';
-  card('Parcours de l’investigation IA', [
-    '1. Contexte : ' + d.run_ids.length + ' Runs liés ; reçu de revue vérifié.',
-    '2. Analyse : ' + stage(analyst) + '.',
-    '3. Contre-analyse : ' + stage(critic) + '.',
-    '4. Décision : ' + a.state + ' ; cause racine non établie, aucune action autorisée (DENY).',
-    '5. Vérification du rétablissement : non démontrée par cette revue consultative.'
-  ]);
-  // Keep the investigation read-only; navigate only when the selected Run belongs to this review.
-  if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun)) {
-    const navigation = document.createElement('div');
-    navigation.className = 'gamma-summary-card';
-    const heading = document.createElement('strong');
-    heading.textContent = 'Explorer les reçus du Run sélectionné';
-    navigation.appendChild(heading);
-    for (const [label, target] of [
-      ['Lire les événements de l’incident', 'overview-timeline-open'],
-      ['Comparer les mesures avant / après', 'overview-verify-open'],
-      ['Consulter les reçus d’action et de vérification', 'overview-autonomy-read']
-    ]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.addEventListener('click', () => {
-        if (selectedDynamicRun && d.run_ids.includes(selectedDynamicRun) && !$('overview-content').hidden) {
-          $(target).click();
-          // The receipt reader lives below the AI cards: reveal its status after requesting it.
-          if (target === 'overview-autonomy-read') $('overview-autonomy-state').scrollIntoView({block: 'center'});
-        }
-      });
-      navigation.appendChild(button);
-    }
-    fragment.appendChild(navigation);
-  }
-  card('Limites du diagnostic consultatif', ['Cause racine inconnue (UNKNOWN) · confiance non disponible', 'Policy DENY · causalité non établie']);
-  if (a.invocations.length === 0) {
-    card('Aucune invocation de modèle', ['Aucun diagnostic de modèle enregistré.', 'Aucune mesure d’inférence, de latence ou de tokens à afficher.']);
-  }
-  for (const call of a.invocations) {
-    const result = a[call.role.toLowerCase()];
-    const rows = [call.status, 'Model: ' + call.model, 'Latency: ' + call.latency_ms + ' ms',
-      'Tokens: ' + (call.total_tokens === null ? 'unavailable' : call.total_tokens + ' total (' + call.prompt_tokens + ' input / ' + call.completion_tokens + ' output)'),
-      'Retries: ' + call.retry_count];
-    if (result !== null && result !== undefined) {
-      rows.push('Verdict: ' + result.verdict, 'Observed Evidence citations: ' + result.evidence_ids.length, 'RAG reference citations: ' + result.reference_ids.length);
-      // Surface exact cited identifiers from the validated advisory, not just totals.
-      // References remain historical context, never current Evidence or causal proof.
-      rows.push('Evidence citées : ' + (result.evidence_ids.length ? result.evidence_ids.slice(0, 3).join(', ') + (result.evidence_ids.length > 3 ? ' …' : '') : 'aucune'));
-      rows.push('Références RAG citées (historiques) : ' + (result.reference_ids.length ? result.reference_ids.slice(0, 3).join(', ') + (result.reference_ids.length > 3 ? ' …' : '') : 'aucune'));
-      if (result.verdict === 'ABSTAIN') rows.push('Model abstained; no supported cause inferred.');
-    } else rows.push('No validated advisory content.');
-    card(call.role, rows);
-  }
-  root.replaceChildren(fragment);
-  root.hidden = false;
-}
 function renderOverviewContextSummary(c, a, k, root) {
   root.textContent = 'Contexte vérifié : ' + c.evidence.length + (c.evidence.length===1?' référence Evidence · ':' références Evidence · ') + c.affected.length + (c.affected.length===1?' nœud potentiellement affecté. ':' nœuds potentiellement affectés. ') +
     'Hypothèse issue des règles : ' + String(a.hypothesis) + '. Appui des preuves : ' + (k.evidence_supported ? 'Étayé (SUPPORTED)' : 'Non étayé (UNSUPPORTED)') +
@@ -1381,6 +1323,7 @@ async function readModeledOverview(r,c){
   change.textContent="Modeled metric change: "+formatChange(delta)+" "+b.unit+" · Relative change: "+(relative!==null&&Number.isFinite(relative)?formatChange(relative)+"%":"Not applicable (zero baseline or out of range)")+". Not a measured recovery or business loss.";
   values.appendChild(change);
   $("overview-modeled-scenario").hidden=false;
+  if(typeof renderRecordedWindow==="function")renderRecordedWindow(d.scenario_bindings[0],c);
  }catch(_err){/* Optional readback unavailable; do not imply a modeled or measured result. */}
 }
 function clearOverviewAI(){
@@ -1402,6 +1345,8 @@ function resetOverview(message){
  resetE17Operator();
  overviewIncident=null;$("overview-remediation").textContent="Aucun aperçu conditionnel.";$("overview-policy").textContent="UNKNOWN / DENY — no simulation decision requested";$("overview-hitl").textContent="UNKNOWN / DENY";
  $("overview-twin-levels").replaceChildren();
+ $("gx-tree").replaceChildren();
+ if($("gx-source")){$("gx-source").hidden=true;$("gx-source").replaceChildren();}
  clearOverviewAI();
  $("overview-content").hidden=true;$("overview-status").textContent=message;
  for(const id of ["overview-identity","overview-core-status","overview-impact-count","overview-evidence-count","overview-hypothesis","overview-critic","overview-context-summary"])$(id).textContent="";
@@ -1439,6 +1384,13 @@ function renderOverview(data){
  const initialCount=c.affected.filter(n=>n.depth===0).length;
  scopeSummary.textContent="Périmètre initial : "+initialCount+" · Périmètre propagé : "+(c.affected.length-initialCount)+" · Topologie modélisée, pas de mesure indépendante des pannes.";
  $("overview-twin-levels").replaceChildren(scopeSummary,fragment);
+ const tree=$("gx-tree");
+ tree.replaceChildren();
+ for(const [label,count] of [["Impact potentiel",c.affected.length],["Périmètre initial",initialCount],["Dépendances",c.affected.length-initialCount]]){
+  const node=document.createElement("div"),value=document.createElement("strong");
+  value.textContent=count+" nœud"+(count===1?"":"s");
+  node.append(label,value);tree.append(node);
+ }
  overviewIncident=r.incident_id;
  const preview=remediationPreview(c.diagnosis,c.evidence);
  $("overview-remediation").textContent=preview?"Conditional target: "+preview.observed_ms+" → "+preview.target_ms+" ms; modeled reduction "+preview.conditional_reduction_ms+" ms. "+preview.assumption:"Aucun aperçu de remédiation conditionnelle étayé." ;
@@ -1455,9 +1407,9 @@ function renderOverview(data){
  }
  renderOverviewContextSummary(c,a,k,$("overview-context-summary"));
  clearComponentOverview();
- componentScope={run:r.run_id,incident:r.incident_id,evidence:c.evidence.map(e=>({evidence_id:e.evidence_id,payload_hash:e.payload_hash}))};
+ componentScope={run:r.run_id,incident:r.incident_id,root:c.root,evidence:c.evidence.map(e=>({evidence_id:e.evidence_id,payload_hash:e.payload_hash}))};
  $("overview-component-read").disabled=false;$("overview-preaction-read").disabled=false;
- $("overview-content").hidden=false;$("overview-status").textContent="Contexte DEMO vérifié · DENY";
+ $("overview-content").hidden=false;$("overview-status").textContent="Contexte du dossier vérifié · DENY";
  readModeledOverview(r,c);
  if(selectedCatalogueIncident===r.incident_id)refreshE17Operator(r.run_id,r.incident_id);
 }
@@ -1484,12 +1436,6 @@ $("overview-refresh").addEventListener("click",async()=>{
  catch(_err){$("overview-catalog-status").textContent="Clock unavailable — session runs only; no exhaustive inventory.";}
  finally{button.disabled=false;}
 });
-$("overview-create").addEventListener("click",async()=>{
- const button=$("overview-create");button.disabled=true;
- try{await createDynamic(true);if(selectedDynamicRun)await loadContext(false,selectedDynamicRun);}
- finally{button.disabled=false;}
-});
-
 const persistedOverviewRuns=new Map();
 function validatedOverviewCatalogue(d){
  const exact=(obj,keys)=>obj&&typeof obj==="object"&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
@@ -1517,9 +1463,19 @@ function invalidateCatalogueContext(message="UNKNOWN / DENY — catalogue select
  $("e17-original").value="";$("e17-comparison").value="";clearE17Catalogue();resetE17(message);
  resetAI(message);resetAssessment(message);
 }
+// Counts describe only the bounded, validated Run catalogue, never the whole estate.
+function summarizeQueue(values){
+ const severity={P1:0,P2:0,P3:0,P4:0,UNKNOWN:0},status={CREATED:0,RUNNING:0,WAITING:0,BLOCKED:0,RESOLVED:0,FAILED:0,CANCELLED:0};
+ let active=0,urgent=0;
+ for(const item of values){
+  severity[item.severity]++;status[item.status]++;
+  if(["CREATED","RUNNING","WAITING","BLOCKED"].includes(item.status)){active++;if(["P1","P2"].includes(item.severity))urgent++;}
+ }
+ return {total:values.length,severity,status,active,urgent};
+}
 /* Present the same validated bounded catalogue, without an extra network request. */
 function renderDesktopCatalogue(root, items, options = {}) {
- const {query='', severity='', status='', sort='severity', selected='', loaded=false, onSelect=()=>{}}=options;
+ const {query='', severity='', status='', sort='severity', selected='', loaded=false, truncated=false, onSelect=()=>{}, onFilter=()=>{}}=options;
  if(!(items instanceof Map))throw new TypeError('validated catalogue Map required');
  const values=loaded?[...items.values()]:[];
  const ranks={P1:1,P2:2,P3:3,P4:4,UNKNOWN:5};
@@ -1529,9 +1485,28 @@ function renderDesktopCatalogue(root, items, options = {}) {
  const doc=root.ownerDocument;
  const el=(tag,text,cls)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const frag=doc.createDocumentFragment(),metrics=el('div',undefined,'gamma-queue-kpis');
- const stats=[['Runs chargés',values.length],['P1 / P2',values.filter(i=>['P1','P2'].includes(i.severity)).length],['En attente ou bloqués',values.filter(i=>['WAITING','BLOCKED'].includes(i.status)).length],['Résolus',values.filter(i=>i.status==='RESOLVED').length]];
- for(const [label,value] of stats){const card=el('div',undefined,'gamma-queue-kpi');card.append(el('span',label),el('strong',loaded?String(value):'—'));metrics.append(card);}
- const note=el('p',loaded?rows.length+' sur '+values.length+' Runs DEMO affichés · Totaux limités à cette sélection.':'En attente du catalogue · Totaux inconnus.','gamma-queue-note');note.setAttribute('role','status');frag.append(note);
+ const totals=summarizeQueue(values);
+ const stats=[['Runs chargés',totals.total],['P1 / P2 actifs',totals.urgent],['En attente ou bloqués',totals.status.WAITING+totals.status.BLOCKED],['Résolus',totals.status.RESOLVED]];
+ for(const [label,value] of stats){const card=el('div',undefined,'gamma-queue-kpi');card.append(el('span',label),el('strong',loaded?String(value):'—'));if(label==='P1 / P2 actifs'&&loaded&&value>0)card.classList.add('gx-noc-urgent');metrics.append(card);}
+ const note=el('p',loaded?rows.length+' sur '+values.length+' Runs LAB affichés · '+(truncated?'Fenêtre tronquée':'Fenêtre récente de 50 maximum')+' · '+totals.active+' actifs.':'En attente du catalogue · Totaux inconnus.','gamma-queue-note');note.setAttribute('role','status');
+ frag.append(metrics,note);
+ if(loaded){
+  const overview=el('div',undefined,'gx-noc-overview');
+  const groups=[['Priorités','severity',totals.severity,severity,{P1:'P1',P2:'P2',P3:'P3',P4:'P4',UNKNOWN:'Inconnue'}],['États Core','status',totals.status,status,{CREATED:'Créé',RUNNING:'En cours',WAITING:'En attente',BLOCKED:'Bloqué',RESOLVED:'Résolu',FAILED:'Échec',CANCELLED:'Annulé'}]];
+  for(const [heading,key,counts,filter,labels] of groups){
+   const panel=el('section',undefined,'gx-noc-panel');panel.append(el('h4',heading));
+   const bar=el('div',undefined,'gx-noc-bar');bar.setAttribute('aria-hidden','true');
+   for(const [code,n] of Object.entries(counts))if(n){const segment=el('span');segment.dataset.code=code;segment.style.flex=String(n);bar.append(segment);}
+   const buttons=el('div',undefined,'gx-noc-filters');
+   for(const [code,n] of Object.entries(counts)){
+    const b=el('button');b.type='button';b.dataset.filter=key;b.dataset.code=code;b.setAttribute('aria-pressed',String(filter===code));b.disabled=n===0&&filter!==code;
+    const mark=el('i',undefined,'gx-noc-dot');mark.dataset.code=code;mark.setAttribute('aria-hidden','true');
+    b.append(mark,el('span',labels[code]),el('strong',String(n)));b.addEventListener('click',()=>onFilter(key,code));buttons.append(b);
+   }
+   panel.append(bar,buttons);overview.append(panel);
+  }
+  frag.append(overview);
+ }
  if(loaded&&selected&&items.has(selected)&&!rows.some(i=>i.run_id===selected))frag.append(el('p','Le Run sélectionné est hors filtre. Le dossier reste inchangé.','gamma-queue-note'));
  const scroll=el('div',undefined,'gamma-queue-scroll'),table=el('table',undefined,'gamma-queue-table'),thead=el('thead'),header=el('tr');
  for(const name of ['Priorité','Incident et Run','État Core','Création','Dossier']){const th=el('th',name);th.scope='col';header.append(th);}
@@ -1544,26 +1519,29 @@ function renderDesktopCatalogue(root, items, options = {}) {
   row.append(priority,identity,state,created,action);tbody.append(row);
  }
  if(!rows.length){const row=el('tr'),cell=el('td',!loaded?'Actualisez la file pour consulter les incidents enregistrés.':values.length?'Aucun résultat. Effacez les filtres pour retrouver la file.':'Catalogue vide. Créez un exemple LAB pour parcourir un incident.');cell.colSpan=5;row.append(cell);tbody.append(row);}
- table.append(tbody);scroll.append(table);frag.append(scroll,metrics);root.replaceChildren(frag);
+ table.append(tbody);scroll.append(table);frag.append(scroll);root.replaceChildren(frag);
 }
-let queueLoaded=false;
+let queueLoaded=false,queueTruncated=false;
 function refreshDesktopCatalogue(){
  const select=$("overview-persisted");
- renderDesktopCatalogue($("queue-view"),persistedOverviewRuns,{loaded:queueLoaded,query:$("queue-query").value,severity:$("queue-severity").value,status:$("queue-status").value,sort:$("queue-sort").value,selected:select.value,onSelect:run=>{
+ renderDesktopCatalogue($("queue-view"),persistedOverviewRuns,{loaded:queueLoaded,query:$("queue-query").value,severity:$("queue-severity").value,status:$("queue-status").value,sort:$("queue-sort").value,selected:select.value,truncated:queueTruncated,onFilter:(key,code)=>{
+  const filter=$("queue-"+key);filter.value=filter.value===code?"":code;filter.dispatchEvent(new Event("change",{bubbles:true}));
+  document.querySelector('#queue-view button[data-filter="'+key+'"][data-code="'+code+'"]')?.focus();
+ },onSelect:run=>{
   if(!queueLoaded||!persistedOverviewRuns.has(run)||$("overview-persisted-refresh").disabled)return;
   select.value=run;select.dispatchEvent(new Event("change",{bubbles:true}));$("overview-persisted-open").click();
  }});
 }
 for(const id of ["queue-query","queue-severity","queue-status","queue-sort"])$(id).addEventListener(id==="queue-query"?"input":"change",refreshDesktopCatalogue);
 function clearPersistedOverview(){
- queueLoaded=false;persistedOverviewRuns.clear();
+ queueLoaded=false;queueTruncated=false;persistedOverviewRuns.clear();
  const option=document.createElement("option");option.value="";option.textContent="Sélectionner un Run";
  $("overview-persisted").replaceChildren(option);$("overview-persisted-open").disabled=true;refreshDesktopCatalogue();
 }
 $("overview-persisted-refresh").addEventListener("click",async()=>{
  const button=$("overview-persisted-refresh"),status=$("overview-persisted-status");
  if(button.disabled)return;
- button.disabled=true;invalidateCatalogueContext("UNKNOWN / DENY — refreshing catalogue");clearPersistedOverview();status.textContent="Reading persisted synthetic Run identities…";
+ button.disabled=true;invalidateCatalogueContext("UNKNOWN / DENY — refreshing catalogue");clearPersistedOverview();status.textContent="Lecture des incidents enregistrés…";
  try{
   if(location.protocol!=="http:"||location.hostname!=="127.0.0.1")throw Error("isolated loopback required");
   const response=await fetch("/api/v1/incident-catalog",{cache:"no-store"});
@@ -1575,7 +1553,7 @@ $("overview-persisted-refresh").addEventListener("click",async()=>{
    option.textContent=item.severity+" · "+item.status+" · "+item.created_at+" · "+item.incident_id+" · "+run;
    fragment.appendChild(option);persistedOverviewRuns.set(run,item);
   }
-  $("overview-persisted").appendChild(fragment);queueLoaded=true;refreshDesktopCatalogue();
+  $("overview-persisted").appendChild(fragment);queueTruncated=d.truncated;queueLoaded=true;refreshDesktopCatalogue();
   status.textContent=items.size+" persisted DEMO runs / DENY · "+(d.truncated?"Older candidates omitted. ":"Bounded recent window. ")+"Identity only; open a run to verify context and Evidence.";
  }catch(_err){clearPersistedOverview();status.textContent="UNKNOWN / DENY — persisted catalogue unavailable or unverified. Session runs are separate.";}
  finally{button.disabled=false;}
@@ -2081,7 +2059,7 @@ function renderSignalTimeline(d){
  $("timeline-state").textContent=rows.length+" scoped signals · "+d.run_id+" · DENY";
 }
 function typedInventory(d){
- const types=["enterprise","site","infrastructure","asset","service","application","user_group","user","network","compute","database","storage","identity","endpoint","container_platform","container","registry","dns","load_balancer","firewall","certificate","cache","message_broker","backup","object_storage","vpn","esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool"];
+ const types=["enterprise","site","infrastructure","asset","service","application","user_group","user","network","compute","database","storage","identity","endpoint","container_platform","container","registry","dns","load_balancer","firewall","certificate","cache","message_broker","backup","object_storage","vpn","esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool","site_power","ups","pdu","power_supply","cooling","san_volume","san_controller","san_fabric","nas_node","nas_volume","object_endpoint","object_bucket"];
  const relations=["contains","hosts","depends_on","uses","member_of","depends","requires","uses_device"];
  if(d?.classification!=="SYNTHETIC_ENTERPRISE_INVENTORY"||d.production_authorized!==false||d.operational_decision!=="DENY"||!Array.isArray(d.nodes)||d.nodes.length>100||!Array.isArray(d.edges)||d.edges.length>1000||!Array.isArray(d.incident_roots))throw Error("unverified inventory");
  const nodes=new Map(),edges=[],seen=new Set();
@@ -2096,16 +2074,26 @@ function typedInventory(d){
  if(new Set(d.incident_roots).size!==d.incident_roots.length||!d.incident_roots.every(id=>nodes.has(id)))throw Error("invalid root");
  return {nodes,edges};
 }
-function directRelations(graph,root){
+function directRelations(graph,root,depth=1){
  if(!graph.nodes.has(root))throw Error("unknown root");
- return graph.edges.filter(e=>e.source_id===root||e.target_id===root);
+ if(!Number.isInteger(depth)||depth<1||depth>3)throw Error("invalid relationship depth");
+ const distance=new Map([[root,0]]),queue=[root];
+ for(let i=0;i<queue.length;i++){
+  const current=queue[i],level=distance.get(current);
+  if(level>=depth)continue;
+  for(const edge of graph.edges){
+   const next=edge.source_id===current?edge.target_id:edge.target_id===current?edge.source_id:null;
+   if(next&&!distance.has(next)){distance.set(next,level+1);queue.push(next);}
+  }
+ }
+ return graph.edges.filter(e=>distance.has(e.source_id)&&distance.has(e.target_id)&&Math.min(distance.get(e.source_id),distance.get(e.target_id))<depth);
 }
 function clearInventoryGraph(message){
  $("inventory-graph").replaceChildren();$("inventory-graph-state").textContent=message;
 }
 function renderInventoryGraph(){
  if(!inventoryGraph||!inventoryGraph.nodes.has($("inventory-root").value)){clearInventoryGraph("UNKNOWN / DENY — select a resource");return;}
- const root=$("inventory-root").value,edges=directRelations(inventoryGraph,root),fragment=document.createDocumentFragment();
+ const root=$("inventory-root").value,depth=Number($("inventory-depth")?.value||1),edges=directRelations(inventoryGraph,root,depth),fragment=document.createDocumentFragment();
  for(const edge of edges){
   const row=document.createElement("div"),left=document.createElement("span"),relation=document.createElement("span"),right=document.createElement("span");
   row.style.cssText="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.5rem 0;padding:.5rem;border:1px solid #a5b2c1;border-radius:4px";
@@ -2118,7 +2106,7 @@ function renderInventoryGraph(){
   row.append(left,relation,right);fragment.appendChild(row);
  }
  $("inventory-graph").replaceChildren(fragment);
- $("inventory-graph-state").textContent=edges.length+" direct typed relationships · "+root+" · topology only / DENY";
+ $("inventory-graph-state").textContent=edges.length+" typed relationships · depth "+depth+" · "+root+" · topology only / DENY";
 }
 $("overview-timeline-open").addEventListener("click",()=>{
  if(!selectedDynamicRun||$("overview-content").hidden)return;
@@ -2291,6 +2279,7 @@ function novaDiscovery(d){
  }
  return {rows,nodes:t.nodes.length,edges:t.edges.length};
 }
+
 function discoveryScenarioIndex(d){
  const denied=x=>x&&x.action_authorized===false&&x.production_authorized===false&&x.operational_decision==="DENY";
  const ident=x=>typeof x==="string"&&/^[A-Z][A-Z0-9_]{0,95}$/.test(x);
@@ -2300,7 +2289,7 @@ function discoveryScenarioIndex(d){
   if(!denied(x)||!ident(x.incident_type)||ids.has(x.incident_type)||typeof x.domain!=="string"||!x.domain||typeof x.asset_type!=="string"||typeof x.signal!=="string"||typeof x.maturity!=="string"||!(x.candidate===null||typeof x.candidate==="string"))throw Error("reference");
   ids.add(x.incident_type);
  }
- const campaigns=d.scenario_links_by_campaign,expected={"ENTERPRISE_EXPANDED_V2":16,"ENTERPRISE_DATACENTER_V3":8};
+ const campaigns=d.scenario_links_by_campaign,expected={"ENTERPRISE_EXPANDED_V2":16,"ENTERPRISE_DATACENTER_V3":27};
  if(!campaigns||typeof campaigns!=="object"||Object.keys(campaigns).length!==2)throw Error("campaigns");
  const byIncident=new Map(),expandedByIncident=new Map(),seen=new Set();let total=0,mapped=0;
  for(const [campaign,count] of Object.entries(expected)){
@@ -2357,7 +2346,7 @@ function discoveryScenarioIndex(d){
   finally{if(generation===novaReadGeneration)button.disabled=false;}
  });
  const appendCreate=(tr,campaign,scenario)=>{
-  const button=document.createElement("button");button.type="button";button.textContent="Create modeled incident";
+  const button=document.createElement("button");button.type="button";button.textContent="Créer un incident modélisé";
   button.setAttribute("aria-label","Create modeled incident "+scenario);
   button.addEventListener("click",()=>{
    const tick=by("discovery-tick").valueAsNumber;
@@ -2379,7 +2368,7 @@ function discoveryScenarioIndex(d){
    }
    const asset=index?.assets.get(x.incident_type);
    if(asset){
-    const button=document.createElement("button");button.type="button";button.textContent="Open modeled Twin asset";
+    const button=document.createElement("button");button.type="button";button.textContent="Voir dans le Twin";
     button.setAttribute("aria-label","Open modeled Twin asset "+asset.asset_id);
     button.addEventListener("click",()=>{
      by("enterprise-inventory").focus();by("enterprise-inventory").scrollIntoView({block:"start"});
@@ -2389,7 +2378,7 @@ function discoveryScenarioIndex(d){
     appendCreate(tr,"ENTERPRISE_DATACENTER_V3",asset.scenario_id);
    }
    for(const scenario of index?.expandedByIncident.get(x.incident_type)||[]){
-    const button=document.createElement("button");button.type="button";button.textContent="Open modeled Twin asset";
+    const button=document.createElement("button");button.type="button";button.textContent="Voir dans le Twin";
     button.setAttribute("aria-label","Open modeled Twin scenario "+scenario);
     button.addEventListener("click",()=>{
      by("enterprise-inventory").focus();by("enterprise-inventory").scrollIntoView({block:"start"});
@@ -2405,18 +2394,19 @@ function discoveryScenarioIndex(d){
  by("discovery-domain").addEventListener("change",()=>{if(index)render();});
  by("discovery-mapped-only").addEventListener("change",()=>{if(index)render();});
  by("discovery-load").addEventListener("click",async()=>{
+  window.setGuidedModels?.(null);
   const b=by("discovery-load"),select=by("discovery-domain");b.disabled=true;select.disabled=true;by("discovery-mapped-only").disabled=true;
   items=[];index=null;clearNova();by("discovery-rows").replaceChildren();select.replaceChildren(new Option("All domains",""));
   by("discovery-status").textContent="Loading…";by("discovery-coverage").textContent="No verified scenario links loaded";
   try{
-   const r=await fetch("/api/v1/enterprise-discovery",{cache:"no-store"});if(!r.ok)throw Error("unavailable");
+   const r=await fetch("/api/v1/enterprise-discovery",{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("unavailable");
    const d=await r.json();index=discoveryScenarioIndex(d);items=d.items;
    if(d.novashop_lab!==undefined){nova=novaDiscovery(d);by("novashop-resource").replaceChildren(new Option("Tous",""),...[...new Set(nova.rows.map(x=>x.scenario.resource))].sort().map(x=>new Option(x,x)));by("novashop-resource").disabled=false;for(const [label,value] of [["Scénarios",nova.rows.length],["Nœuds",nova.nodes],["Liens",nova.edges]]){const card=document.createElement("strong");card.style.cssText="padding:12px;border:1px solid #718096;border-radius:8px";card.textContent=label+" : "+value;by("novashop-summary").append(card);}renderNova();}
    select.replaceChildren(new Option("All domains",""),...[...new Set(items.map(x=>x.domain))].sort().map(x=>new Option(x,x)));
-   render();select.disabled=false;by("discovery-mapped-only").disabled=false;
+   render();window.setGuidedModels?.(index);select.disabled=false;by("discovery-mapped-only").disabled=false;
    by("discovery-coverage").textContent=index.mapped+"/"+index.total+" modeled scenario links — advisory only / UNKNOWN / DENY";
   }catch(e){clearNova();by("novashop-status").textContent="UNKNOWN / DENY — catalogue indisponible";items=[];index=null;by("discovery-rows").replaceChildren();select.replaceChildren(new Option("All domains",""));by("discovery-status").textContent="UNKNOWN / DENY — catalogue unavailable";}
-  finally{b.disabled=false;}
+  finally{b.disabled=false;by("gx-catalog")?.dispatchEvent(new Event("catalog-ready"));}
  });
 })();
 /* Exact retained NovaShop audit replay. The allowlist is intentionally one
@@ -2545,54 +2535,5 @@ function discoveryScenarioIndex(d){
  }catch{reset("Archive non vérifiée · UNKNOWN / DENY");}
 })();
 </script>
-<script>
-(()=>{
- const by=id=>document.getElementById(id);
- const content=by("overview-content"), steps=[...document.querySelectorAll(".gamma-journey [data-ux]")];
- const targets=[document.querySelector(".gamma-catalogue"),document.querySelector(".gamma-studio-context"),
-  by("overview-policy").closest("section"),by("overview-journey-read").closest("section"),by("overview-memory-read").closest("section")];
- const panel=by("ux-case"), quick=steps.map((step,i)=>{
-  const b=document.createElement("button");b.type="button";b.textContent=step.firstChild.textContent;
-  b.onclick=()=>visit(i);panel.querySelector("nav").append(b);return b;
- });
- const mark=i=>[...steps,...quick].forEach((b,j)=>{if(j%steps.length===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
- function visit(i){
-  if(i && content.hidden)return;
-  mark(i);
-  const target=targets[i];target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:"start",behavior:"instant"});
- }
- steps.forEach((b,i)=>b.addEventListener("click",()=>visit(i)));
- function sync(){
-  const id=by("overview-identity").textContent.split(" · ")[0];
-  const open=!content.hidden&&/^RUN-[A-F0-9]{16}$/.test(id);
-  panel.hidden=!open;
-  by("ux-run").textContent=open?id:"";
-  const count=(key,noun)=>{const n=by("overview-"+key+"-count").textContent;return n+" "+noun+(n==="1"?"":"s");};
-  by("ux-counts").textContent=open?count("evidence","preuve")+" · "+count("impact","nœud"):"";
-  steps.forEach((b,i)=>b.disabled=i>0&&content.hidden);
-  mark(content.hidden?0:1);
-  by("ux-instruction").textContent=content.hidden?"Chargez les incidents du LAB ou créez un exemple synthétique. Ouvrez un dossier pour accéder aux étapes suivantes.":"Dossier ouvert. Les étapes ci-dessous permettent de consulter le contexte, la décision et les preuves sans déclencher d’action.";
- }
- for(const key of ["identity","impact-count","evidence-count"])new MutationObserver(sync).observe(by("overview-"+key),{childList:true,subtree:true,characterData:true});
- new MutationObserver(sync).observe(content,{attributes:true,attributeFilter:["hidden"]});
- sync();
- for(const [index,target] of targets.entries()){
-  if(!index)continue;
-  const nav=document.createElement("nav");nav.className="ux-stage-links";nav.setAttribute("aria-label","Navigation entre les étapes");
-  const back=document.createElement("a");back.className="ux-back";back.href="#operator-overview";
-  back.textContent="↑ Retour au parcours";nav.append(back);
-  for(const next of [index-1,index+1]){
-   if(next<0||next>=targets.length)continue;
-   const button=document.createElement("button");button.type="button";
-   button.textContent=(next<index?"← ":"→ ")+steps[next].firstChild.textContent.trim();
-   button.addEventListener("click",()=>visit(next));nav.append(button);
-  }
-  target.append(nav);
- }
- by("ux-reset").addEventListener("click",()=>{
-  for(const id of ["queue-query","queue-severity","queue-status"])by(id).value="";
-  by("queue-sort").value="severity";by("queue-query").dispatchEvent(new Event("input"));by("queue-query").focus();
- });
-})();
-</script>
+<script src="/operator-guide.js"></script>
 </html>

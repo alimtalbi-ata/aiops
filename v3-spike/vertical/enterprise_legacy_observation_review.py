@@ -111,3 +111,65 @@ def review_legacy(rows,graph,*,through_tick,lookback_ticks=4):
         "inference_performed":False,"incidents_created":False,"action_authorized":False,
         "production_authorized":False,"operational_decision":"DENY"}
     return {**result,"projection_sha256":digest(result)}
+
+
+# Model-only differential checks. An application associated with a service
+# is not necessarily the application that emitted the symptom.
+_CHECKS = {
+    "packet_loss": ("NETWORK", "Comparer les pertes sur deux chemins indépendants."),
+    "probe_loss_pct": ("NETWORK", "Répéter la sonde depuis un autre réseau."),
+    "dns_failure_rate": ("DNS", "Comparer la résolution sur un second résolveur."),
+    "resolution_latency_ms": ("DNS", "Comparer le délai DNS et le délai de connexion."),
+    "remaining_validity_days": ("TLS", "Vérifier la chaîne présentée et la date du certificat."),
+    "capacity_used": ("STORAGE", "Vérifier la capacité du volume et les erreurs en écriture."),
+    "io_latency_ms": ("STORAGE", "Comparer les files de la baie et les délais côté hôte."),
+    "auth_failure_rate": ("IDENTITY", "Comparer les échecs et les connexions témoins du service d’identité."),
+    "connection_failure_rate": ("APP_DEPENDENCY", "Tester la connexion au cache depuis le service."),
+    "connection_pool_used": ("APP_DEPENDENCY", "Vérifier les attentes du pool de connexions."),
+}
+
+
+def differential_checks(legacy, projection, graph, *, lab_rules=None):
+    """Use only the two reviews computed from the same clock snapshot."""
+    from enterprise_correlation import dependency_path
+    tick = legacy["through_tick"]
+    require(projection["through_tick"] == tick and projection["lookback_ticks"] == legacy["lookback_ticks"],
+            "mismatched windows")
+    output = []
+    for symptom in legacy["assessments"]:
+        if symptom["family"] != "application" or symptom["disposition"] != "UNCORROBORATED_MODELED_ALERT":
+            continue
+        checks = []
+        apps = symptom["topology_reference"]["associated_application_ids"]
+        # A second current metric on the same service can justify inspecting
+        # logs. An endpoint association or another application's alert cannot.
+        candidates = list(projection["detection_review"]["assessments"])
+        if lab_rules:
+            for peer in legacy["assessments"]:
+                if (peer["family"] == "application" and peer["resource"] == symptom["resource"]
+                        and peer["metric"] != symptom["metric"] and peer["latest_tick"] == tick
+                        and peer["disposition"] == "UNCORROBORATED_MODELED_ALERT"
+                        and (peer["resource"], peer["metric"]) in lab_rules):
+                    refs = [{"event_id": "model-sample-"+sha, "sha256": sha}
+                            for sha in symptom["sample_sha256"] + peer["sample_sha256"]]
+                    candidates.append(dict(peer, disposition="UNCORROBORATED_ALERT", signal_refs=refs))
+        for item in candidates:
+            rule = (lab_rules or {}).get((item["resource"], item["metric"]), _CHECKS.get(item["metric"]))
+            if not rule or item["latest_tick"] != tick or item["disposition"] != "UNCORROBORATED_ALERT":
+                continue
+            paths = {}
+            for app in apps:
+                path = dependency_path(graph, app, item["resource"])
+                if path:
+                    paths[app] = path
+            if paths:
+                checks.append({"family": rule[0], "next_check": rule[1],
+                               "resource": item["resource"], "metric": item["metric"],
+                               "signal_refs": item["signal_refs"], "possible_paths": paths})
+        output.append({"symptom": symptom["metric"], "resource": symptom["resource"],
+                       "sample_sha256": symptom["sample_sha256"], "checks": checks,
+                       "classification": "MODELED_CO_OCCURRENCE_ONLY",
+                       "subject_binding": "UNAVAILABLE", "root_cause": "UNKNOWN",
+                       "causality_established": False, "operational_decision": "DENY",
+                       "action_authorized": False, "production_authorized": False})
+    return output
