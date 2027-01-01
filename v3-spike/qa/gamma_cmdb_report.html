@@ -82,7 +82,7 @@ footer{padding:16px 0 28px}footer p{margin:5px 0}footer strong{color:var(--ink)}
 #feedback{flex-basis:100%;font-size:14px;color:var(--teal)}
 #feedback:empty{display:none}
 #feedback[data-error=true]{color:#963617}
-@media(max-width:850px){#lookup label{flex-basis:100%}#recent{max-width:none}}
+@media(max-width:850px){#lookup label{flex-basis:100%}#recent{flex:0 0 100%;max-width:none}#reference{font-size:14px}}
 </style>
 <header><div>
   <div class="brand"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#69e1c8"/><path d="M4 17h6l4-9 5 16 3-7h6" fill="none" stroke="#112f46" stroke-linejoin="round" stroke-width="2.6"/></svg><b>GAMMA</b><span>AIOps V3 · Revue des incidents</span></div>
@@ -99,7 +99,7 @@ footer{padding:16px 0 28px}footer p{margin:5px 0}footer strong{color:var(--ink)}
 </div>
 <form id="lookup" autocomplete="off">
   <label for="reference">Référence exacte</label>
-  <input id="reference" type="search" maxlength="96" placeholder="Run, incident, preuve ou scénario" spellcheck="false">
+  <input id="reference" type="search" maxlength="96" placeholder="Run, incident, preuve, scénario" spellcheck="false">
   <button type="submit">Retrouver</button>
   <select id="recent" aria-label="Derniers dossiers consultés dans cet onglet"></select>
   <p id="feedback" role="status"></p>

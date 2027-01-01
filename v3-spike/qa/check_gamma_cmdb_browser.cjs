@@ -211,6 +211,11 @@ async function report(page) {
   console.log("GAMMA_HISTORY_PASS 301 references, exact phase restored, ambiguous matches rejected");
   for (const width of [390, 1280]) {
     await page.setViewportSize({width, height: 850});
+    if (width === 390) {
+      const field = await page.locator("#reference").boundingBox();
+      const menu = await page.locator("#recent").boundingBox();
+      assert.ok(menu.y >= field.y + field.height && menu.width >= 340);
+    }
     for (const key of ["PDU_OUTLET_FAILURE", "SAN_LATENCY", "UPS_ON_BATTERY"]) {
       await page.locator('[data-case="' + key + '"]').click();
       assert.equal(await select.inputValue(), key);
