@@ -17,6 +17,7 @@ on:
       - "v3-spike/vertical/enterprise_catalog_contract.py"
       - "v3-spike/vertical/enterprise_scenario_crosswalk.py"
       - "v3-spike/vertical/enterprise_datacenter_scenarios.py"
+      - "docs/architecture/V3-GAMMA-TWIN-CMDB-INTEGRATION-2027-01-01.md"
 
 permissions:
   contents: read
