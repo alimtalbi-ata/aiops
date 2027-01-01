@@ -1,0 +1,203 @@
+name: GAMMA blind CMDB paired review
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/v3-gamma-cmdb-blind.yml"
+      - "v3-spike/qa/*gamma_cmdb_blind.py"
+      - "v3-spike/qa/*gamma_cmdb_review.*"
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: gamma-cmdb-blind-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  REV: ${{ github.event.pull_request.head.sha }}
+  PYTHONPATH: v3-spike/vertical:v3-spike/qa
+  INPUT: ${{ github.workspace }}/lab-input
+
+jobs:
+  prepare:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/p056-blind-cmdb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - name: Verify the three immutable LAB inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REV"
+          install -m 0700 -d "$INPUT"
+          cd "$RUNNER_TEMP"
+          # Same two readbacks and #1210 report. Replay only missing transport, never an incorrect choice.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18415650075/zip" > first.zip
+          echo "77cda7b9836addb8141ba81b86f0e2ce51ad6c93255987e1992a10c23c20f7d7  first.zip" | sha256sum --check
+          unzip -q first.zip datacenter.json expanded.json report.html ANALYST.json CRITIC.json -d "$INPUT"
+      - name: Verify blind projection and rejection tests with local stubs
+        run: |
+          python3 -B -m gamma_cmdb_blind prepare "$INPUT" "$REV"
+          python3 -B -m unittest -v test_gamma_cmdb_blind test_gamma_rag_score
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blind-questions
+          path: |
+            lab-input/blind.json
+            lab-input/CRITIC.json
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-inputs
+          path: |
+            lab-input/datacenter.json
+            lab-input/expanded.json
+            lab-input/report.html
+            lab-input/ANALYST.json
+          retention-days: 14
+
+  collect:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
+      V3_ROOT: /tmp/aiops-v3-blind
+      ROLE: CRITIC
+      PORT: 18135
+      MODEL: qwen2.5:7b-instruct
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: blind-questions
+          path: lab-input
+      - name: Require disposable hosted runner and pinned source
+        run: |
+          test "$(git rev-parse HEAD)" = "$REV"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          install -m 0700 -d "$RUNNER_TEMP/capacity-models"
+      - name: Start isolated rootless daemon
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
+          sudo apt-get update
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
+          test ! -e "$HOME/.config/docker/daemon.json"
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          dockerd-rootless-setuptool.sh install --force
+          systemctl --user start docker
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
+      - name: Start pinned local CPU model for one role
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/capacity-models/docker-security.json" | grep -q name=rootless
+          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
+          docker run -d --name gamma-blind --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=8192 -p "127.0.0.1:$PORT:11434" "$OLLAMA_IMAGE"
+          test "$(docker port gamma-blind 11434/tcp)" = "127.0.0.1:$PORT"
+          for i in $(seq 1 60); do
+            if docker exec gamma-blind ollama list >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          pull_model() {
+            local container="$1" model="$2" attempt rc log
+            log=$(mktemp "$RUNNER_TEMP/model-pull.XXXXXX")
+            for attempt in 1 2 3; do
+              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
+                rm -f "$log"
+                return 0
+              else
+                rc=$?
+              fi
+              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
+                tail -c 2000 "$log" >&2
+                rm -f "$log"
+                return "$rc"
+              fi
+              echo "Transient model registry error for $container; retry $attempt/2"
+              sleep "$((attempt * 15))"
+            done
+          }
+          pull_model gamma-blind "$MODEL"
+      - name: Retry only the unavailable Critic receipt on isolated loopback
+        run: python3 -Bu -m gamma_cmdb_blind retry "$INPUT" "$REV" --role "$ROLE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retry-CRITIC
+          path: lab-input/retry-CRITIC.json
+          retention-days: 14
+      - name: Remove disposable inference container
+        if: always()
+        run: |
+          if docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
+            docker rm -f gamma-blind || true
+          fi
+
+  audit:
+    needs: collect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: lab-input
+          merge-multiple: true
+      - name: Rebuild private scoring context from receipts without inference
+        run: |
+          test "$(git rev-parse HEAD)" = "$REV"
+          python3 -B -m gamma_cmdb_blind rescore "$INPUT" "$REV"
+      - name: Check citations, search, review queue and offline display in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node v3-spike/qa/check_gamma_cmdb_review.cjs "$INPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gamma-43-review-${{ github.run_id }}
+          path: lab-input
+          retention-days: 14
+      - name: Require transport coverage separately from diagnostic accuracy
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          folder = Path(os.environ["INPUT"])
+          report = json.loads((folder/"results.json").read_text())
+          assert report["unavailable"] == 0 and report["expected_calls"] == 172
+          assert report["resumed"] == {"CRITIC":["080188d42cfa26960bca953e3490870c32d72eb4e385b80fb903a6c2f5525425"]}
+          assert report["operator_controls"] == {"ABSTAIN":43, "SRE_GUIDE":36, "MANUAL":7}
+          for role in ("ANALYST","CRITIC"):
+              receipts = json.loads((folder / (role+".json")).read_text())["receipts"]
+              if role == "CRITIC":
+                  # rescore checked both the original and the supplement, including exact missing set.
+                  receipts.update(json.loads((folder/"retry-CRITIC.json").read_text())["receipts"])
+              assert len(receipts) == 86
+              assert all(r["status"] != "UNAVAILABLE_OR_INVALID" for r in receipts.values())
+              assert any(r["status"] == "RECEIVED" for r in receipts.values())
+          PYTHON
