@@ -45,6 +45,10 @@ class Relay(BaseHTTPRequestHandler):
                 auth=self.headers.get("Authorization","")
                 if not hmac.compare_digest(auth,"Bearer "+TOKEN): raise ValueError("internal token required")
                 headers["Authorization"]=auth
+            elif host=="evidence":
+                # Evidence is an internal dependency of the trusted GAMMA relay.
+                # Never forward a caller-supplied credential or expose the token.
+                headers["Authorization"]="Bearer "+TOKEN
             stage="body"
             body=None
             if method=="POST":
