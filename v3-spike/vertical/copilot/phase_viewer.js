@@ -27,6 +27,31 @@ function installPhaseViewer(dossiers,readReview){
  #phase-view caption{text-align:left;font-size:22px;margin-bottom:22px}
  #phase-view th,#phase-view td{padding:16px 10px;text-align:left;border-bottom:1px solid #274560}
  #phase-view td{color:#87e8d9}
+ #noc-open{width:100%;margin-bottom:10px;border-color:#457894;background:#113655;color:#a6e8ff}
+ #noc-s3{width:100%;align-self:start;padding:24px 3%;font-variant-numeric:tabular-nums;background:radial-gradient(ellipse at 92% 0,#143959,transparent 58%)}
+ #noc-s3 h2{margin:4px 0 16px;font-size:26px;letter-spacing:-.03em}
+ #noc-s3 small{color:#9bc1dc;letter-spacing:.04em}
+ #noc-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+ #noc-metrics section{background:#10263ed9;border:1px solid #264663;border-radius:14px;padding:14px 18px}
+ #noc-metrics strong{display:block;font-size:30px;letter-spacing:-.03em;color:var(--tone)}
+ #noc-s3 .noc-ring{float:right;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle,#10263e 55%,transparent 57%),conic-gradient(var(--tone) var(--part),#34516c 0)}
+ #noc-s3 #phase-measures{width:100%;margin:12px 0}
+ #noc-s3 caption{font-size:15px;margin:0;color:#a7c7df}
+ #noc-s3 td,#noc-s3 th{padding:10px 6px;font-size:14px}
+ #noc-s3 th{color:#a7c7df}
+ #noc-s3 td:first-child{width:20%;color:#e4f2ff}
+ #noc-s3 td:nth-child(2){width:14%}
+ #noc-s3 td:last-child{width:18%;text-align:right}
+ #noc-s3 .noc-value{display:block;height:24px;line-height:24px;color:var(--tone)}
+ #noc-s3 .noc-track{height:24px;display:flex;align-items:center;position:relative;background:repeating-linear-gradient(90deg,#29435b 0 1px,transparent 1px 25%)}
+ #noc-s3 .noc-track i{height:11px;width:var(--width);background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 45%,#102640),var(--tone));border-radius:0 6px 6px 0}
+ #noc-s3 .noc-track em{position:absolute;height:100%;border-left:2px dashed #ffce75;left:var(--limit)}
+ #noc-s3 footer{display:flex;justify-content:space-between;align-items:center;gap:12px}
+ #noc-s3 p{margin:10px 0;line-height:1.55;color:#d0e5f7}
+ #noc-s3 #noc-mode{white-space:nowrap;font-size:14px}
+ #noc-s3[data-compact=true] .noc-graph{display:none}
+ #noc-s3[data-compact=true] td:first-child{width:auto}
+ #noc-s3[data-compact=true] td:nth-child(2){width:24%}
  #summary-panel{padding:18px;border:1px solid #335571;border-radius:14px;background:#0b1c2f;margin:18px 0;overflow-wrap:anywhere}
  #summary-panel .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
  #summary-panel .pair div{background:#122d43;border-radius:9px;padding:12px}
@@ -65,7 +90,15 @@ function installPhaseViewer(dossiers,readReview){
   <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
   <button id="phase-zoom">Agrandir</button><button id="phase-return">Retour au dossier ×</button></header>
   <main><nav id="phase-assets" aria-label="Documents de cette étape"></nav>
-  <div id="phase-stage"><img id="phase-image" alt=""><table id="phase-measures" hidden></table></div></main>
+  <div id="phase-stage"><img id="phase-image" alt="">
+   <section id="noc-s3" hidden>
+    <small id="noc-origin"></small><h2></h2>
+    <div id="noc-metrics"></div>
+    <table id="phase-measures"></table>
+    <footer><small id="noc-legend"></small><button id="noc-mode">Tableau seul</button></footer>
+    <p id="noc-scope"></p>
+   </section>
+  </div></main>
   <div id="phase-caption"><span></span><small></small></div>
  </dialog>`;
  root.append(shell);
@@ -83,18 +116,71 @@ function installPhaseViewer(dossiers,readReview){
   ["audit","during"],["request","channel","resume"],["resume","channel","audit"],
   ["resume","audit"],["resume","request"],["after","during"],["journal","return","readback"]
  ];
- function measurements(c,after){
+ const noc=by("noc-s3"),mode=by("noc-mode");
+ function compact(value){
+  noc.dataset.compact=String(value);
+  mode.textContent=value?"Afficher les barres":"Tableau seul";
+ }
+ mode.onclick=()=>compact(noc.dataset.compact!=="true");
+ function measurements(id,c,after){
+  compact(false);
+  const active=after?c.after:c.during,slow=id==="4",threshold=slow?500:null;
+  const peak=Math.max(...active.map(r=>r[2])),ok=active.filter(r=>r[1]===200).length;
+  const max=Math.ceil(Math.max(...c.during.concat(active).map(r=>r[2]))/(slow?250:5))*(slow?250:5);
+  const mint="#69ebcc",red="#ff8898",amber="#ffcc72",blue="#8fc8ff";
+  const time=ms=>ms.toFixed(3).replace(".",",")+" ms";
+  const tone=([,code,ms])=>code!==200?red:slow&&ms>=threshold?amber:mint;
+  by("noc-origin").textContent="NOC   /   NOVASHOP S3   /   GLPI Nº "+id+"   ·   ALERTE "+c.when.slice(0,19).replace("T"," ")+" UTC";
+  noc.querySelector("h2").textContent=c.name;
+  const cards=by("noc-metrics");
+  cards.replaceChildren();
+  function metric(label,value,color,fraction){
+   const card=document.createElement("section");
+   card.innerHTML='<i class="noc-ring" aria-hidden="true"></i><small></small><strong></strong>';
+   card.style.setProperty("--tone",color);
+   card.style.setProperty("--part",100*fraction+"%");
+   card.querySelector("small").textContent=label;
+   card.querySelector("strong").textContent=value;
+   cards.append(card);
+  }
+  metric("Lectures HTTP 200",ok+" / "+active.length,ok===active.length?mint:red,ok/active.length);
+  metric("Temps maximal",time(peak),slow&&peak>=threshold?amber:blue,peak/max);
+  if(slow){
+   const high=active.filter(r=>r[2]>=threshold).length;
+   metric("Lectures ≥ 500 ms",high+" / "+active.length,high?amber:mint,high/active.length);
+  }else metric("Objets mesurés",active.length+" / "+c.during.length,blue,active.length/c.during.length);
   table.replaceChildren();
-  table.createCaption().textContent=after?"Mesures après l’incident · LAB historique":"Mesures pendant l’incident";
+  table.createCaption().textContent=after?"Comparaison LAB · incident puis contrôle historique":"Mesures pendant l’incident";
   const head=table.createTHead().insertRow();
-  for(const name of ["Objet","HTTP","Temps de lecture"]){
-   const th=document.createElement("th");th.textContent=name;head.append(th);
+  for(const name of ["Objet S3","HTTP","Durée · 0 à "+max+" ms","Temps de lecture"]){
+   const th=document.createElement("th");th.textContent=name;
+   if(name.startsWith("Durée"))th.className="noc-graph";
+   head.append(th);
   }
   const body=table.createTBody();
-  for(const [key,status,ms] of after?c.after:c.during){
+  for(const initial of c.during){
    const row=body.insertRow();
-   for(const v of [key,status,ms.toFixed(3).replace(".",",")+" ms"])row.insertCell().textContent=v;
+   row.insertCell().textContent=initial[0];
+   const status=row.insertCell(),graph=row.insertCell(),duration=row.insertCell();
+   graph.className="noc-graph";
+   for(const sample of after?[initial,c.after.find(v=>v[0]===initial[0])]:[initial]){
+    const color=sample?tone(sample):"#a7bacc";
+    for(const [cell,value] of [[status,sample?sample[1]:"—"],[duration,sample?time(sample[2]):"Non mesuré"]]){
+     const v=document.createElement("span");v.className="noc-value";v.textContent=value;
+     v.style.setProperty("--tone",color);cell.append(v);
+    }
+    const bar=document.createElement("div");bar.className="noc-track";bar.setAttribute("aria-hidden","true");
+    if(sample){
+     bar.style.setProperty("--tone",color);
+     bar.style.setProperty("--width",sample[2]/max*100+"%");
+     bar.append(document.createElement("i"));
+     if(slow){bar.style.setProperty("--limit",threshold/max*100+"%");bar.append(document.createElement("em"))}
+    }
+    graph.append(bar);
+   }
   }
+  by("noc-legend").textContent=(after?"Haut · incident　 Bas · contrôle　 Indicateurs du contrôle":"Rouge · erreur HTTP　 Vert · HTTP 200")+(slow?"　 Ambre · seuil de 500 ms":"");
+  by("noc-scope").textContent=after?"Critères · "+c.criteria+". "+(active.length<c.during.length?"Les autres objets n’ont pas été remesurés.":""):c.scope;
  }
  // This compact bookmark contains no free text or authority. Display only bundled content.
  const reader=by("route-reader");
@@ -183,9 +269,9 @@ function installPhaseViewer(dossiers,readReview){
     by("phase-caption").querySelector("small").textContent=c.run+" · "+c.evidence+" · "+doc.source+" · Archive indépendante de vos choix";
     for(const b of menu.children)b.setAttribute("aria-pressed",String(b.dataset.asset===key));
     photo.hidden=zoom.hidden=!doc.image;
-    table.hidden=!!doc.image;
+    noc.hidden=!!doc.image;
     if(doc.image){photo.alt=doc.title;photo.src=doc.image}
-    else{photo.removeAttribute("src");measurements(c,key==="after")}
+    else{photo.removeAttribute("src");measurements(id,c,key==="after")}
    }
    for(const key of selected){
     const b=document.createElement("button");
@@ -198,6 +284,13 @@ function installPhaseViewer(dossiers,readReview){
   tools.id="route-tools";
   tools.innerHTML='<button id="route-load">Ouvrir un parcours JSON</button><input id="route-file" type="file" accept=".json" hidden><div id="route-error" role="alert"></div>';
   card.after(tools);
+  const dashboard=document.createElement("button");
+  dashboard.id="noc-open";dashboard.textContent="NOC S3 · Mesures et Grafana";
+  dashboard.onclick=()=>{
+   const compare=i===8||(i===9&&readReview(Number(id))?.health);
+   open(compare?["after","during","grafana"]:["during","grafana"],"NOC S3");
+  };
+  tools.prepend(dashboard);
   const file=by("route-file"),error=by("route-error");
   by("route-load").onclick=()=>file.click();
   file.onchange=async()=>{

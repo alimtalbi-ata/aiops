@@ -115,3 +115,9 @@ Utiliser le ZIP original native-relay de la [campagne 53148320598](https://githu
 Les sept vues par ticket montrent la demande GLPI, le canal, la reprise et les avis dans Mattermost, la décision relue après rechargement du canal, le retour GLPI puis la relecture du ticket. Dans le dossier complet, les trois captures supplémentaires par ticket montrent la réception, le signal Grafana et les suivis privés du LAB. Le rapport donne accès à la décision archivée via les rubriques Décision humaine et Mattermost.
 
 Le LAB jetable charge l’extension du commit f9aa91ce. Cinq messages synthétiques par canal sont préparés par le test, relus et comparés après la décision. Les brouillons et les motifs visibles dans les captures avant décision sont fictifs. L’extension partage le statut dans un seul profil Chromium. Elle ne modifie aucun message, ne réplique pas les motifs et ne clôture pas le ticket. Le lecteur hors ligne ne communique pas avec les applications.
+
+### NOC S3 hors ligne
+
+Dans la colonne droite, « NOC S3 · Mesures et Grafana » ouvre les mesures de la campagne 49044515561 et la capture Grafana du ticket. Les mêmes graphiques sont disponibles dans les preuves de collecte et de santé, notamment en relecture. Le bouton « Tableau seul » masque les barres.
+
+Les codes HTTP et les durées sont distincts. La règle des 500 ms appartient au scénario de latence. Les durées partagent une échelle linéaire par ticket. Le contrôle historique est comparé par chemin S3. Un objet non remesuré reste sans valeur et sort du dénominateur des indicateurs de contrôle. Les archives ne prouvent aucun effet de la simulation. Un refus, une escalade ou un précontrôle échoué ne donnent pas accès aux mesures postérieures dans le bilan.
