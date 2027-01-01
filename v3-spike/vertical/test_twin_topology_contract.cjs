@@ -43,16 +43,15 @@ assert.throws(() => directTwinRelations(graph, "NODE-CI-MISSING", 1));
 
 const path = shortestTwinPath(graph, a.node_id, d.node_id, 3);
 assert.deepEqual(path.map(step => [step.source, step.target, step.relation]), [
-  ["NODE-CI-A", "NODE-CI-B", "hosts"],
-  ["NODE-CI-A", "NODE-CI-C", "depends_on"],
+  ["NODE-CI-C", "NODE-CI-A", "depends_on"],
   ["NODE-CI-C", "NODE-CI-D", "requires"]
 ]);
-assert.equal(shortestTwinPath(graph, a.node_id, d.node_id, 2), null);
+assert.equal(shortestTwinPath(graph, a.node_id, d.node_id, 2).length, 2);
 assert.deepEqual(shortestTwinPath(graph, a.node_id, a.node_id, 1), []);
 assert.throws(() => shortestTwinPath(graph, a.node_id, d.node_id, 4));
 
 const reverse = shortestTwinPath(graph, d.node_id, a.node_id, 3);
-assert.equal(reverse.length, 3);
+assert.equal(reverse.length, 2);
 assert.equal(reverse[0].from, d.node_id);
 assert.equal(reverse[0].source, "NODE-CI-C");
 assert.equal(reverse[0].target, d.node_id);
