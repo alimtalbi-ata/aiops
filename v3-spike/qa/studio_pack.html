@@ -152,7 +152,7 @@ button:disabled{opacity:.55;cursor:default}
 <b>Motif et précautions</b>
 <textarea id="motive" aria-label="Motif et précautions" required rows="4" maxlength="1500" placeholder="Quelles preuves, incertitudes ou conditions motivent ce choix ?"></textarea>
 <button>Comparer au parcours enregistré</button></form>
-<div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button></nav></div>
+<div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button><button id="printPractice">Rapport imprimable</button></nav></div>
 </div></dialog>
 <dialog id="paths" aria-labelledby="fork">
 <nav><nav id="pairs"></nav><button id="closePaths">Fermer ×</button></nav>
@@ -184,6 +184,7 @@ function clearPractice(){
  el("result").hidden=true;
  decisionForm.hidden=false;
  el("exportPractice").onclick=null;
+ el("printPractice").onclick=null;
 }
 exercise.onclose=clearPractice;
 el("cancelPractice").onclick=()=>exercise.close();
@@ -236,6 +237,94 @@ el("importPractice").onchange=async e=>{
  }
 };
 el("practice").onclick=()=>openPractice(false);
+function reportHTML(v,exerciseData){
+ const doc=document.implementation.createHTMLDocument("GAMMA · GLPI nº "+v.ticket+" · "+v.name);
+ doc.documentElement.lang="fr";
+ const charset=doc.createElement("meta");
+ charset.setAttribute("charset","utf-8");
+ doc.head.prepend(charset);
+ add(doc.head,"style",`
+ @page{size:A4;margin:15mm}
+ *{box-sizing:border-box}
+ body{margin:0;background:#e8eff4;color:#142b43;font:10.5pt/1.38 Arial,sans-serif;overflow-wrap:anywhere}
+ section{margin:18px auto;background:white;width:210mm;padding:15mm;break-before:page}
+ section:first-child{break-before:auto}
+ header{display:flex;justify-content:space-between;border-top:4px solid #08786d;padding:10px 0;color:#116e66;font-weight:bold}
+ h1{font-size:21pt;line-height:1.15;margin:18px 0 10px}
+ h2{font-size:13pt;margin:0 0 6px}
+ p{white-space:pre-wrap;margin:5px 0}
+ small{color:#37526a;display:block;margin:5px 0}
+ div{border-left:3px solid #388e87;padding:6px 12px;margin:12px 0;break-inside:avoid}
+ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:16px 0}
+ th,td{border-bottom:1px solid #bed3df;padding:8px;text-align:right}
+ th:first-child,td:first-child{text-align:left}
+ footer{border-top:1px solid #b5cbd8;margin-top:16px;padding-top:8px;color:#40586b;font-size:9pt}
+ @media print{body{background:white}section{width:auto;margin:0;padding:0}}
+ `);
+ let part=0;
+ function sheet(title){
+  const page=add(doc.body,"section","");
+  const head=add(page,"header","");
+  add(head,"span","GAMMA　/　LAB　·　GLPI nº "+v.ticket);
+  add(head,"span",v.run+"　/　0"+(++part));
+  add(page,"h1",title);
+  return page;
+ }
+ function block(page,title,body,source){
+  const box=add(page,"div","");
+  add(box,"h2",title);
+  add(box,"p",body);
+  if(source)add(box,"small",source);
+  return box;
+ }
+ const source=i=>"Vidéo · "+(v.marks[i].offset_ms/1000).toFixed(3).replace(".",",")+" s";
+ const summary=sheet(v.name);
+ add(summary,"p",v.scenario+"　·　"+v.proof);
+ block(summary,v.outcome.title,v.outcome.why);
+ const table=add(summary,"table","");
+ const head=add(table,"tr","");
+ for(const label of ["Objet","HTTP","Durée","HTTP après","Durée après"])add(head,"th",label);
+ const fmt=n=>n.toFixed(3).replace(".",",")+" ms";
+ v.metrics.during.forEach((row,i)=>{
+  const tr=add(table,"tr",""),after=v.metrics.after?.[i];
+  for(const cell of [row.name,row.code,fmt(row.ms),after?.code??"—",after?fmt(after.ms):"—"])add(tr,"td",cell);
+ });
+ add(summary,"p",v.metrics.after?"Contrôle historique du LAB. Ces mesures ne certifient pas la santé actuelle.":"Contrôle de santé non effectué dans ce parcours.");
+ if(v.metrics.limit)add(summary,"p","Seuil de latence · "+v.metrics.limit+" ms");
+ block(summary,"Traçabilité",v.incident+"\n"+v.video+"\nEmpreinte de la preuve · "+v.evidence_hash);
+ add(summary,"footer","Simulation locale · Cause non établie · Production DENY. Les temps vidéo sont relatifs au début de la capture. Les horaires GLPI sont en UTC.");
+ for(const [first,end,title,notice] of [
+  [0,4,"Avis IA et demande humaine","Verdicts archivés et justifications reconstituées. Une hypothèse ne suffit pas à établir une cause."],
+  [4,9,"Fil Mattermost","Messages simulés. Le motif de chaque message est présenté sous son texte."]]){
+  const page=sheet(title);
+  add(page,"p",notice);
+  for(let j=first;j<end;j++){
+   const e=v.events[j],box=block(page,e.source,e.title,source(v.links.indexOf(j)));
+   add(box,"p",e.why);
+  }
+  add(page,"footer","Journal IA · "+v.proof+" · Production DENY");
+ }
+ for(const [start,title] of [[0,"Investigation et collecte CLI"],[5,"Réponse humaine et suite du ticket"]]){
+  const page=sheet(title);
+  for(const s of v.steps.slice(start,start+5))block(page,s.title,s.detail,s.utc+"　·　"+source(s.index));
+  add(page,"footer","Rapport GLPI · "+v.folder+" · Aucune commande exécutée par le lecteur.");
+ }
+ if(exerciseData){
+  const page=sheet("Exercice HITL · choix local");
+  add(page,"p","Déclaration non authentifiée. Ce choix n’a aucune autorité opérationnelle et ne modifie pas le ticket.");
+  block(page,exerciseData.label,exerciseData.why);
+  const ref=checkpoint(v).recorded||v.steps.at(-1);
+  block(page,"Référence GLPI · "+ref.title,ref.detail,ref.utc+" · "+source(ref.index));
+  add(page,"p",exerciseData.match?"Même orientation que le parcours":"Choix différent du parcours");
+ }
+ return "<!doctype html>"+doc.documentElement.outerHTML;
+}
+function printExercise(v,data){
+ const url=URL.createObjectURL(new Blob([reportHTML(v,data)],{type:"text/html;charset=utf-8"}));
+ const link=document.createElement("a");
+ link.href=url;link.download="rapport-exercice-"+v.folder+".html";link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
 function exportChoice(v,choice,why){
    const data=practiceRecord(v,choice,why);
    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -290,6 +379,7 @@ function openPractice(guided){
   add(box,"p",reference.detail);
   add(box,"b",v.outcome.title);
   add(box,"p",v.outcome.why.split("\n").at(-1));
+  el("printPractice").onclick=()=>printExercise(v,{label:labels[choice],why,match});
   el("exportPractice").onclick=()=>{
    exportChoice(v,choice,why);
   };
@@ -407,6 +497,9 @@ function groupNotes(shot,notes){
   if(final){
    add(notes,"p","GLPI · "+source.title+"\n"+source.detail);
    const download=add(notes,"button","Exporter le choix en JSON");
+   const print=add(notes,"button","Rapport imprimable");
+   print.id="groupPrint";
+   print.onclick=()=>printExercise(current,groupChoice);
    download.id="groupExport";
    download.onclick=()=>exportChoice(current,groupChoice.choice,groupChoice.why);
   }
@@ -733,7 +826,7 @@ function select(v){
  });
  strip.scrollLeft=0;
  el("marks").scrollTop=0;
- for(const [label,file] of [["Index des captures","captures.json"],["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
+ for(const [label,file] of [["Rapport PDF","rapport.pdf"],["Index des captures","captures.json"],["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
   const a=add(el("links"),"a",label);a.href=v.folder+"/"+file;a.download=file;
  }
  for(const [j,e] of v.events.entries()){

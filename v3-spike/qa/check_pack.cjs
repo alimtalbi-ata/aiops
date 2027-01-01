@@ -10,6 +10,39 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
    page.on("request",r=>{if(/^https?:/.test(r.url()))errors.push(r.url())});
    page.setDefaultTimeout(7500);
    await page.goto(pathToFileURL("Studio/index.html").href);
+   if(width===1440){
+    const printer=await browser.newPage({offline:true});
+    const reports=await page.evaluate(()=>views.map(v=>({folder:v.folder,html:reportHTML(v)})));
+    for(const {folder,html} of reports){
+     assert.match(folder,/^s3-[234]-(standard|unanswered|precheck)$/);
+     await printer.setContent(html);
+     assert.equal(await printer.locator("section").count(),5);
+     assert.equal(await printer.locator("table tr").count(),4);
+     assert.equal(await printer.locator("script").count(),0);
+     const file=folder+"/rapport.pdf";
+     const pdf=await printer.pdf({preferCSSPageSize:true,printBackground:true});
+     assert.equal(pdf.subarray(0,4).toString(),"%PDF");
+     if(!fs.existsSync("Studio/"+file)){
+      fs.writeFileSync("Studio/"+file,pdf);
+      const digest=require("node:crypto").createHash("sha256").update(pdf).digest("hex");
+      fs.appendFileSync("Studio/SHA256SUMS",digest+"  "+file+"\n");
+     }
+    }
+    await printer.close();
+   }
+   async function checkPrintable(button,reason){
+    const pending=page.waitForEvent("download");
+    await page.locator(button).click();
+    const download=await pending;
+    const html=fs.readFileSync(await download.path(),"utf8");
+    const report=await browser.newPage({offline:true});
+    await report.setContent(html);
+    assert.equal(await report.locator("section").count(),6);
+    assert.ok((await report.locator("section").last().textContent()).includes(reason));
+    assert.equal(await report.locator("script,test").count(),0);
+    assert.ok((await report.pdf({preferCSSPageSize:true})).length>10000);
+    await report.close();
+   }
    const film=page.locator("#film");
    for(const [i,count] of [29,25,28,24,26].entries()){
     await page.locator("#list button").nth(i).click();
@@ -60,6 +93,7 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     }
     assert.equal(pauses,1);
     assert.ok((await notes.textContent()).includes(i===3?"Même orientation":"Choix différent"));
+    await checkPrintable("#groupPrint",groupReason);
     const groupPending=page.waitForEvent("download");
     await page.locator("#groupExport").click();
     const groupDownload=await groupPending;
@@ -116,6 +150,7 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     assert.ok((await page.locator("#comparison").textContent()).includes(reason));
     assert.equal(await page.locator("#comparison test").count(),0);
     assert.equal((await page.locator("#comparison h2").textContent()).startsWith("Même"),i!==2);
+    await checkPrintable("#printPractice",reason);
     const pending=page.waitForEvent("download");
     await page.locator("#exportPractice").click();
     const download=await pending;
