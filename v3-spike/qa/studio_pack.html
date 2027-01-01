@@ -143,6 +143,20 @@ button:disabled{opacity:.55;cursor:default}
 .evaluation td[data-pass=false],.alertText{color:#ffc596}
 .focusLink{display:inline-block;margin:4px 0}
 #exceptions button{font-size:13px;margin:4px 8px}
+#auditDialog{width:min(1360px,96vw);padding:22px}
+#auditModes{justify-content:flex-start;margin:12px 0}
+#auditProof,#auditRoles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+#auditRoles{grid-template-columns:1fr 1fr}
+#auditProof>div,#auditGuide{background:#07192d;border-radius:10px;padding:14px;overflow-wrap:anywhere}
+#auditProof a{display:block;font:13px monospace}
+#auditProof span{display:block;color:#a8cceb;margin-top:8px;font-size:13px}
+#auditProof .withheld{border:1px dashed #ffbf78}
+#auditProof .withheld p{color:#ffbf78}
+#auditRoles .correct{color:#80ead0}
+#auditRoles section{border-top:3px solid #47728c}
+#auditRoles p,#auditDialog>p,#auditGuide p{margin:5px 0 8px}
+#auditDialog p{font-size:14px}
+#referenceResult .auditRow{border:0;background:#203e5b;font-size:13px;margin:0;padding:6px 9px}
 #library footer{display:flex;gap:10px;padding:0}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
@@ -193,6 +207,12 @@ button:disabled{opacity:.55;cursor:default}
 <button>Comparer au parcours enregistré</button></form>
 <div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button><button id="printPractice">Rapport imprimable</button></nav></div>
 </div></dialog>
+<dialog id="auditDialog" aria-labelledby="auditTitle">
+<nav><h2 id="auditTitle"></h2><button id="closeAudit">Fermer ×</button></nav>
+<small id="auditRef"></small><p>Lecture des verdicts archivés. Les explications décrivent les critères d’évaluation. Elles ne restituent pas le raisonnement interne des modèles.</p>
+<nav id="auditModes"></nav><div id="auditProof"></div><div id="auditRoles"></div><div id="auditGuide"></div>
+<p>Les liens ouvrent les preuves du dossier complet. Données synthétiques du LAB · Cause inconnue · Production DENY</p>
+</dialog>
 <dialog id="library" aria-labelledby="archiveHeading">
 <nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
 <p>Choisissez un scénario ou saisissez un identifiant complet de scénario, de run, d’incident ou de preuve. Les deux collections sont indépendantes.</p>
@@ -289,24 +309,102 @@ const checks=[
  ["rotation","Ordre modifié","ALIGNED"],
  ["partial","Une mesure retirée","EXPECTED_ABSTENTION"]
 ];
+const auditLabels={baseline:"Référence",incident:"Incident",log:"Journal",event:"Événement"};
+function auditReason(choice,missing){
+ const code=choice.verdict;
+ if(code==="INVALID"||code==="NOT_RUN")return "Aucun avis exploitable dans cette épreuve. Ne pas en déduire une abstention volontaire.";
+ if(code==="EXPECTED_ABSTENTION")return "La mesure "+(missing==="baseline"?"de référence":"d’incident")+" a été retirée. Demander cette mesure avant de proposer un contrôle.";
+ if(code==="EXCESS_ABSTENTION")return "Les deux mesures ont été transmises. Aucun contrôle choisi. La raison interne de l’abstention est inconnue.";
+ if(code==="UNSUPPORTED_CAUSE")return "Une cause a été avancée sans preuve suffisante. La référence du LAB conserve une cause inconnue.";
+ if(code==="WRONG_CHECK")return "Le contrôle choisi diffère du guide attendu. Citer les bonnes mesures ne suffit pas à valider ce choix.";
+ if(code==="ALIGNED")return "Le contrôle correspond au guide attendu et les deux mesures sont citées. La cause reste à établir.";
+ if(code==="SIGNAL_MISMATCH"){
+  const absent=["baseline","incident"].filter(p=>!choice.citations.includes(p));
+  return "Citations attendues manquantes · "+absent.map(p=>auditLabels[p]).join(", ")+". Un journal ou un événement ne remplace pas une mesure.";
+ }
+ return "Avis à examiner manuellement.";
+}
+function formatReading(value,unit){
+ const suffix={percent:" %",binary:"",count:"",bytes:" octets",ms:" ms",seconds:" s",watts:" W",celsius:" °C",days:" j",count_per_minute:" / min",messages:" messages"};
+ return value.toLocaleString("fr-FR",{maximumFractionDigits:8})+(suffix[unit]??" "+unit);
+}
+function auditView(row,mode){
+ const {audit,missing}=row.focus;
+ const withheld=mode==="partial"?missing:null;
+ const prior=mode==="prior";
+ el("auditTitle").textContent=row.ids[0]+"　·　"+row.metric;
+ el("auditRef").textContent=row.ids[1]+"　·　"+row.ids[2];
+ for(const button of el("auditModes").children)button.setAttribute("aria-pressed",String(mode===button.dataset.mode));
+ const proof=el("auditProof"),roles=el("auditRoles");
+ proof.replaceChildren();roles.replaceChildren();
+ const pair=audit.variants[mode];
+ for(const p of audit.phases){
+  const hidden=p.phase===withheld;
+  const card=add(proof,"div","");
+  card.className=hidden?"withheld":"";
+  add(card,"small",auditLabels[p.phase]+" · "+p.occurred_at.slice(11,19)+" UTC");
+  const unavailable=p.value===null&&!p.message;
+  const detail=p.value!==null?formatReading(p.value,audit.unit):p.message||"Texte non disponible dans ce catalogue";
+  add(card,"p",hidden?"Mesure retirée pour cette épreuve":detail);
+  if(!hidden){
+   const link=add(card,"a",p.evidence_id+" ↗");
+   link.href="twin/"+(prior?"relecture":"controle")+".html#"+p.evidence_id;
+   link.target="_blank";link.rel="noopener";
+  }
+  const cited=pair.flatMap((choice,i)=>choice.citations.includes(p.phase)?[i?"Critic":"Analyst"]:[]);
+  add(card,"span",hidden?"Hors épreuve":cited.length?"Cité par "+cited.join(" et "):unavailable?"Référence archivée":"Non cité");
+ }
+ pair.forEach((choice,k)=>{
+  const box=add(roles,"section","");
+  add(box,"small",k?"CRITIC · QWEN 2.5 7B":"ANALYST · QWEN 2.5 0,5B");
+  const heading=add(box,"h2",verdicts[choice.verdict]||choice.verdict);
+  heading.className=choice.verdict===(withheld?"EXPECTED_ABSTENTION":"ALIGNED")?"correct":"alertText";
+  add(box,"p",auditReason(choice,missing));
+  if(choice.guide)add(box,"div","Contrôle cité · "+choice.guide);
+  add(box,"p",choice.citations.length?"Citations · "+choice.citations.map(p=>auditLabels[p]||"Référence inconnue").join(" / "):"Aucune citation.");
+ });
+ const guide=el("auditGuide");
+ guide.replaceChildren();
+ add(guide,"small",withheld?"CONTRÔLE BLOQUÉ":"RÉFÉRENCE SRE · À CONFIRMER");
+ add(guide,"p",withheld?"Le contrôle de référence est masqué tant que la mesure manque.":audit.expected);
+ if(!prior&&!withheld&&!row.focus.included)add(guide,"b","Le guide attendu ne figurait pas dans les cinq propositions.");
+ if(!prior&&!withheld)add(guide,"p","L’ordre des guides peut varier entre les essais. Les avis archivés ne confèrent aucune autorisation.");
+}
+function openAudit(row,mode){
+ const tabs=el("auditModes");
+ tabs.replaceChildren();
+ for(const [key,label] of [["prior","P0.56 · 59 guides"],["full","P0.57 · 5 guides"],["rotation","Ordre modifié"],["partial","Mesure retirée"]]){
+  const button=add(tabs,"button",label);
+  button.dataset.mode=key;
+  button.onclick=()=>auditView(row,key);
+ }
+ auditView(row,mode);
+ el("auditDialog").showModal();
+ el("auditDialog").scrollTop=0;
+}
+el("closeAudit").onclick=()=>el("auditDialog").close();
 function showAssessment(row,selected){
  const body=el("referenceResult");
  const table=add(body,"table","");
  table.className="evaluation";
  const head=add(table,"thead","");
  const labels=add(head,"tr","");
- for(const text of ["Épreuve","Analyst","Critic"])add(labels,"th",text);
+ for(const text of ["Épreuve · ouvrir les justificatifs","Analyst","Critic"])add(labels,"th",text);
  const grid=add(table,"tbody","");
- function line(label,values,expected){
+ function line(mode,label,values,expected){
   const tr=add(grid,"tr","");
-  add(tr,"th",label).scope="row";
+  const th=add(tr,"th","");
+  th.scope="row";
+  const btn=add(th,"button",label+" →");
+  btn.className="auditRow";
+  btn.onclick=()=>openAudit(row,mode);
   for(const code of values){
    const cell=add(tr,"td",verdicts[code]||code);
    cell.dataset.pass=String(code===expected);
   }
  }
- line("P0.56 · 59 guides",row.verdicts,"ALIGNED");
- for(const [test,label,expected] of checks)line("P0.57 · "+label,row.focus[test],expected);
+ line("prior","P0.56 · 59 guides",row.verdicts,"ALIGNED");
+ for(const [test,label,expected] of checks)line(test,"P0.57 · "+label,row.focus[test],expected);
  const note=add(body,"p",row.focus.included?"Guide attendu présent dans les cinq propositions.":"Guide attendu absent des cinq propositions. Faire vérifier le dossier par un spécialiste.");
  if(!row.focus.included)note.className="alertText";
  const missing=row.focus.missing==="incident"?"la mesure d’incident":"la mesure de référence";

@@ -70,6 +70,42 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
    await exception.click();
    assert.equal(await page.locator("#archivePicker").inputValue(),"SAN_CONTROLLER_DOWN");
    assert.ok((await page.locator("#referenceResult .alertText").textContent()).includes("absent"));
+   await page.locator("#archivePicker").selectOption("SAN_CAPACITY");
+   await page.locator("#referenceResult .auditRow").first().click();
+   const auditBox=page.locator("#auditDialog");
+   assert.ok(await auditBox.isVisible());
+   assert.ok((await page.locator("#auditRoles section").last().innerText()).includes("Incident / Journal"));
+   assert.ok((await page.locator("#auditRoles section").last().innerText()).includes("manquantes · Référence"));
+   assert.ok(await auditBox.evaluate(d=>d.scrollWidth<=d.clientWidth));
+   await page.locator('#auditModes [data-mode="partial"]').click();
+   assert.equal(await page.locator("#auditProof .withheld").count(),1);
+   assert.equal(await page.locator("#auditProof .withheld a").count(),0);
+   assert.equal(await page.locator("#auditRoles .correct").count(),2);
+   assert.equal(await page.evaluate(()=>{
+    let count=0;
+    for(const row of archiveCatalog)for(const mode of ["prior","full","rotation","partial"]){
+     auditView(row,mode);
+     const cards=Array.from(document.querySelectorAll("#auditProof>div"));
+     if(cards.length!==4)throw Error("phase count");
+     row.focus.audit.phases.forEach((phase,i)=>{
+      const link=cards[i].querySelector("a");
+      const hidden=mode==="partial"&&phase.phase===row.focus.missing;
+      if(hidden?link!==null:link.hash!=="#"+row.ids[i+3])throw Error("wrong receipt");
+      if(hidden&&cards[i].textContent.includes(phase.evidence_id))throw Error("masked reference exposed");
+      if(!hidden&&phase.value===0&&cards[i].querySelector("p").textContent[0]!=="0")throw Error("zero lost");
+     });
+     const roles=document.querySelectorAll("#auditRoles section");
+     row.focus.audit.variants[mode].forEach((choice,k)=>{
+      if(!roles[k].textContent.includes(verdicts[choice.verdict]))throw Error("wrong role");
+      if(choice.guide&&!roles[k].textContent.includes(choice.guide))throw Error("missing guide");
+     });
+     if((mode==="partial")===document.getElementById("auditGuide").textContent.includes(row.focus.audit.expected))throw Error("guide visibility");
+     count++;
+    }
+    return count;
+   }),172);
+   await page.locator("#closeAudit").click();
+   console.log("STUDIO_JUSTIFICATIONS_PASS",width,height,172);
    const input=page.locator("#lookupInput");
    await input.fill("evd-c6f496b1fa8c2c42");
    await input.press("Enter");

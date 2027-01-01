@@ -154,6 +154,31 @@ def archive_data(html, name="data"):
     return json.loads(payload)
 
 
+def audit_panel(item, row):
+    """Only recorded choices can be attributed to a model. Keep the SRE key separate."""
+    phases = item["phases"]
+    assert item["guide"] and row["triage"]["guide"] == item["guide"]
+    assert [p["phase"] for p in phases] == ["baseline", "incident", "log", "event"]
+    assert all(type(p["value"]) in (int, float) for p in phases[:2])
+    variants = {}
+    for mode in ("prior", "full", "rotation", "partial"):
+        reviews = []
+        for role in ("ANALYST", "CRITIC"):
+            choice = row[mode][role]
+            cited = choice["citations"]
+            known = {p["phase"] for p in phases}
+            assert all(ref in known or ref == "unknown" for ref in cited)
+            if mode == "partial":
+                assert row["missing"] not in cited
+            if choice["verdict"] == "ALIGNED":
+                assert sorted(cited) == ["baseline", "incident"] and choice["guide"] == item["guide"]
+            if choice["verdict"] in ("EXPECTED_ABSTENTION", "EXCESS_ABSTENTION"):
+                assert not cited and choice["guide"] is None
+            reviews.append(dict(citations=cited, guide=choice["guide"], verdict=choice["verdict"]))
+        variants[mode] = reviews
+    return dict(variants=variants, expected=item["guide"], unit=item["unit"], phases=phases)
+
+
 def focus_catalog(report, data, prior):
     """Check all run bindings and recompute the displayed P0.57 counts."""
     from collections import Counter
@@ -185,7 +210,7 @@ def focus_catalog(report, data, prior):
         passed = all(row["full"][r]["verdict"] == row["rotation"][r]["verdict"] == "ALIGNED"
                      and row["partial"][r]["verdict"] == "EXPECTED_ABSTENTION" for r in roles)
         assert row["matched"] is passed
-        output[key] = dict(pairs, included=row["included"], missing=row["missing"], passed=passed)
+        output[key] = dict(pairs, audit=audit_panel(item, row), included=row["included"], missing=row["missing"], passed=passed)
     assert sum(row["passed"] for row in output.values()) == report["matched"]
     assert sum(row["included"] for row in output.values()) == report["in_five"]
     return output
