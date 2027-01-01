@@ -54,6 +54,27 @@ if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
    if guided and reload_chat:journals[key]=archive.read("journal-"+key+".png")
  if guided:
   entry='linkOpen(0);wall.dataset.journal="yes";'
+  # The same verified pictures are already embedded in the case viewer.
+  # Reuse the verified channel capture and metadata without any local input.
+  hook='   const notes={2:"/demo-shots/journal-2.png"'
+  shortcut='$("wall-mm").onclick=()=>linkOpen(0,3);'
+  if s.count(hook)!=1 or s.count(shortcut)!=1:
+   raise ValueError("Navigation S3 incompatible")
+  channels={}
+  for key in ("3","4"):
+   channel=relays[key]["channel"]
+   if channel!="incident-lab-"+key:raise ValueError("Canal S3 incompatible")
+   channels[key]=["Mattermost · #"+channel,snapshots[key][1][1],
+    "Ticket nº "+key+" · Reprenez la revue dans Copilot. La capture du canal reste inchangée.",
+    "Mattermost · CI "+campaign+" · "+cases[key]["evidence"]]
+  block='   if(tid===3||tid===4)views.push(('+json.dumps(channels,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c")+')[tid]);\n'
+  s=s.replace(hook,block+hook)
+  s=s.replace(shortcut,'''$("wall-mm").onclick=()=>{
+  const current=!$("wall-links").hidden?$("link-image"):$("wall-native").hidden?null:$("wall-image");
+  const id=current?.dataset.ticket;
+  if(id==="archive")return;
+  linkOpen(({2:0,3:3,4:1})[id]??0,3);
+ };''')
   pins=Path("http_demo.py").read_text()
   for key,c in cases.items():
    assets={}

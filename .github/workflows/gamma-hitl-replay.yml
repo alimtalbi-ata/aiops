@@ -23,7 +23,7 @@ jobs:
           python test_hitl_replay.py -v
       - uses: actions/checkout@v6
         with:
-          ref: 235a2727a0ac7927506e8b805a867d85eb9a695d
+          ref: e52cf5382af4a21cb8347fc0af34d44b19d60cd0
           path: qa
           sparse-checkout: v3-spike/qa
           persist-credentials: false
@@ -32,8 +32,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18414321618/zip" > studio.zip
-          echo '8dc8d2011c98535dd799eb80680008f06a95a9d9c490322dab4271833137a297  studio.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18413578082/zip" > studio.zip
+          echo '83e1d26535ca47b6e57bcdcb97b38b348ae7dc93a5922fa8313c6b453ac30c14  studio.zip' | sha256sum -c -
           unzip -q studio.zip -d Studio
           (cd Studio && sha256sum -c SHA256SUMS)
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18405024467/zip" > relay.zip
@@ -49,18 +49,27 @@ jobs:
           new = Path("v3-spike/vertical/copilot/phase_viewer.js").read_bytes()
           original = target.read_bytes()
           demo = Path("demo.html").read_bytes()
-          anchor = b"return {events:timeline(id).events"
-          assert original.count(old) == original.count(anchor) == 1
-          expected = original.replace(old, new).replace(anchor, b"return {review:reviews[id],events:timeline(id).events")
-          widget = Path("v3-spike/vertical/copilot/copilot.js").read_bytes()
-          start = widget.index(b" // Read-only decision summary")
-          end = widget.index(b" function launch(){", start)
-          for entry in [widget[start:end], b"  decisionButton.hidden=!decisionScope();\n",
-                        b'  if(q==="/aiops decision"&&decisionScope()){showDecision();return;}\n']:
-              assert demo.count(entry) == 1
-              demo = demo.replace(entry, b"")
-          assert expected == demo
-          demo = Path("demo.html").read_bytes()
+          import json
+          assert original.count(old) == 1 and demo.count(new) == 1
+          # Everything outside the Copilot module and navigation must be identical.
+          def normalize(page, viewer):
+              first = page.index(b";(()=>{let readReview;")
+              end = page.index(viewer, first) + len(viewer)
+              return page[:first] + page[end:]
+          normalized = normalize(demo, new)
+          start = normalized.index(b'   if(tid===3||tid===4)views.push((')
+          end = normalized.index(b')[tid]);\n', start)
+          channels = json.loads(normalized[start:end].split(b"((", 1)[1])
+          cases = json.loads(demo.split(b"\ninstallPhaseViewer(",1)[1].split(b",readReview);})();",1)[0])
+          assert set(channels)=={"3","4"}
+          for key,row in channels.items():
+              assert row[1]==cases[key]["assets"]["channel"]["image"]
+              assert cases[key]["evidence"] in row[3]
+          normalized = normalized[:start]+normalized[end+len(b')[tid]);\n'):]
+          start = normalized.index(b'$("wall-mm").onclick=()=>{')
+          end = normalized.index(b'\n };', start)+4
+          normalized = normalized[:start]+b'$("wall-mm").onclick=()=>linkOpen(0,3);'+normalized[end:]
+          assert normalize(original, old)==normalized
           manifest = Path("Studio/SHA256SUMS")
           before = sha256(original).hexdigest()
           assert manifest.read_text().count(before) == 1
@@ -75,6 +84,6 @@ jobs:
           python v3-spike/vertical/copilot/check_studio_hitl.py
       - uses: actions/upload-artifact@v4
         with:
-          name: GAMMA-Studio-Copilot
+          name: GAMMA-Studio-Relais-S3
           path: Studio/
           if-no-files-found: error

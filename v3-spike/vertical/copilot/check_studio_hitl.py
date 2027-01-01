@@ -88,7 +88,7 @@ def exercise(page, ticket, outcome):
         click("route-close")
         assert page.inner_text("#case-report") == report
     click("case-close")
-    for view in ([2, 3] if ticket == 2 else [2]):
+    for view in (2, 3):
         click(f"link-view-{view}", "launch", "decision-chat")
         reply = page.locator("#feed p").last.inner_text()
         assert data["incident"] in reply and data["run"] in reply and data["evidence"] in reply, reply
@@ -106,6 +106,30 @@ def exercise(page, ticket, outcome):
     click("link-view-0", "launch")
     assert page.locator("#decision-chat").is_hidden()
     assert data["incident"] not in page.inner_text("#feed")
+    click("propose")
+    page.fill("#reason", private + "-draft")
+    click("handoff")
+    assert f"Mattermost · GLPI nº {ticket}" in page.inner_text("#scope")
+    assert page.input_value("#reason") == ""
+    assert private not in page.inner_text("#feed")
+    assert page.inner_text("#propose") == "Reprendre"
+    click("propose")
+    page.fill("#reason", private + "-reason")
+    click("no" if ticket == 3 else "yes")
+    verdict = "Proposition refusée" if ticket == 3 else "Simulation validée"
+    click("handoff")
+    assert f"GLPI · GLPI nº {ticket}" in page.inner_text("#scope")
+    assert verdict in page.inner_text("#feed") and private not in page.inner_text("#feed")
+    click("close", "link-view-2", "launch", "decision-chat")
+    assert "Revue Copilot · " + verdict in page.locator("#feed p").last.inner_text()
+    click("close", "wall-mm", "launch", "decision-chat")
+    assert data["incident"] in page.locator("#feed p").last.inner_text()
+    assert private not in page.inner_text("#feed")
+    other = {2:3, 3:1, 4:0}[ticket]
+    click("close", f"link-{other}", "link-view-3", "launch", "decision-chat")
+    assert "Revue Copilot · Non demandée" in page.inner_text("#feed")
+    assert data["evidence"] not in page.inner_text("#feed")
+    print("S3_RELAY_PASS", ticket, outcome, verdict, flush=True)
     print("S3_HITL_PASS", page.viewport_size, ticket, outcome, positions, data["events"][-1], flush=True)
 
 

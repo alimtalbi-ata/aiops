@@ -21,3 +21,9 @@ Depuis le rapport, fermer le dossier puis choisir Grafana dans les écrans assoc
 La réponse distingue les avis historiques de l’exercice GLPI de cette page. Elle ne reprend ni les motifs libres ni les réponses privées. Elle ne transmet rien aux services. Une autre page ne partage pas le journal local. Le bouton exige un ticket S3 et la synthèse vérifie les références Run, Evidence, candidat et préfixe de revue. Cette vérification de cohérence ne valide pas une signature.
 
 La version Copilot repart de la galerie 18414321618 (235a2727). Les tests hors ligne vérifient les deux accès, les références du dossier, le retour GLPI et la disparition de la réponse en changeant de vue.
+
+## Relais des trois tickets dans Studio NOC
+
+Le paquet GAMMA-Studio-Relais-S3 reprend le NOC 18413578082 et remplace la limitation au nº 2 des versions précédentes. Dans les écrans associés de chaque dossier S3, ouvrir GLPI puis Copilot, demander une revue et choisir **Mattermost →**. Dans le canal du ticket, choisir **Reprendre**, saisir un motif local et simuler le choix. **GLPI →** retrouve le verdict. Le bouton **Décisions** de Grafana sépare la revue Copilot de l’exercice structuré du dossier.
+
+Les deux nouveaux écrans réutilisent les captures de canal du relais LAB. La revue en mémoire est isolée par ticket dans la page. Ni brouillon ni motif libre ne sont recopiés dans la réponse de retour. Le rechargement de la page réinitialise cette simulation. Aucun message réel envoyé.
