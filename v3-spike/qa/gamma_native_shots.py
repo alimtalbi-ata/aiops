@@ -62,7 +62,10 @@ def relay(page,tid):
     chat.route("**/*",lambda route:route.continue_() if route.request.url.startswith("http://127.0.0.1:18065/") else route.abort())
     channel_id=mattermost(chat,tid)
     initial=posts()
-    assert len(initial)>=4
+    thread=projection("thread") if tid==2 else projection("extraThreads")[str(tid)]
+    expected_posts=[hashlib.sha256(f"**LAB simulé · {role}** — {summary}\n{why}".encode()).hexdigest()
+                    for role,summary,why in thread]
+    assert len(thread)==5 and all(list(initial.values()).count(h)==1 for h in expected_posts)
     assert info["run"] in chat.locator("body").inner_text()
     capture(chat,"canal")
     launch(chat)
@@ -70,6 +73,13 @@ def relay(page,tid):
     activate(control(chat,"propose"))
     assert control(chat,"reason").input_value()==""
     control(chat,"reason").fill(reason)
+    # Remain on both applications across multiple worker polling intervals.
+    chat.wait_for_timeout(2800)
+    assert control(page,"reason").input_value()=="Brouillon privé GLPI"
+    assert control(chat,"reason").input_value()==reason
+    for tab in (page,chat):
+        assert control(tab,"review").is_visible()
+        assert control(tab,"yes").is_enabled() and control(tab,"no").is_enabled()
     capture(chat,"02-mattermost")
     activate(control(chat,"no" if tid==3 else "yes"))
     state(chat,"Décision enregistrée")
@@ -83,6 +93,18 @@ def relay(page,tid):
     assert expected in control(chat,"audit-detail").inner_text()
     assert reason not in control(chat,"audit-detail").inner_text()
     activate(control(chat,"audit-close"))
+    chat.reload(wait_until="domcontentloaded")
+    chat.wait_for_function("args=>args.every(x=>document.body.innerText.includes(x))",arg=[info["run"],info["evidence"]])
+    chat.wait_for_timeout(1800)
+    assert urlsplit(chat.url).path.endswith("/"+channel_name(tid))
+    assert not chat.locator("input[type=password]:visible").count()
+    launch(chat)
+    state(chat,"Décision enregistrée")
+    reloaded=control(chat,"feed").inner_text()
+    assert expected in reloaded and "Décision dans Mattermost" in reloaded
+    assert reason not in reloaded and "Brouillon privé" not in reloaded
+    assert control(chat,"propose").is_hidden() and control(chat,"reason").input_value()==""
+    capture(chat,"mattermost-relecture")
     chat.close()
     state(page,"Décision enregistrée")
     text=control(page,"feed").inner_text()
@@ -98,9 +120,12 @@ def relay(page,tid):
     state(page,"Décision enregistrée")
     assert control(page,"propose").is_hidden()
     assert posts()==initial
+    print("GAMMA_NATIVE_151_POLL_AND_RELOAD_PASS",tid,flush=True)
     result=dict(ticket=tid,run=info["run"],evidence=info["evidence"],channel=channel_name(tid),
                 decision=expected,source="Mattermost",private_reason_transferred=False,
-                posts_unchanged=True,fixture_messages=5,production_authorized=False,synthetic=True)
+                posts_unchanged=True,fixture_messages=len(thread),message_sha256=expected_posts,
+                version="1.5.1",drafts_preserved=True,mattermost_reload=True,glpi_reload=True,
+                candidate="f9aa91ce1be40302f378beef234f95a6ca443260",production_authorized=False,synthetic=True)
     (root/"approved"/f"relay-{tid}.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
     print("GAMMA_NATIVE_RELAY_PASS",tid,flush=True)
 
@@ -347,6 +372,7 @@ def n8n(page):
 
 with sync_playwright() as pw:
     ext=str(Path("v3-spike/vertical/copilot").resolve())
+    assert json.loads(Path(ext,"manifest.json").read_text())["version"]=="1.5.1"
     with pw.chromium.launch_persistent_context(str(root/"bot-profile"),channel="chromium",headless=False,args=["--disable-save-password-bubble","--disable-features=PasswordLeakDetection,PasswordManagerOnboarding","--disable-extensions-except="+ext,"--load-extension="+ext],viewport={"width":1920,"height":1080},service_workers="allow") as browser:
         browser.on("weberror",lambda error:print("browser",str(error.error)[:140],flush=True))
         browser.add_init_script("""window.inputLog=[]; for(const key of ['pointerdown','mousedown','mouseup','click','keydown'])window.addEventListener(key,e=>{if(location.pathname==='/front/ticket.form.php')window.inputLog.push([key,e.target.id,e.composedPath()[0].id,e.isTrusted])},true)""")
