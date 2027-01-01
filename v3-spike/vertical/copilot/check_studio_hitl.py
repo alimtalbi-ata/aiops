@@ -46,6 +46,24 @@ def exercise(page, ticket, outcome):
     page.wait_for_selector("#summary-hitl")
     report = page.inner_text("#case-report")
     assert page.locator(".review-jump").count() == len(positions)
+    click("summary-trace")
+    trace = page.inner_text("#decision-trace")
+    assert "Analyst · C001 retenu" in trace and "Critic · accord sur le signal" in trace
+    assert "Même preuve" in trace and private not in trace
+    expected = {"escalate":"Sans réponse", "deny":"Refus", "failure":"Échec simulé",
+                "health":"Rejeu terminé"}[outcome]
+    assert expected in trace
+    assert ("Santé historique du LAB" in trace) == (outcome == "health")
+    assert ("Non effectuée" in trace) == (outcome in ("escalate", "deny"))
+    page.click("#decision-trace summary")
+    receipt = page.inner_text("#decision-trace details small:nth-of-type(2)").split()[-1]
+    assert len(receipt) == 64 and receipt in report
+    click("summary-proof")
+    assert page.locator("#phase-assets [aria-pressed=true]").get_attribute("data-asset") == "audit"
+    click("phase-return")
+    page.click("#decision-trace button")
+    assert page.input_value("#review-position") == str(positions[-1])
+    click("summary-hitl")
     for slot, pos in enumerate(positions):
         click("summary-hitl")
         page.locator(".review-jump").nth(slot).click()
@@ -60,6 +78,7 @@ def exercise(page, ticket, outcome):
         path = download.value.path()
         raw = path.read_text()
         data = json.loads(raw)
+        assert data["evidence"] in trace
         assert private not in raw and data["position"] == pos and data["ticket"] == ticket
         assert data["events"][-1] in {"deny":["Refus"], "escalate":["Sans réponse"],
             "failure":["Échec simulé"], "health":["PASS","FAIL"]}[outcome]

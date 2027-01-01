@@ -113,7 +113,7 @@ else:
  reader=""" readReview=id=>{
   const state=states.get(id);
   if(id!==cid||step!==9||!state?.end||!book.open)return null;
-  return {events:timeline(id).events.filter(e=>e.kind!=="Interaction locale"),
+  return {review:reviews[id],events:timeline(id).events.filter(e=>e.kind!=="Interaction locale"),
    history:state.log.map(r=>({...r,phase:labels[r.i]})),next:state.next,health:state.health,status:statusOf(state)};
  };
 """

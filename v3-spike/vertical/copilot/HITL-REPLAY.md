@@ -5,3 +5,11 @@ Dans l’export hors ligne de GAMMA, terminer un exercice puis ouvrir **Décisio
 Le JSON de reprise conserve la position absolue, sans le texte privé. Le lecteur réimporté affiche les explications prédéfinies du LAB. Aucune écriture GLPI ou Mattermost, aucune autorisation et aucun changement du format gamma.s3.bookmark.v1.
 
 Depuis ce répertoire, avec Playwright et Chromium installés, lancer `python test_hitl_replay.py -v`. Le test utilise un rapport synthétique de refus et des images factices à 1440 × 900 et 1920 × 1080. Il vérifie le clavier, les trois positions, les pièces, le JSON et la reprise. La validation du paquet Studio complet reste distincte.
+
+## Synthèse des décisions
+
+Dans le rapport final, choisir **Synthèse des décisions**. La revue apparaît si les deux verdicts archivés correspondent à C001 et à la même référence Evidence du dossier. Les explications sont reconstituées. La concordance ne vérifie ni la signature du reçu ni la cause. Le volet dépliable donne la référence de revue et l’empreinte du reçu.
+
+Le bouton de relecture ouvre le motif dans le journal local ou l’escalade en cas de silence. La synthèse ne recopie pas les champs privés. La santé provient du LAB historique et ne mesure pas un effet de l’exercice.
+
+La CI utilise le paquet GLPI synchronisé 18414051942 et les contrôles du commit 59bbd5dd. Elle vérifie les empreintes, limite les changements HTML au lecteur et à la lecture de la revue, puis contrôle les cinq vidéos et six parcours S3 dans chaque résolution. Aucune nouvelle inférence.

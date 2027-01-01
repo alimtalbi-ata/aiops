@@ -34,6 +34,10 @@ class HitlReplay(unittest.TestCase):
                   }));
                   installPhaseViewer({2:c},()=>({history,events:[],status:"Refus",next:"Réviser"}));
                 }""")
+                page.click("#summary-trace")
+                self.assertIn("Revue indisponible", page.inner_text("#decision-trace"))
+                self.assertNotIn("Critic · accord", page.inner_text("#decision-trace"))
+                page.click("#summary-hitl")
                 for slot, pos in enumerate([4, 5, 7]):
                     page.click("#summary-hitl")
                     page.locator(".review-jump").nth(slot).click()

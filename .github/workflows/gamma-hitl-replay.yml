@@ -23,7 +23,7 @@ jobs:
           python test_hitl_replay.py -v
       - uses: actions/checkout@v6
         with:
-          ref: e4dac86debbbd3fef712396bc7a3902012bb7102
+          ref: 59bbd5dd15c58b23ed64ae3a4a36ac1562900a0c
           path: qa
           sparse-checkout: v3-spike/qa
           persist-credentials: false
@@ -32,8 +32,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18411859250/zip" > studio.zip
-          echo 'ab0b98a78827837c4016a28e876f067be6654c0cc2ec57d827cf1430c76fb522  studio.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18414051942/zip" > studio.zip
+          echo '02365d6972dda3304f8f0cbb340923f0e9b695ec03fd3bf3f97786b18072255f  studio.zip' | sha256sum -c -
           unzip -q studio.zip -d Studio
           (cd Studio && sha256sum -c SHA256SUMS)
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18405024467/zip" > relay.zip
@@ -49,7 +49,10 @@ jobs:
           new = Path("v3-spike/vertical/copilot/phase_viewer.js").read_bytes()
           original = target.read_bytes()
           demo = Path("demo.html").read_bytes()
-          assert original.count(old) == 1 and original.replace(old, new) == demo
+          anchor = b"return {events:timeline(id).events"
+          assert original.count(old) == original.count(anchor) == 1
+          expected = original.replace(old, new).replace(anchor, b"return {review:reviews[id],events:timeline(id).events")
+          assert expected == demo
           manifest = Path("Studio/SHA256SUMS")
           before = sha256(original).hexdigest()
           assert manifest.read_text().count(before) == 1
@@ -64,6 +67,6 @@ jobs:
           python v3-spike/vertical/copilot/check_studio_hitl.py
       - uses: actions/upload-artifact@v4
         with:
-          name: GAMMA-Studio-Twin-HITL
+          name: GAMMA-Studio-Decisions
           path: Studio/
           if-no-files-found: error

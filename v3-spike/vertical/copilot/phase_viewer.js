@@ -69,6 +69,11 @@ function installPhaseViewer(dossiers,readReview){
  #summary-panel article small{display:block;margin-top:6px;color:#b1c7d9}
  #summary-proof{margin-top:12px}
  #summary-list .review-jump{display:block;margin-top:8px;color:#8ce5d2;border-color:#37617c}
+ #decision-trace{border-left:3px solid #58d4bd;padding-left:14px}
+ #decision-trace small{display:block;color:#b1c8de;margin:5px 0}
+ #decision-trace details{margin:14px 0;color:#b1c8de}
+ #decision-trace summary{cursor:pointer;color:#8ce5d2}
+ #decision-trace button{margin-top:8px}
  #review-controls{display:flex;align-items:center;gap:12px;margin:12px 0}
  #review-controls output{color:#8ce5d2;font-variant-numeric:tabular-nums}
  #review-controls button:disabled{opacity:.45}
@@ -390,6 +395,62 @@ function installPhaseViewer(dossiers,readReview){
     proof.onclick=()=>open(docs);
    };
   }
+  const trace=document.createElement("button");
+  trace.id="summary-trace";
+  trace.textContent="Synthèse des décisions";
+  tabs.insertBefore(trace,by("summary-ai"));
+  trace.onclick=()=>{
+   for(const b of tabs.children)b.setAttribute("aria-pressed",String(b===trace));
+   panel.querySelector("p").textContent="GLPI nº "+id+" · "+c.incident+" · "+c.run+" · Cause inconnue · Production DENY";
+   const body=document.createElement("div");
+   body.id="decision-trace";
+   rows.replaceChildren(body);
+   const item=(label,value,detail)=>{
+    const row=document.createElement("article");
+    const title=document.createElement("b"),note=document.createElement("small");
+    title.textContent=label;note.textContent=detail;
+    row.append(title,document.createTextNode(value),note);
+    body.append(row);
+    return row;
+   };
+   const r=data.review;
+   const bound=(v,expected)=>v?.candidate_id==="C001"&&v.verdict===expected&&
+    Array.isArray(v.evidence_ids)&&v.evidence_ids.length===1&&v.evidence_ids[0]===c.evidence;
+   const linked=bound(r?.analyst,"SELECT_CANDIDATE")&&bound(r?.critic,"AGREE_CANDIDATE");
+   if(linked){
+    item("Analyst · C001 retenu",c.alert+" "+c.scope,"Explication reconstituée à partir des mesures du LAB.");
+    item("Critic · accord sur le signal",c.evidence+" · Même preuve pour les deux avis.",
+     "Aucune seconde observation indépendante. Hypothèse à vérifier en LAB · "+c.hypothesis);
+    const details=document.createElement("details");
+    const summary=document.createElement("summary");
+    summary.textContent="Revue archivée et reçu";
+    details.append(summary);
+    for(const line of [r.review_id,"Reçu SHA-256 · "+r.receipt_sha256,
+      "Modèles historiques · Identité du fournisseur non attestée."]){
+     const note=document.createElement("small");note.textContent=line;details.append(note);
+    }
+    body.append(details);
+   }else{
+    item("Revue indisponible","Les avis ne peuvent pas être reliés à cette preuve.","Aucun accord affiché.");
+   }
+   const n=data.history.findIndex(e=>e.i===6);
+   const pos=n>=0?n:data.history.findIndex(e=>e.i===4&&e.title==="Sans réponse");
+   const event=data.history[pos];
+   const row=item("Décision humaine · exercice local",event?.title||"Aucune décision enregistrée",
+    event?event.time+" · Aucun droit sur le service réel.":"Aucune autorisation.");
+   if(event){
+    const jump=document.createElement("button");
+    jump.textContent=n>=0?"Relire le motif local →":"Revoir l’escalade →";
+    jump.onclick=()=>{index=pos;replay.click();by("review-position").focus()};
+    row.append(jump);
+   }
+   const execution=data.history.find(e=>e.i===7);
+   item("Exécution · simulation",execution?.title||"Non effectuée",
+    data.health?"Santé historique du LAB · "+data.health+" · Aucun lien causal établi.":"Aucun contrôle après action.");
+   item("Suite proposée",data.next,"Ticket historique ouvert.");
+   proof.textContent=linked?"Voir la revue et les mesures ↗":"Voir les mesures initiales ↗";
+   proof.onclick=()=>open(linked?["audit","during","grafana"]:["during"],"Synthèse des décisions");
+  };
   // Read only recorded actions. A jump to the final report never implies intermediate work.
   const replay=document.createElement("button");
   replay.id="summary-replay";replay.textContent="Revoir le parcours";tabs.append(replay);
