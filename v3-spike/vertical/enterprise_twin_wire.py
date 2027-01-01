@@ -11,12 +11,15 @@ def serialize_graph_for_twin(graph, *, run_id, incident_id, incident_roots):
     edges = getattr(graph, "edges", None)
     if not isinstance(nodes_by_id, dict) or not isinstance(edges, tuple):
         raise TypeError("expected an enterprise_context.Graph-like object")
+    if not 1 <= len(nodes_by_id) <= 100 or len(edges) > 1000:
+        raise ValueError("enterprise graph exceeds Twin adapter bounds")
     if not isinstance(run_id, str) or not run_id:
         raise ValueError("run_id is required")
     if not isinstance(incident_id, str) or not incident_id:
         raise ValueError("incident_id is required")
-    if not isinstance(incident_roots, Sequence) or isinstance(incident_roots, (str, bytes)) or not incident_roots:
-        raise ValueError("incident_roots must be a non-empty sequence")
+    if (not isinstance(incident_roots, Sequence) or isinstance(incident_roots, (str, bytes))
+        or not 1 <= len(incident_roots) <= 100):
+        raise ValueError("incident_roots must contain between 1 and 100 entries")
 
     nodes = []
     for key, node in sorted(nodes_by_id.items()):
