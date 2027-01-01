@@ -42,8 +42,34 @@ METRICS={
     "active_consumers":("count","message_broker",10**6),
     "resolution_latency_ms":("ms","dns",10**6),
 }
+# Public technical contracts only. Limits are illustrative LAB thresholds.
+# Unit, allowed types, maximum, alert threshold, low-is-alert.
+FULL_METRICS = {
+    "battery_health": ("percent", ("ups",), 100, 40, True),
+    "input_power_available": ("binary", ("ups",), 1, 0, True),
+    "outlet_power_watts": ("watts", ("pdu",), 1e6, 0, True),
+    "healthy_power_supplies": ("count", ("power_supply",), 64, 1, True),
+    "site_power_available": ("binary", ("site_power",), 1, 0, True),
+    "rack_temperature_celsius": ("celsius", ("cooling",), 150, 35, False),
+    "io_latency_ms": ("ms", ("san_volume",), 1e6, 50, False),
+    "free_bytes": ("bytes", ("san_volume",), 2**60, 0, True),
+    "health_status": ("binary", ("san_controller",), 1, 0, True),
+    "replication_lag_seconds": ("seconds", ("san_volume", "object_bucket"), 1e7, 300, False),
+    "fc_link_errors": ("count", ("san_fabric",), 2**32, 1, False),
+    "client_probe_ok": ("binary", ("nas_share",), 1, 0, True),
+    "node_health": ("binary", ("nas_node",), 1, 0, True),
+    "protocol_latency_ms": ("ms", ("nas_share",), 1e6, 100, False),
+    "snapshot_job_state": ("binary", ("nas_volume",), 1, 0, True),
+    "http_5xx_rate": ("percent", ("object_endpoint",), 100, 10, False),
+    "replica_health": ("binary", ("object_pool",), 1, 0, True),
+    "http_403_rate": ("percent", ("object_endpoint",), 100, 10, False),
+}
+METRICS.update({k: (u, types[0], maximum) for k,(u,types,maximum,_,_) in FULL_METRICS.items()})
+
 # A metric can have more than one explicit asset type, never arbitrary types.
 def metric_asset_compatible(metric,asset_type):
+    if metric in FULL_METRICS:
+        return asset_type in FULL_METRICS[metric][1]
     return asset_type==METRICS[metric][1] or (metric=="memory_utilization" and asset_type=="container")
 
 EXPANDED_METRICS=frozenset(("unschedulable_pods","restart_count_delta","pull_error_rate","dns_failure_rate",
@@ -87,6 +113,10 @@ REVIEW_LIMITS={
 LOW_IS_ALERT=frozenset(("host_health","service_health","active_paths","quota_free_bytes","usable_bytes",
     "healthy_backends","remaining_validity_days","tunnel_availability","active_consumers"))
 
+REVIEW_LIMITS.update({k: spec[3] for k, spec in FULL_METRICS.items()})
+LOW_IS_ALERT |= frozenset(k for k, spec in FULL_METRICS.items() if spec[4])
+EXPANDED_METRICS |= frozenset(FULL_METRICS)
+
 def review_window(signals,through_tick):
     from collections import Counter,defaultdict
     buckets=defaultdict(list)
@@ -111,7 +141,7 @@ def review_window(signals,through_tick):
         else:
             state="WITHIN_REVIEW_RANGE" if metric in LOW_IS_ALERT else "BELOW_REVIEW_THRESHOLD"
         assessments.append({"resource":resource,"metric":metric,"unit":METRICS[metric][0],
-            "domain":("container" if metric=="memory_utilization" and resource.endswith("-POD-PAY") else METRICS[metric][1]),"latest_tick":latest,
+            "domain":("object_bucket" if metric=="replication_lag_seconds" and resource.endswith("-OBJBUCKET-LYO") else "container" if metric=="memory_utilization" and resource.endswith("-POD-PAY") else METRICS[metric][1]),"latest_tick":latest,
             ("threshold_lte" if metric in LOW_IS_ALERT else "threshold_gte"):threshold,
             "disposition":state,"sample_values":sorted(set(values)),
             "signal_refs":[{"event_id":s["event_id"],"sha256":s["sha256"]} for s in recent],
