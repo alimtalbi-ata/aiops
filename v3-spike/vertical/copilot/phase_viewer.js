@@ -97,7 +97,7 @@ function installPhaseViewer(dossiers,readReview){
     <table id="phase-measures"></table>
     <footer><small id="noc-legend"></small><button id="noc-mode">Tableau seul</button></footer>
     <p id="noc-scope"></p>
-   </section>
+   </div>
   </div></main>
   <div id="phase-caption"><span></span><small></small></div>
  </dialog>`;
