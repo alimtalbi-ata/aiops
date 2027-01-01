@@ -17,7 +17,7 @@ jobs:
           sparse-checkout: v3-spike/qa
       - uses: actions/checkout@v4
         with:
-          ref: 1d5e5baece531ab6ec5f89ee1720f7725acae895
+          ref: b3bc0e75b8d294ec97a37827aa6d7821d1a84859
           persist-credentials: false
           path: candidate
           sparse-checkout: v3-spike/vertical
@@ -31,6 +31,7 @@ jobs:
         working-directory: candidate/v3-spike/vertical
         run: |
           python3 copilot/export_demo.py "$RUNNER_TEMP/relay.html" --relays "$RUNNER_TEMP/native.zip"
-          sha256sum "$RUNNER_TEMP/relay.html"
+          python3 copilot/export_demo.py "$RUNNER_TEMP/dossiers.html" --dossiers "$RUNNER_TEMP/native.zip"
+          sha256sum "$RUNNER_TEMP/relay.html" "$RUNNER_TEMP/dossiers.html"
           npm install --prefix "$RUNNER_TEMP/deps" playwright@1.58.0 --ignore-scripts
           NODE_PATH="$RUNNER_TEMP/deps/node_modules" node "$GITHUB_WORKSPACE/v3-spike/qa/relay-export.cjs"

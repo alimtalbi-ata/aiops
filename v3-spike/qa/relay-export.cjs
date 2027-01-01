@@ -31,6 +31,70 @@ const {pathToFileURL}=require('node:url');
    }
    assert.equal(images.size,18);assert.deepEqual(errors,[]);
    console.log('OFFLINE_RELAY_PASS',width,height,images.size);
+   await page.goto(pathToFileURL(process.env.RUNNER_TEMP+'/dossiers.html').href);
+   const bot=id=>page.locator("#gamma-assistant #"+id),tap=id=>bot(id).click();
+   const cases=require(process.cwd()+"/copilot/incidents.json");
+   const screens=new Set();
+   for(const id of [2,3,4]){
+    if(id!==2)await tap("pick-"+id);
+    const c=cases[id];
+    async function inspect(phase,key){
+     assert.equal(await bot("phase-"+phase).getAttribute("aria-pressed"),"true");
+     const before=await bot("case-state").innerText();
+     await tap("phase-card");
+     await bot("phase-view").waitFor();
+     assert.equal(await bot("phase-assets").locator("button").first().getAttribute("data-asset"),key);
+     for(const btn of await bot("phase-assets").locator("button").all()){
+      await btn.click();
+      const caption=await bot("phase-caption").innerText();
+      assert.ok(caption.includes(c.run)&&caption.includes(c.evidence));
+      const asset=await btn.getAttribute("data-asset");
+      if(["during","after"].includes(asset)){
+       assert.equal(await bot("phase-measures").locator("tbody tr").count(),c[asset].length);
+       assert.equal(await bot("phase-image").isVisible(),false);
+      }else{
+       await bot("phase-image").evaluate(el=>el.decode());
+       assert.ok(await bot("phase-image").isVisible());
+       screens.add(await bot("phase-image").evaluate(async el=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(el.src)))).join(".")));
+      }
+     }
+     if(phase===0){
+      await tap("phase-zoom");
+      assert.equal(await bot("phase-zoom").innerText(),"Ajuster");
+      await page.keyboard.press("Escape");
+     }else await tap("phase-return");
+     await bot("phase-view").waitFor({state:"hidden"});
+     assert.equal(await bot("case-state").innerText(),before);
+     assert.equal(await bot("phase-"+phase).getAttribute("aria-pressed"),"true");
+    }
+    await inspect(0,"ticket");await tap("take");
+    await inspect(1,"grafana");await tap("investigate");
+    await inspect(2,"during");await tap("collect");await tap("attach");
+    await inspect(3,"audit");await tap("qualify");await tap("send-request");
+    await bot("reply-by").fill("LAB");
+    await bot("reply").fill("Brouillon privé "+id);
+    await inspect(4,"request");
+    assert.equal(await bot("reply").inputValue(),"Brouillon privé "+id);
+    await tap("respond");await inspect(5,"resume");await tap("submit-plan");
+    await bot("judge").fill("Décideur LAB");
+    await bot("why").fill("Justification locale "+id);
+    await inspect(6,"resume");
+    assert.equal(await bot("why").inputValue(),"Justification locale "+id);
+    if(id===3){
+     await tap("deny-plan");
+     await tap("phase-8");assert.equal(await bot("phase-card").count(),0);
+     await tap("phase-9");
+    }else{
+     await tap("accept-plan");await inspect(7,"resume");await tap("simulate");
+     await inspect(8,"after");await tap("verify-health");await tap("finish");
+    }
+    const report=await bot("case-report").innerText();
+    await inspect(9,"journal");
+    assert.equal(await bot("case-report").innerText(),report);
+    assert.ok(report.includes("Justification locale "+id));
+   }
+   assert.equal(screens.size,27);assert.deepEqual(errors,[]);
+   console.log("PHASE_VIEWER_PASS",width,height,screens.size);
    await page.close();
   }
  }finally{await browser.close()}
