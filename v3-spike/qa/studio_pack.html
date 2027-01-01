@@ -486,12 +486,14 @@ el("playStop").onclick=playSegment;
 el("backStop").onclick=()=>paintStop(position-1);
 el("nextStop").onclick=()=>paintStop(position+1);
 el("endGuide").onclick=()=>stageDialog.close();
-stageDialog.onkeydown=e=>{
+document.addEventListener("keydown",e=>{
+ if(!stageDialog.open||exercise.open)return;
  if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
   e.preventDefault();
   paintStop(position+(e.key==="ArrowLeft"?-1:1));
+  if(!stageDialog.contains(document.activeElement))el("endGuide").focus({preventScroll:true});
  }
-};
+});
 stageDialog.onclose=()=>{
  groupChoice=null;
  el("stageNotes").replaceChildren();
