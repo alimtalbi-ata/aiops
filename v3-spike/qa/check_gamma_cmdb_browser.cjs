@@ -180,8 +180,42 @@ async function report(page) {
       assert.equal(await page.locator("#excerpt").isVisible(), Boolean(p.message));
     }
   }
+  const lookup = async key => {
+    await page.locator("#reference").fill(key);
+    await page.locator("#reference").press("Enter");
+  };
+  const [first, second] = items;
+  await lookup(first.run_id);
+  assert.equal(await select.inputValue(), first.scenario);
+  await lookup("  " + first.phases[2].evidence_id.toLowerCase() + "  ");
+  assert.equal(await page.locator("#receipt").innerText(), first.phases[2].evidence_id);
+  await lookup(second.incident_id);
+  assert.equal(await select.inputValue(), second.scenario);
+  await page.locator("#recent").selectOption(first.run_id);
+  assert.equal(await page.locator("#receipt").innerText(), first.phases[2].evidence_id);
+  assert.equal(await page.locator("#hash").textContent(), first.phases[2].payload_hash);
+  await lookup(second.run_id.slice(0, -1));
+  assert.equal(await page.locator("#feedback").getAttribute("data-error"), "true");
+  assert.equal(await page.locator("#receipt").innerText(), first.phases[2].evidence_id);
+  assert.ok(await page.evaluate(() => items.every(row =>
+    resolveReference(items,row.scenario)?.row === row &&
+    resolveReference(items,row.incident_id)?.row === row &&
+    resolveReference(items,row.run_id)?.row === row &&
+    row.phases.every((p,i) => {
+      const match = resolveReference(items,p.evidence_id);
+      return match?.row === row && match.index === i;
+    })) && resolveReference([items[0],items[0]],items[0].run_id) === null));
+  assert.equal(await page.locator("#recent option").count(), 6);
+  await page.reload();
+  assert.ok(await page.locator("#recent").isDisabled());
+  console.log("GAMMA_HISTORY_PASS 301 references, exact phase restored, ambiguous matches rejected");
   for (const width of [390, 1280]) {
     await page.setViewportSize({width, height: 850});
+    if (width === 390) {
+      const field = await page.locator("#reference").boundingBox();
+      const menu = await page.locator("#recent").boundingBox();
+      assert.ok(menu.y >= field.y + field.height && menu.width >= 340);
+    }
     for (const key of ["PDU_OUTLET_FAILURE", "SAN_LATENCY", "UPS_ON_BATTERY"]) {
       await page.locator('[data-case="' + key + '"]').click();
       assert.equal(await select.inputValue(), key);

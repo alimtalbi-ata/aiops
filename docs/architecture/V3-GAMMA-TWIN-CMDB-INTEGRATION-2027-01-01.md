@@ -41,3 +41,11 @@ This is a synthetic LAB/DEMO replay and a read-only Twin projection. The workflo
 2. Review the archived replay output and browser artifact, including all 43 scenario guides, evidence bindings, and the 27 Datacenter / 16 Expanded catalog projections.
 3. Confirm no unintended regression in the #1206 topology adapter and its Python-to-Node round trip.
 4. Keep LIVE disabled and Worker read-only. Do not merge or deploy as a consequence of this draft integration.
+
+## Archive lookup and in-tab resume — ported from PR #1210
+
+The integrated archive now supports exact, case-insensitive lookup against the 43 scenario IDs, 43 Run IDs, 43 Incident IDs and 172 Evidence IDs (301 references in total). Selecting an Evidence ID opens its owning dossier at the matching phase. Missing, truncated or ambiguous identifiers are rejected without changing the dossier currently displayed.
+
+The report keeps the six most recently visited dossiers and their last selected phase in an in-memory map for the current browser tab only. Reloading the report clears this navigation history. The archive contents remain immutable: no new API, storage write, model call, Worker action or registry mutation is introduced. The browser test exercises lookup by Run, Incident and Evidence, case/whitespace normalization, ambiguity/truncation rejection, phase restoration, the six-entry cap, and reset on reload. The workflow pins the Copilot browser extension to #1198 revision 968e09c2be3037e6052d179844bf00f8e3d7c962, matching the independently tested #1210 update.
+
+Qualification remains synthetic and offline. The #1210 source workflow reported 301 reference lookups, 129 unrelated associations rejected, and three witness decisions read back; these are archive/navigation checks, not source-authentication or tenant-authorization proof.
