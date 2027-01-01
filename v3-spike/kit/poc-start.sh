@@ -24,6 +24,8 @@ fi
 [[ -f "$envfile" && ! -L "$envfile" && -O "$envfile" ]] || exit 1
 chmod 600 "$envfile"
 unset V3_DB_PASSWORD V3_LAB_TOKEN
+lab_token=$(sed -n 's/^V3_LAB_TOKEN=//p' "$envfile")
+[[ "$lab_token" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid local Evidence credential" >&2; exit 1; }
 compose=(docker compose --project-name "aiops-v3-poc-$(printf %s "$V3_ROOT" | sha256sum | cut -c1-12)" --env-file "$envfile" -f "$here/compose.poc-source.yml")
 "${compose[@]}" config --quiet
 # PostgreSQL init scripts only run on an empty data directory.
@@ -71,7 +73,7 @@ endpoint=$("${compose[@]}" port evidence 812)
 [[ "${endpoint##*:}" != 7770 && "${endpoint##*:}" != 7777 && "${endpoint##*:}" != 7790 ]] || exit 1
 for sample in baseline:40 incident:160; do
   phase="${sample%:*}"; value="${sample#*:}"
-  curl --fail --silent --show-error --max-time 10 -H 'Content-Type: application/json' \
+  curl --fail --silent --show-error --max-time 10 -H "Authorization: Bearer $lab_token" -H 'Content-Type: application/json' \
     -d "{\"source\":\"poc-kit-$phase\",\"claim\":\"synthetic latency sample\",\"confidence\":0.5,\"provenance\":{\"run_id\":\"RUN-CI-CONTEXT\",\"synthetic\":true},\"payload\":{\"metric\":\"latency_ms\",\"phase\":\"$phase\",\"value\":$value}}" \
     "http://$endpoint/api/evidence"
   printf '\n'
