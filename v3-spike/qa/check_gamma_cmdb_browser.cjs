@@ -64,10 +64,12 @@ async function operator(page) {
     await locate("overview-persisted").selectOption(run_id);
     assert.equal(await locate("gx-twin-path").count(), 0, "previous path retained");
     await locate("overview-persisted-open").click();
-    await locate("overview-modeled-scenario").waitFor();
-    // The fingerprint is inside a native <details>; reveal it before waiting for visibility.
-    await locate("overview-modeled-scenario").locator("details summary").click();
-    await locate("overview-modeled-hash").filter({ hasText: scenario_bindings[0].binding_sha256 }).waitFor();
+    const modeled = locate("overview-modeled-scenario");
+    await modeled.filter({ hasText: row.scenario }).waitFor();
+    const fingerprint = locate("overview-modeled-hash");
+    if (!await fingerprint.isVisible()) await modeled.locator("details > summary").click();
+    await fingerprint.waitFor();
+    assert.equal(await fingerprint.innerText(), scenario_bindings[0].binding_sha256);
     assert.equal(await locate("overview-identity").textContent(), run_id + " · " + incident_id);
     assert.match(await locate("overview-context-summary").textContent(), /UNKNOWN.*DENY/);
     await locate("gx-relations-load").click();
@@ -76,7 +78,8 @@ async function operator(page) {
     const actual = await page.locator("#gx-relations-diagram [data-edge-key]").evaluateAll(
       nodes => nodes.map(n => n.dataset.edgeKey).sort());
     assert.deepEqual(actual, row.direct);
-    const proofs = await page.locator("#gx-twin-path-evidence li").allTextContents();
+    await page.locator("#gx-twin-path-evidence > summary").click();
+    const proofs = await page.locator("#gx-twin-path-evidence li").allInnerTexts();
     assert.deepEqual(proofs.sort(), row.dynamic.context.evidence.map(
       e => e.evidence_id + " · SHA-256 " + e.payload_hash).sort());
     if (row.scenario === "PDU_OUTLET_FAILURE") {
