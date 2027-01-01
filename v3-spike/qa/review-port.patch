@@ -1,12 +1,12 @@
 diff --git a/v3-spike/vertical/copilot/REVIEW.md b/v3-spike/vertical/copilot/REVIEW.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ca6783e194a43066ebfafabb5928c5bd391162c
+index 0000000000000000000000000000000000000000..38cbefe6091829db7f583fb3dc540ddc75af975f
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/REVIEW.md
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,23 @@
 +# Journal de démonstration et Studio GAMMA
 +
-+Portage sélectif sur la PR 1194 au commit 7f327fef260e4935e4884bd25d3be5c3a8c7a7b8. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
++Portage sélectif sur la PR 1194 au commit 244ae11051af6c2368ca6fa6a56bd3b8ee425cfd. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
 +
 +Depuis v3-spike/vertical, exécuter les contrôles suivants.
 +
@@ -25,6 +25,8 @@ index 0000000000000000000000000000000000000000..4ca6783e194a43066ebfafabb5928c5b
 +Les contrôles Archive E33 comparent les avis historiques à ceux du dossier courant. Sans avis courant, le statut reste NOT_EVALUATED. Les avis archivés ne renseignent jamais le champ opinions.
 +
 +Chaque dossier propose un fil Mattermost simulé distinct. Chaque ticket possède un canal natif jetable dédié dans la campagne de qualification de l’extension 1.5. Les avis archivés restent séparés de la notation du diagnostic.
++
++Pour revoir les captures par étape, utiliser python copilot/export_demo.py /tmp/dossiers.html --dossiers native.zip avec l’archive vérifiée de la campagne 53028036321. Le portage utilise ses trois captures journal, car Studio ne distribue pas les anciens PNG de suivi. Les choix du lecteur restent locaux.
 diff --git a/v3-spike/vertical/copilot/check_archive.py b/v3-spike/vertical/copilot/check_archive.py
 index dccdc09446536ab1ffeb2c0e4632daccead74828..491ef7704f7d5abc16fa81dec7aecfd274e23909 100644
 --- a/v3-spike/vertical/copilot/check_archive.py
@@ -601,15 +603,18 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket","data-step"],childList:true});
   }else{
 diff --git a/v3-spike/vertical/copilot/export_demo.py b/v3-spike/vertical/copilot/export_demo.py
-index 2c68394e9077f0fda4300d53bead393599c8aba0..b218dbf366be505743db1d5d15b0bfcf5ec43d1c 100644
+index 2c68394e9077f0fda4300d53bead393599c8aba0..e5b5718a13b7838473a3fdc591f5626f17ecc765 100644
 --- a/v3-spike/vertical/copilot/export_demo.py
 +++ b/v3-spike/vertical/copilot/export_demo.py
-@@ -8,6 +8,37 @@ s=s.replace('wall.showModal();','')
+@@ -8,6 +8,64 @@ s=s.replace('wall.showModal();','')
  s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick'):]
  entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
  if sys.argv[2:]==['--parcours']:entry='gdOpen("payment");'
 +if sys.argv[2:]==['--incidents']:entry='linkOpen(0);wall.dataset.journal="yes";'
-+if len(sys.argv)==4 and sys.argv[2]=="--relays":
++guided=sys.argv[2:3]==["--dossiers"]
++if guided and len(sys.argv)!=4:
++ raise ValueError("--dossiers requiert le ZIP native-relay")
++if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
 + # Only the reviewed, synthetic GLPI / Mattermost capture run may enter this export.
 + import hashlib, json, zipfile, io
 + raw=Path(sys.argv[3]).read_bytes()
@@ -617,6 +622,7 @@ index 2c68394e9077f0fda4300d53bead393599c8aba0..b218dbf366be505743db1d5d15b0bfcf
 +  raise ValueError("Archive attendue · GAMMA native-relay 53028036321")
 + cases=json.loads(Path("copilot/incidents.json").read_text())
 + snapshots={}
++ journals={}
 + with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 +  for key,c in cases.items():
 +   r=json.loads(archive.read("relay-"+key+".json"))
@@ -633,15 +639,48 @@ index 2c68394e9077f0fda4300d53bead393599c8aba0..b218dbf366be505743db1d5d15b0bfcf
 +    data=archive.read(prefix+"-"+key+".png")
 +    rows.append([title,"data:image/png;base64,"+base64.b64encode(data).decode(),note])
 +   snapshots[key]=rows
-+ anchor='  const replayScreens='
-+ if s.count(anchor)!=1:raise ValueError("Guide incompatible")
-+ s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
-+ s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
-+ s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
-+ entry='linkOpen(0);'
++   if guided:journals[key]=archive.read("journal-"+key+".png")
++ if guided:
++  entry='linkOpen(0);wall.dataset.journal="yes";'
++  pins=Path("http_demo.py").read_text()
++  for key,c in cases.items():
++   assets={}
++   for name,(title,image,note) in zip(("request","channel","resume","audit","return","readback"),snapshots[key]):
++    assets[name]=dict(title=title,image=image,note=note,source="CI 53028036321")
++   for name,stem,title,note in [
++     ("ticket","glpi-s3","GLPI · Réception",c["alert"]),
++     ("grafana","gamma-s3","Grafana · Signal",c["scope"]),
++     ("journal","journal","GLPI · Suivis privés","Les sept suivis du LAB précèdent votre exercice. Le ticket historique reste ouvert.")]:
++    f=Path("demo-shots")/(stem+"-"+key+".png")
++    data=journals[key] if name=="journal" else f.read_bytes()
++    if name!="journal" and '"/'+str(f)+'": "'+hashlib.sha256(data).hexdigest()+'"' not in pins:
++     raise ValueError("Capture non vérifiée "+str(f))
++    assets[name]=dict(title=title,image="data:image/png;base64,"+base64.b64encode(data).decode(),
++                      note=note,source="CI 53028036321" if name=="journal" else "Capture LAB · "+f.name)
++   for phase,title,note in [("during","CLI · Lectures S3",c["alert"]),
++      ("after","Santé · Lectures S3","Mesures historiques, sans lien causal avec la simulation. "+c["criteria"]+".")]:
++    assets[phase]=dict(title=title,note=note,source="CI 49044515561 · "+c["file"])
++   c["assets"]=assets
++ else:
++  anchor='  const replayScreens='
++  if s.count(anchor)!=1:raise ValueError("Guide incompatible")
++  s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
++  s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
++  s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
++  entry='linkOpen(0);'
  s=s.replace('})();',' open(0);'+entry+'\n})();')
  assert s.count('open(0);')==1
  def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()
+@@ -19,6 +77,9 @@ assert s.count('data:application/json;base64,')==9
+ assert 'wall-from' not in s.replace('#wall-from','') and 'wall-open' not in s.replace('#wall-open','')
+ s='const $=id=>document.getElementById(id);\n'+s
+ s+="\n;"+Path("copilot/copilot.js").read_text()
++if guided:
++ s+="\n;"+Path("copilot/phase_viewer.js").read_text()
++ s+="\ninstallPhaseViewer("+json.dumps(cases,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c")+");"
+ html='''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GAMMA · Parcours NOC</title><style>body{margin:0;background:#07111f}#wall{min-width:1150px}</style></head><body><script>'''+s+'''</script></body></html>'''
+ p=Path(sys.argv[1])
+ assert "/demo-shots/" not in s and "/noc/" not in s
 diff --git a/v3-spike/vertical/copilot/incident_cli.py b/v3-spike/vertical/copilot/incident_cli.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..7f9d318ef81be31013f0b9fe1f80c838933977f1
@@ -867,6 +906,130 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2e
    "content_scripts": [
      {
        "matches": [
+diff --git a/v3-spike/vertical/copilot/phase_viewer.js b/v3-spike/vertical/copilot/phase_viewer.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..43a64a2af05ca505b024c94bd991f3dfdd08e4ee
+--- /dev/null
++++ b/v3-spike/vertical/copilot/phase_viewer.js
+@@ -0,0 +1,118 @@
++// Optional offline companion. The casebook remains mounted and owns all decisions.
++function installPhaseViewer(dossiers){
++ const root=document.getElementById("gamma-assistant").shadowRoot;
++ const by=id=>root.getElementById(id);
++ const book=by("casebook"),nav=by("case-nav"),log=by("case-log");
++ const shell=document.createElement("div");
++ shell.innerHTML=`<style>
++ #phase-card{display:block;width:100%;padding:10px;text-align:left;background:#102d45;border-color:#37617c;margin:0 0 16px}
++ #phase-card:hover{border-color:#68e0ca}
++ #phase-card img{width:100%;display:block;border-radius:6px;margin:9px 0}
++ #phase-card b{color:#7ce6d6;font-size:14px}
++ #phase-view{width:96vw;height:94vh;max-width:1800px;max-height:94vh;border:1px solid #42627c;border-radius:16px;background:#071527;color:#eff8ff;padding:0}
++ #phase-view[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
++ #phase-view::backdrop{background:#010a15e8}
++ #phase-view header{gap:14px;padding:13px 20px}
++ #phase-view header div{flex:1}
++ #phase-view main{display:grid;grid-template-columns:252px minmax(0,1fr);min-height:0}
++ #phase-view nav{padding:14px;overflow:auto;background:#0c1e34}
++ #phase-view nav button{width:100%;display:block;text-align:left;margin-bottom:7px;font-size:14px}
++ #phase-view button[aria-pressed=true]{color:#8cf5db;border-color:#51c6b3;background:#123f47}
++ #phase-stage{min-height:0;overflow:auto;display:grid;place-items:center}
++ #phase-image{width:100%;height:100%;min-height:0;object-fit:contain;cursor:zoom-in}
++ #phase-image.large{width:auto;height:auto;max-width:none;cursor:zoom-out;justify-self:start;align-self:start}
++ #phase-caption{padding:14px 20px;color:#dcecff;line-height:1.55;border-top:1px solid #304762}
++ #phase-caption small{margin-top:5px}
++ #phase-view table{border-collapse:collapse;width:90%;font-variant-numeric:tabular-nums}
++ #phase-view caption{text-align:left;font-size:22px;margin-bottom:22px}
++ #phase-view th,#phase-view td{padding:16px 10px;text-align:left;border-bottom:1px solid #274560}
++ #phase-view td{color:#87e8d9}
++ </style>
++ <dialog id="phase-view" aria-labelledby="phase-title">
++  <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
++  <button id="phase-zoom">Agrandir</button><button id="phase-return">Retour au dossier ×</button></header>
++  <main><nav id="phase-assets" aria-label="Documents de cette étape"></nav>
++  <div id="phase-stage"><img id="phase-image" alt=""><table id="phase-measures" hidden></table></div></main>
++  <div id="phase-caption"><span></span><small></small></div>
++ </dialog>`;
++ root.append(shell);
++ const viewer=by("phase-view"),photo=by("phase-image"),table=by("phase-measures");
++ const zoom=by("phase-zoom"),stage=by("phase-stage");
++ function magnify(active){
++  photo.classList.toggle("large",active);
++  zoom.textContent=active?"Ajuster":"Agrandir";
++  stage.scrollTo(0,0);
++ }
++ zoom.onclick=photo.onclick=()=>magnify(!photo.classList.contains("large"));
++ by("phase-return").onclick=()=>viewer.close();
++ const steps=[
++  ["ticket","grafana"],["grafana","audit","during"],["during","grafana"],
++  ["audit","during"],["request","channel","resume"],["resume","channel","audit"],
++  ["resume","audit"],["resume","request"],["after","during"],["journal","return","readback"]
++ ];
++ function measurements(c,after){
++  table.replaceChildren();
++  table.createCaption().textContent=after?"Mesures après l’incident · LAB historique":"Mesures pendant l’incident";
++  const head=table.createTHead().insertRow();
++  for(const name of ["Objet","HTTP","Temps de lecture"]){
++   const th=document.createElement("th");th.textContent=name;head.append(th);
++  }
++  const body=table.createTBody();
++  for(const [key,status,ms] of after?c.after:c.during){
++   const row=body.insertRow();
++   for(const v of [key,status,ms.toFixed(3).replace(".",",")+" ms"])row.insertCell().textContent=v;
++  }
++ }
++ function update(){
++  if(viewer.open)viewer.close();
++  by("phase-card")?.remove();
++  if(!book.open)return;
++  const pick=root.querySelector('#case-tabs [id^="pick-"][aria-pressed=true]');
++  const phase=nav.querySelector('button[aria-pressed=true]');
++  if(!pick||!phase)return;
++  const id=pick.id.slice(5),i=Number(phase.id.slice(6)),c=dossiers[id];
++  const refs=Array.from(log.querySelectorAll("code"),e=>e.textContent);
++  if(!c||!steps[i]||![c.run,c.evidence,c.incident].every(v=>refs.includes(v)))return;
++  // No after-measures on refused, escalated or failed branches.
++  if(phase.disabled||(i===7&&!by("simulate"))||(i===8&&!by("verify-health")&&!by("health-result")))return;
++  const keys=steps[i],assets=c.assets;
++  const card=document.createElement("button");
++  card.id="phase-card";card.innerHTML='<small></small><img alt=""><b></b>';
++  const preview=keys.find(k=>assets[k].image);
++  card.querySelector("small").textContent="ARCHIVES LAB · "+keys.length+" documents";
++  const thumb=card.querySelector("img");
++  if(preview)thumb.src=assets[preview].image;
++  else thumb.hidden=true;
++  card.querySelector("b").textContent=assets[keys[0]].title+" ↗";
++  log.prepend(card);
++  function open(){
++   if(!book.open||!card.isConnected||viewer.open)return;
++   const menu=by("phase-assets");
++   menu.replaceChildren();
++   function show(key){
++    const doc=assets[key];
++    magnify(false);
++    by("phase-origin").textContent="GLPI nº "+id+" · "+phase.innerText.trim()+" · Lecture seule";
++    by("phase-title").textContent=doc.title;
++    by("phase-caption").querySelector("span").textContent=doc.note;
++    by("phase-caption").querySelector("small").textContent=c.run+" · "+c.evidence+" · "+doc.source+" · Archive indépendante de vos choix";
++    for(const b of menu.children)b.setAttribute("aria-pressed",String(b.dataset.asset===key));
++    photo.hidden=zoom.hidden=!doc.image;
++    table.hidden=!!doc.image;
++    if(doc.image){photo.alt=doc.title;photo.src=doc.image}
++    else{photo.removeAttribute("src");measurements(c,key==="after")}
++   }
++   for(const key of keys){
++    const b=document.createElement("button");
++    b.dataset.asset=key;b.textContent=assets[key].title;b.onclick=()=>show(key);menu.append(b);
++   }
++   show(keys[0]);viewer.showModal();
++  }
++  card.onclick=open;
++ }
++ book.addEventListener("close",()=>{if(!book.open&&viewer.open)viewer.close()});
++ const watch=new MutationObserver(update);
++ watch.observe(nav,{childList:true});
++ watch.observe(book,{attributes:true,attributeFilter:["open"]});
++ update();
++}
 diff --git a/v3-spike/vertical/copilot/session.js b/v3-spike/vertical/copilot/session.js
 index 140896074a0ed7ac7e35568597875d232d7c4f47..3433a942002e9e962499b549696833ffcdc75d98 100644
 --- a/v3-spike/vertical/copilot/session.js
@@ -894,10 +1057,10 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..f8a0b69ff0fdd8fc8aedce31130440b1
  
  
 diff --git a/v3-spike/vertical/operator-guide.js b/v3-spike/vertical/operator-guide.js
-index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e8a1b7ee9 100644
+index c275997df0c3682b6ea3f20cbf8fe274294da2be..e8a4a77433bf58a84dc26d4b5248a37f28444027 100644
 --- a/v3-spike/vertical/operator-guide.js
 +++ b/v3-spike/vertical/operator-guide.js
-@@ -3351,6 +3351,12 @@ function novaPathStatus(expected,roots,links){
+@@ -3386,6 +3386,12 @@ function novaPathStatus(expected,roots,links){
   // Resolve fresh references on each export. A detached card cannot contribute to another Run.
   const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
   let videoInfo=null;
@@ -910,7 +1073,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
   function execution(){
    const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
    if(!identity||identity!==current||core?.identity!==identity)return null;
-@@ -3473,6 +3479,14 @@ function novaPathStatus(expected,roots,links){
+@@ -3508,6 +3514,14 @@ function novaPathStatus(expected,roots,links){
    const diagnosis={schema:"gamma.diagnosis.v1",status:diagnosticStatus(axes.map(a=>a.status)),axes,
     ai:trial,expected_path:expected,observed_links:links.map(({node_id,relation_type})=>({node_id,relation_type:relation_type||null})),
     causal_assessment:"UNKNOWN",inference_performed:false};
@@ -925,7 +1088,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
    return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
     scenario_id:scenario,diagnosis,
     binding_sha256:binding?.binding_sha256||null,evidence,opinions,
-@@ -3869,6 +3883,18 @@ function novaPathStatus(expected,roots,links){
+@@ -3905,6 +3919,18 @@ function novaPathStatus(expected,roots,links){
     item.append(label," · "+axis.detail);list.append(item);
    }
    diagnosisView.append(title,hint,list);
@@ -944,7 +1107,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
    const count=status=>report.checks.filter(row=>row.status===status).length;
    heading.textContent+=" · "+count("MATCH")+" concordants · "+count("MISMATCH")+" écarts · "+count("NOT_EVALUATED")+" non évalués";
    note.textContent=[report.scenario_id,report.run_id,report.incident_id,report.twin.potential_nodes.length+" nœuds potentiels",
-@@ -4019,6 +4045,24 @@ function novaPathStatus(expected,roots,links){
+@@ -4150,6 +4176,24 @@ function novaPathStatus(expected,roots,links){
    if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
    s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
   }
@@ -969,7 +1132,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
   // A selection never creates a Run. Only the explicit button calls the existing handler.
   const picker=$("gx-scenario-choice"),go=$("gx-scenario-go"),message=$("gx-scenario-message");
   const options=new WeakMap();
-@@ -4150,6 +4194,7 @@ function novaPathStatus(expected,roots,links){
+@@ -4281,6 +4325,7 @@ function novaPathStatus(expected,roots,links){
    const label=source?.status==="MISMATCH"?"Liaison discordante":report.generator?"Générateur":
     report.recovery?"Archive NovaShop":source?.status==="MATCH"?"Archive CMDB":"Dossier Core";
    $("gx-path-title").textContent=[label,report.scenario_id,report.run_id].filter(Boolean).join(" · ");
@@ -977,7 +1140,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
    const verdicts=Object.keys(report.opinions).length;
    const scores=checks.filter(c=>/^(Analyste|Critic) · /.test(c.name)&&c.status!=="NOT_EVALUATED").length;
    const gaps=checks.filter(c=>c.status==="MISMATCH").length;
-@@ -4157,7 +4202,7 @@ function novaPathStatus(expected,roots,links){
+@@ -4288,7 +4333,7 @@ function novaPathStatus(expected,roots,links){
     rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
      report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
     report.twin.potential_nodes.length+" nœuds potentiels",
@@ -986,7 +1149,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
     session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
     gaps?gaps+" écarts":"Consulter",report.scenario_id?"Bilans du scénario":"Scénario absent"];
    path.querySelector('[data-step="history"]').disabled=!report.scenario_id;
-@@ -4370,7 +4415,7 @@ const demoScreens=(()=>{
+@@ -4501,7 +4546,7 @@ const demoScreens=(()=>{
    <div id="gx-caption"></div><div id="probe-strip" hidden></div>
    <div id="gx-ticket" hidden>Reçus historiques distincts · RUN-AA9E10DF0C1BDAC1 · GLPI #2 ouvert · n8n a référencé le ticket sans soumettre d’intervention.</div><div id="gx-frame"></div>
    <div class="gx-row"><span id="gx-origin"></span><div id="gx-choice" role="group" aria-label="Comparer les cas vCenter" hidden>
@@ -995,7 +1158,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
    </div><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
   </dialog>`);
   const viewer=$("gx-viewer"),frame=$("gx-frame"),shot=$("gx-shot");
-@@ -4409,7 +4454,7 @@ const demoScreens=(()=>{
+@@ -4540,7 +4585,7 @@ const demoScreens=(()=>{
    }
    $("gx-ticket").hidden=list!==nova||n!==2;
    $("gx-choice").hidden=list!==vcenter;
@@ -1004,7 +1167,7 @@ index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e
     $(id).setAttribute("aria-pressed",String(list===vcenter&&i===n));
    }
    $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
-@@ -4428,7 +4473,7 @@ const demoScreens=(()=>{
+@@ -4559,7 +4604,7 @@ const demoScreens=(()=>{
    img.src="/demo-shots/"+file+".png";
    if(!viewer.open)viewer.showModal();
   }
