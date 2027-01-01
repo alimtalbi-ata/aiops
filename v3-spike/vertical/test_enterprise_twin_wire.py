@@ -68,6 +68,22 @@ class EnterpriseTwinWireIntegrationTest(unittest.TestCase):
                 incident_roots=[ROOT] * 101
             )
 
+    def test_rejects_oversized_node_name_before_serialization(self):
+        graph = enterprise_graph()
+        graph.nodes[ROOT]["name"] = "x" * 257
+        with self.assertRaises(ValueError):
+            serialize_graph_for_twin(
+                graph, run_id=RUN, incident_id=INCIDENT, incident_roots=[ROOT]
+            )
+
+    def test_rejects_oversized_edge_field_before_serialization(self):
+        graph = enterprise_graph()
+        graph.edges = ((graph.edges[0][0], "x" * 257, graph.edges[0][2]),)
+        with self.assertRaises(ValueError):
+            serialize_graph_for_twin(
+                graph, run_id=RUN, incident_id=INCIDENT, incident_roots=[ROOT]
+            )
+
     def test_rejects_inconsistent_graph_node_index(self):
         graph = enterprise_graph()
         graph.nodes[P + "COMPANY"]["node_id"] = "NODE-CI-OTHER"
