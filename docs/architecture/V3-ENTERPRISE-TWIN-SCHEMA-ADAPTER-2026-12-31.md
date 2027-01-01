@@ -8,8 +8,8 @@ The Python `Graph` implementation stores nodes in a dictionary (`Graph.nodes`, k
 
 The adapter's accepted JSON wire representation is:
 
-- `nodes`: array of 1–100 objects with `node_id`, `type`, `name` (additional fields such as `site` are discarded);
-- `edges`: array of 0–1000 three-element tuples `[source_id, target_id, relation_type]`, or objects with those three named fields;
+- `nodes`: array of 1–100 objects with `node_id` (≤100 characters), `type` (≤64 characters), and `name` (≤256 characters); additional fields such as `site` are discarded;
+- `edges`: array of 0–1000 three-element tuples `[source_id, target_id, relation_type]`, or objects with those three named fields; each field is capped at 256 characters before serialization;
 - `incident_roots`: array of 1–100 node IDs supplied separately by the caller.
 
 The Python serializer rejects more than 100 nodes, 1,000 edges, or 100 incident roots before building the wire payload. The adapter converts edge tuples to typed edge objects, retains only the canonical node fields, adds explicit synthetic/deny metadata and delegates validation to `validateTwinInventory`. Empty node inventories and empty incident-root sets are rejected at this boundary. The Node unit tests exercise the JSON contract directly; the cross-language integration test instantiates `enterprise_context.Graph`, serializes it in Python, and sends the wire payload to the Node adapter.
