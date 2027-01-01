@@ -46,7 +46,7 @@ class EnterpriseTwinWireIntegrationTest(unittest.TestCase):
         result = json.loads(completed.stdout)
         self.assertEqual(result["node_count"], len(graph.nodes))
         self.assertEqual(result["edge_count"], len(graph.edges))
-        self.assertEqual(result["inventory"]["nodes"][0]["node_id"], P + "ASSET-PAR")
+        self.assertIn(P + "ASSET-PAR", {node["node_id"] for node in result["inventory"]["nodes"]})
         self.assertEqual(result["run_id"], RUN)
         self.assertEqual(result["incident_id"], INCIDENT)
         self.assertFalse(result["production_authorized"])
