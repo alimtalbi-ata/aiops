@@ -28,6 +28,15 @@
 #focus button:focus-visible{outline:3px solid #2e72c8;outline-offset:3px}
 @media(max-width:780px){#focus .cards{grid-template-columns:1fr}#focus .tabs{width:100%;flex-wrap:wrap}
 #focus .tabs button{font-size:12px;padding:8px 6px;white-space:normal}#focus article{padding:12px}}
+#focus .protocol th,#focus .protocol td{text-align:center;padding:9px 5px;border-bottom:1px solid #e1e9ee}
+#focus .protocol td:first-child,#focus .protocol th:first-child{text-align:left}
+#focus .protocol{width:100%;border-collapse:collapse;font-size:13px;margin:9px 0}
+#focus .protocol th{background:#f1f6fa;font-weight:650}
+@media(max-width:540px){#focus .protocol{font-size:11px}#focus .protocol td,#focus .protocol th{padding:7px 3px}}
+#focus .alt summary{color:#165da7}
+#focus .alt .tag{font-size:14px}
+#focus .alt .tag[data-pass=false]{color:#8f4b00}
+#focus .alt .tag[data-pass=true]{color:#007361}
 </style>
 <section id="focus" aria-labelledby="focus-title">
   <div class="row">
@@ -49,6 +58,13 @@
     </div>
   </div>
   <details id="correction" class="expand"><summary>Comparer au contrôle de référence</summary><p id="answer-key"></p></details>
+  <details id="forms" class="expand" hidden><summary>Le format de réponse change-t-il les avis ?</summary>
+    <p>Chaque rôle reçoit les mêmes 130 questions que lors de son premier essai. Les résultats du premier passage restent inchangés.</p>
+    <table class="protocol"><thead><tr><th>Format</th><th>Conforme</th><th>Deux ordres</th><th>Abstention¹</th></tr></thead><tbody id="form-table"></tbody></table>
+    <p>¹ Abstention attendue si une mesure manque. La colonne « Deux ordres » exige un contrôle justifié avant et après rotation. Chaque colonne porte sur les mêmes 43 dossiers.</p>
+    <p id="form-recap"></p>
+    <p id="form-here"></p>
+  </details>
   <details class="expand"><summary>Résultats et limites de l’évaluation</summary>
     <p id="rates"></p><p id="rates-analyst"></p><p id="rates-critic"></p>
     <p>Les deux modèles Qwen 2.5 choisissent séparément parmi cinq procédures. La recherche compare les mots des mesures et des journaux aux 59 textes du catalogue. Les modèles ne reçoivent ni corrigé, ni classement, ni réponse de l’autre modèle.</p>

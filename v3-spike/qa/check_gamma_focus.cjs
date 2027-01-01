@@ -21,7 +21,9 @@ const { chromium } = require("playwright");
     await page.screenshot({path:path.join(folder,"desktop.png"),fullPage:true});
     const rows=JSON.parse(await get("data").textContent()).items;
     assert.equal(rows.length,43);
-    let links=0, views=0;
+    const extra=path.join(folder,"experiments.json");
+    const experiment=fs.existsSync(extra)?JSON.parse(fs.readFileSync(extra)):null;
+    let links=0, otherLinks=0, views=0;
     for(const row of rows){
       await get("dossier").selectOption(row.scenario);
       const rec=expected.runs[row.run_id];
@@ -39,11 +41,33 @@ const { chromium } = require("playwright");
         }else assert.equal(await get("check").innerText(),rec.triage.guide);
         for(const role of ["ANALYST","CRITIC"]){
           const advice=rec[mode][role], panel=page.locator('article[data-role="'+role+'"]');
-          assert.equal(await panel.locator(".tag").getAttribute("data-pass"),
+          assert.equal(await panel.locator(".primary").getAttribute("data-pass"),
                        String(advice.verdict===(partial?"EXPECTED_ABSTENTION":"ALIGNED")));
           if(advice.guide){
-            assert.equal(await panel.locator("details p").isVisible(),false);
-            assert.equal(await panel.locator("details p").textContent(),advice.guide);
+            assert.equal(await panel.locator(".primary-choice p").isVisible(),false);
+            assert.equal(await panel.locator(".primary-choice p").textContent(),advice.guide);
+          }
+          if(experiment){
+            const other=experiment.trials[role==="ANALYST"?"single":"critic_single"].runs[row.run_id][mode];
+            assert.equal(await panel.locator(".alt .tag").isVisible(),true);
+            await panel.locator(".alt > summary").click();
+            assert.equal(await panel.locator(".alt .tag").isVisible(),false);
+            await panel.locator(".alt > summary").click();
+            assert.equal(await panel.locator(".alt .tag").getAttribute("data-pass"),
+                       String(other.verdict===(partial?"EXPECTED_ABSTENTION":"ALIGNED")));
+            if(other.guide){
+              assert.equal(await panel.locator(".alt details p").isVisible(),false);
+              assert.equal(await panel.locator(".alt details p").textContent(),other.guide);
+            }
+            const altRefs=panel.locator("[data-other]");
+            assert.equal(await altRefs.count(),other.citations.filter(c=>c!=="unknown").length);
+            for(const btn of await altRefs.all()){
+              const phase=await btn.getAttribute("data-other");
+              if(partial)assert.notEqual(phase,rec.missing);
+              await btn.click();
+              assert.equal(await get("receipt").innerText(),row.phases.find(p=>p.phase===phase).evidence_id);
+              otherLinks++;
+            }
           }
           const buttons=panel.locator("[data-cite]");
           assert.equal(await buttons.count(),advice.citations.filter(c=>c!=="unknown").length);
@@ -57,6 +81,19 @@ const { chromium } = require("playwright");
         }
         views++;
       }
+    }
+    if(fs.existsSync(path.join(folder,"experiments.json"))){
+      const trials=JSON.parse(fs.readFileSync(path.join(folder,"experiments.json"))).trials;
+      await page.locator("#forms summary").click();
+      const trs=page.locator("#form-table tr");
+      assert.equal(await trs.count(),5);
+      for(const [i,name] of ["initial","reversed","single","critic_initial","critic_single"].entries()){
+        const t=name==="critic_initial"?{scores:expected.scores.CRITIC,stable:expected.scores.CRITIC.stable}:trials[name];
+        const values=await trs.nth(i).locator("td").allTextContents();
+        assert.deepEqual(values.slice(1),[t.scores.full.ALIGNED||0,t.stable,
+          t.scores.partial.EXPECTED_ABSTENTION||0].map(n=>n+"/43"));
+      }
+      assert.match(await get("form-here").innerText(),/champ unique/);
     }
     const selected=async()=>expected.runs[await get("run").innerText()];
     for(const width of [390,1280]){
@@ -88,6 +125,6 @@ const { chromium } = require("playwright");
     }
     assert.equal(views,129);
     assert.deepEqual(errors,[]);
-    console.log("CMDB_FOCUS_PASS 43 cases,",views,"views,",links,"citation links, 2 widths, no network");
+    console.log("CMDB_FOCUS_PASS 43 cases,",views,"views,",links+otherLinks,"citation links, 2 widths, no network");
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

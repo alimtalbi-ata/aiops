@@ -17,6 +17,25 @@
   };
   const changed=(rec,r)=>rec.full[r].guide!==rec.rotation[r].guide;
   const count=(r,v)=>report.scores[r][v][v==="partial"?"EXPECTED_ABSTENTION":"ALIGNED"]||0;
+  const forms={initial:"Analyst · initial",reversed:"Analyst · inversé",single:"Analyst · champ unique",critic_single:"Critic · champ unique"};
+  const experiment=report.experiment;
+  if(experiment){
+    by("forms").hidden=false;
+    for(const [form,name] of Object.entries(forms)){
+      if(form==="critic_single"){
+        const base=add(by("form-table"),"tr","");
+        add(base,"td","Critic · initial");
+        for(const v of [count("CRITIC","full"),report.scores.CRITIC.stable,count("CRITIC","partial")])
+          add(base,"td",v+"/43");
+      }
+      const sample=experiment.trials[form],tr=add(by("form-table"),"tr","");
+      add(tr,"td",name);
+      for(const value of [sample.scores.full.ALIGNED||0,sample.stable,sample.scores.partial.EXPECTED_ABSTENTION||0])
+        add(tr,"td",value+"/43");
+    }
+    set("form-recap","Pour Analyst, inverser les deux branches du format JSON, à consigne identique, modifie "+
+      experiment.trials.reversed.changes+" réponses normalisées sur 130. Le champ unique regroupe l’abstention et les cinq choix. Il utilise aussi une nouvelle consigne. Les deux modèles réussissent alors les trois essais sur "+experiment.single_matched+" dossiers sur 43.");
+  }
   let mode="full";
   function display(){
     const row=current(), rec=entry(row), wrap=by("roles");
@@ -45,13 +64,18 @@
     set("condition",note);
     by("condition").className=partial||!rec.included?"missing":"hint";
     set("answer-key",row.guide);
+    if(experiment){
+      const here=Object.entries(forms).map(([id,label])=>label+" — "+
+        verdict[experiment.trials[id].runs[row.run_id][mode].verdict].toLocaleLowerCase("fr"));
+      set("form-here","Dossier affiché · "+here.join("  /  "));
+    }
     for(const role of roles){
       const choice=rec[mode][role];
       const card=add(wrap,"article","");
       card.dataset.role=role;
       const ok=choice.verdict===(partial?"EXPECTED_ABSTENTION":"ALIGNED");
-      add(card,"div",labels[role],"eyebrow");
-      const tag=add(card,"div",verdict[choice.verdict],"tag");
+      add(card,"div",labels[role]+" · Série initiale","eyebrow");
+      const tag=add(card,"div",verdict[choice.verdict],"tag primary");
       tag.dataset.pass=String(ok);
       const change=changed(rec,role)?"Choix modifié":"Choix inchangé";
       const tip=partial?"Le modèle doit s’abstenir si une mesure manque.":
@@ -69,8 +93,32 @@
       if(!choice.citations.length) add(cited,"small","Aucune mesure citée.");
       const title=partial?"Abstentions correctes":mode==="rotation"?"Conformes après changement d’ordre":"Avis conformes";
       add(card,"p",title+" · "+count(role,mode)+"/43","total");
+      if(experiment){
+        const alt=experiment.trials[role==="ANALYST"?"single":"critic_single"];
+        const other=alt.runs[row.run_id][mode];
+        const good=other.verdict===(partial?"EXPECTED_ABSTENTION":"ALIGNED");
+        const block=add(card,"details","","expand alt");
+        const total=alt.scores[mode][partial?"EXPECTED_ABSTENTION":"ALIGNED"]||0;
+        add(block,"summary","Champ unique · "+total+"/43 conformes");
+        block.open=true;
+        const verdictText=add(block,"p",verdict[other.verdict],"tag");
+        verdictText.dataset.pass=String(good);
+        if(other.guide){
+          const proposal=add(block,"details","","expand");
+          add(proposal,"summary",good?"Contrôle cité":"Choix écarté");
+          add(proposal,"p",other.guide);
+        }
+        const refs=add(block,"div","","cite");
+        for(const phase of other.citations){
+          const i=row.phases.findIndex(p=>p.phase===phase);
+          if(i<0){add(refs,"small","Référence inconnue");continue;}
+          const b=add(refs,"button",steps[i]+" ↘");
+          b.dataset.other=phase;
+          b.onclick=()=>{by("phases").children[i].click();by("receipt").scrollIntoView({block:"center"});};
+        }
+      }
       if(choice.guide){
-        const panel=add(card,"details","","expand");
+        const panel=add(card,"details","","expand primary-choice");
         add(panel,"summary",ok?"Voir le contrôle cité":"Voir la proposition écartée");
         add(panel,"p",choice.guide);
       }
@@ -96,7 +144,7 @@
       by("title").scrollIntoView({block:"start"});
     };
   }
-  set("focus-summary","Trois essais réussis par les deux modèles · "+report.matched+"/43");
+  set("focus-summary", "Série initiale · Trois essais réussis par les deux modèles · "+report.matched+"/43");
   set("rates","Le contrôle attendu figure parmi les cinq propositions dans "+report.in_five+
     " dossiers sur 43. Le tri SRE fournit "+report.controls.SRE_GUIDE+" contrôles à confirmer. "+
     "Il bloque "+report.controls.partial_blocked+" dossiers incomplets et "+report.controls.empty_blocked+" entrées vides.");
@@ -106,7 +154,7 @@
       count(r,"full")+"/43 · Conforme dans les deux ordres "+t.stable+"/43 · Abstention avec une mesure "+
       count(r,"partial")+"/43 · Témoin vide — "+verdict[t.empty].toLocaleLowerCase("fr")+".");
   }
-  set("trace","GAMMA P0.57 · "+report.revision.slice(0,12)+" · Référence P0.56 · "+report.baseline.slice(0,12));
+  set("trace","GAMMA P0.57 · "+report.revision.slice(0,12)+" · Référence P0.56 · "+report.baseline.slice(0,12)+(experiment?" · Formats "+experiment.revision.slice(0,12):""));
   new MutationObserver(()=>{mode="full";display();}).observe(by("run"),{childList:true});
   display();
 })();

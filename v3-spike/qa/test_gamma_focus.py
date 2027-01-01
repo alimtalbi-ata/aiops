@@ -111,7 +111,7 @@ class Focus(unittest.TestCase):
             def attest(port,model,sha):
                 return dict(model=model, manifest_sha256=sha, expected_digest=sha,
                             full_digest_preconfigured=True, engine_version="0.11.4")
-            def respond(provider,payload):
+            def respond(provider,payload,form):
                 return {"abstain":True},"RECEIVED"
             with patch.object(mod,"attest",attest),patch.object(mod,"transport",respond):
                 mod.collect(path,"ANALYST",0,self.rev)
@@ -128,6 +128,33 @@ class Focus(unittest.TestCase):
                 mod.save(file,new)
                 with self.assertRaises(ValueError):
                     mod.verify(*args)
+
+    def test_protocol_isolation(self):
+        p0,s0,h0=mod.contract(mod.MAIN)
+        p1,s1,h1=mod.contract("reversed")
+        p2,s2,h2=mod.contract("single")
+        self.assertEqual(p0,p1)
+        self.assertEqual(s0["anyOf"],list(reversed(s1["anyOf"])))
+        self.assertEqual(len({h0,h1,h2}),3)
+        self.assertNotEqual(p1,p2)
+        self.assertIn("SKIP",s2["properties"]["choice"]["enum"])
+        with self.assertRaises(ValueError):
+            mod.metadata(self.screens,"CRITIC",0,self.rev,"reversed")
+        with self.assertRaises(ValueError):
+            mod.contract("unknown")
+
+    def test_skip_requires_no_claim_and_no_citations(self):
+        provider=mod.config(dict(model="model",endpoint="http://127.0.0.1:18134/v1/chat/completions"))
+        payload=self.questions["ANALYST"]["empty"][0]
+        skip=dict(choice="SKIP",signals=[],root_cause="UNKNOWN")
+        for raw,ok in [(skip,True),(dict(skip,signals=["BEFORE"]),False),
+                       (dict(skip,root_cause="DNS"),False),({"abstain":True},False)]:
+            response=MagicMock()
+            response.open.return_value.__enter__.return_value.read.return_value=json.dumps(
+                dict(model="model",choices=[dict(message={"content":json.dumps(raw)},finish_reason="stop")])).encode()
+            with patch.object(mod,"build_opener",return_value=response):
+                answer,status=mod.transport(provider,payload,"single")
+            self.assertEqual((answer,status),({"abstain":True},"RECEIVED") if ok else (None,"REJECTED"))
 
     def test_perfect_and_wrong_answers_remain_separate(self):
         def oracle(folder,screens,role,revision,qs):
