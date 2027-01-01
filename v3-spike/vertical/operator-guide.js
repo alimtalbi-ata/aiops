@@ -1838,7 +1838,7 @@ function novaPathStatus(expected,roots,links){
  const input=panel.querySelector("input"), status=panel.querySelector("[role=status]"), body=panel.querySelector("[data-results]");
  const exportButton=panel.querySelector("#gamma-qualification-export");
  let epoch=0, displayedReport=null;
- function clear(){epoch++;stopFolder();body.replaceChildren();status.textContent="";note.textContent="";displayedReport=null;exportButton.disabled=true;}
+ function clear(){runFacts.delete(panel);epoch++;stopFolder();body.replaceChildren();status.textContent="";note.textContent="";displayedReport=null;exportButton.disabled=true;}
  exportButton.onclick=()=>{
    if(displayedReport)downloadJSON(displayedReport,"gamma-qualification-"+displayedReport.sha.slice(0,12));
  };
@@ -2175,6 +2175,27 @@ function novaPathStatus(expected,roots,links){
  const pair=a=>a.map(x=>x.join(" · ")).join(" / ")||"Aucune";
  const bad=r=>r.match===false||[r.detection_match,r.check_match,r.guidance_match].includes(false);
  const labels={fault:"Panne",normal:"Témoin",stale:"Ancienne mesure",duplicate:"Doublon",conflict:"Contradiction",offsite_noise:"Bruit hors site"};
+ function enterpriseMetrics(data,records){
+  const sre=data.rows.filter(r=>r.expected_checks!==null);
+  const measured=sre.filter(r=>typeof r.check_match==="boolean");
+  const distinct=rows=>new Set(rows.map(r=>r.scenario)).size;
+  const channels={SRE:{total:sre.length,evaluated:measured.length,correct:measured.filter(r=>r.check_match).length}};
+  for(const row of familyRollup(records)){
+   if(row.channel==="reference")continue;
+   const sums=channels[row.channel]??={total:0,evaluated:0,correct:0};
+   for(const k of ["total","evaluated","correct"])sums[k]+=row[k];
+  }
+  const cmdb=data.cmdb_replay,c=cmdb?.campaign;
+  const changes=c?.runs.flatMap(r=>r.changes).filter(x=>x.change!=="UNPAIRED")||[];
+  const active=cmdb?.collection.active??(data.addon?.revision===data.sha?data.addon.active:null);
+  return {revision:data.sha,active:typeof active==="string"&&/^sha256:[a-f0-9]{64}$/.test(active)?active:null,
+   scenarios:distinct(data.rows),sre_scenarios:distinct(measured),channels,
+   cmdb:cmdb?{mode:cmdb.collection.mode,total:43,assessed:new Set(Object.values(cmdb.score.results)
+    .filter(r=>Object.values(r.outcomes).some(v=>v!=="NOT_RUN")).map(r=>r.run_id)).size}:null,
+   queue:c?{selected:c.runs.length,pending:c.replay_queue.length,paired:changes.length,
+    regressed:changes.length?changes.filter(x=>x.change==="REGRESSED").length:null,
+    fixed:changes.length?changes.filter(x=>x.change==="FIXED").length:null}:null};
+ }
  function render(data){
    displayedReport=null;exportButton.disabled=true;
    const {rows,sql,sha}=data;
@@ -2732,6 +2753,7 @@ function novaPathStatus(expected,roots,links){
    }
    mode.onchange=filter;filter();
    if(data.cmdb_replay)runFacts.set(body.querySelector("#gamma-cmdb-scores"),{...data.cmdb_replay,modelTags,mapping});
+   runFacts.set(panel,enterpriseMetrics(data,families));
    displayedReport=data;exportButton.disabled=false;
  }
   const campaignSizes={extended:203,differential:60,uncertainty:150};
@@ -3218,7 +3240,7 @@ function novaPathStatus(expected,roots,links){
    if(!filtered.length)el(detail,"p","Aucun module correspondant.");
  }
  function reset(){
-   entries=[];filtered=[];results.hidden=true;counts.replaceChildren();category.replaceChildren();
+   runFacts.delete(panel);entries=[];filtered=[];results.hidden=true;counts.replaceChildren();category.replaceChildren();
    pick.replaceChildren();detail.replaceChildren();matches.textContent="";
  }
  async function load(){
@@ -3233,6 +3255,8 @@ function novaPathStatus(expected,roots,links){
      const data=await response.json();
      if(id!==generation)return;
      entries=validate(data);
+     runFacts.set(panel,{active:data.active,modules:data.module_count,
+      qualification:entries.filter(e=>e.category==="qualification").length});
      state.textContent=data.module_count+" modules dans l’OCI · "+entries.length+
        " entrées exposées · révision "+data.active;
      option(category,"","Toutes les catégories");
@@ -3274,6 +3298,17 @@ function novaPathStatus(expected,roots,links){
   <button type="button" data-to="gamma-qualification">Qualification IA</button>
   <button type="button" data-to="gx-capture" aria-controls="gx-capture" aria-expanded="false">Vidéo locale</button>
  </div>
+ <details id="gx-enterprise">
+  <summary>Pilotage Enterprise</summary>
+  <div id="gx-enterprise-body"></div>
+  <div class="gx-tools">
+   <button type="button" data-panel="gamma-qualification">Voir la qualification</button>
+   <button type="button" data-panel="gamma-oci-catalog">Voir le catalogue OCI</button>
+   <button type="button" data-panel="gx-campaign">Voir la campagne locale</button>
+   <button type="button" id="gx-enterprise-export">Exporter le pilotage JSON</button>
+  </div>
+  <small>LAB · PROD DENY · L4 HOLD · Sources indépendantes, sans décision opérationnelle.</small>
+ </details>
  <div id="gx-choice-bar">
   <label for="gx-scenario-choice">Nouveau scénario ou dossier enregistré</label>
   <button type="button" id="gx-recent" aria-expanded="false" aria-controls="gx-scenario-choice gx-saved-preview">Scénarios joués</button>
@@ -3728,7 +3763,7 @@ function novaPathStatus(expected,roots,links){
  const campaignView=$("gx-campaign-output"),campaignStart=$("gx-campaign-start");
  let campaignEpoch=0;
  function clearCampaign(){
-  campaignEpoch++;campaignView.replaceChildren();campaignStart.disabled=false;
+  runFacts.delete(campaignView);campaignEpoch++;campaignView.replaceChildren();campaignStart.disabled=false;
  }
  $("gx-campaign-clear").onclick=clearCampaign;
  const campaignSource=()=>runFacts.get($("gamma-cmdb-scores"));
@@ -3780,7 +3815,8 @@ function novaPathStatus(expected,roots,links){
   try{
    const reviews=await Promise.all((await storedRuns()).map(readReview));
    if(token!==campaignEpoch||source!==campaignSource())return;
-   drawCampaign(replayCampaign(reviews,source));
+   const result=replayCampaign(reviews,source);
+   drawCampaign(result);runFacts.set(campaignView,result);
   }catch{if(token===campaignEpoch)campaignView.textContent="Campagne indisponible. Vérifiez le stockage local.";}
   finally{if(token===campaignEpoch)campaignStart.disabled=false;}
  };
@@ -3892,6 +3928,101 @@ function novaPathStatus(expected,roots,links){
   changes.observe($(id),{childList:true,subtree:true});
  }
 
+ // The active Run, stored snapshots, imported report and installed catalog have separate scopes.
+ function enterpriseSnapshot(report,catalog,campaign,run){
+  const compare=report?.active&&catalog?(report.active===catalog.active?"MATCH":"MISMATCH"):"NOT_EVALUATED";
+  const stored=campaign?{source:campaign.source,runs:campaign.runs.length,unreadable:campaign.unreadable,
+   families:campaign.families,paired:campaign.families.reduce((n,f)=>n+f.paired,0)}:null;
+  const current=run?{run_id:run.run_id,scenario_id:run.scenario_id,evidence:run.evidence.length,
+   nodes:run.twin.potential_nodes.length,axes:Object.fromEntries(run.diagnosis.axes.map(a=>[a.key,a.status])),
+   probes:run.checks.filter(c=>c.name.startsWith("Smoke · ")).map(c=>({name:c.name,status:c.status})),
+   recovery_archive:run.recovery?.archive_sha256||null}:null;
+  return {schema:"gamma.enterprise.v1",environment:"LAB",production_authorized:false,action_authorized:false,
+   operational_decision:"DENY",l4:"HOLD",root_cause:"UNKNOWN",runtime_qualification_attested:false,
+   report:report||null,catalog:catalog||null,oci_comparison:compare,stored,current};
+ }
+ const board=$("gx-enterprise"),boardBody=$("gx-enterprise-body");
+ function snapshotNow(){
+  return enterpriseSnapshot(runFacts.get($("gamma-qualification")),runFacts.get($("gamma-oci-catalog")),
+    runFacts.get(campaignView),execution());
+ }
+ function drawEnterprise(){
+  if(!board.open)return;
+  const state=snapshotNow(),{report,catalog,current,stored}=state;
+  const add=(parent,tag,text="",className="")=>{
+   const el=document.createElement(tag);el.className=className;el.textContent=text;parent.append(el);return el;
+  };
+  const ratio=(n,d)=>d?n+" / "+d:"Non évalué";
+  boardBody.replaceChildren();
+  const grid=add(boardBody,"div","","gx-metrics");
+  function tile(label,value,detail,alert=false){
+   const item=add(grid,"div","",alert?"gx-attention":"");
+   add(item,"span",label);add(item,"strong",value);add(item,"small",detail);
+  }
+  const q=report?.queue;
+  tile("Scénarios SRE",report?ratio(report.sre_scenarios,report.scenarios):"Sans rapport","Au moins un contrôle évalué");
+  tile("Runs CMDB",report?.cmdb?ratio(report.cmdb.assessed,report.cmdb.total):"Non évalué","Au moins un avis évalué");
+  tile("File OCI",q?ratio(q.pending,q.selected):"Non chargée","Runs à revoir dans la sélection");
+  tile("Régressions CMDB",q?.regressed??"Non comparé",q?.paired?q.paired+" avis comparés · "+q.fixed+" corrections":"Deux lots requis",q?.regressed>0);
+  const blocks=add(boardBody,"div","","gx-blocks");
+  function block(title){
+   const el=add(blocks,"div","","gx-block");add(el,"h4",title);return el;
+  }
+  function line(parent,label,value,alert=false){
+   const p=add(parent,"div","","gx-stat");add(p,"span",label);add(p,"strong",value,alert?"gx-alert":"");
+  }
+  const quality=block("Justesse du rapport");
+  if(report){
+   add(quality,"small","Révision "+report.revision.slice(0,12)+" · résultats déclarés");
+   const names={SRE:"Contrôles SRE",IA:"IA",RAG:"RAG",E25:"Guides et chronologie",FULL:"CMDB avec signaux",
+    MASKED:"CMDB sans signal",extended:"Incidents complexes",differential:"Diagnostics concurrents",
+    CONTROL:"Témoins",MISSING:"Signal absent",CONFLICT:"Signaux contradictoires",BOTH:"Double ambiguïté"};
+   for(const [key,name] of Object.entries(names)){
+    const row=report.channels[key];
+    if(!row&&!["IA","RAG"].includes(key))continue;
+    line(quality,name,row?ratio(row.correct,row.evaluated)+(row.evaluated?" conformes":"")+" · "+row.total+" cas":"Sans rapport",
+     row&&row.correct<row.evaluated);
+   }
+   add(quality,"small","Le ratio exclut les cas non évalués. Le total inclut tous les cas du parcours.");
+  }else add(quality,"p","Charger un rapport de qualification pour consulter les résultats.");
+  const oci=block("Qualification OCI");
+  line(oci,"Catalogue actif",catalog?catalog.modules+" modules":"Non chargé");
+  if(catalog)line(oci,"Modules de qualification",catalog.qualification);
+  const drift=state.oci_comparison==="MISMATCH";
+  line(oci,"Empreintes OCI",drift?"Écart de version":state.oci_comparison==="MATCH"?"Identiques":"Non comparées",drift);
+  if(catalog)line(oci,"Catalogue",catalog.active.slice(7,19));
+  if(report?.active)line(oci,"Rapport",report.active.slice(7,19));
+  if(report?.cmdb)line(oci,"Mode CMDB",({LAB:"Collecte LAB",REPLAY:"Rejeu local",PREPARED:"Préparation"})[report.cmdb.mode]);
+  add(oci,"small","La présence des modules ne valide pas leur exécution. Qualification en fonctionnement non attestée.");
+  const live=block("Preuves du Run actif");
+  if(current){
+   add(live,"small",[current.scenario_id,current.run_id].filter(Boolean).join(" · "));
+   line(live,"Preuves Core",current.evidence);
+   line(live,"Nœuds potentiels",current.nodes);
+   for(const [key,name] of [["twin","Dépendances Twin"],["smoke","Smoke métier"],["recovery","Rétablissement"]])
+    line(live,name,diagnosticLabels[current.axes[key]],current.axes[key]==="MISMATCH");
+   for(const probe of current.probes)line(live,probe.name,diagnosticLabels[probe.status],probe.status==="MISMATCH");
+  }else add(live,"p","Aucun dossier actif vérifié.");
+  const history=block("Campagne des bilans enregistrés");
+  if(stored){
+   add(history,"small",stored.runs+" Runs distincts · "+stored.unreadable+" bilans illisibles");
+   for(const [key,name] of [["twin","Twin contrôlé"],["smoke","Smoke mesuré"],["recovery","Reprise mesurée"]])
+    line(history,name,ratio(stored.families.reduce((n,f)=>n+f[key],0),stored.runs));
+   const errors=stored.families.reduce((n,f)=>n+f.regressed,0);
+   line(history,"Régressions sur avis comparés",ratio(errors,stored.paired),errors>0);
+   add(history,"small","Couverture du dernier bilan de chaque Run. Un contrôle mesuré peut être en écart.");
+  }else add(history,"p","Évaluer les bilans enregistrés pour afficher leur couverture.");
+ }
+ board.ontoggle=drawEnterprise;
+ $("gx-enterprise-export").onclick=()=>{
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshotNow(),null,2)],{type:"application/json"}));
+  link.download="gamma-enterprise.json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ };
+ for(const button of board.querySelectorAll("[data-panel]"))button.onclick=()=>show($(button.dataset.panel));
+ const boardChanges=new MutationObserver(drawEnterprise);
+ for(const target of [campaignView,$("gamma-oci-state"),$("gamma-qualification"),$("gx-run-note")])
+  boardChanges.observe(target,{childList:true,subtree:true});
  // When Chromium exposes Capture Handle, reject a different tab, even on the same origin.
  let handle=null;
  if(supported()&&typeof navigator.mediaDevices.setCaptureHandleConfig==="function"&&window.top===window.self){

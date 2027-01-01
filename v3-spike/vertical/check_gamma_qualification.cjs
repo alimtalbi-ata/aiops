@@ -51,6 +51,30 @@ function diagnosticContract(){
   assert.equal(stats.paired,3);
   assert.equal(stats.groups.length,3);
   assert.ok(stats.groups.every(g=>g.fixed===1&&g.after===1&&g.before===0));
+  const {enterpriseMetrics,enterpriseSnapshot}=require("node:vm").runInNewContext(
+    source.slice(source.indexOf("function familyRollup("),source.indexOf("function checkedQueue("))+
+    source.slice(source.indexOf("function enterpriseMetrics("),source.indexOf("function render(data){",source.indexOf("function enterpriseMetrics(")))+
+    source.slice(source.indexOf("function enterpriseSnapshot("),source.indexOf('const board=$("gx-enterprise")'))+
+    "\n({enterpriseMetrics,enterpriseSnapshot})");
+  const scope={sha:"c".repeat(40),rows:[
+    {scenario:"A",expected_checks:[],check_match:false},{scenario:"A",expected_checks:[],check_match:true},
+    {scenario:"B",expected_checks:null,check_match:null}]};
+  const overview=enterpriseMetrics(scope,[{channel:"RAG",domain:"network",outcome:"MATCH"},
+    {channel:"RAG",domain:"storage",outcome:"WRONG_CHECK"},{channel:"RAG",domain:"storage",outcome:"NOT_RUN"}]);
+  assert.equal(overview.scenarios,2);
+  assert.equal(overview.sre_scenarios,1);
+  assert.equal(overview.channels.SRE.correct,1);
+  assert.equal(overview.channels.RAG.correct,1);
+  assert.equal(overview.channels.RAG.evaluated,2);
+  assert.equal(overview.channels.RAG.total,3);
+  assert.equal(overview.queue,null);
+  assert.equal(enterpriseSnapshot(overview,null,null,null).oci_comparison,"NOT_EVALUATED");
+  for(const [active,status] of [["a","MATCH"],["b","MISMATCH"]]){
+    const view=enterpriseSnapshot({...overview,active:"a"},{active},null,null);
+    assert.equal(view.oci_comparison,status);
+    assert.equal(view.runtime_qualification_attested,false);
+  }
+  console.log("GAMMA_ENTERPRISE_OVERVIEW_PASS");
   const progressLabel=require("node:vm").runInNewContext(source.slice(source.indexOf("function savedProgress("),
     source.indexOf("function retainRun("))+"\nsavedProgress");
   const progressText=progressLabel({evidence:[{}],checks:[{name:"Analyste · complet",status:"MATCH"},
@@ -249,10 +273,18 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     assert.equal(attempts[0].length,4);
     assert.ok(await page.locator("#gx-path").isHidden());
     await page.reload();
+    const enterprise=page.locator("#gx-enterprise"),enterpriseToggle=enterprise.locator(":scope > summary");
+    const exportEnterprise=async()=>{
+      const [artifact]=await Promise.all([page.waitForEvent("download"),page.locator("#gx-enterprise-export").click()]);
+      return JSON.parse(fs.readFileSync(await artifact.path(),"utf8"));
+    };
     const inventory = page.locator("#gamma-oci-catalog");
     await inventory.locator("summary").click();
     await inventory.getByText("4 / 4 modules affichés",{exact:true}).waitFor();
     assert.match(await inventory.getByRole("status").innerText(),/5 modules dans l’OCI/);
+    await enterpriseToggle.click();
+    await enterprise.getByText("5 modules",{exact:true}).waitFor();
+    assert.equal((await exportEnterprise()).report,null);
     await inventory.locator("#gamma-oci-category").selectOption("guided");
     await inventory.locator("#gamma-oci-search").fill("san");
     await inventory.getByText("1 / 4 modules affichés",{exact:true}).waitFor();
@@ -265,6 +297,8 @@ print(json.dumps(dict(comparison=compare_series([(meta, current), (older, broken
     await inventory.getByText("Actualiser le catalogue").click();
     await inventory.getByText(/Catalogue OCI indisponible/).waitFor();
     assert.equal(await inventory.locator("#gamma-oci-results").isVisible(),false);
+    assert.equal((await exportEnterprise()).catalog,null);
+    await enterpriseToggle.click();
     assert.equal(await inventory.locator("#gamma-oci-module option").count(),0);
     catalogReply = catalog;
     catalogStatus = 503;
@@ -600,6 +634,20 @@ print(json.dumps(result))
     assert.deepEqual(await queue.locator("#gamma-model-pairs td").allTextContents(),
       ["model:1","model:2","Avec signaux","CRITIC","1/1","0/1","0","1"]);
     assert.equal(await queue.locator("article").count(),43);
+    await enterpriseToggle.click();
+    await enterprise.getByRole("button",{name:"Voir le catalogue OCI"}).click();
+    await enterprise.getByText("Écart de version",{exact:true}).waitFor();
+    const integrated=await exportEnterprise();
+    assert.equal(integrated.schema,"gamma.enterprise.v1");
+    assert.equal(integrated.oci_comparison,"MISMATCH");
+    assert.equal(integrated.report.queue.regressed,1);
+    assert.equal(integrated.report.queue.pending,43);
+    assert.equal(integrated.report.cmdb.assessed,2);
+    assert.equal(integrated.report.channels.FULL.evaluated,3);
+    assert.equal(integrated.report.channels.MASKED.evaluated,0);
+    assert.equal(integrated.production_authorized,false);
+    await inventory.locator("summary").click();
+    await enterprise.getByText("Non comparées",{exact:true}).waitFor();
     await queue.getByRole("button",{name:/Cause non étayée.*\(2\)/}).click();
     assert.equal(await queue.locator("article").count(),2);
     await queue.getByRole("button",{name:"Régressions (1)",exact:true}).click();
@@ -624,7 +672,9 @@ print(json.dumps(result))
       await upload(damaged);
       await panel.getByText(/Rapport incompatible/).waitFor();
       assert.equal(await queue.count(),0);
+      assert.equal((await exportEnterprise()).report,null);
     }
+    await enterpriseToggle.click();
     await upload(report);
     await summaryCMDB.getByText("Deux avis conformes sur 0/1").waitFor();
     await summaryCMDB.getByText(/Cause non étayée × 1/).waitFor();
@@ -714,6 +764,12 @@ print(json.dumps(result))
     assert.equal(replayBatch.families[0].full_correct,1);
     assert.equal(replayBatch.families[0].masked,0);
     assert.equal(replayBatch.runs[0].run_id,first.run_id);
+    await enterpriseToggle.click();
+    const storedView=await exportEnterprise();
+    assert.equal(storedView.stored.runs,1);
+    assert.equal(storedView.stored.paired,2);
+    assert.equal(storedView.current.run_id,first.run_id);
+    await enterpriseToggle.click();
     assert.equal(replayBatch.inference_performed,false);
     assert.equal(replayBatch.production_authorized,false);
     await campaignPanel.locator(":scope > summary").click();
@@ -775,6 +831,9 @@ print(json.dumps(result))
     await shelf.getByText("Supprimer",{exact:true}).click();
     await shelfNote.filter({hasText:"0 / 20 bilans"}).waitFor();
     assert.equal(await campaignOutput.textContent(),"");
+    await enterpriseToggle.click();
+    assert.equal((await exportEnterprise()).stored,null);
+    await enterpriseToggle.click();
     assert.equal(await diffRows.locator("tr").count(),0);
     await recent.click();
     await page.locator("#gx-scenario-message").filter({hasText:"Aucun bilan local lisible"}).waitFor();
@@ -905,6 +964,14 @@ print(json.dumps(result))
       sre:"NOT_EVALUATED",masked:"NOT_EVALUATED",recovery:"MATCH"});
     assert.equal(recovered.diagnosis.status,"INCOMPLETE");
     assert.equal(recovered.diagnosis.ai.assessed,0);
+    await enterpriseToggle.click();
+    await enterprise.getByText("Dépendances Twin",{exact:true}).waitFor();
+    const measuredRun=(await exportEnterprise()).current;
+    assert.equal(measuredRun.axes.twin,"MATCH");
+    assert.equal(measuredRun.axes.smoke,"MATCH");
+    assert.equal(measuredRun.probes.length,2);
+    assert.equal(measuredRun.recovery_archive,recovered.recovery.archive_sha256);
+    await enterpriseToggle.click();
     const pathPanel=page.locator("#gx-path");
     await pathPanel.locator('[data-step="diagnosis"]').click();
     assert.equal(await page.evaluate(()=>document.activeElement.id),"gx-diagnosis");

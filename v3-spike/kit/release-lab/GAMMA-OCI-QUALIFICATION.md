@@ -353,3 +353,30 @@ rôle et condition, y compris quand tous les Runs sont désormais conformes.
 Les corrections et régressions sont comptées sur les mêmes cas. Les fichiers
 bruts `cmdb-replies.json` restent acceptés mais sans attribution de modèle.
 Un changement de score ne démontre pas à lui seul un effet du modèle.
+
+### Pilotage Enterprise
+
+Dans le studio **Scénarios**, ouvrir **Pilotage Enterprise**. Les panneaux
+restent indépendants. Ouvrir le tableau seul ne lance ni collecte, ni
+inférence, ni lecture de dossier. Les boutons donnent accès aux vues sources.
+
+- **Voir la qualification** permet de charger un rapport. La couverture SRE
+  compte les scénarios distincts avec au moins une vérification évaluée.
+  La justesse compte les contrôles conformes parmi les contrôles évalués,
+  séparément pour chaque parcours. Les régressions CMDB portent sur les avis
+  comparables de la sélection OCI. Sans paire, la valeur reste indéterminée.
+- **Voir le catalogue OCI** charge la configuration active. Garder le catalogue
+  ouvert pour comparer son empreinte complète à celle déclarée dans le rapport.
+  L’écran abrège les empreintes. Fermer le catalogue retire la comparaison.
+  Des empreintes identiques ne prouvent pas la qualification en fonctionnement.
+- **Preuves du Run actif** reprend les contrôles Twin, les sondes métier et la
+  reprise du dossier courant. Le nombre de nœuds potentiels ne mesure pas
+  l’impact métier. Les résultats du dossier ne modifient pas le rapport importé.
+- **Voir la campagne locale** permet d’évaluer les bilans enregistrés. La
+  couverture porte sur le dernier bilan de chaque Run distinct. Un contrôle
+  mesuré en écart compte pour la couverture, pas pour la conformité.
+
+**Exporter le pilotage JSON** produit `gamma-enterprise.json` au format
+`gamma.enterprise.v1`. Une source absente est représentée par `null`.
+Ce relevé local contient les indicateurs, identifiants et empreintes disponibles,
+sans réponses libres, contenu vidéo ou autorisation d’action.

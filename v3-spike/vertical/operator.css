@@ -725,3 +725,15 @@ header summary{cursor:pointer}
 #gx-path button{padding:9px;text-align:left;background:#f2f6fc;color:#163d76;border:1px solid #c8d6e5}
 #gx-path button:hover,#gx-path button:focus-visible{background:#deebff;border-color:#2464da}
 #gx-path span{display:block;font-size:13px;margin-top:3px}
+
+#gx-enterprise{margin:12px 0;padding:12px;border:1px solid #c8d6e5;border-radius:10px;color:#163554;background:#f6f9fd;overflow-wrap:anywhere}
+#gx-enterprise summary{cursor:pointer;font-weight:700}
+#gx-enterprise small{display:block;color:#475f77;margin-top:8px;line-height:1.45}
+#gx-enterprise .gx-metrics,#gx-enterprise .gx-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:12px 0}
+#gx-enterprise .gx-blocks{grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+#gx-enterprise .gx-metrics>div,#gx-enterprise .gx-block{padding:14px;background:white;border-radius:8px;border:1px solid #d5e0ee}
+#gx-enterprise .gx-metrics strong{display:block;font-size:1.3rem;color:#134c89;margin-top:6px}
+#gx-enterprise .gx-block h4{margin:0 0 10px;font-size:1rem}
+#gx-enterprise .gx-stat{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;border-top:1px solid #e3eaf3;padding:7px 0;font-size:.9rem}
+#gx-enterprise .gx-metrics .gx-attention{border-color:#ce8972;background:#fff8f4}
+#gx-enterprise .gx-alert,#gx-enterprise .gx-attention strong{color:#963518}
