@@ -505,7 +505,7 @@
  }
  function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
  const pending=new Map();
- let busy=false,version=0;
+ let inFlight=null,version=0;
  function badge(){
   const allowed=eligible(),done=records.has(ticket),source=pending.get(ticket);
   el("progress").hidden=!allowed;
@@ -524,15 +524,18 @@
   records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
   say(result,"state");badge();
  }
- function lock(value){
-  busy=value;
-  for(const id of ["yes","no","propose"])el(id).disabled=value;
+ function lock(op){
+  inFlight=op;
+  for(const id of ["yes","no","propose"])el(id).disabled=!!op&&op!=="read";
  }
  async function sync(op,reason=""){
-  if(!eligible()||busy||records.has(ticket)||el("panel").hidden)return;
-  const rev=version,id=ticket,d=dossiers[id];
+  if(!eligible()||records.has(ticket)||el("panel").hidden)return;
+  // A user action supersedes a poll, never another write. The worker still
+  // serializes decisions. Late reads cannot clear a draft or unlock a write.
+  if(inFlight&&(inFlight!=="read"||op==="read"))return;
+  const rev=++version,id=ticket,d=dossiers[id];
   const key=["49044515561",id,d[1],d[2],d[3]].join("/");
-  lock(true);
+  lock(op);
   try{
    const row=await chrome.runtime.sendMessage({ticket:id,key,op});
    if(rev!==version||!refresh())return;

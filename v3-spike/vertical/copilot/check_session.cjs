@@ -91,4 +91,66 @@ module.exports=async function checkSession(chromium,dir){
   assert.ok(await button(b,"launch").isHidden());
   console.log("GAMMA_COPILOT_SESSION_PASS");
  }finally{await ctx.close();}
+ await module.exports.checkDelayed(chromium,dir);
+};
+
+// Hold real worker responses only in a disposable copy. No hooks in the shipped extension.
+module.exports.checkDelayed=async function checkDelayed(chromium,dir){
+ const fs=require("node:fs"),ext=path.join(dir,"delayed");
+ fs.mkdirSync(ext);
+ for(const f of ["manifest.json","session.js"])fs.copyFileSync(path.join(__dirname,f),path.join(ext,f));
+ const src=fs.readFileSync(path.join(__dirname,"copilot.js"),"utf8");
+ const anchor="const row=await chrome.runtime.sendMessage({ticket:id,key,op});";
+ assert.equal(src.split(anchor).length,2);
+ fs.writeFileSync(path.join(ext,"copilot.js"),src.replace(anchor,anchor+`
+   if(op==="read"&&document.body.hasAttribute("data-delay")){
+    document.body.dataset.held=row.state;
+    await new Promise(resolve=>document.addEventListener("release-read",resolve,{once:true}));
+    delete document.body.dataset.held;
+    throw Error("delayed read failure");
+   }`));
+ const ctx=await chromium.launchPersistentContext(path.join(dir,"delayed-profile"),{
+  channel:"chromium",headless:true,args:["--disable-extensions-except="+ext,"--load-extension="+ext]
+ });
+ try{
+  ctx.setDefaultTimeout(7500);
+  const marker="[SYNTHETIC] NOVASHOP_S3_LAB_HISTORICAL POLICY=DENY RUN-AA9E10DF0C1BDAC1 EVD-C22B5DAF901ED1D5";
+  await ctx.route("**/*",route=>route.fulfill({contentType:"text/html",body:"<body data-delay>"+marker+"</body>"}));
+  const a=await ctx.newPage(),b=await ctx.newPage();
+  const el=(p,id)=>p.locator("#gamma-assistant #"+id);
+  await a.goto("http://127.0.0.1:18080/front/ticket.form.php?id=2");
+  await b.goto("http://127.0.0.1:18065/aiops-lab/channels/incident-lab");
+  const release=p=>p.evaluate(()=>{delete document.body.dataset.delay;document.dispatchEvent(new Event("release-read"))});
+  for(const p of [a,b]){
+   await el(p,"launch").click();
+   await p.locator("body[data-held]").waitFor({state:"attached"});
+   assert.ok(await el(p,"propose").isEnabled(),"POLL_BLOCKED_REVIEW");
+   await el(p,"propose").click();
+   const reason=p===a?"private-A":"private-B";
+   await el(p,"reason").fill(reason);
+   await release(p);
+   await p.locator("body[data-held]").waitFor({state:"detached"});
+   assert.equal(await el(p,"reason").inputValue(),reason);
+   assert.ok(await el(p,"review").isVisible());
+  }
+  await Promise.all([a,b].map(p=>p.evaluate(()=>{document.body.dataset.delay="yes"})));
+  for(const p of [a,b]){
+   await p.locator("body[data-held=pending]").waitFor({state:"attached"});
+   assert.ok(await el(p,"yes").isEnabled()&&await el(p,"no").isEnabled());
+  }
+  await Promise.all([el(a,"yes").click(),el(b,"no").click()]);
+  for(const p of [a,b]){
+   await el(p,"status").filter({hasText:"Décision enregistrée"}).waitFor();
+   await release(p);
+   assert.equal(await el(p,"status").innerText(),"Décision enregistrée");
+   assert.ok(await el(p,"review").isHidden());
+  }
+  const texts=await Promise.all([a,b].map(p=>el(p,"feed").innerText()));
+  const verdict=t=>t.match(/Simulation validée|Proposition refusée/g);
+  assert.equal(verdict(texts[0])?.length,1);
+  assert.deepEqual(verdict(texts[0]),verdict(texts[1]));
+  assert.ok(!texts[0].includes("private-B")&&!texts[1].includes("private-A"));
+  assert.equal(texts.filter(t=>t.includes("private-")).length,1);
+  console.log("GAMMA_DELAYED_HITL_PASS");
+ }finally{await ctx.close();}
 };

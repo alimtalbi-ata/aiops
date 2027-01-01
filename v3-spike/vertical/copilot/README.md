@@ -101,3 +101,9 @@ Dans le rapport final, « Revoir le parcours » parcourt les entrées horodatée
 Dans « Revoir le parcours », télécharger le JSON à la position souhaitée. Dans une nouvelle session hors ligne, sélectionner le même ticket et utiliser « Ouvrir un parcours JSON » sous la vignette. Les boutons numérotés permettent de consulter les documents de chaque événement. La fermeture restitue le formulaire en cours.
 
 Le format gamma.s3.bookmark.v1 contient uniquement les références du dossier, les titres prédéfinis, les heures UTC et l’index. Les explications sont relues à partir des données de démonstration embarquées. Les noms et les textes saisis restent exclus. Le TXT complet peut contenir ces données privées. Le JSON est un aide-mémoire local non authentifié. Il ne prouve aucune décision et ne restaure aucun droit. Le lecteur limite les fichiers à 8 Kio, contrôle les références, le parcours, la chronologie et la position. Il reste séparé des vidéos et marqueurs Studio.
+
+### Synchronisation HITL de l’extension 1.5.1
+
+Une lecture périodique ne verrouille plus les boutons. L’ouverture ou la décision rend sa réponse obsolète, y compris si elle se termine en erreur. Pendant une écriture, les autres écritures et les lectures restent bloquées dans cet onglet. Le service worker sérialise toujours les décisions des deux applications. Le motif reste privé dans l’onglet gagnant.
+
+Le contrôle Chromium check_session.cjs crée une copie temporaire de l’extension où la réponse réelle du service worker est retenue puis rejetée après la saisie ou la décision. Il vérifie le maintien des deux formulaires, la convergence après deux choix opposés et la confidentialité des motifs. Le scénario contrôlé démontre un conflit possible sans attribuer rétrospectivement le délai du premier essai à une cause certaine.
