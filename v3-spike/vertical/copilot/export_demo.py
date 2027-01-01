@@ -131,6 +131,22 @@ else:
  # Keep the optional reader private to this export, outside the Studio event stream.
  anchor=" function report(id,s){"
  if widget.count(anchor)!=1:raise ValueError("Dossier incompatible")
+ # Precompute the ten permitted state fingerprints per fixed LAB case.
+ # These are consistency checks only. They are public, not authentication.
+ sessions={}
+ for key,c in cases.items():
+  identity=[int(key),c["incident"],c["run"],c["evidence"],c["sha256"]]
+  choices=[]
+  for origin in ("GLPI","Mattermost"):
+   for state in ("pending","accepted","refused"):
+    for actor in ([None] if state=="pending" else ["GLPI","Mattermost"]):
+     value=[state,origin,actor]
+     payload=json.dumps(["gamma.s3.review.v1",identity,value],separators=(",",":"))
+     choices.append([hashlib.sha256(payload.encode()).hexdigest(),*value])
+  sessions[key]=[identity,choices]
+ session_anchor=" const sessionCases=null;"
+ if widget.count(session_anchor)!=1:raise ValueError("Session Copilot incompatible")
+ widget=widget.replace(session_anchor," const sessionCases="+json.dumps(sessions,separators=(",",":")).replace("<","\\u003c")+";")
  reader=""" readReview=id=>{
   const state=states.get(id);
   if(id!==cid||step!==9||!state?.end||!book.open)return null;

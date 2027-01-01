@@ -27,3 +27,11 @@ La version Copilot repart de la galerie 18414321618 (235a2727). Les tests hors l
 Le paquet GAMMA-Studio-Relais-S3 reprend le NOC 18413578082 et remplace la limitation au nº 2 des versions précédentes. Dans les écrans associés de chaque dossier S3, ouvrir GLPI puis Copilot, demander une revue et choisir **Mattermost →**. Dans le canal du ticket, choisir **Reprendre**, saisir un motif local et simuler le choix. **GLPI →** retrouve le verdict. Le bouton **Décisions** de Grafana sépare la revue Copilot de l’exercice structuré du dossier.
 
 Les deux nouveaux écrans réutilisent les captures de canal du relais LAB. La revue en mémoire est isolée par ticket dans la page. Ni brouillon ni motif libre ne sont recopiés dans la réponse de retour. Le rechargement de la page réinitialise cette simulation. Aucun message réel envoyé.
+
+## Reprise après actualisation · Studio hors ligne
+
+Dans ce paquet, actualiser la page conserve les revues Copilot en attente, validées ou refusées dans le même onglet. Fermer le dossier initial, choisir le ticket concerné puis ouvrir Copilot. La réponse précise si la revue a été restaurée. **Effacer la revue de cet onglet** retire uniquement la revue Copilot du ticket actif. Le journal de l’exercice GLPI reste distinct et ne survit pas à une actualisation.
+
+Le générateur calcule dix empreintes SHA-256 publiques par ticket pour les origines et décisions possibles. La seule valeur enregistrée dans sessionStorage est une empreinte liée à la version, au ticket, à l’incident, au Run, à la preuve, à l’empreinte du dossier et à l’état structuré. Aucun texte libre. Les valeurs inconnues ou étrangères au ticket sont ignorées. Une empreinte valide du même ticket reste substituable. Cette vérification ne prouve aucune identité, fraîcheur ou autorisation.
+
+Si le navigateur bloque le stockage, Copilot signale que la reprise n’est pas garantie. La revue reste utilisable en mémoire. La version native conserve son gestionnaire de session existant. Cette version reprend l’assistant du replay 18415305154 du commit bed89397.

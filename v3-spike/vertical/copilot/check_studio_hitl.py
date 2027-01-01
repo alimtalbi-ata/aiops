@@ -1,5 +1,6 @@
 """Exercise the actual packaged GLPI report with network disabled."""
 import json
+import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -19,6 +20,19 @@ def exercise(page, ticket, outcome):
     def click(*names):
         for name in names:
             page.click("#" + name)
+
+    def reopen(number, view):
+        page.reload()
+        click("case-close", "link-" + str({2:0,3:3,4:1}[number]), f"link-view-{view}", "launch")
+        assert f"GLPI nº {number}" in page.inner_text("#scope")
+
+    def snapshot():
+        entries = page.evaluate("() => Object.entries(sessionStorage).filter(([k])=>k.startsWith('gamma.s3.review.'))")
+        assert len(entries) == 1
+        key, value = entries[0]
+        assert key == f"gamma.s3.review.v1.{ticket}" and re.fullmatch("[0-9a-f]{64}", value)
+        assert private not in page.evaluate("() => JSON.stringify([sessionStorage,localStorage])")
+        return key, value
 
     enter("owner")
     click("take", "investigate", "collect", "attach")
@@ -108,6 +122,12 @@ def exercise(page, ticket, outcome):
     assert data["incident"] not in page.inner_text("#feed")
     click("propose")
     page.fill("#reason", private + "-draft")
+    key, waiting = snapshot()
+    if outcome == "health":
+        reopen(ticket, 0)
+        assert "Revue restaurée" in page.inner_text("#feed")
+        assert page.inner_text("#propose") == "Reprendre"
+        assert not page.input_value("#reason")
     click("handoff")
     assert f"Mattermost · GLPI nº {ticket}" in page.inner_text("#scope")
     assert page.input_value("#reason") == ""
@@ -129,6 +149,33 @@ def exercise(page, ticket, outcome):
     click("close", f"link-{other}", "link-view-3", "launch", "decision-chat")
     assert "Revue Copilot · Non demandée" in page.inner_text("#feed")
     assert data["evidence"] not in page.inner_text("#feed")
+    _, final = snapshot()
+    assert final != waiting
+    reopen(ticket, 3)
+    assert "Revue restaurée" in page.inner_text("#feed") and verdict in page.inner_text("#feed")
+    assert private not in page.inner_text("#feed") and page.is_hidden("#propose")
+    click("close", "link-view-2", "launch", "decision-chat")
+    assert "Revue Copilot · " + verdict in page.locator("#feed p").last.inner_text()
+    if outcome == "health":
+        other_ticket = 2 if ticket != 2 else 3
+        wrong = f"gamma.s3.review.v1.{other_ticket}"
+        page.evaluate("([key,value])=>sessionStorage.setItem(key,value)", [wrong,final])
+        reopen(other_ticket, 0)
+        assert "Revue incompatible" in page.inner_text("#feed") and page.is_visible("#propose")
+        click("forget-review")
+        assert snapshot() == (key,final)
+        corrupt = ("0" if final[0] != "0" else "1") + final[1:]
+        page.evaluate("([key,value])=>sessionStorage.setItem(key,value)", [key,corrupt])
+        reopen(ticket, 0)
+        assert "Revue incompatible" in page.inner_text("#feed") and verdict not in page.inner_text("#feed")
+        assert page.inner_text("#propose") == "Revue HITL"
+        print("SESSION_REJECT_PASS", ticket, flush=True)
+    else:
+        click("close", "link-view-0", "launch")
+    click("forget-review")
+    assert page.evaluate("key=>sessionStorage.getItem(key)", key) is None
+    assert page.inner_text("#propose") == "Revue HITL"
+    print("SESSION_RELOAD_PASS", ticket, outcome, flush=True)
     print("S3_RELAY_PASS", ticket, outcome, verdict, flush=True)
     print("S3_HITL_PASS", page.viewport_size, ticket, outcome, positions, data["events"][-1], flush=True)
 

@@ -505,9 +505,70 @@
  }
  function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
  const pending=new Map();
+ // Only the guided offline export supplies the fixed LAB state table.
+ const sessionCases=null;
+ const sessionStatus=new Map();
+ const sessionKey=id=>"gamma.s3.review.v1."+id;
+ const forget=document.createElement("button");
+ forget.id="forget-review";
+ forget.textContent="Effacer la revue de cet onglet";
+ forget.hidden=true;
+ el("quick").append(forget);
+ function verdict(state){
+  return state==="accepted"?"Simulation validée":"Proposition refusée";
+ }
+ function decisionText(id,state,actor){
+  return "GLPI nº "+id+" · "+verdict(state)+
+   "\nRevue ouverte dans "+pending.get(id)+" · Décision dans "+actor+
+   "\nSimulation locale · Production DENY · Aucune action transmise.";
+ }
+ function saveReview(id,state,actor){
+  if(!embedded||!sessionCases)return;
+  try{
+   const row=sessionCases[id][1].find(([,s,o,a])=>s===state&&o===pending.get(id)&&a===actor);
+   if(!row)throw Error();
+   sessionStorage.setItem(sessionKey(id),row[0]);
+   sessionStatus.set(id,"Revue conservée dans cet onglet.");
+  }catch{
+   try{sessionStorage.removeItem(sessionKey(id))}catch{}
+   sessionStatus.set(id,"Stockage indisponible. Reprise non garantie.");
+   say(sessionStatus.get(id));
+  }
+ }
+ if(embedded&&sessionCases){
+  for(const id of [2,3,4]){
+   try{
+    const token=sessionStorage.getItem(sessionKey(id));
+    if(token===null)continue;
+    const [identity,rows]=sessionCases[id],c=cases[id];
+    const row=rows.find(([digest])=>digest===token);
+    if(!row||JSON.stringify(identity)!==JSON.stringify([id,c.incident,c.run,c.evidence,c.sha256])){
+     sessionStatus.set(id,"Revue incompatible ignorée. Aucune décision restaurée.");
+     continue;
+    }
+    const [,state,origin,actor]=row;
+    pending.set(id,origin);
+    if(state!=="pending"){
+     records.set(id,decisionText(id,state,actor));
+     copilotDecisions.set(id,verdict(state));
+    }
+    sessionStatus.set(id,"Revue restaurée dans cet onglet · Simulation locale uniquement.");
+   }catch{sessionStatus.set(id,"Stockage indisponible. Reprise non garantie.")}
+  }
+ }
+ forget.onclick=()=>{
+  if(!refresh()||!eligible()||!embedded||!sessionCases||!sessionStatus.has(ticket))return;
+  try{sessionStorage.removeItem(sessionKey(ticket))}
+  catch{return say("Impossible d’effacer la revue de cet onglet.")}
+  pending.delete(ticket);records.delete(ticket);copilotDecisions.delete(ticket);
+  sessionStatus.delete(ticket);
+  close();launch();
+  say("Revue Copilot effacée pour le ticket nº "+ticket+". Journal GLPI inchangé.");
+ };
  let inFlight=null,version=0;
  function badge(){
   const allowed=eligible(),done=records.has(ticket),source=pending.get(ticket);
+  forget.hidden=!allowed||!sessionStatus.has(ticket);
   el("progress").hidden=!allowed;
   el("status").textContent=done?"Décision enregistrée":source?"En attente · "+source:"À examiner";
   el("progress").dataset.state=done?"done":source?"waiting":"";
@@ -517,9 +578,8 @@
   el("propose").textContent=source?"Reprendre":"Revue HITL";
  }
  function complete(state,byApp,reason){
-  const result="GLPI nº "+ticket+" · "+(state==="accepted"?"Simulation validée":"Proposition refusée")+
-   "\nRevue ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+
-   "\nSimulation locale · Production DENY · Aucune action transmise.";
+  const result=decisionText(ticket,state,byApp);
+  saveReview(ticket,state,byApp);
   note(state==="accepted"?"Simulation validée":"Proposition refusée","Demande ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+". "+(reason?"Motif saisi, privé et exclu de cet export.":"Décision relue depuis la session, motif non partagé.")+" Aucune action transmise.");
   copilotDecisions.set(ticket,state==="accepted"?"Simulation validée":"Proposition refusée");
   records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
@@ -569,7 +629,7 @@
   if(records.has(ticket))return say(records.get(ticket),"state");
   if(proposal)return el("reason").focus();
   if(!embedded)return sync("open");
-  if(!pending.has(ticket))pending.set(ticket,app);
+  if(!pending.has(ticket)){pending.set(ticket,app);saveReview(ticket,"pending",null)}
   review();badge();
  }
  function review(){
@@ -638,6 +698,7 @@
   badge();
   if(!embedded&&eligible()&&!records.has(ticket))sync("read");
   say(intro());if(app==="Mattermost"&&ticket)say("Essayez /aiops evidence ou /aiops rca ici. Les réponses restent locales.");
+  if(sessionStatus.has(ticket))say(sessionStatus.get(ticket));
   if(eligible()&&records.has(ticket))say(records.get(ticket),"state");
   el("ask").focus();
  };

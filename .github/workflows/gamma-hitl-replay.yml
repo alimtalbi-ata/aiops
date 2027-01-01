@@ -23,7 +23,7 @@ jobs:
           python test_hitl_replay.py -v
       - uses: actions/checkout@v6
         with:
-          ref: e52cf5382af4a21cb8347fc0af34d44b19d60cd0
+          ref: bed89397db33ae7dc2243f726e419e7afe549be0
           path: qa
           sparse-checkout: v3-spike/qa
           persist-credentials: false
@@ -32,8 +32,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18413578082/zip" > studio.zip
-          echo '83e1d26535ca47b6e57bcdcb97b38b348ae7dc93a5922fa8313c6b453ac30c14  studio.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18415305154/zip" > studio.zip
+          echo '4935e4e25111a8b21e656124b50fc613b29be6b846e2b7ea3610f58c0a4cc44d  studio.zip' | sha256sum -c -
           unzip -q studio.zip -d Studio
           (cd Studio && sha256sum -c SHA256SUMS)
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18405024467/zip" > relay.zip
@@ -84,6 +84,6 @@ jobs:
           python v3-spike/vertical/copilot/check_studio_hitl.py
       - uses: actions/upload-artifact@v4
         with:
-          name: GAMMA-Studio-Relais-S3
+          name: GAMMA-Studio-Reprise-S3
           path: Studio/
           if-no-files-found: error
