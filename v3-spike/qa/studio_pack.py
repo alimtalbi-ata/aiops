@@ -1,0 +1,60 @@
+"""Assemble the isolated replay run without modifying its video or JSON receipts."""
+from pathlib import Path
+import hashlib, json, subprocess, sys, zipfile
+
+artifacts=[[18413675427,"a14e909d5c6ffeaeaab13ef5001cba4353fe5425f987ee21d3fd0eefe3d26570","proof-53167709105"],[18413365392,"70812708db9f95632edbfd4ad6186c0d0c8b8a4e7260255c031cf10f6d8e12f1","s3-2-unanswered"],[18413157315,"f31baf2524971cc237d95e0232c792e588f8894e7b4b2c9e20eb92426c799635","s3-4-standard"],[18412831690,"6c408476fef25afe9b0efc560934333b57921c26abcba1950ee7a69642341ca1","s3-4-precheck"],[18412454779,"5b7cff219132a48d2cd4eadada9c4bbb06125235dc759efc282f76937a909b85","s3-3-standard"],[18412438321,"e1063153deed6fa08872dd382eecfb01cea40436fb9deb9786f4c8951e3f76e0","s3-2-standard"]]
+names={"s3-2-standard":"Panne S3 · Simulation validée","s3-3-standard":"Image absente · Refus",
+       "s3-4-standard":"Latence · Simulation validée","s3-2-unanswered":"Panne S3 · Sans réponse",
+       "s3-4-precheck":"Latence · Échec du précontrôle"}
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def build(src, dest, demo):
+    dest.mkdir(parents=True,exist_ok=False)
+    assert digest(demo)=="c42fa82c5e0d7cc54f22480088d5d261e491c51a64267f3561fb77fa0a4ff046"
+    (dest/"GAMMA-Preuves-S3.html").write_bytes(demo.read_bytes())
+    views={}
+    for aid,sha,key in artifacts:
+        archive=src/f"{aid}.zip"
+        assert digest(archive)==sha
+        folder=dest/(key if key in names else "twin")
+        folder.mkdir()
+        with zipfile.ZipFile(archive) as z:
+            for filename in z.namelist():
+                assert Path(filename).name==filename
+                (folder/filename).write_bytes(z.read(filename))
+        if key not in names:
+            assert (folder/"source.txt").read_text().strip()=="archive"
+            assert (folder/"GAMMA-43-incidents.html").is_file()
+            continue
+        def read(name):
+            return json.loads((folder/name).read_text())
+        video,=folder.glob("*.webm")
+        meta=video.with_suffix(".json")
+        d=read(meta.name)
+        journal=read("journal.json")
+        review=read("bilan.json")
+        ticket=int(key.split("-")[1])
+        assert d["video"]==video.name and digest(video)==d["video_sha256"]==review["video"]["video_sha256"]
+        assert journal["ticket"]==ticket and review["operational_decision"]=="DENY"
+        assert review["scenario_id"]==journal["scenario_id"] and journal["evidence_id"]==review["evidence"][0]["evidence_id"]
+        assert all(obj["production_authorized"] is False for obj in [review,journal,d])
+        for attr in ("run_id","incident_id"):
+            assert d[attr]==review[attr]==journal[attr]
+        marks=d["markers"]
+        assert len(marks)==review["video"]["marker_count"]
+        assert all(0<=a["offset_ms"]<=b["offset_ms"] for a,b in zip(marks,marks[1:]))
+        events=[e for e in journal["events"] if e["kind"] in ("Lecture guidée","Scénario LAB")]
+        assert len(events)==9 and sum(e["source"].startswith("Mattermost") for e in events)==5
+        subprocess.run(["ffmpeg","-v","error","-i",str(video),"-map","0:v:0","-c","copy","-bitexact",str(folder/"lecture.webm")],check=True)
+        assert digest(video)==d["video_sha256"]
+        views[key]=dict(name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
+                       marks=marks,events=events,video=video.name,meta=meta.name,folder=key)
+    payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
+    html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)
+    (dest/"index.html").write_text(html)
+    (dest/"SHA256SUMS").write_text("".join(f"{digest(p)}  {p.relative_to(dest)}\n" for p in sorted(dest.rglob("*")) if p.is_file()))
+
+if __name__=="__main__":
+    build(*map(Path,sys.argv[1:]))

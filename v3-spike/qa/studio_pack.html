@@ -1,0 +1,72 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>GAMMA · Studio LAB</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081323;color:#edf5ff;font:15px/1.5 system-ui}main{max-width:1640px;padding:24px 3%;margin:auto}
+header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:22px}
+small{color:#7ee1d1;letter-spacing:1.2px;font-weight:650}h1{font-size:30px;letter-spacing:-1px;margin:2px 0}h2{font-size:19px;margin:6px 0}
+a,button{font:inherit;background:#162d49;color:#e3efff;border:1px solid #33516d;border-radius:9px;padding:9px 13px;text-decoration:none;cursor:pointer;text-align:left}
+a:hover,button:hover,:focus-visible{outline:2px solid #71dfce}header a:first-child,button[aria-pressed=true]{color:#091d29;background:#7ce6d0;border-color:transparent;font-weight:650}
+#list{display:grid;grid-template-columns:repeat(5,1fr);margin:16px 0}#list button{font-size:14px}
+section,aside{background:#0e2036;border:1px solid #263f5a;border-radius:14px;padding:17px}
+.grid{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(320px,1fr);gap:16px}
+aside{display:flex;flex-direction:column;min-height:0}#marks{flex:1;height:0;min-height:240px;overflow:auto}
+#marks button{display:block;width:100%;margin-bottom:5px;font-size:14px;font-variant-numeric:tabular-nums}
+video{display:block;width:100%;aspect-ratio:1920/1018;background:#050d16;border-radius:8px;margin:12px 0}
+#links a{font-size:13px;padding:6px 9px}#links{gap:7px}p,footer{color:#b4cbe0}p{margin:4px 0 12px}
+#reason{margin-top:16px}article{display:grid;grid-template-columns:180px 1fr;gap:18px;border-top:1px solid #28435c;padding:12px 0}article b{color:#89decf}article p{margin:5px 0}
+footer{padding:18px 0;font-size:13px}
+</style>
+<main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
+<nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
+<p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
+<nav id="list"></nav><div class="grid"><section><small id="ref"></small><h2 id="title"></h2>
+<video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav></section>
+<aside><h2 id="count"></h2><p>Choisissez un repère pour déplacer la lecture.</p><div id="marks"></div></aside></div>
+<section id="reason"><h2>Décisions IA et échanges Mattermost</h2><p>Verdicts archivés, explications reconstituées et messages simulés. Le rapport GLPI contient la décision humaine du parcours.</p><div id="events"></div></section>
+<footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
+<script>
+const views=/*DATA*/;
+const el=id=>document.getElementById(id),film=el("film");
+function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+let current,active=-1;
+function select(v){
+ current=v;active=-1;
+ film.pause();film.src=v.folder+"/lecture.webm";
+ el("ref").textContent="GLPI Nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof;
+ el("title").textContent=v.name;
+ el("count").textContent=v.marks.length+" repères";
+ for(const id of ["marks","links","events"])el(id).replaceChildren();
+ for(const [i,b] of [...el("list").children].entries())b.setAttribute("aria-pressed",String(views[i]===v));
+ for(const m of v.marks){
+  const sec=Math.floor(m.offset_ms/1000);
+  const stamp=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,"0")).join(":");
+  const b=add(el("marks"),"button",stamp+"　"+m.label.replace(/^Démo GLPI nº \d+ · /,""));
+  b.disabled=true;
+  b.onclick=()=>{film.currentTime=Math.min(m.offset_ms/1000,Math.max(0,film.duration-0.05))};
+ }
+ el("marks").scrollTop=0;
+ for(const [label,file] of [["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
+  const a=add(el("links"),"a",label);a.href=v.folder+"/"+file;a.download=file;
+ }
+ for(const e of v.events){
+  const row=add(el("events"),"article","");add(row,"b",e.source);
+  const info=add(row,"div","");add(info,"strong",e.title);add(info,"p",e.why);
+ }
+}
+film.onloadedmetadata=()=>{
+ if(!Number.isFinite(film.duration))return;
+ for(const [i,b] of [...el("marks").children].entries()){
+  b.disabled=false;
+  if(current.marks[i].offset_ms>film.duration*1000)b.textContent+=" · fin disponible";
+ }
+};
+film.ontimeupdate=()=>{
+ const index=current.marks.findLastIndex(m=>m.offset_ms<=film.currentTime*1000+1);
+ if(active===index)return;
+ active=index;
+ const menu=el("marks");
+ for(const [i,b] of [...menu.children].entries())b.setAttribute("aria-pressed",String(i===index));
+ const b=menu.children[index];
+ if(b&& !menu.matches(":hover"))menu.scrollTop+=b.getBoundingClientRect().top-menu.getBoundingClientRect().top-menu.clientHeight/3;
+};
+views.forEach(v=>add(el("list"),"button",v.name).onclick=()=>select(v));select(views[0]);
+</script></html>
