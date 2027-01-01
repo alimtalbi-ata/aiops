@@ -1,0 +1,36 @@
+name: GAMMA offline relay archive
+on:
+  push:
+    branches: [lab/gamma-native-shots-068034b3]
+    paths: ['.github/workflows/relay-export.yml', 'v3-spike/qa/relay-export.cjs']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: v3-spike/qa
+      - uses: actions/checkout@v4
+        with:
+          ref: 1d5e5baece531ab6ec5f89ee1720f7725acae895
+          persist-credentials: false
+          path: candidate
+          sparse-checkout: v3-spike/vertical
+      - name: Fetch the disposable run's reviewed screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18355379822/zip" > "$RUNNER_TEMP/native.zip"
+          echo "b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae  $RUNNER_TEMP/native.zip" | sha256sum -c -
+      - name: Rebuild and exercise the offline viewer
+        working-directory: candidate/v3-spike/vertical
+        run: |
+          python3 copilot/export_demo.py "$RUNNER_TEMP/relay.html" --relays "$RUNNER_TEMP/native.zip"
+          sha256sum "$RUNNER_TEMP/relay.html"
+          npm install --prefix "$RUNNER_TEMP/deps" playwright@1.58.0 --ignore-scripts
+          NODE_PATH="$RUNNER_TEMP/deps/node_modules" node "$GITHUB_WORKSPACE/v3-spike/qa/relay-export.cjs"
