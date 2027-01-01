@@ -23,6 +23,8 @@ Files intentionally sourced from #1194:
 - `blind_enterprise_lab.py`
 - `gamma_lab_guides.py`
 - `operator.css`
+- `datacenter_incident_catalog.py`, `enterprise_legacy_observation_review.py`, `enterprise_observation_correlation.py`, `enterprise_parametric.py`, and `test_enterprise_datacenter_scenarios.py`
+- `kit/poc-seed-datacenter.sql` (the expanded Facilities/Storage topology used by the 27-case catalog)
 
 Files sourced from #1207:
 - the 9-file #1207 delta, plus `gamma_rag_score.py` and `gamma_scenario_guides.py`.
