@@ -1,0 +1,87 @@
+"""Exercise the actual packaged GLPI report with network disabled."""
+import json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+
+def exercise(page, ticket, outcome):
+    page.goto(Path("Studio/index.html").resolve().as_uri())
+    page.click('a[href="GAMMA-Preuves-S3.html"]')
+    page.wait_for_selector("#casebook[open]")
+    if ticket != 2:
+        page.click(f"#pick-{ticket}")
+    private = f"champ-prive-{ticket}-{outcome}"
+
+    def enter(*names):
+        for name in names:
+            page.fill("#" + name, private)
+
+    def click(*names):
+        for name in names:
+            page.click("#" + name)
+
+    enter("owner")
+    click("take", "investigate", "collect", "attach")
+    enter("analysis")
+    click("qualify")
+    enter("request", "target")
+    click("send-request")
+    positions = [4, 5]
+    if outcome == "escalate":
+        click("escalate")
+    else:
+        enter("reply-by", "reply")
+        click("respond", "submit-plan")
+        enter("judge", "why")
+        positions.append(7)
+        if outcome == "deny":
+            click("deny-plan")
+        else:
+            click("accept-plan")
+            if outcome == "failure":
+                click("simulate-failure")
+            else:
+                click("simulate", "verify-health", "finish")
+
+    page.wait_for_selector("#summary-hitl")
+    report = page.inner_text("#case-report")
+    assert page.locator(".review-jump").count() == len(positions)
+    for slot, pos in enumerate(positions):
+        click("summary-hitl")
+        page.locator(".review-jump").nth(slot).click()
+        assert page.input_value("#review-position") == str(pos)
+        click("summary-proof")
+        assert f"GLPI nº {ticket} " in page.inner_text("#phase-origin")
+        assert page.locator("#phase-assets [aria-pressed=true]").get_attribute("data-asset") == (
+            "resume" if pos == 7 else "request")
+        click("phase-return")
+        with page.expect_download() as download:
+            click("route-save")
+        path = download.value.path()
+        raw = path.read_text()
+        data = json.loads(raw)
+        assert private not in raw and data["position"] == pos and data["ticket"] == ticket
+        assert data["events"][-1] in {"deny":["Refus"], "escalate":["Sans réponse"],
+            "failure":["Échec simulé"], "health":["PASS","FAIL"]}[outcome]
+        page.locator("#route-file").set_input_files(path)
+        page.wait_for_selector("#route-reader[open]")
+        assert data["events"][pos] in page.inner_text("#route-reader [aria-current]")
+        click("route-close")
+        assert page.inner_text("#case-report") == report
+    print("S3_HITL_PASS", page.viewport_size, ticket, outcome, positions, data["events"][-1], flush=True)
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    for width, height in [(1440, 900), (1920, 1080)]:
+        for ticket, outcome in [(2,"escalate"), (3,"deny"), (4,"failure"),
+                                (2,"health"), (3,"health"), (4,"health")]:
+            page = browser.new_page(offline=True, viewport=dict(width=width, height=height))
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("request", lambda r: errors.append(r.url) if r.url.startswith(("http:", "https:")) else None)
+            page.set_default_timeout(7000)
+            exercise(page, ticket, outcome)
+            assert not errors, errors
+            page.close()
+    browser.close()

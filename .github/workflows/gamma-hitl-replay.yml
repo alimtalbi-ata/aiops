@@ -4,6 +4,7 @@ on:
     branches: [ui/gamma-hitl-replay-968e09c2]
 permissions:
   contents: read
+  actions: read
 jobs:
   replay:
     runs-on: ubuntu-24.04
@@ -12,7 +13,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          sparse-checkout: v3-spike/vertical/copilot
+          sparse-checkout: v3-spike/vertical
       - run: |
           python -m pip install playwright==1.56.0
           python -m playwright install chromium --only-shell
@@ -20,3 +21,49 @@ jobs:
         run: |
           node --check phase_viewer.js
           python test_hitl_replay.py -v
+      - uses: actions/checkout@v6
+        with:
+          ref: e4dac86debbbd3fef712396bc7a3902012bb7102
+          path: qa
+          sparse-checkout: v3-spike/qa
+          persist-credentials: false
+      - name: Fetch and verify source archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18411859250/zip" > studio.zip
+          echo 'ab0b98a78827837c4016a28e876f067be6654c0cc2ec57d827cf1430c76fb522  studio.zip' | sha256sum -c -
+          unzip -q studio.zip -d Studio
+          (cd Studio && sha256sum -c SHA256SUMS)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18405024467/zip" > relay.zip
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/v3-spike/vertical/copilot/phase_viewer.js?ref=968e09c2be3037e6052d179844bf00f8e3d7c962" > old.js
+      - name: Verify that only the embedded viewer changed
+        run: |
+          (cd v3-spike/vertical && python copilot/export_demo.py "$GITHUB_WORKSPACE/demo.html" --dossiers "$GITHUB_WORKSPACE/relay.zip")
+          python - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          target = Path("Studio/GAMMA-Preuves-S3.html")
+          old = Path("old.js").read_bytes()
+          new = Path("v3-spike/vertical/copilot/phase_viewer.js").read_bytes()
+          original = target.read_bytes()
+          demo = Path("demo.html").read_bytes()
+          assert original.count(old) == 1 and original.replace(old, new) == demo
+          manifest = Path("Studio/SHA256SUMS")
+          before = sha256(original).hexdigest()
+          assert manifest.read_text().count(before) == 1
+          target.write_bytes(demo)
+          manifest.write_text(manifest.read_text().replace(before, sha256(demo).hexdigest()))
+          PY
+          (cd Studio && sha256sum -c SHA256SUMS)
+      - name: Offline Studio and HITL journeys
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright@1.58.2 --ignore-scripts
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node qa/v3-spike/qa/check_pack.cjs
+          python v3-spike/vertical/copilot/check_studio_hitl.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GAMMA-Studio-Twin-HITL
+          path: Studio/
+          if-no-files-found: error
