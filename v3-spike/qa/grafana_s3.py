@@ -32,6 +32,8 @@ def build(root):
         compare(peak, [("Incident", max(r[2] for r in case["during"]), "#b56724" if key == "4" else "#514ba1"),
                        ("Contrôle", max(ms for status, ms in after.values()), "#147d73")])
         chart = panels[5]
+        chart["gridPos"]["h"] = 14
+        chart["fieldConfig"]["defaults"]["custom"]["axisWidth"] = 100
         if key == "4":
             default = chart["fieldConfig"]["defaults"]
             default["thresholds"] = {"mode":"absolute","steps":[{"color":"transparent","value":None},{"color":"#ffcf70","value":500}]}
@@ -41,8 +43,8 @@ def build(root):
             "3": "**Contrôle LAB** · Image HTTP 200 en 10,080 ms, empreinte identique à la référence.\n\nDescription et vidéo non remesurées. Le refus de la démo reste distinct de cette archive.",
             "4": "**Incident** · 3 lectures sur 3 dépassent 500 ms malgré HTTP 200. Sonde à 811 ms.\n\n**Contrôle LAB** · 3 lectures sous le seuil. Sonde à 7,997 ms."
         }[key]
-        panels[6]["gridPos"]["h"] = 11
-        panels[8]["gridPos"].update(y=19,h=5)
+        panels[6]["gridPos"]["h"] = 9
+        panels[8]["gridPos"].update(y=17,h=5)
         path.write_text(json.dumps(d, ensure_ascii=False, indent=2)+"\n")
 
 

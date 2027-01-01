@@ -23,6 +23,7 @@ with sync_playwright() as pw, TemporaryDirectory() as tmp, pw.chromium.launch_pe
             page.goto(base+"/d/"+uid+"/noc?theme=dark&kiosk")
             page.wait_for_timeout(5200)
             text=page.locator("body").inner_text()
+            assert page.get_by_text("Incident",exact=True).last.bounding_box()["y"] < height-18
             print(uid,width,text[:540],flush=True)
             page.screenshot(path=f"shots/{uid}-{width}.png",style="#gamma-assistant{visibility:hidden!important}")
             assert all(x in text for x in ["GLPI nº "+key,c["run"],c["evidence"],"Contrôle","Incident","Temps de réponse","Réponses HTTP"])
