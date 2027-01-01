@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
                 run=core['run']
                 if run['incident_id']!=expected or run['mode']!='DEMO':
                     raise ValueError('binding mismatch')
-                details=context(twin,evidence,run['run_id'],node)
+                details=context(twin,evidence,run['run_id'],node,evidence_token=self.server.core_config[1])
                 self.reply(200,json.dumps(command(body,token,channel,core,details)).encode())
             except Exception:
                 self.reply(403,b'{"error":"CHATOPS_UNVERIFIED","policy":"DENY"}')
@@ -295,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("DEMO required")
                 self.reply(200,json.dumps(persist(data,evidence,run["run_id"])).encode())
                 return
-            details=context(twin,evidence,run["run_id"],node)
+            details=context(twin,evidence,run["run_id"],node,evidence_token=self.server.core_config[1])
             if self.path=="/api/v1/glpi/preview":
                 if run["mode"]!="DEMO":
                     raise ValueError("DEMO required")
@@ -723,7 +723,7 @@ class Handler(BaseHTTPRequestHandler):
                 run = core["run"]
                 if run["incident_id"] != expected_incident:
                     raise ValueError("incident binding mismatch")
-                details = context(twin_port, evidence_port, run["run_id"], node_id)
+                details = context(twin_port, evidence_port, run["run_id"], node_id, evidence_token=self.server.core_config[1])
                 result={"core":core,"context":details,
                     "binding":"EXPLICIT_SYNTHETIC_LAB_CONFIG","production_authorized":False}
                 result["copilot"]=answer(core,details)

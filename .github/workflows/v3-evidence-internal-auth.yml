@@ -1,0 +1,31 @@
+name: V3 Evidence internal auth
+on:
+  pull_request:
+    paths:
+      - "app/evidence/**"
+      - "compose.yml"
+      - ".github/workflows/v3-evidence-internal-auth.yml"
+  push:
+    branches:
+      - "fix/v3-evidence-internal-auth"
+    paths:
+      - "app/evidence/**"
+      - "compose.yml"
+      - ".github/workflows/v3-evidence-internal-auth.yml"
+permissions:
+  contents: read
+jobs:
+  evidence-auth:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install "fastapi==0.116.1" "pydantic==2.11.7" "psycopg[binary]==3.2.9"
+      - name: Evidence internal-auth unit tests
+        env:
+          PYTHONPATH: app
+        run: python -m unittest discover -s app/evidence -p "test_*.py" -v
+      - name: Python syntax
+        run: python -m py_compile app/evidence/main.py app/evidence/test_internal_auth.py

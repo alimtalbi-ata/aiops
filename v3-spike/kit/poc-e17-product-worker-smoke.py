@@ -60,7 +60,9 @@ class Relay(Handler):
                 raise ValueError("unsupported route")
             headers={"Accept":"application/json","Content-Type":"application/json"}
             auth=self.headers.get("Authorization")
-            if host=="core":
+            if host in ("core","evidence"):
+                # Both internal data services require the same isolated LAB credential.
+                # Never relay an unauthenticated Evidence request after API hardening.
                 if not hmac.compare_digest(auth or "","Bearer "+TOKEN):
                     raise ValueError("internal token required")
                 headers["Authorization"]=auth

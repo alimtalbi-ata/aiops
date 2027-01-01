@@ -25,7 +25,8 @@ class Relay(BaseHTTPRequestHandler):
             host,port,routes=PORTS[self.server.server_port]
             if not re.fullmatch(routes.get(method,r"(?!)"),self.path):raise ValueError("route")
             headers={"Accept":"application/json","Content-Type":"application/json"}
-            if host=="core":
+            if host in ("core","evidence"):
+                # Evidence is an authenticated internal data service too.
                 if not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+TOKEN):raise ValueError("auth")
                 headers["Authorization"]="Bearer "+TOKEN
             raw=None
