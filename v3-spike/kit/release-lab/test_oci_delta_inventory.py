@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from oci_transport import digest, FULL_ENTERPRISE_PROFILE, FULL_ENTERPRISE_SERVICES
+from oci_transport import verify, digest, FULL_ENTERPRISE_PROFILE, FULL_ENTERPRISE_SERVICES
 from oci_delta_inventory import inventory
 
 
@@ -37,6 +37,10 @@ class InventoryTests(unittest.TestCase):
             a, b = Path(tmp)/'a', Path(tmp)/'b'
             old, new = fixture(a, 'old'), fixture(b, 'new')
             before = {p.relative_to(a): p.read_bytes() for p in a.rglob('*') if p.is_file()}
+            receipt = verify(a, old)
+            self.assertEqual(receipt['bom_profile'], FULL_ENTERPRISE_PROFILE)
+            self.assertEqual(receipt['classification'], 'V3_E17_CONTENT_EXPORT')
+            self.assertEqual(receipt['images'], 24)
             report = inventory(a, b, old, new)
             self.assertEqual(len(report['added_blobs']), 2)
             self.assertEqual(len(report['removed_blobs']), 2)
