@@ -77,9 +77,10 @@ const {pathToFileURL}=require('node:url');
     assert.equal(await bot("reply").inputValue(),"Brouillon privé "+id);
     await tap("respond");await inspect(5,"resume");await tap("submit-plan");
     await bot("judge").fill("Décideur LAB");
-    await bot("why").fill("Justification locale "+id);
+    const reason="Justification locale "+id+" <b>privée</b>";
+    await bot("why").fill(reason);
     await inspect(6,"resume");
-    assert.equal(await bot("why").inputValue(),"Justification locale "+id);
+    assert.equal(await bot("why").inputValue(),reason);
     if(id===3){
      await tap("deny-plan");
      await tap("phase-8");assert.equal(await bot("phase-card").count(),0);
@@ -92,9 +93,33 @@ const {pathToFileURL}=require('node:url');
     await inspect(9,"journal");
     assert.equal(await bot("case-report").innerText(),report);
     assert.ok(report.includes("Justification locale "+id));
+    const panel=bot("summary-panel");
+    assert.ok((await panel.innerText()).includes(reason));
+    const relay=require(process.env.RUNNER_TEMP+"/review-"+id+".json");
+    assert.equal(await panel.locator(".pair b").last().innerText(),relay.decision);
+    for(const [section,count,assets] of [
+     ["hitl",3,["request","resume","return","readback"]],
+     ["ai",4,["audit","during","grafana"]],
+     ["chat",5,["channel","resume","audit"]],
+     ["health",1,id===3?["during"]:["after","during"]]
+    ]){
+     await tap("summary-"+section);
+     const list=bot("summary-list");
+     assert.equal(await list.locator("article").count(),count);
+     assert.equal((await list.innerText()).includes(reason),section==="hitl");
+     if(section==="chat")assert.ok((await panel.innerText()).includes("#"+relay.channel));
+     if(section==="ai")assert.ok((await list.innerText()).includes(c.evidence));
+     await tap("summary-proof");
+     assert.deepEqual(await bot("phase-assets").locator("button").evaluateAll(bs=>bs.map(b=>b.dataset.asset)),assets);
+     assert.ok((await bot("phase-caption").innerText()).includes(c.run));
+     await tap("phase-return");
+     assert.equal(await bot("summary-"+section).getAttribute("aria-pressed"),"true");
+     assert.equal(await bot("case-report").innerText(),report);
+    }
    }
    assert.equal(screens.size,27);assert.deepEqual(errors,[]);
    console.log("PHASE_VIEWER_PASS",width,height,screens.size);
+   console.log("DECISION_REVIEW_PASS",width,height,12);
    await page.close();
   }
  }finally{await browser.close()}

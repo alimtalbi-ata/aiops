@@ -17,7 +17,7 @@ jobs:
           sparse-checkout: v3-spike/qa
       - uses: actions/checkout@v4
         with:
-          ref: b3bc0e75b8d294ec97a37827aa6d7821d1a84859
+          ref: 96f8a0b20f3d282f454cb73fc5b27edaa26717dd
           persist-credentials: false
           path: candidate
           sparse-checkout: v3-spike/vertical
@@ -27,6 +27,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18355379822/zip" > "$RUNNER_TEMP/native.zip"
           echo "b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae  $RUNNER_TEMP/native.zip" | sha256sum -c -
+          for id in 2 3 4; do unzip -p "$RUNNER_TEMP/native.zip" "relay-$id.json" > "$RUNNER_TEMP/review-$id.json"; done
       - name: Rebuild and exercise the offline viewer
         working-directory: candidate/v3-spike/vertical
         run: |

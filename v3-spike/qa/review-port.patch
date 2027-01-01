@@ -603,10 +603,10 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket","data-step"],childList:true});
   }else{
 diff --git a/v3-spike/vertical/copilot/export_demo.py b/v3-spike/vertical/copilot/export_demo.py
-index 2c68394e9077f0fda4300d53bead393599c8aba0..e5b5718a13b7838473a3fdc591f5626f17ecc765 100644
+index 2c68394e9077f0fda4300d53bead393599c8aba0..f41b541cb8acfa68612b2e910eaa27ec0d6adde3 100644
 --- a/v3-spike/vertical/copilot/export_demo.py
 +++ b/v3-spike/vertical/copilot/export_demo.py
-@@ -8,6 +8,64 @@ s=s.replace('wall.showModal();','')
+@@ -8,6 +8,67 @@ s=s.replace('wall.showModal();','')
  s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick'):]
  entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
  if sys.argv[2:]==['--parcours']:entry='gdOpen("payment");'
@@ -622,12 +622,14 @@ index 2c68394e9077f0fda4300d53bead393599c8aba0..e5b5718a13b7838473a3fdc591f5626f
 +  raise ValueError("Archive attendue · GAMMA native-relay 53028036321")
 + cases=json.loads(Path("copilot/incidents.json").read_text())
 + snapshots={}
++ relays={}
 + journals={}
 + with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 +  for key,c in cases.items():
 +   r=json.loads(archive.read("relay-"+key+".json"))
 +   if (r["ticket"],r["run"],r["evidence"],r["source"])!=(int(key),c["run"],c["evidence"],"Mattermost"):
 +    raise ValueError("Liaison de ticket incorrecte")
++   relays[key]={field:r[field] for field in ("channel","decision")}
 +   rows=[]
 +   for prefix,title,note in [
 +    ("01-glpi","GLPI · Demande",c["alert"]+" Le brouillon reste dans cet onglet."),
@@ -645,6 +647,7 @@ index 2c68394e9077f0fda4300d53bead393599c8aba0..e5b5718a13b7838473a3fdc591f5626f
 +  pins=Path("http_demo.py").read_text()
 +  for key,c in cases.items():
 +   assets={}
++   c["relay"]=relays[key]
 +   for name,(title,image,note) in zip(("request","channel","resume","audit","return","readback"),snapshots[key]):
 +    assets[name]=dict(title=title,image=image,note=note,source="CI 53028036321")
 +   for name,stem,title,note in [
@@ -671,13 +674,28 @@ index 2c68394e9077f0fda4300d53bead393599c8aba0..e5b5718a13b7838473a3fdc591f5626f
  s=s.replace('})();',' open(0);'+entry+'\n})();')
  assert s.count('open(0);')==1
  def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()
-@@ -19,6 +77,9 @@ assert s.count('data:application/json;base64,')==9
+@@ -18,7 +79,23 @@ for f in Path("noc").glob("*.json"):
+ assert s.count('data:application/json;base64,')==9
  assert 'wall-from' not in s.replace('#wall-from','') and 'wall-open' not in s.replace('#wall-open','')
  s='const $=id=>document.getElementById(id);\n'+s
- s+="\n;"+Path("copilot/copilot.js").read_text()
-+if guided:
+-s+="\n;"+Path("copilot/copilot.js").read_text()
++widget=Path("copilot/copilot.js").read_text()
++if not guided:
++ s+="\n;"+widget
++else:
++ # Keep the optional reader private to this export, outside the Studio event stream.
++ anchor=" function report(id,s){"
++ if widget.count(anchor)!=1:raise ValueError("Dossier incompatible")
++ reader=""" readReview=id=>{
++  const state=states.get(id);
++  if(id!==cid||step!==9||!state?.end||!book.open)return null;
++  return {events:timeline(id).events.filter(e=>e.kind!=="Interaction locale"),
++   log:state.log.filter(r=>r.i===4||r.i===6),health:state.health,status:statusOf(state)};
++ };
++"""
++ s+="\n;(()=>{let readReview;\n"+widget.replace(anchor,reader+anchor)
 + s+="\n;"+Path("copilot/phase_viewer.js").read_text()
-+ s+="\ninstallPhaseViewer("+json.dumps(cases,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c")+");"
++ s+="\ninstallPhaseViewer("+json.dumps(cases,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c") +",readReview);})();"
  html='''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GAMMA · Parcours NOC</title><style>body{margin:0;background:#07111f}#wall{min-width:1150px}</style></head><body><script>'''+s+'''</script></body></html>'''
  p=Path(sys.argv[1])
  assert "/demo-shots/" not in s and "/noc/" not in s
@@ -908,12 +926,12 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2e
        "matches": [
 diff --git a/v3-spike/vertical/copilot/phase_viewer.js b/v3-spike/vertical/copilot/phase_viewer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..43a64a2af05ca505b024c94bd991f3dfdd08e4ee
+index 0000000000000000000000000000000000000000..656d5c930e0752c8b12fb4863f98a3b4ded2bf47
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/phase_viewer.js
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,170 @@
 +// Optional offline companion. The casebook remains mounted and owns all decisions.
-+function installPhaseViewer(dossiers){
++function installPhaseViewer(dossiers,readReview){
 + const root=document.getElementById("gamma-assistant").shadowRoot;
 + const by=id=>root.getElementById(id);
 + const book=by("casebook"),nav=by("case-nav"),log=by("case-log");
@@ -941,6 +959,18 @@ index 0000000000000000000000000000000000000000..43a64a2af05ca505b024c94bd991f3df
 + #phase-view caption{text-align:left;font-size:22px;margin-bottom:22px}
 + #phase-view th,#phase-view td{padding:16px 10px;text-align:left;border-bottom:1px solid #274560}
 + #phase-view td{color:#87e8d9}
++ #summary-panel{padding:18px;border:1px solid #335571;border-radius:14px;background:#0b1c2f;margin:18px 0;overflow-wrap:anywhere}
++ #summary-panel .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
++ #summary-panel .pair div{background:#122d43;border-radius:9px;padding:12px}
++ #summary-panel .pair b{display:block;color:#89edda;margin-top:6px}
++ #summary-panel .pair div+div b{color:#f3c68a}
++ #summary-panel nav{display:flex;gap:6px;flex-wrap:wrap}
++ #summary-panel button{font-size:14px;padding:9px 12px}
++ #summary-panel [aria-pressed=true]{background:#18494e;color:#a0f4e3;border-color:#51c6b3}
++ #summary-panel article{border-bottom:1px solid #29425a;padding:14px 0;white-space:pre-wrap;line-height:1.45}
++ #summary-panel article b{display:block;color:#9bd4ff;margin-bottom:5px}
++ #summary-panel article small{display:block;margin-top:6px;color:#b1c7d9}
++ #summary-proof{margin-top:12px}
 + </style>
 + <dialog id="phase-view" aria-labelledby="phase-title">
 +  <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
@@ -999,7 +1029,7 @@ index 0000000000000000000000000000000000000000..43a64a2af05ca505b024c94bd991f3df
 +  else thumb.hidden=true;
 +  card.querySelector("b").textContent=assets[keys[0]].title+" ↗";
 +  log.prepend(card);
-+  function open(){
++  function open(selected=keys){
 +   if(!book.open||!card.isConnected||viewer.open)return;
 +   const menu=by("phase-assets");
 +   menu.replaceChildren();
@@ -1016,13 +1046,53 @@ index 0000000000000000000000000000000000000000..43a64a2af05ca505b024c94bd991f3df
 +    if(doc.image){photo.alt=doc.title;photo.src=doc.image}
 +    else{photo.removeAttribute("src");measurements(c,key==="after")}
 +   }
-+   for(const key of keys){
++   for(const key of selected){
 +    const b=document.createElement("button");
 +    b.dataset.asset=key;b.textContent=assets[key].title;b.onclick=()=>show(key);menu.append(b);
 +   }
-+   show(keys[0]);viewer.showModal();
++   show(selected[0]);viewer.showModal();
 +  }
-+  card.onclick=open;
++  card.onclick=()=>open();
++  if(i!==9)return;
++  const data=readReview(Number(id)),report=by("case-report");
++  if(!data||!report)return;
++  by("summary-panel")?.remove();
++  const panel=document.createElement("section");
++  panel.id="summary-panel";
++  panel.innerHTML='<div class="tag">Décisions et preuves</div><div class="pair"><div>Exercice local<b></b></div><div>Décision Mattermost · LAB<b></b></div></div><nav aria-label="Consulter le rapport"></nav><p></p><div id="summary-list"></div><button id="summary-proof">Consulter les preuves ↗</button>';
++  report.before(panel);
++  const [local,lab]=panel.querySelectorAll(".pair b");
++  local.textContent=data.status;
++  lab.textContent=c.relay.decision;
++  const rows=by("summary-list"),proof=by("summary-proof");
++  const tabs=panel.querySelector("nav");
++  const sections=[
++   ["hitl","Décision humaine","Demande et réponse locales. Seul le décideur peut autoriser la simulation.",
++    data.log.map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
++   ["ai","Analyst et Critic","Verdicts archivés et explications reconstituées. Cause inconnue · Production DENY",
++    data.events.filter(e=>e.kind==="Lecture guidée").map(e=>[e.source,e.title,e.why]),["audit","during","grafana"]],
++   ["chat","Mattermost","#"+c.relay.channel+" · Fil scénarisé. Les réponses privées de cet exercice restent locales.",
++    data.events.filter(e=>e.kind==="Scénario LAB").map(e=>[e.source,e.title,e.why]),["channel","resume","audit"]],
++   ["health","Santé",data.health?"Contrôle historique · "+data.health:"Aucun contrôle après action.",
++    [["Critères",c.criteria,"Repli · "+c.fallback]],data.health?["after","during"]:["during"]]
++  ];
++  for(const [key,name,hint,items,docs] of sections){
++   const tab=document.createElement("button");
++   tab.id="summary-"+key;tab.textContent=name;tabs.append(tab);
++   tab.onclick=()=>{
++    for(const b of tabs.children)b.setAttribute("aria-pressed",String(b===tab));
++    panel.querySelector("p").textContent=hint;
++    rows.replaceChildren();
++    for(const [label,value,detail] of items){
++     const row=document.createElement("article"),title=document.createElement("b"),note=document.createElement("small");
++     title.textContent=label;note.textContent=detail;
++     row.append(title,document.createTextNode(value),note);rows.append(row);
++    }
++    proof.textContent=key==="health"&&!data.health?"Voir les mesures initiales ↗":"Consulter les preuves ↗";
++    proof.onclick=()=>open(docs);
++   };
++  }
++  tabs.firstElementChild.click();
 + }
 + book.addEventListener("close",()=>{if(!book.open&&viewer.open)viewer.close()});
 + const watch=new MutationObserver(update);
