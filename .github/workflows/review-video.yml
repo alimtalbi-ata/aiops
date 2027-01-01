@@ -82,8 +82,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18355379822/zip" > "$RUNNER_TEMP/native.zip"
-          echo "b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae  $RUNNER_TEMP/native.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18405024467/zip" > "$RUNNER_TEMP/native.zip"
+          echo "9e73f7dd94188fd71f4432927cfb8a498999bec328872d83c6ac4290aadde664  $RUNNER_TEMP/native.zip" | sha256sum -c -
           for id in 2 3 4; do unzip -p "$RUNNER_TEMP/native.zip" "relay-$id.json" > "$RUNNER_TEMP/review-$id.json"; done
       - name: Rebuild and exercise the offline viewer
         working-directory: candidate/v3-spike/vertical

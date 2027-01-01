@@ -14,22 +14,22 @@ const {pathToFileURL}=require('node:url');
    for(const [tab,id] of [[0,2],[3,3],[1,4]]){
     if(tab)await click('link-'+tab);
     assert.ok((await get('link-record').innerText()).includes('nº '+id));
-    assert.equal(await get('link-steps').locator('button').count(),6);
-    for(const [i,title] of ['Demande','Canal','Reprise','Avis IA','Retour','Relecture'].entries()){
+    assert.equal(await get('link-steps').locator('button').count(),7);
+    for(const [i,title] of ['Demande','Canal','Reprise','Avis IA','Décision','Retour','Relecture'].entries()){
      if(i)await click('link-next');
      const img=get('link-image');
      await img.evaluate(el=>el.decode());
      assert.equal(await img.getAttribute('data-ticket'),'archive');
      assert.ok((await get('link-title').innerText()).includes(title));
-     assert.match(await get('link-source').innerText(),/53028036321/);
-     assert.equal(await get('link-next').isHidden(),i===5);
+     assert.match(await get('link-source').innerText(),/53148320598/);
+     assert.equal(await get('link-next').isHidden(),i===6);
      const hash=await img.evaluate(async el=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(el.src)))).join("."));
      images.add(hash);
     }
     await click('link-relay');
     assert.equal(await get('link-image').getAttribute('data-ticket'),String(id));
    }
-   assert.equal(images.size,18);assert.deepEqual(errors,[]);
+   assert.equal(images.size,21);assert.deepEqual(errors,[]);
    console.log('OFFLINE_RELAY_PASS',width,height,images.size);
    await page.goto(pathToFileURL(process.env.RUNNER_TEMP+'/dossiers.html').href);
    const bot=id=>page.locator("#gamma-assistant #"+id),tap=id=>bot(id).click();
@@ -82,6 +82,12 @@ const {pathToFileURL}=require('node:url');
       const caption=await bot("phase-caption").innerText();
       assert.ok(caption.includes(c.run)&&caption.includes(c.evidence));
       const asset=await btn.getAttribute("data-asset");
+      if(asset==="decision"){
+       const receipt=require(process.env.RUNNER_TEMP+"/review-"+id+".json");
+       assert.equal(phase,9);
+       assert.equal(receipt.version,"1.5.1");
+       assert.ok(caption.includes(receipt.decision)&&caption.includes(receipt.channel)&&caption.includes("53148320598"));
+      }
       if(["during","after"].includes(asset)){
        assert.equal(await bot("phase-measures").locator("tbody tr").count(),c[asset].length);
        assert.equal(await bot("phase-image").isVisible(),false);
@@ -131,9 +137,9 @@ const {pathToFileURL}=require('node:url');
     const relay=require(process.env.RUNNER_TEMP+"/review-"+id+".json");
     assert.equal(await panel.locator(".pair b").last().innerText(),relay.decision);
     for(const [section,count,assets] of [
-     ["hitl",3,["request","resume","return","readback"]],
+     ["hitl",3,["request","resume","decision","return","readback"]],
      ["ai",4,["audit","during","grafana"]],
-     ["chat",5,["channel","resume","audit"]],
+     ["chat",5,["channel","resume","audit","decision"]],
      ["health",1,id===3?["during"]:["after","during"]]
     ]){
      await tap("summary-"+section);
@@ -171,7 +177,7 @@ const {pathToFileURL}=require('node:url');
     await tap("phase-return");
    }
    console.log("CASE_HISTORY_PASS",width,height,5);
-   assert.equal(screens.size,27);assert.deepEqual(errors,[]);
+   assert.equal(screens.size,30);assert.deepEqual(errors,[]);
    console.log("PHASE_VIEWER_PASS",width,height,screens.size);
    console.log("DECISION_REVIEW_PASS",width,height,12);
    await page.close();
