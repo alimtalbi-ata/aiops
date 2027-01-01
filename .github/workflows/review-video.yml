@@ -22,7 +22,7 @@ jobs:
           sparse-checkout: v3-spike/qa
       - uses: actions/checkout@v4
         with:
-          ref: b46b738e83df83db72b9eef5a3f88c7b6a4807f9
+          ref: 7f327fef260e4935e4884bd25d3be5c3a8c7a7b8
           path: candidate
           persist-credentials: false
       - name: Apply selective overlay and verify Studio bindings

@@ -1,12 +1,12 @@
 diff --git a/v3-spike/vertical/copilot/REVIEW.md b/v3-spike/vertical/copilot/REVIEW.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..0aa85021ea894308dd0a2cc3275ef24a2386840d
+index 0000000000000000000000000000000000000000..4ca6783e194a43066ebfafabb5928c5bd391162c
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/REVIEW.md
 @@ -0,0 +1,21 @@
 +# Journal de démonstration et Studio GAMMA
 +
-+Portage sélectif sur la PR 1194 au commit b46b738e83df83db72b9eef5a3f88c7b6a4807f9. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
++Portage sélectif sur la PR 1194 au commit 7f327fef260e4935e4884bd25d3be5c3a8c7a7b8. Garder la gestion des ressources de cette branche. Le serveur vérifie la nouvelle empreinte du widget. Les anciennes installations conservent leurs ressources et leurs empreintes jusqu’à la qualification du nouvel ensemble.
 +
 +Depuis v3-spike/vertical, exécuter les contrôles suivants.
 +
@@ -601,14 +601,44 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket","data-step"],childList:true});
   }else{
 diff --git a/v3-spike/vertical/copilot/export_demo.py b/v3-spike/vertical/copilot/export_demo.py
-index 2c68394e9077f0fda4300d53bead393599c8aba0..9bbb47ecf9c9038a02643b59a4ceb0bf9c62394f 100644
+index 2c68394e9077f0fda4300d53bead393599c8aba0..b218dbf366be505743db1d5d15b0bfcf5ec43d1c 100644
 --- a/v3-spike/vertical/copilot/export_demo.py
 +++ b/v3-spike/vertical/copilot/export_demo.py
-@@ -8,6 +8,7 @@ s=s.replace('wall.showModal();','')
+@@ -8,6 +8,37 @@ s=s.replace('wall.showModal();','')
  s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick'):]
  entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
  if sys.argv[2:]==['--parcours']:entry='gdOpen("payment");'
 +if sys.argv[2:]==['--incidents']:entry='linkOpen(0);wall.dataset.journal="yes";'
++if len(sys.argv)==4 and sys.argv[2]=="--relays":
++ # Only the reviewed, synthetic GLPI / Mattermost capture run may enter this export.
++ import hashlib, json, zipfile, io
++ raw=Path(sys.argv[3]).read_bytes()
++ if hashlib.sha256(raw).hexdigest()!="b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae":
++  raise ValueError("Archive attendue · GAMMA native-relay 53028036321")
++ cases=json.loads(Path("copilot/incidents.json").read_text())
++ snapshots={}
++ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
++  for key,c in cases.items():
++   r=json.loads(archive.read("relay-"+key+".json"))
++   if (r["ticket"],r["run"],r["evidence"],r["source"])!=(int(key),c["run"],c["evidence"],"Mattermost"):
++    raise ValueError("Liaison de ticket incorrecte")
++   rows=[]
++   for prefix,title,note in [
++    ("01-glpi","GLPI · Demande",c["alert"]+" Le brouillon reste dans cet onglet."),
++    ("canal","Mattermost · Canal",r["channel"]+" · Cinq messages de démonstration. "+c["question"]),
++    ("02-mattermost","Mattermost · Reprise","Le relecteur retrouve la demande sans le brouillon GLPI. Le motif reste privé."),
++    ("audit-mattermost","Mattermost · Avis IA","Lecture des mesures archivées. "+c["scope"]+" La cause reste inconnue."),
++    ("03-glpi-retour","GLPI · Retour",r["decision"]+" dans Mattermost. Le ticket reste ouvert et les messages sont inchangés."),
++    ("decision","GLPI · Relecture","Après rechargement, la session retrouve la décision sans le motif. Aucune action réelle.")]:
++    data=archive.read(prefix+"-"+key+".png")
++    rows.append([title,"data:image/png;base64,"+base64.b64encode(data).decode(),note])
++   snapshots[key]=rows
++ anchor='  const replayScreens='
++ if s.count(anchor)!=1:raise ValueError("Guide incompatible")
++ s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
++ s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
++ s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
++ entry='linkOpen(0);'
  s=s.replace('})();',' open(0);'+entry+'\n})();')
  assert s.count('open(0);')==1
  def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()
@@ -864,10 +894,10 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..f8a0b69ff0fdd8fc8aedce31130440b1
  
  
 diff --git a/v3-spike/vertical/operator-guide.js b/v3-spike/vertical/operator-guide.js
-index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583ccaf81c1f04 100644
+index c4f0df4085578adceb89abaaef55867703d356ae..ce06b8b2d80ca6683980fb42c03b156e8a1b7ee9 100644
 --- a/v3-spike/vertical/operator-guide.js
 +++ b/v3-spike/vertical/operator-guide.js
-@@ -3068,6 +3068,12 @@ function novaPathStatus(expected,roots,links){
+@@ -3351,6 +3351,12 @@ function novaPathStatus(expected,roots,links){
   // Resolve fresh references on each export. A detached card cannot contribute to another Run.
   const review=$("gx-run-review"),tbody=review.querySelector("tbody"),reportButton=$("gx-run-export");
   let videoInfo=null;
@@ -880,7 +910,7 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
   function execution(){
    const identity=scope(),core=runFacts.get($("overview-context-summary").firstChild);
    if(!identity||identity!==current||core?.identity!==identity)return null;
-@@ -3183,6 +3189,14 @@ function novaPathStatus(expected,roots,links){
+@@ -3473,6 +3479,14 @@ function novaPathStatus(expected,roots,links){
    const diagnosis={schema:"gamma.diagnosis.v1",status:diagnosticStatus(axes.map(a=>a.status)),axes,
     ai:trial,expected_path:expected,observed_links:links.map(({node_id,relation_type})=>({node_id,relation_type:relation_type||null})),
     causal_assessment:"UNKNOWN",inference_performed:false};
@@ -895,7 +925,7 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
    return {schema:"gamma.execution.v1",environment:"LAB",run_id:run,incident_id:incident,
     scenario_id:scenario,diagnosis,
     binding_sha256:binding?.binding_sha256||null,evidence,opinions,
-@@ -3313,6 +3327,18 @@ function novaPathStatus(expected,roots,links){
+@@ -3869,6 +3883,18 @@ function novaPathStatus(expected,roots,links){
     item.append(label," · "+axis.detail);list.append(item);
    }
    diagnosisView.append(title,hint,list);
@@ -914,7 +944,7 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
    const count=status=>report.checks.filter(row=>row.status===status).length;
    heading.textContent+=" · "+count("MATCH")+" concordants · "+count("MISMATCH")+" écarts · "+count("NOT_EVALUATED")+" non évalués";
    note.textContent=[report.scenario_id,report.run_id,report.incident_id,report.twin.potential_nodes.length+" nœuds potentiels",
-@@ -3463,6 +3489,24 @@ function novaPathStatus(expected,roots,links){
+@@ -4019,6 +4045,24 @@ function novaPathStatus(expected,roots,links){
    if(s?.recorder?.state!=="recording"||scope()!==s.scope||s.markers.length>=200)return;
    s.markers.push({offset_ms:Math.min(300000,Math.round(performance.now()-s.began)),label});
   }
@@ -939,7 +969,7 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
   // A selection never creates a Run. Only the explicit button calls the existing handler.
   const picker=$("gx-scenario-choice"),go=$("gx-scenario-go"),message=$("gx-scenario-message");
   const options=new WeakMap();
-@@ -3524,6 +3568,7 @@ function novaPathStatus(expected,roots,links){
+@@ -4150,6 +4194,7 @@ function novaPathStatus(expected,roots,links){
    const label=source?.status==="MISMATCH"?"Liaison discordante":report.generator?"Générateur":
     report.recovery?"Archive NovaShop":source?.status==="MATCH"?"Archive CMDB":"Dossier Core";
    $("gx-path-title").textContent=[label,report.scenario_id,report.run_id].filter(Boolean).join(" · ");
@@ -947,16 +977,16 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
    const verdicts=Object.keys(report.opinions).length;
    const scores=checks.filter(c=>/^(Analyste|Critic) · /.test(c.name)&&c.status!=="NOT_EVALUATED").length;
    const gaps=checks.filter(c=>c.status==="MISMATCH").length;
-@@ -3531,7 +3576,7 @@ function novaPathStatus(expected,roots,links){
+@@ -4157,7 +4202,7 @@ function novaPathStatus(expected,roots,links){
     rated.length?rated.filter(c=>c.status==="MATCH").length+" / "+smoke.length+" conformes":
      report.observation&&!report.recovery?"Charger le rapport":"Non mesuré",
     report.twin.potential_nodes.length+" nœuds potentiels",
 -   scores?diagnosticLabels[report.diagnosis.ai.status]+" · "+scores+"/4 IA":verdicts?verdicts+" avis non notés":"IA non évaluée",
 +   scores?diagnosticLabels[report.diagnosis.ai.status]+" · "+scores+"/4 IA":verdicts?verdicts+" avis non notés":archived?archived+" avis archivés · IA non évaluée":"IA non évaluée",
     session?"Capture en cours":report.video?report.video.marker_count+" repères":"Facultative",
-    gaps?gaps+" écarts":"Consulter"];
-   steps.forEach((b,i)=>b.lastElementChild.textContent=values[i]);
-@@ -3739,7 +3784,7 @@ const demoScreens=(()=>{
+    gaps?gaps+" écarts":"Consulter",report.scenario_id?"Bilans du scénario":"Scénario absent"];
+   path.querySelector('[data-step="history"]').disabled=!report.scenario_id;
+@@ -4370,7 +4415,7 @@ const demoScreens=(()=>{
    <div id="gx-caption"></div><div id="probe-strip" hidden></div>
    <div id="gx-ticket" hidden>Reçus historiques distincts · RUN-AA9E10DF0C1BDAC1 · GLPI #2 ouvert · n8n a référencé le ticket sans soumettre d’intervention.</div><div id="gx-frame"></div>
    <div class="gx-row"><span id="gx-origin"></span><div id="gx-choice" role="group" aria-label="Comparer les cas vCenter" hidden>
@@ -965,7 +995,7 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
    </div><button id="gx-back">← Précédent</button><button id="gx-forward">Suivant →</button></div>
   </dialog>`);
   const viewer=$("gx-viewer"),frame=$("gx-frame"),shot=$("gx-shot");
-@@ -3778,7 +3823,7 @@ const demoScreens=(()=>{
+@@ -4409,7 +4454,7 @@ const demoScreens=(()=>{
    }
    $("gx-ticket").hidden=list!==nova||n!==2;
    $("gx-choice").hidden=list!==vcenter;
@@ -974,7 +1004,7 @@ index 761449ee0c7dc92a4ed30ae7d1c6a403104c824c..b8d70fe72064f443862426b1cd583cca
     $(id).setAttribute("aria-pressed",String(list===vcenter&&i===n));
    }
    $("gx-back").hidden=$("gx-forward").hidden=list.length===1;
-@@ -3797,7 +3842,7 @@ const demoScreens=(()=>{
+@@ -4428,7 +4473,7 @@ const demoScreens=(()=>{
    img.src="/demo-shots/"+file+".png";
    if(!viewer.open)viewer.showModal();
   }
