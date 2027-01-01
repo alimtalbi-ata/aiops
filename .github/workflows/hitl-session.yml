@@ -1,0 +1,54 @@
+name: GAMMA HITL delayed session LAB
+on:
+  push:
+    branches: [lab/gamma-native-shots-068034b3]
+    paths: ['.github/workflows/hitl-session.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e3aa611784c31780d9f3502a18d2decb2039e12
+          path: before
+          sparse-checkout: v3-spike/vertical/copilot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f9aa91ce1be40302f378beef234f95a6ca443260
+          path: after
+          sparse-checkout: v3-spike/vertical/copilot
+          persist-credentials: false
+      - name: Compare extension behavior with held session reads
+        run: |
+          set -eu
+          npm install --no-save playwright@1.58.2 --ignore-scripts
+          cp after/v3-spike/vertical/copilot/check_session.cjs before/v3-spike/vertical/copilot/
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          async function run(folder){
+            const dir=fs.mkdtempSync('/tmp/gamma-race-');
+            try{await require('./'+folder+'/v3-spike/vertical/copilot/check_session.cjs').checkDelayed(chromium,dir)}
+            finally{fs.rmSync(dir,{recursive:true,force:true})}
+          }
+          (async()=>{
+            await assert.rejects(run("before"),/POLL_BLOCKED_REVIEW/);
+            console.log("BASELINE_BLOCK_CONFIRMED");
+            for(let i=0;i<5;i++)await run("after");
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamma-copilot-1.5.1-lab
+          path: |
+            after/v3-spike/vertical/copilot/manifest.json
+            after/v3-spike/vertical/copilot/session.js
+            after/v3-spike/vertical/copilot/copilot.js
+          if-no-files-found: error
+          retention-days: 7

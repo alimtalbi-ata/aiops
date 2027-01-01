@@ -102,10 +102,10 @@ index 0000000000000000000000000000000000000000..ed48f6531843c818c8f6eed701d1b3cc
 +}
 +console.log("RECORDING_SCOPE_PASS",refs.length)
 diff --git a/v3-spike/vertical/copilot/check_session.cjs b/v3-spike/vertical/copilot/check_session.cjs
-index 705ccdabbc67c02adddcd1948e8e289d2994f22c..b7cadc1ddc8c76f1b0c528d6b77b2b6ab53485c3 100644
+index 705ccdabbc67c02adddcd1948e8e289d2994f22c..949bcc19b856c270e6e5c937078905428e0589eb 100644
 --- a/v3-spike/vertical/copilot/check_session.cjs
 +++ b/v3-spike/vertical/copilot/check_session.cjs
-@@ -57,6 +57,38 @@ module.exports=async function checkSession(chromium,dir){
+@@ -57,6 +57,100 @@ module.exports=async function checkSession(chromium,dir){
    await a.locator("#fixture").evaluate(p=>p.append(" EVD-DD01C92922FACC73"));
    await button(a,"panel").waitFor({state:"hidden"});
    assert.ok(await button(a,"launch").isHidden());
@@ -143,9 +143,71 @@ index 705ccdabbc67c02adddcd1948e8e289d2994f22c..b7cadc1ddc8c76f1b0c528d6b77b2b6a
 +  assert.ok(await button(b,"launch").isHidden());
    console.log("GAMMA_COPILOT_SESSION_PASS");
   }finally{await ctx.close();}
++ await module.exports.checkDelayed(chromium,dir);
++};
++
++// Hold real worker responses only in a disposable copy. No hooks in the shipped extension.
++module.exports.checkDelayed=async function checkDelayed(chromium,dir){
++ const fs=require("node:fs"),ext=path.join(dir,"delayed");
++ fs.mkdirSync(ext);
++ for(const f of ["manifest.json","session.js"])fs.copyFileSync(path.join(__dirname,f),path.join(ext,f));
++ const src=fs.readFileSync(path.join(__dirname,"copilot.js"),"utf8");
++ const anchor="const row=await chrome.runtime.sendMessage({ticket:id,key,op});";
++ assert.equal(src.split(anchor).length,2);
++ fs.writeFileSync(path.join(ext,"copilot.js"),src.replace(anchor,anchor+`
++   if(op==="read"&&document.body.hasAttribute("data-delay")){
++    document.body.dataset.held=row.state;
++    await new Promise(resolve=>document.addEventListener("release-read",resolve,{once:true}));
++    delete document.body.dataset.held;
++    throw Error("delayed read failure");
++   }`));
++ const ctx=await chromium.launchPersistentContext(path.join(dir,"delayed-profile"),{
++  channel:"chromium",headless:true,args:["--disable-extensions-except="+ext,"--load-extension="+ext]
++ });
++ try{
++  ctx.setDefaultTimeout(7500);
++  const marker="[SYNTHETIC] NOVASHOP_S3_LAB_HISTORICAL POLICY=DENY RUN-AA9E10DF0C1BDAC1 EVD-C22B5DAF901ED1D5";
++  await ctx.route("**/*",route=>route.fulfill({contentType:"text/html",body:"<body data-delay>"+marker+"</body>"}));
++  const a=await ctx.newPage(),b=await ctx.newPage();
++  const el=(p,id)=>p.locator("#gamma-assistant #"+id);
++  await a.goto("http://127.0.0.1:18080/front/ticket.form.php?id=2");
++  await b.goto("http://127.0.0.1:18065/aiops-lab/channels/incident-lab");
++  const release=p=>p.evaluate(()=>{delete document.body.dataset.delay;document.dispatchEvent(new Event("release-read"))});
++  for(const p of [a,b]){
++   await el(p,"launch").click();
++   await p.locator("body[data-held]").waitFor({state:"attached"});
++   assert.ok(await el(p,"propose").isEnabled(),"POLL_BLOCKED_REVIEW");
++   await el(p,"propose").click();
++   const reason=p===a?"private-A":"private-B";
++   await el(p,"reason").fill(reason);
++   await release(p);
++   await p.locator("body[data-held]").waitFor({state:"detached"});
++   assert.equal(await el(p,"reason").inputValue(),reason);
++   assert.ok(await el(p,"review").isVisible());
++  }
++  await Promise.all([a,b].map(p=>p.evaluate(()=>{document.body.dataset.delay="yes"})));
++  for(const p of [a,b]){
++   await p.locator("body[data-held=pending]").waitFor({state:"attached"});
++   assert.ok(await el(p,"yes").isEnabled()&&await el(p,"no").isEnabled());
++  }
++  await Promise.all([el(a,"yes").click(),el(b,"no").click()]);
++  for(const p of [a,b]){
++   await el(p,"status").filter({hasText:"Décision enregistrée"}).waitFor();
++   await release(p);
++   assert.equal(await el(p,"status").innerText(),"Décision enregistrée");
++   assert.ok(await el(p,"review").isHidden());
++  }
++  const texts=await Promise.all([a,b].map(p=>el(p,"feed").innerText()));
++  const verdict=t=>t.match(/Simulation validée|Proposition refusée/g);
++  assert.equal(verdict(texts[0])?.length,1);
++  assert.deepEqual(verdict(texts[0]),verdict(texts[1]));
++  assert.ok(!texts[0].includes("private-B")&&!texts[1].includes("private-A"));
++  assert.equal(texts.filter(t=>t.includes("private-")).length,1);
++  console.log("GAMMA_DELAYED_HITL_PASS");
++ }finally{await ctx.close();}
  };
 diff --git a/v3-spike/vertical/copilot/copilot.js b/v3-spike/vertical/copilot/copilot.js
-index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2bc84e88b 100644
+index 6731624dec2e699c335c78f029041a615766ca14..2a5a690e9d578baf742ce9ace06318475ba53d91 100644
 --- a/v3-spike/vertical/copilot/copilot.js
 +++ b/v3-spike/vertical/copilot/copilot.js
 @@ -32,8 +32,9 @@
@@ -533,7 +595,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    return false;
   }
   function redisBoard(){return app==="Grafana"&&(/gamma-redis|Grafana · Redis/.test(detail));}
-@@ -161,7 +501,7 @@
+@@ -161,11 +501,11 @@
   function critic(){
    if(guidedContext())return app==="GLPI"?"Aucun avis Critic associé à ce ticket indépendant.":"Les captures de diagnostic montrent une évaluation par règles. Aucun avis Critic lié ne permet de conclure à une cause ou à un rétablissement.";
    if(app==="vCenter")return "L’observation est étayée. La cause reste inconnue. La simulation ne permet ni exécution ni apprentissage automatique.";
@@ -542,7 +604,12 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
   }
   function eligible(){return !!ticket&&(app==="GLPI"||app==="Mattermost");}
   const pending=new Map();
-@@ -180,6 +520,7 @@
+- let busy=false,version=0;
++ let inFlight=null,version=0;
+  function badge(){
+   const allowed=eligible(),done=records.has(ticket),source=pending.get(ticket);
+   el("progress").hidden=!allowed;
+@@ -180,18 +520,22 @@
    const result="GLPI nº "+ticket+" · "+(state==="accepted"?"Simulation validée":"Proposition refusée")+
     "\nRevue ouverte dans "+pending.get(ticket)+" · Décision dans "+byApp+
     (reason?"\nMotif : "+reason:"")+"\nSimulation locale · Production DENY · Aucune action transmise.";
@@ -550,7 +617,28 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    records.set(ticket,result);proposal="";el("reason").value="";el("review").hidden=true;
    say(result,"state");badge();
   }
-@@ -228,6 +569,7 @@
+- function lock(value){
+-  busy=value;
+-  for(const id of ["yes","no","propose"])el(id).disabled=value;
++ function lock(op){
++  inFlight=op;
++  for(const id of ["yes","no","propose"])el(id).disabled=!!op&&op!=="read";
+  }
+  async function sync(op,reason=""){
+-  if(!eligible()||busy||records.has(ticket)||el("panel").hidden)return;
+-  const rev=version,id=ticket,d=dossiers[id];
++  if(!eligible()||records.has(ticket)||el("panel").hidden)return;
++  // A user action supersedes a poll, never another write. The worker still
++  // serializes decisions. Late reads cannot clear a draft or unlock a write.
++  if(inFlight&&(inFlight!=="read"||op==="read"))return;
++  const rev=++version,id=ticket,d=dossiers[id];
+   const key=["49044515561",id,d[1],d[2],d[3]].join("/");
+-  lock(true);
++  lock(op);
+   try{
+    const row=await chrome.runtime.sendMessage({ticket:id,key,op});
+    if(rev!==version||!refresh())return;
+@@ -228,6 +572,7 @@
   }
   function review(){
    say(critic());say(evidence());
@@ -558,7 +646,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    proposal=active;
    el("plan").textContent="Nº "+ticket+" · "+dossiers[ticket][5]+" Aucun changement du ticket.";
    el("review").hidden=false;el("propose").hidden=true;
-@@ -243,7 +585,8 @@
+@@ -243,7 +588,8 @@
   }
   function launch(){
    refresh();if(host.hidden)return;
@@ -568,7 +656,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    el("panel").hidden=false;
    el("scope").textContent=app+(ticket?" · GLPI nº "+ticket:embedded?" · "+detail:"")+" · LAB";
    badge();
-@@ -255,11 +598,12 @@
+@@ -255,11 +601,12 @@
   el("launch").addEventListener("click",launch);
   el("close").onclick=()=>{close();el("launch").focus();};
   root.addEventListener("keydown",e=>{
@@ -582,7 +670,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
   }
   el("propose").onclick=()=>{if(refresh())propose();};
   el("yes").onclick=()=>decide(true);el("no").onclick=()=>decide(false);
-@@ -268,6 +612,11 @@
+@@ -268,6 +615,11 @@
    const value=el("ask").value.trim();if(!value)return;
    el("ask").value="";say(value,"me");
    const q=value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -594,7 +682,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    if(guidedContext()&&/approuv|valid|refus|execut|relanc|fermer|hitl/.test(q))say("Parcours en lecture seule. Aucune validation ni exécution disponible ici.");
    else if(/approuv|valid|refus|execut|relanc|fermer/.test(q))say("Le texte ne valide aucune action. Utilisez les boutons de revue pour simuler votre décision.");
    else if(/hitl|propos|revue/.test(q))propose();
-@@ -278,6 +627,7 @@
+@@ -278,6 +630,7 @@
   };
   root.addEventListener("click",e=>e.stopPropagation());
   refresh();
@@ -910,7 +998,7 @@ index 0000000000000000000000000000000000000000..e93d359a09dae06d505797808218a9ad
 +  }
 +}
 diff --git a/v3-spike/vertical/copilot/manifest.json b/v3-spike/vertical/copilot/manifest.json
-index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2ec22e35a3 100644
+index 81dd993016d424e72c68ca6ed52b4e1465dacc25..d63e224b3b5d0f1e931c8380cbd57b73fb066624 100644
 --- a/v3-spike/vertical/copilot/manifest.json
 +++ b/v3-spike/vertical/copilot/manifest.json
 @@ -1,8 +1,8 @@
@@ -920,7 +1008,7 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2e
 -  "description": "Relecture locale de trois avis Analyst et Critic. Décisions pédagogiques sans action.",
 -  "version": "1.1.3",
 +  "description": "Dossier GLPI local, collecte, revue humaine, résolution simulée et rapport. Aucune action réelle.",
-+  "version": "1.5.0",
++  "version": "1.5.1",
    "content_scripts": [
      {
        "matches": [
@@ -1239,7 +1327,7 @@ index 140896074a0ed7ac7e35568597875d232d7c4f47..3433a942002e9e962499b549696833ff
  }
  async function update(msg,sender){
 diff --git a/v3-spike/vertical/http_demo.py b/v3-spike/vertical/http_demo.py
-index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..f8a0b69ff0fdd8fc8aedce31130440b184cf7c16 100644
+index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..c96a20e8a2971730f673367518b13162cae5ffc8 100644
 --- a/v3-spike/vertical/http_demo.py
 +++ b/v3-spike/vertical/http_demo.py
 @@ -98,7 +98,7 @@ DEMO_SHOTS = {
@@ -1247,7 +1335,7 @@ index f9555a6d1f5b832796a0109f99bc7a7a6326f3ac..f8a0b69ff0fdd8fc8aedce31130440b1
  
  NOC_WIDGET = "/copilot/copilot.js"
 -NOC_WIDGET_SHA256 = "de4448ba00ee10c62a48d90f39ab165cfea5228d6ec0b4ccd8c6b59032088708"
-+NOC_WIDGET_SHA256 = "4bc0fa65638cc5fee4919ccce33cb92efda0c8f236710e2ed56915e384853685"
++NOC_WIDGET_SHA256 = "5040e68c2c810149e7d31f9af15303cae1c8de2180718d4cf818cf1269113b8b"
  NOC_ASSETS = {**NOC_BOARDS, **DEMO_SHOTS, NOC_WIDGET: NOC_WIDGET_SHA256}
  
  
