@@ -1,0 +1,36 @@
+name: V3 Enterprise Twin schema adapter
+
+on:
+  pull_request:
+    paths:
+      - "v3-spike/vertical/enterprise_twin_schema_adapter.cjs"
+      - "v3-spike/vertical/test_enterprise_twin_schema_adapter.cjs"
+      - "v3-spike/vertical/twin_topology_contract.cjs"
+      - "v3-spike/vertical/test_twin_topology_contract.cjs"
+      - ".github/workflows/v3-enterprise-twin-schema-adapter.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      # The adapter branch is rebased on the stacked Twin contract branch.
+      # Test the exact PR head so a stale synthetic merge ref cannot hide it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax check
+        run: |
+          node --check v3-spike/vertical/twin_topology_contract.cjs
+          node --check v3-spike/vertical/enterprise_twin_schema_adapter.cjs
+          node --check v3-spike/vertical/test_enterprise_twin_schema_adapter.cjs
+      - name: Twin topology contract regression
+        run: node v3-spike/vertical/test_twin_topology_contract.cjs
+      - name: Enterprise Twin adapter tests
+        run: node v3-spike/vertical/test_enterprise_twin_schema_adapter.cjs
