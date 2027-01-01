@@ -65,3 +65,24 @@ function adaptEnterpriseGraph(input, { run_id, incident_id, incident_roots } = {
 }
 
 module.exports = { adaptEnterpriseGraph };
+
+// Optional stdin/stdout bridge used by the Python-to-Node integration test.
+if (require.main === module) {
+  let input = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => { input += chunk; });
+  process.stdin.on("end", () => {
+    try {
+      const payload = JSON.parse(input);
+      const result = adaptEnterpriseGraph(payload.graph, {
+        run_id: payload.run_id,
+        incident_id: payload.incident_id,
+        incident_roots: payload.incident_roots
+      });
+      process.stdout.write(JSON.stringify(result));
+    } catch (error) {
+      process.stderr.write(String(error && error.message ? error.message : error) + "\\n");
+      process.exitCode = 1;
+    }
+  });
+}
