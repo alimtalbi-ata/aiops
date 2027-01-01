@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This change introduces an explicit, versioned adapter from a caller-supplied JSON wire representation of an Enterprise graph to the read-only CommonJS Twin topology contract. It does not currently serialize or invoke the Python `enterprise_context.Graph` object itself.
+This change introduces an explicit, versioned adapter from the Python `enterprise_context.Graph` object, through a bounded JSON wire representation, to the read-only CommonJS Twin topology contract. The Python serializer and Node adapter are exercised together by a cross-language integration test.
 
 The Python `Graph` implementation stores nodes in a dictionary (`Graph.nodes`, keyed by `node_id`) and edges in a tuple (`Graph.edges`). This PR now adds `enterprise_twin_wire.serialize_graph_for_twin`, a bounded shape serializer that emits node arrays and edge tuples in the adapter's JSON envelope. A Python integration test invokes the Node adapter through its stdin/stdout bridge and checks the resulting inventory counts and safety flags. This verifies serialization compatibility, not producer authenticity or authorization.
 
