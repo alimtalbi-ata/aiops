@@ -13,13 +13,19 @@ guided=sys.argv[2:3]==["--dossiers"]
 if guided and len(sys.argv)!=4:
  raise ValueError("--dossiers requiert le ZIP native-relay")
 if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
- # Only the reviewed, synthetic GLPI / Mattermost capture run may enter this export.
+ # Allow only the reviewed synthetic GLPI and Mattermost archives.
  import hashlib, json, zipfile, io
  raw=Path(sys.argv[3]).read_bytes()
- if hashlib.sha256(raw).hexdigest()!="b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae":
-  raise ValueError("Archive attendue · GAMMA native-relay 53028036321")
+ campaigns={
+  "9e73f7dd94188fd71f4432927cfb8a498999bec328872d83c6ac4290aadde664":"53148320598",
+  "b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae":"53028036321"
+ }
+ campaign=campaigns.get(hashlib.sha256(raw).hexdigest())
+ if not campaign:raise ValueError("Archive de relais non vérifiée")
+ reload_chat=campaign=="53148320598"
  cases=json.loads(Path("copilot/incidents.json").read_text())
  snapshots={}
+ journals={}
  relays={}
  with zipfile.ZipFile(io.BytesIO(raw)) as archive:
   for key,c in cases.items():
@@ -28,34 +34,45 @@ if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
     raise ValueError("Liaison de ticket incorrecte")
    relays[key]={field:r[field] for field in ("channel","decision")}
    rows=[]
-   for prefix,title,note in [
+   screens=[
     ("01-glpi","GLPI · Demande",c["alert"]+" Le brouillon reste dans cet onglet."),
     ("canal","Mattermost · Canal",r["channel"]+" · Cinq messages de démonstration. "+c["question"]),
     ("02-mattermost","Mattermost · Reprise","Le relecteur retrouve la demande sans le brouillon GLPI. Le motif reste privé."),
     ("audit-mattermost","Mattermost · Avis IA","Lecture des mesures archivées. "+c["scope"]+" La cause reste inconnue."),
     ("03-glpi-retour","GLPI · Retour",r["decision"]+" dans Mattermost. Le ticket reste ouvert et les messages sont inchangés."),
-    ("decision","GLPI · Relecture","Après rechargement, la session retrouve la décision sans le motif. Aucune action réelle.")]:
+    ("decision","GLPI · Relecture","Après rechargement, la session retrouve la décision sans le motif. Aucune action réelle.")]
+   if reload_chat:
+    if (r["version"]!="1.5.1" or not r["mattermost_reload"] or not r["glpi_reload"]
+        or not r["drafts_preserved"] or r["private_reason_transferred"] or not r["posts_unchanged"]
+        or r["production_authorized"] or len(set(r["message_sha256"]))!=5):
+     raise ValueError("Relecture native non qualifiée")
+    screens.insert(4,("mattermost-relecture","Mattermost · Décision",r["decision"]+" après rechargement du canal "+r["channel"]+". Le motif privé reste absent. Les cinq messages sont inchangés."))
+   for prefix,title,note in screens:
     data=archive.read(prefix+"-"+key+".png")
     rows.append([title,"data:image/png;base64,"+base64.b64encode(data).decode(),note])
    snapshots[key]=rows
+   if guided and reload_chat:journals[key]=archive.read("journal-"+key+".png")
  if guided:
   entry='linkOpen(0);wall.dataset.journal="yes";'
   pins=Path("http_demo.py").read_text()
   for key,c in cases.items():
    assets={}
    c["relay"]=relays[key]
-   for name,(title,image,note) in zip(("request","channel","resume","audit","return","readback"),snapshots[key]):
-    assets[name]=dict(title=title,image=image,note=note,source="CI 53028036321")
+   names=["request","channel","resume","audit","return","readback"]
+   if reload_chat:names.insert(4,"decision")
+   for name,(title,image,note) in zip(names,snapshots[key],strict=True):
+    assets[name]=dict(title=title,image=image,note=note,source="CI "+campaign)
    for name,stem,title,note in [
      ("ticket","glpi-s3","GLPI · Réception",c["alert"]),
      ("grafana","gamma-s3","Grafana · Signal",c["scope"]),
      ("journal","journal","GLPI · Suivis privés","Les sept suivis du LAB précèdent votre exercice. Le ticket historique reste ouvert.")]:
     f=Path("demo-shots")/(stem+"-"+key+".png")
-    data=f.read_bytes()
-    if '"/'+str(f)+'": "'+hashlib.sha256(data).hexdigest()+'"' not in pins:
+    from_zip=name=="journal" and key in journals
+    data=journals[key] if from_zip else f.read_bytes()
+    if not from_zip and '"/'+str(f)+'": "'+hashlib.sha256(data).hexdigest()+'"' not in pins:
      raise ValueError("Capture non vérifiée "+str(f))
     assets[name]=dict(title=title,image="data:image/png;base64,"+base64.b64encode(data).decode(),
-                      note=note,source="Capture LAB · "+f.name)
+                      note=note,source="CI "+campaign if from_zip else "Capture LAB · "+f.name)
    for phase,title,note in [("during","CLI · Lectures S3",c["alert"]),
       ("after","Santé · Lectures S3","Mesures historiques, sans lien causal avec la simulation. "+c["criteria"]+".")]:
     assets[phase]=dict(title=title,note=note,source="CI 49044515561 · "+c["file"])
@@ -64,7 +81,7 @@ if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
   anchor='  const replayScreens='
   if s.count(anchor)!=1:raise ValueError("Guide incompatible")
   s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
-  s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
+  s=s.replace('(k===0?"52860786763":"52863946075")',json.dumps(campaign))
   s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
   entry='linkOpen(0);'
 s=s.replace('})();',' open(0);'+entry+'\n})();')

@@ -158,7 +158,9 @@ function installPhaseViewer(dossiers,readReview){
   if(!c||!steps[i]||![c.run,c.evidence,c.incident].every(v=>refs.includes(v)))return;
   // No after-measures on refused, escalated or failed branches.
   if(phase.disabled||(i===7&&!by("simulate"))||(i===8&&!by("verify-health")&&!by("health-result")))return;
-  const keys=steps[i],assets=c.assets;
+  const assets=c.assets;
+  const decision=assets.decision?["decision"]:[];
+  const keys=i===9?["journal",...decision,"return","readback"]:steps[i];
   const card=document.createElement("button");
   card.id="phase-card";card.innerHTML='<small></small><img alt=""><b></b>';
   const preview=keys.find(k=>assets[k].image);
@@ -222,11 +224,11 @@ function installPhaseViewer(dossiers,readReview){
   const tabs=panel.querySelector("nav");
   const sections=[
    ["hitl","Décision humaine","Demande et réponse locales. Seul le décideur peut autoriser la simulation.",
-    data.history.filter(r=>r.i===4||r.i===6).map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
+    data.history.filter(r=>r.i===4||r.i===6).map(r=>[r.title,r.text,r.time]),["request","resume",...decision,"return","readback"]],
    ["ai","Analyst et Critic","Verdicts archivés et explications reconstituées. Cause inconnue · Production DENY",
     data.events.filter(e=>e.kind==="Lecture guidée").map(e=>[e.source,e.title,e.why]),["audit","during","grafana"]],
    ["chat","Mattermost","#"+c.relay.channel+" · Fil scénarisé. Les réponses privées de cet exercice restent locales.",
-    data.events.filter(e=>e.kind==="Scénario LAB").map(e=>[e.source,e.title,e.why]),["channel","resume","audit"]],
+    data.events.filter(e=>e.kind==="Scénario LAB").map(e=>[e.source,e.title,e.why]),["channel","resume","audit",...decision]],
    ["health","Santé",data.health?"Contrôle historique · "+data.health:"Aucun contrôle après action.",
     [["Critères",c.criteria,"Repli · "+c.fallback]],data.health?["after","during"]:["during"]]
   ];

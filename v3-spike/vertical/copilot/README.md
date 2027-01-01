@@ -107,3 +107,11 @@ Le format gamma.s3.bookmark.v1 contient uniquement les références du dossier, 
 Une lecture périodique ne verrouille plus les boutons. L’ouverture ou la décision rend sa réponse obsolète, y compris si elle se termine en erreur. Pendant une écriture, les autres écritures et les lectures restent bloquées dans cet onglet. Le service worker sérialise toujours les décisions des deux applications. Le motif reste privé dans l’onglet gagnant.
 
 Le contrôle Chromium check_session.cjs crée une copie temporaire de l’extension où la réponse réelle du service worker est retenue puis rejetée après la saisie ou la décision. Il vérifie le maintien des deux formulaires, la convergence après deux choix opposés et la confidentialité des motifs. Le scénario contrôlé démontre un conflit possible sans attribuer rétrospectivement le délai du premier essai à une cause certaine.
+
+### Campagne native GLPI et Mattermost 1.5.1
+
+Utiliser le ZIP original native-relay de la [campagne 53148320598](https://github.com/alimtalbi-ata/aiops/actions/runs/53148320598) avec `--relays` ou `--dossiers`. L’archive 18405024467 est vérifiée par son empreinte SHA-256 `9e73f7dd94188fd71f4432927cfb8a498999bec328872d83c6ac4290aadde664`. L’ancienne campagne 53028036321 reste lisible.
+
+Les sept vues par ticket montrent la demande GLPI, le canal, la reprise et les avis dans Mattermost, la décision relue après rechargement du canal, le retour GLPI puis la relecture du ticket. Dans le dossier complet, les trois captures supplémentaires par ticket montrent la réception, le signal Grafana et les suivis privés du LAB. Le rapport donne accès à la décision archivée via les rubriques Décision humaine et Mattermost.
+
+Le LAB jetable charge l’extension du commit f9aa91ce. Cinq messages synthétiques par canal sont préparés par le test, relus et comparés après la décision. Les brouillons et les motifs visibles dans les captures avant décision sont fictifs. L’extension partage le statut dans un seul profil Chromium. Elle ne modifie aucun message, ne réplique pas les motifs et ne clôture pas le ticket. Le lecteur hors ligne ne communique pas avec les applications.
