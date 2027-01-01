@@ -6,11 +6,11 @@ This change introduces an explicit, versioned serialization adapter between the 
 
 The Python graph serialization accepted here is:
 
-- `nodes`: array of objects with `node_id`, `type`, `name` (additional fields such as `site` are discarded);
-- `edges`: array of three-element tuples `[source_id, target_id, relation_type]`, or objects with those three named fields;
-- `incident_roots`: supplied separately by the caller.
+- `nodes`: array of 1–100 objects with `node_id`, `type`, `name` (additional fields such as `site` are discarded);
+- `edges`: array of 0–1000 three-element tuples `[source_id, target_id, relation_type]`, or objects with those three named fields;
+- `incident_roots`: 1 or more node IDs supplied separately by the caller.
 
-The adapter converts tuples to typed edge objects, retains only the canonical node fields, adds explicit synthetic/deny metadata and delegates validation to `validateTwinInventory`.
+The adapter converts tuples to typed edge objects, retains only the canonical node fields, adds explicit synthetic/deny metadata and delegates validation to `validateTwinInventory`. Empty node inventories and empty incident-root sets are rejected at this boundary.
 
 ## Safety boundary
 
