@@ -11,8 +11,9 @@ const INCIDENT_ID = /^INC-CI-[0-9a-f]{32}$/;
 
 function adaptEnterpriseGraph(input, { run_id, incident_id, incident_roots } = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      !Array.isArray(input.nodes) || !Array.isArray(input.edges) ||
-      !Array.isArray(incident_roots) ||
+      !Array.isArray(input.nodes) || input.nodes.length < 1 || input.nodes.length > 100 ||
+      !Array.isArray(input.edges) || input.edges.length > 1000 ||
+      !Array.isArray(incident_roots) || incident_roots.length < 1 ||
       typeof run_id !== "string" || !RUN_ID.test(run_id) ||
       typeof incident_id !== "string" || !INCIDENT_ID.test(incident_id)) {
     throw new Error("invalid enterprise graph adapter input");
