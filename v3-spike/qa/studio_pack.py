@@ -1,5 +1,6 @@
 """Assemble the isolated replay run without modifying its video or JSON receipts."""
 from pathlib import Path
+from datetime import datetime
 import hashlib, json, subprocess, sys, zipfile
 
 artifacts=[[18413675427,"a14e909d5c6ffeaeaab13ef5001cba4353fe5425f987ee21d3fd0eefe3d26570","proof-53167709105"],[18413365392,"70812708db9f95632edbfd4ad6186c0d0c8b8a4e7260255c031cf10f6d8e12f1","s3-2-unanswered"],[18413157315,"f31baf2524971cc237d95e0232c792e588f8894e7b4b2c9e20eb92426c799635","s3-4-standard"],[18412831690,"6c408476fef25afe9b0efc560934333b57921c26abcba1950ee7a69642341ca1","s3-4-precheck"],[18412454779,"5b7cff219132a48d2cd4eadada9c4bbb06125235dc759efc282f76937a909b85","s3-3-standard"],[18412438321,"e1063153deed6fa08872dd382eecfb01cea40436fb9deb9786f4c8951e3f76e0","s3-2-standard"]]
@@ -34,6 +35,35 @@ def synchronize(ticket, marks, events, report):
     assert len(reason) == (0 if decision.endswith("Aucune autorisation") else 1)
     return links, dict(source="Rapport GLPI · Simulation", title=field("État local"),
                        why="\n".join([decision, *reason, field("Suite")]))
+
+
+def glpi_steps(d, journal, report):
+    ticket = journal["ticket"]
+    lines = report.splitlines()
+    assert lines[1].startswith(f"GLPI nº {ticket} · ")
+    assert lines[3] == d["incident_id"]
+    assert lines[4] == journal["run_id"] + " · " + journal["evidence_id"]
+    start = datetime.fromisoformat(d["started_at"].replace("Z", "+00:00"))
+    events = [e for e in journal["events"] if e["kind"] == "Interaction locale"]
+    headers = [e["utc"] + "  " + e["title"] for e in events]
+    positions = []
+    for header in headers:
+        assert lines.count(header) == 1
+        positions.append(lines.index(header))
+    positions.append(next(i for i, line in enumerate(lines) if line.startswith("Suite · ")))
+    steps = []
+    for e, first, last in zip(events, positions, positions[1:]):
+        assert e["source"] == "GLPI" and first < last
+        elapsed = datetime.fromisoformat(e["utc"].replace("Z", "+00:00")) - start
+        ms = round(elapsed.total_seconds() * 1000)
+        index, = [i for i, m in enumerate(d["markers"]) if abs(m["offset_ms"] - ms) <= 1]
+        assert d["markers"][index]["label"].startswith(f"Démo GLPI nº {ticket} · ")
+        assert not steps or index > steps[-1]["index"]
+        detail = "\n".join(lines[first+1:last]).strip()
+        assert detail
+        steps.append(dict(index=index, utc=e["utc"], title=e["title"], detail=detail))
+    assert len(steps) >= 6 and d["markers"][steps[-1]["index"]]["label"].endswith(" · Rapport")
+    return steps
 
 
 def build(src, dest, demo):
@@ -76,7 +106,8 @@ def build(src, dest, demo):
         subprocess.run(["ffmpeg","-v","error","-i",str(video),"-map","0:v:0","-c","copy","-bitexact",str(folder/"lecture.webm")],check=True)
         assert digest(video)==d["video_sha256"]
         links, outcome = synchronize(ticket, marks, events, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
-        views[key]=dict(links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
+        steps = glpi_steps(d, journal, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
+        views[key]=dict(steps=steps,links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
                        marks=marks,events=events,video=video.name,meta=meta.name,folder=key)
     payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
     html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)

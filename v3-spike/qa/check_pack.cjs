@@ -19,6 +19,23 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     assert.equal(await page.locator("#events article").count(),9);
     assert.equal(await page.locator("#events article b").filter({hasText:"Mattermost"}).count(),5);
     for(const url of await page.locator("a").evaluateAll(links=>links.map(a=>a.href)))assert.ok(fs.existsSync(fileURLToPath(url)));
+    const steps=page.locator("#steps button");
+    assert.equal(await steps.count(),[10,8,10,6,9][i]);
+    for(const [j,step] of (await steps.all()).entries()){
+     await step.click();
+     await page.waitForFunction(()=>!film.seeking);
+     assert.equal(await step.getAttribute("aria-pressed"),"true");
+     const detail=await page.locator("#detail").textContent();
+     assert.ok(detail.trim());
+     if(j===2)assert.ok(detail.includes("python incident_cli.py")&&detail.includes("HTTP"));
+     if(j===5)assert.ok(detail.includes(i===3?"Aucune exécution":"ne vaut pas approbation"));
+    }
+    assert.ok((await page.locator("#latest").textContent()).includes(["Santé · PASS","Décision · Refus",
+      "Santé · PASS","Sans réponse","Échec sim"][i]));
+    await marks.first().click();
+    await page.waitForFunction(()=>!film.seeking);
+    assert.equal(await page.locator("#steps [aria-pressed=true]").count(),0);
+    assert.ok((await page.locator("#detail").textContent()).includes("Choisissez une étape"));
     const panel=page.locator("#synced");
     const rows=page.locator("#events article");
     const labels=["Avis Analyst","Avis Critic","Politique","Question HITL","Mattermost · Rattachement",

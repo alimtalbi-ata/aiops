@@ -19,13 +19,22 @@ footer{padding:18px 0;font-size:13px}
 article[aria-current=true]{background:#153852;box-shadow:inset 4px 0 #7ce6d0}
 article{grid-template-columns:190px 1fr auto;padding:12px;align-items:start}
 article button{padding:5px 9px;font-size:13px;font-variant-numeric:tabular-nums}
+#case{margin-top:16px}
+#steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:12px 0}
+#steps button{font-size:14px;min-height:68px}
+#steps span{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.85}
+#detail{white-space:pre-wrap;overflow-wrap:anywhere;background:#071729;border-radius:9px;padding:14px;color:#d4e6f4;font:14px/1.6 ui-monospace,monospace;margin:8px 0 0}
+#latest{margin-top:12px;display:block;width:100%;font-size:14px;color:#89decf;padding:8px 10px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
 <p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
 <nav id="list"></nav><div class="grid"><section><small id="ref"></small><h2 id="title"></h2>
-<video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav></section>
+<video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav><button id="latest"></button></section>
 <aside><h2 id="count"></h2><div id="synced" aria-live="polite"></div><div id="marks"></div></aside></div>
+<section id="case"><small>GLPI　/　SIMULATION LAB</small>
+<h2>Historique du ticket</h2><p>Chaque horaire ouvre le moment où l’étape a été enregistrée. Les commandes et mesures proviennent du rapport archivé. Aucune commande ne sera exécutée.</p>
+<nav id="steps" aria-label="Historique GLPI"></nav><small id="when"></small><pre id="detail"></pre></section>
 <section id="reason"><h2>Décisions IA et échanges Mattermost</h2><p>Verdicts archivés, explications reconstituées et messages simulés. Le rapport GLPI contient la décision humaine du parcours.</p><div id="events"></div></section>
 <footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
 <script>
@@ -33,6 +42,14 @@ const views=/*DATA*/;
 const el=id=>document.getElementById(id),film=el("film");
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 let current,active=-1;
+function showStep(index){
+ const j=current.steps.findLastIndex(step=>step.index<=index),step=current.steps[j];
+ for(const [k,b] of [...el("steps").children].entries())b.setAttribute("aria-pressed",String(k===j));
+ el("latest").textContent="Dernier suivi GLPI　·　"+(step?.title||"En attente de prise en charge")+"　↓";
+ el("when").textContent=step?step.utc+"　·　"+step.title:"DÉBUT DU REPLAY";
+ el("detail").textContent=step?.detail||"Choisissez une étape pour consulter son extrait du rapport GLPI.";
+}
+el("latest").onclick=()=>el("case").scrollIntoView({block:"center"});
 function select(v){
  current=v;active=-2;
  el("synced").replaceChildren();
@@ -40,7 +57,7 @@ function select(v){
  el("ref").textContent="GLPI Nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof;
  el("title").textContent=v.name;
  el("count").textContent=v.marks.length+" repères";
- for(const id of ["marks","links","events"])el(id).replaceChildren();
+ for(const id of ["marks","links","events","steps"])el(id).replaceChildren();
  for(const [i,b] of [...el("list").children].entries())b.setAttribute("aria-pressed",String(views[i]===v));
  for(const m of v.marks){
   const sec=Math.floor(m.offset_ms/1000);
@@ -49,6 +66,15 @@ function select(v){
   b.disabled=true;b.dataset.stamp=stamp;
   b.onclick=()=>{film.currentTime=Math.min((m.offset_ms+5)/1000,Math.max(0,film.duration-0.05))};
  }
+ for(const step of v.steps){
+  const marker=el("marks").children[step.index];
+  const jump=add(el("steps"),"button","");
+  add(jump,"span",marker.dataset.stamp+"　·　"+step.title.split(" · ")[0]);
+  add(jump,"strong",step.title.split(" · ").slice(1).join(" · "));
+  jump.disabled=true;
+  jump.onclick=()=>{film.pause();marker.click()};
+ }
+ showStep(-1);
  el("marks").scrollTop=0;
  for(const [label,file] of [["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
   const a=add(el("links"),"a",label);a.href=v.folder+"/"+file;a.download=file;
@@ -68,7 +94,7 @@ function select(v){
 }
 film.onloadedmetadata=()=>{
  if(!Number.isFinite(film.duration))return;
- for(const jump of el("events").querySelectorAll("button"))jump.disabled=false;
+ for(const jump of document.querySelectorAll("#events button,#steps button"))jump.disabled=false;
  for(const [i,b] of [...el("marks").children].entries()){
   b.disabled=false;
   if(current.marks[i].offset_ms>film.duration*1000)b.textContent+=" · fin disponible";
@@ -78,6 +104,7 @@ film.onseeked=film.ontimeupdate=film.onloadeddata=()=>{
  const index=current.marks.findLastIndex(m=>m.offset_ms<=film.currentTime*1000+1);
  if(active===index)return;
  active=index;
+ showStep(index);
  const id=current.links[index],panel=el("synced");
  const e=id==="report"?current.outcome:current.events[id];
  panel.replaceChildren();
