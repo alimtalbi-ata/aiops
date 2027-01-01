@@ -57,6 +57,38 @@ module.exports=async function checkSession(chromium,dir){
   await a.locator("#fixture").evaluate(p=>p.append(" EVD-DD01C92922FACC73"));
   await button(a,"panel").waitFor({state:"hidden"});
   assert.ok(await button(a,"launch").isHidden());
+  // Pages carrying the wrong ticket, Run or Evidence cannot open a review.
+  const channel="http://127.0.0.1:18065/aiops-lab/channels/incident-lab";
+  const cases=require("./incidents.json");
+  for(const id of [3,4]){
+   const c=cases[id],foreign=cases[id===3?4:3];
+   await b.goto(channel+"-"+id);
+   await button(b,"launch").click();
+   assert.ok(await button(b,"propose").isHidden());
+   await b.locator("#fixture").evaluate((p,t)=>p.textContent=t,c.run+" "+foreign.evidence);
+   await b.waitForTimeout(1400);
+   assert.ok(await button(b,"propose").isHidden());
+   await b.locator("#fixture").evaluate((p,t)=>p.textContent=t,c.run+" "+c.evidence);
+   await button(b,"panel").waitFor({state:"hidden"});
+   await b.locator("#fixture").evaluate((p,t)=>p.textContent=t,"Ticket GLPI #"+id+" "+c.run+" "+c.evidence);
+   await button(b,"launch").click();
+   await button(b,"propose").click();
+   await button(b,"reason").fill("Motif temporaire "+id);
+   await button(b,id===3?"no":"yes").click();
+   await button(b,"status").filter({hasText:"Décision enregistrée"}).waitFor();
+   await a.goto(ticket.replace("id=2","id="+id));
+   await a.locator("#fixture").evaluate((p,t)=>p.textContent=t,"NOVASHOP_S3_LAB_HISTORICAL POLICY=DENY "+c.run+" "+c.evidence);
+   await button(a,"scope").waitFor({state:"attached"});
+   await a.waitForTimeout(1400);
+   await button(a,"launch").click();
+   await button(a,"status").filter({hasText:"Décision enregistrée"}).waitFor();
+   const text=await button(a,"feed").innerText();
+   assert.ok(text.includes(c.run)&&!text.includes(foreign.run)&&!text.includes("Motif temporaire"));
+   assert.match(text,id===3?/Proposition refusée/:/Simulation validée/);
+  }
+  await b.goto(channel+"-30");
+  await button(b,"launch").waitFor({state:"attached"});
+  assert.ok(await button(b,"launch").isHidden());
   console.log("GAMMA_COPILOT_SESSION_PASS");
  }finally{await ctx.close();}
 };

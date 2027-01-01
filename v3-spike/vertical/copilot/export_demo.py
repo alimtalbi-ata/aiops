@@ -9,6 +9,36 @@ s=s[:s.index(' $("wall-open").onclick')]+s[s.index(' $("wall-grafana").onclick')
 entry='vcenterView(true,1);vcWalk(true);' if sys.argv[2:]==['--vcenter'] else 'linkOpen(0);'
 if sys.argv[2:]==['--parcours']:entry='gdOpen("payment");'
 if sys.argv[2:]==['--incidents']:entry='linkOpen(0);wall.dataset.journal="yes";'
+if len(sys.argv)==4 and sys.argv[2]=="--relays":
+ # Only the reviewed, synthetic GLPI / Mattermost capture run may enter this export.
+ import hashlib, json, zipfile, io
+ raw=Path(sys.argv[3]).read_bytes()
+ if hashlib.sha256(raw).hexdigest()!="b65b522aba1d02f3589472c6b2fa2369b64f4411bd2f9a8e877be017ae843aae":
+  raise ValueError("Archive attendue · GAMMA native-relay 53028036321")
+ cases=json.loads(Path("copilot/incidents.json").read_text())
+ snapshots={}
+ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+  for key,c in cases.items():
+   r=json.loads(archive.read("relay-"+key+".json"))
+   if (r["ticket"],r["run"],r["evidence"],r["source"])!=(int(key),c["run"],c["evidence"],"Mattermost"):
+    raise ValueError("Liaison de ticket incorrecte")
+   rows=[]
+   for prefix,title,note in [
+    ("01-glpi","GLPI · Demande",c["alert"]+" Le brouillon reste dans cet onglet."),
+    ("canal","Mattermost · Canal",r["channel"]+" · Cinq messages de démonstration. "+c["question"]),
+    ("02-mattermost","Mattermost · Reprise","Le relecteur retrouve la demande sans le brouillon GLPI. Le motif reste privé."),
+    ("audit-mattermost","Mattermost · Avis IA","Lecture des mesures archivées. "+c["scope"]+" La cause reste inconnue."),
+    ("03-glpi-retour","GLPI · Retour",r["decision"]+" dans Mattermost. Le ticket reste ouvert et les messages sont inchangés."),
+    ("decision","GLPI · Relecture","Après rechargement, la session retrouve la décision sans le motif. Aucune action réelle.")]:
+    data=archive.read(prefix+"-"+key+".png")
+    rows.append([title,"data:image/png;base64,"+base64.b64encode(data).decode(),note])
+   snapshots[key]=rows
+ anchor='  const replayScreens='
+ if s.count(anchor)!=1:raise ValueError("Guide incompatible")
+ s=s[:s.index(anchor)]+anchor+'keep?[]:'+json.dumps(snapshots,ensure_ascii=False).replace('<','\\u003c')+'[tickets[k][0]];\n'+s[s.index('  let replaying=false,previous=step;'):]
+ s=s.replace('(k===0?"52860786763":"52863946075")','"53028036321"')
+ s=s.replace('  showSteps(step);','  showSteps(step);if(!keep) $("link-relay").click();')
+ entry='linkOpen(0);'
 s=s.replace('})();',' open(0);'+entry+'\n})();')
 assert s.count('open(0);')==1
 def uri(f,mime):return 'data:'+mime+';base64,'+base64.b64encode(Path(f).read_bytes()).decode()

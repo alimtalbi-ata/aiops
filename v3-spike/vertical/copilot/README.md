@@ -11,10 +11,10 @@ Utiliser un profil Chromium de test. Décompresser le ZIP, ouvrir la gestion des
 | Application | Écran pris en charge sur 127.0.0.1 |
 |---|---|
 | GLPI 12 | Port 18080, /front/ticket.form.php, dossiers de démonstration 2, 3 et 4 |
-| Mattermost 12 | Port 18065, /aiops-lab/channels/incident-lab avec le Run et la preuve du ticket 2 |
+| Mattermost 12 | Port 18065, /aiops-lab/channels/incident-lab pour le ticket 2, incident-lab-3 et incident-lab-4 pour les tickets 3 et 4 |
 | Grafana 12 | Ports 13000 ou 3000, URL /d/ des neuf tableaux GAMMA |
 
-L’extension 1.1 synchronise la revue nº 2 entre GLPI et Mattermost dans le même profil Chromium. Ouvrir les deux onglets sur les écrans indiqués, ouvrir la revue dans GLPI puis cliquer sur Reprendre dans le chatbot Mattermost. Les tickets 3 et 4 restent réservés aux vues GLPI correspondantes. La première décision enregistrée prévaut. La permission storage sert au stockage de session de l’extension. Il conserve la clé du dossier synthétique, son état et les applications d’ouverture et de décision. Les motifs et les questions restent dans la page de saisie. Recharger la page conserve le résultat sans le motif. Fermer le navigateur ou recharger l’extension réinitialise la session.
+L’extension 1.5 synchronise les trois revues entre GLPI et Mattermost dans le même profil Chromium. Ouvrir les deux onglets sur les écrans indiqués, ouvrir la revue dans GLPI puis cliquer sur Reprendre dans le chatbot Mattermost. Les canaux doivent contenir le Run et la preuve du bon dossier. La première décision enregistrée prévaut. La permission storage sert au stockage de session de l’extension. Il conserve la clé du dossier synthétique, son état et les applications d’ouverture et de décision. Les motifs et les questions restent dans la page de saisie. Recharger la page conserve le résultat sans le motif. Fermer le navigateur ou recharger l’extension réinitialise la session.
 
 L’extension n’envoie aucune requête réseau et ne soumet aucun formulaire aux applications. Elle affiche des repères locaux à partir du texte visible des dossiers de test. Ce rapprochement visuel ne constitue aucune authentification. Ne pas utiliser pour autoriser une intervention. Le profil de démonstration historique restreint conserve ses restrictions.
 
@@ -69,4 +69,15 @@ Dans **Dossier GLPI**, choisir **Fil Mattermost**. Les cinq messages de chaque e
 | 3 · Image en 404 | Le retrait était-il volontaire et quelle version fait référence ? | Rétablir un contenu volontairement retiré |
 | 4 · Latence | Quelle était la fenêtre d’injection des 800 ms ? | Confondre le délai de test avec une panne du service |
 
-Ces fils sont des exercices locaux. Le canal natif incident-lab reste lié exclusivement au nº 2. Aucune publication vers Mattermost, aucune transmission des réponses et aucune autorisation d’action. Les avis archivés restent séparés de la notation du diagnostic du Studio.
+Ces fils sont des exercices locaux. Le canal incident-lab reste réservé au nº 2. Les deux autres tickets utilisent chacun leur canal dans le LAB jetable. Aucune publication vers Mattermost, aucune transmission des réponses et aucune autorisation d’action. Les avis archivés restent séparés de la notation du diagnostic du Studio.
+
+
+## Version 1.5 · Relais natif
+
+Dans le profil de test, ouvrir le ticket GLPI et son canal dans deux onglets. Les messages initiaux sont créés et relus par la préparation du LAB, exclusivement sur les instances jetables. Le chatbot vérifie le canal, le Run et la preuve visibles. Une référence contradictoire empêche la revue. Le module de session vérifie à nouveau le chemin et la clé du ticket. La décision est locale à la session Chromium. Elle ne modifie ni les messages ni le ticket GLPI et n’accorde aucun droit à un Worker. Les rapports du dossier pédagogique suivent un parcours distinct.
+
+Pour revoir les 18 captures natives, utiliser le ZIP original de l’artefact native-relay du [run 53028036321](https://github.com/alimtalbi-ata/aiops/actions/runs/53028036321) pendant sa durée de rétention. Depuis v3-spike/vertical, exécuter la commande suivante.
+
+    python copilot/export_demo.py GAMMA-Relais-HITL.html --relays native-relay.zip
+
+Le générateur refuse une archive dont l’empreinte diffère. L’export autonome conserve les captures après expiration de l’artefact. Les trois boutons S3 ouvrent les séquences correspondantes. Les boutons de la capture sont figés. Revenir à la démo pour pratiquer une revue locale.

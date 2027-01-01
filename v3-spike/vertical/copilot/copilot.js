@@ -32,8 +32,9 @@
     return /^\/d\/gamma-(archive|core-noc|shop-noc|vcenter|guided)\//.test(url.pathname)?[native,0,url.pathname]:null;
    }
    const mm=native==="Mattermost";
-   if(mm?url.pathname!=="/aiops-lab/channels/incident-lab":url.pathname!=="/front/ticket.form.php")return null;
-   const key=mm?"2":url.searchParams.get("id"),d=dossiers[key];
+   const channel=mm&&/^\/aiops-lab\/channels\/incident-lab(?:-([34]))?$/.exec(url.pathname);
+   if(mm?!channel:url.pathname!=="/front/ticket.form.php")return null;
+   const key=mm?(channel[1]||"2"):url.searchParams.get("id"),d=dossiers[key];
    const content=document.body.innerText.replace(/[\u200b\u00ad]/g,"");
    const runs=new Set(content.match(/RUN-[A-F0-9]{16}/g)||[]);
    const proofs=new Set(content.match(/EVD-[A-F0-9]{16}/g)||[]);
