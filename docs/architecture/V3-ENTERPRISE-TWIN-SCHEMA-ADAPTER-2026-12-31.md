@@ -4,7 +4,7 @@
 
 This change introduces an explicit, versioned adapter from a caller-supplied JSON wire representation of an Enterprise graph to the read-only CommonJS Twin topology contract. It does not currently serialize or invoke the Python `enterprise_context.Graph` object itself.
 
-The Python `Graph` implementation currently stores nodes in a dictionary (`Graph.nodes`, keyed by `node_id`) and edges in a tuple (`Graph.edges`). No dedicated serializer connecting that in-memory representation to this adapter's JSON input was found in the inspected source. A caller must explicitly serialize those values into the wire representation below; that conversion is not implemented or integration-tested by this PR.
+The Python `Graph` implementation stores nodes in a dictionary (`Graph.nodes`, keyed by `node_id`) and edges in a tuple (`Graph.edges`). This PR now adds `enterprise_twin_wire.serialize_graph_for_twin`, a bounded shape serializer that emits node arrays and edge tuples in the adapter's JSON envelope. A Python integration test invokes the Node adapter through its stdin/stdout bridge and checks the resulting inventory counts and safety flags. This verifies serialization compatibility, not producer authenticity or authorization.
 
 The adapter's accepted JSON wire representation is:
 
@@ -12,7 +12,7 @@ The adapter's accepted JSON wire representation is:
 - `edges`: array of 0–1000 three-element tuples `[source_id, target_id, relation_type]`, or objects with those three named fields;
 - `incident_roots`: 1 or more node IDs supplied separately by the caller.
 
-The adapter converts edge tuples to typed edge objects, retains only the canonical node fields, adds explicit synthetic/deny metadata and delegates validation to `validateTwinInventory`. Empty node inventories and empty incident-root sets are rejected at this boundary. The current unit tests exercise this wire contract with fixtures; they do not instantiate the Python `Graph` class or prove an end-to-end Python-to-Node serialization path.
+The adapter converts edge tuples to typed edge objects, retains only the canonical node fields, adds explicit synthetic/deny metadata and delegates validation to `validateTwinInventory`. Empty node inventories and empty incident-root sets are rejected at this boundary. The Node unit tests exercise the JSON contract directly; the cross-language integration test instantiates `enterprise_context.Graph`, serializes it in Python, and sends the wire payload to the Node adapter.
 
 ## Safety boundary
 
@@ -25,8 +25,8 @@ The adapter converts edge tuples to typed edge objects, retains only the canonic
 
 ## Qualification
 
-The dedicated Node 22 workflow runs syntax checks, the existing Twin topology regression, and adapter tests. CI results must be evaluated against the exact PR head SHA. No local test execution is claimed by this document.
+The dedicated workflow runs Python 3.12 and Node 22, syntax checks, the existing Twin topology regression, adapter tests, and a Python-to-Node integration test. CI results must be evaluated against the exact PR head SHA. No local test execution is claimed by this document.
 
 ## Follow-up
 
-A future integration must obtain run/incident/tenant/actor context from trusted server-side sources and verify signed provenance before passing any graph to this adapter. Cross-language callers must agree on this serialized shape explicitly; this adapter does not directly import or execute the Python class.
+A future production integration must obtain run/incident/tenant/actor context from trusted server-side sources and verify signed provenance before passing any graph to this adapter. The new serializer is a deterministic shape conversion only; it does not authenticate the graph or authorize its caller.
