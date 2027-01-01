@@ -44,6 +44,29 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     await report.close();
    }
    const film=page.locator("#film");
+   const overview=page.locator("#overview"),routes=page.locator("#routes tr");
+   await page.locator("#openOverview").click();
+   assert.equal(await routes.count(),5);
+   assert.equal(await overview.locator(".pass").count(),2);
+   assert.equal(await overview.locator(".warn").count(),3);
+   assert.equal(await overview.locator(".objectLine").count(),9);
+   assert.ok(await overview.evaluate(d=>d.scrollWidth<=d.clientWidth));
+   for(const [k,size] of [2,1,2].entries()){
+    await page.locator("#incidents button").nth(k).click();
+    assert.equal(await routes.count(),size);
+    assert.ok((await routes.first().innerText()).includes("GLPI nº "+(k+2)));
+   }
+   await page.locator("#allRoutes").click();
+   assert.equal(await routes.count(),5);
+   for(const [i,row] of (await routes.all()).entries()){
+    const width=await row.locator(".rail span").evaluateAll(items=>items.reduce((n,x)=>n+parseFloat(x.style.width),0));
+    assert.ok(width>0&&width<=100.001);
+    assert.equal(await row.locator("td button").count(),[6,4,6,2,5][i]);
+    assert.ok(fs.existsSync(fileURLToPath(await row.locator("a").evaluate(a=>a.href))));
+   }
+   await routes.nth(4).locator(".warn").click();
+   await page.waitForFunction(()=>!film.seeking&&document.querySelector("#latest").textContent.includes("Échec simulé"));
+   assert.equal(await page.locator("#list button").nth(4).getAttribute("aria-pressed"),"true");
    for(const [i,count] of [29,25,28,24,26].entries()){
     await page.locator("#list button").nth(i).click();
     await page.waitForFunction(()=>document.querySelector("video").readyState>=2&&!document.querySelector("#marks button").disabled);

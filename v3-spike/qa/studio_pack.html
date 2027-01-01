@@ -105,9 +105,27 @@ button:disabled{opacity:.55;cursor:default}
 #stageCaption{font-size:21px}
 #progress{flex:1;accent-color:#78dac9;height:12px}
 #guideDecision,#playStop,#present{background:#78dac9;color:#09273a;font-weight:650}
+#overview{max-width:1450px;padding:22px}
+#overview nav{justify-content:flex-start}#exitOverview{margin-left:auto}
+#incidents{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px 0}
+#incidents button[aria-pressed=true]{color:white;background:#163e49;border-color:#76dfce}
+#incidents strong{display:block;font-size:21px;margin:4px 0}
+.objectLine{display:grid;grid-template-columns:1.5fr 1fr 1fr;font-size:14px;font-variant-numeric:tabular-nums}
+.objectLine span:last-child{text-align:right}
+#overview table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+#overview th:first-child{width:21%;text-align:left}#overview th:last-child{width:6%}
+#overview th,#overview td{padding:5px;border-bottom:1px solid #33516d}
+#overview td{text-align:center;color:#abc5da}
+#routes button,#routes a{font-size:13px;padding:5px 8px;text-align:center}
+#routes th button{border:0;background:none;color:#b8e3fc;padding:0}
+#routes .warn{background:#462b3d;color:#ffbbb4;border-color:#894952}
+#routes .pass{background:#104840;color:#84efd9}
+.rail{display:flex;height:7px;border-radius:4px;overflow:hidden;background:#061221;margin:5px 0}
+#timeKey{margin:12px 0;font-size:13px;color:#c4d9ec}
+#timeKey span{padding-left:6px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
-<nav><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
+<nav><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
 <p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
 <nav id="list"></nav>
 <section id="noc" aria-label="NOC des lectures S3">
@@ -154,6 +172,14 @@ button:disabled{opacity:.55;cursor:default}
 <button>Comparer au parcours enregistré</button></form>
 <div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button><button id="printPractice">Rapport imprimable</button></nav></div>
 </div></dialog>
+<dialog id="overview" aria-labelledby="overviewTitle">
+<nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
+<p>Sélectionnez un incident pour filtrer les parcours, puis un suivi pour revoir son enregistrement. Les mesures initiales sont comptées une seule fois par incident.</p>
+<div id="incidents"></div><small id="overviewCount"></small>
+<div class="line" id="timeKey">Temps vidéo avant le rapport</div>
+<table><thead><tr><th>Parcours LAB</th><th>Investigation</th><th>Réponse HITL</th><th>Proposition</th><th>Décision</th><th>Exécution</th><th>Santé</th><th>Bilan</th></tr></thead><tbody id="routes"></tbody></table>
+<p>Les durées correspondent à la vidéo de démonstration. Un tiret indique une étape non atteinte. PASS correspond à un contrôle historique du LAB.</p>
+</dialog>
 <dialog id="paths" aria-labelledby="fork">
 <nav><nav id="pairs"></nav><button id="closePaths">Fermer ×</button></nav>
 <h2 id="fork"></h2><small id="pairRef"></small><p id="shared"></p>
@@ -445,6 +471,100 @@ function comparePaths(a){
  }
  show(split);
 }
+const overview=el("overview");
+const incidents=[...new Map(views.map(v=>[v.incident,v])).values()].sort((a,b)=>a.ticket-b.ticket);
+const phases=["Investigation","Demande HITL","Proposition","Décision","Exécution","Santé"];
+const phaseColors=["#68b7fb","#d9a5ff","#efd47a","#ff9f72","#75dfc5"];
+function phaseTimes(v){
+ const at=name=>v.steps.find(s=>s.title.startsWith(name+" · "))?.index;
+ return [0,at("Demande HITL"),at("Proposition"),at("Décision"),at("Exécution"),v.metrics.final]
+  .map(i=>v.marks[i]?.offset_ms);
+}
+const maxMs=Math.max(...views.map(v=>v.marks[v.metrics.final].offset_ms));
+function goToStep(v,index){
+ overview.close();
+ select(v);
+ const expected=revision;
+ film.addEventListener("loadeddata",()=>{
+  if(expected!==revision||v!==current)return;
+  el("marks").children[index].click();
+  film.scrollIntoView({block:"center"});
+ },{once:true});
+}
+function overviewRows(incident){
+ const selected=views.filter(v=>!incident||v.incident===incident);
+ for(const button of el("incidents").children)button.setAttribute("aria-pressed",String(button.dataset.incident===incident));
+ el("overviewCount").textContent=new Set(selected.map(v=>v.incident)).size+" incident"+(incident?"":"s")+"　·　"+selected.length+" parcours　·　"+selected.filter(v=>v.metrics.after).length+" avec contrôle historique";
+ const body=el("routes");
+ body.replaceChildren();
+ for(const v of selected){
+  const row=add(body,"tr","");
+  const first=add(row,"th","");
+  first.scope="row";
+  const open=add(first,"button","GLPI nº "+v.ticket+" · "+v.name.split(" · ")[0]);
+  open.onclick=()=>goToStep(v,0);
+  const times=phaseTimes(v);
+  const rail=add(first,"div","");
+  rail.className="rail";
+  for(let i=0;i<times.length-1;i++){
+   if(times[i]===undefined)continue;
+   const end=times.slice(i+1).find(t=>t!==undefined);
+   const length=end-times[i];
+   if(!length)continue;
+   const segment=add(rail,"span","");
+   segment.style.width=length/maxMs*100+"%";
+   segment.style.background=phaseColors[i];
+   segment.title=phases[i]+" · "+(length/1000).toFixed(1).replace(".",",")+" s";
+  }
+  add(first,"small","Rapport à "+(times.at(-1)/1000).toFixed(1).replace(".",",")+" s");
+  for(const name of phases){
+   const cell=add(row,"td","");
+   const step=name==="Demande HITL"?v.steps.filter(s=>s.title.startsWith(name+" · ")).at(-1):v.steps.find(s=>s.title.startsWith(name+" · "));
+   if(!step){
+    cell.textContent="—";
+    cell.title="Étape non atteinte";
+    continue;
+   }
+   const status=step.title.split(" · ").slice(1).join(" · ");
+   const button=add(cell,"button",status);
+   button.className=/Refus|Échec|Sans réponse/.test(status)?"warn":name==="Santé"?"pass":"";
+   button.title="Revoir le suivi GLPI · "+step.title;
+   button.onclick=()=>goToStep(v,step.index);
+  }
+  const last=add(row,"td","");
+  const pdf=add(last,"a","PDF");
+  pdf.href=v.folder+"/rapport.pdf";pdf.download="GLPI-"+v.folder+".pdf";
+  pdf.setAttribute("aria-label","Rapport PDF · "+v.name);
+ }
+}
+for(const v of incidents){
+ const card=add(el("incidents"),"button","");
+ card.dataset.incident=v.incident;
+ add(card,"small","GLPI Nº "+v.ticket+"　/　"+v.name.split(" · ")[0]);
+ const rows=v.metrics.during;
+ const errors=rows.filter(r=>r.code!==200).length;
+ add(card,"strong",errors?errors+"/3 en erreur HTTP":"3/3 au-dessus de "+v.metrics.limit+" ms");
+ for(const r of rows){
+  const line=add(card,"span","");
+  line.className="objectLine";
+  add(line,"span",r.name);
+  const code=add(line,"b","HTTP "+r.code);
+  code.style.color=r.code!==200?"#ff9997":v.metrics.limit!==null&&r.ms>=v.metrics.limit?"#ffce87":"#80ead0";
+  add(line,"span",r.ms.toFixed(3).replace(".",",")+" ms");
+ }
+ card.onclick=()=>overviewRows(card.getAttribute("aria-pressed")==="true"?null:v.incident);
+}
+["Début et investigation","Attente HITL","Proposition","Décision","Exécution"].forEach((label,i)=>{
+ const key=add(el("timeKey"),"span",label);
+ key.style.borderLeft="10px solid "+phaseColors[i];
+});
+el("openOverview").onclick=()=>{
+ film.pause();
+ overviewRows(null);
+ overview.showModal();
+};
+el("allRoutes").onclick=()=>overviewRows(null);
+el("exitOverview").onclick=()=>overview.close();
 const baselines=views.filter(v=>v.peer);
 for(const v of baselines){
  const button=add(el("pairs"),"button","GLPI nº "+v.ticket+" · "+v.name.split(" · ")[0]);
