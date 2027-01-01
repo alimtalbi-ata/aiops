@@ -137,11 +137,22 @@ async function operator(page) {
 
 async function report(page) {
   const items = rows.map(r => {
-    const { run_id, incident_id, root, scenario_bindings } = r.enterprise;
+    const { run_id, incident_id, root, timeline, scenario_bindings } = r.enterprise;
     const { metric, unit, phases, binding_sha256 } = scenario_bindings[0];
-    return { scenario: r.scenario, run_id, incident_id, root, path: r.path, metric, unit, phases, binding_sha256 };
+    const readings = phases.map(p => {
+      if (!r.review.has_messages || !["log", "event"].includes(p.phase)) return p;
+      const matches = timeline.filter(t => t.evidence_id === p.evidence_id && t.payload_hash === p.payload_hash &&
+        t.resource === root && t.scenario.phase === p.phase && t.occurred_at === p.occurred_at);
+      assert.equal(matches.length, 1);
+      assert.ok(matches[0].message?.trim());
+      return { ...p, message: matches[0].message };
+    });
+    return { scenario: r.scenario, run_id, incident_id, root, path: r.path, metric, unit,
+      phases: readings, binding_sha256, guide: r.review.guide };
   });
   assert.equal(items.filter(item => item.path.length).length, 38);
+  assert.equal(new Set(items.map(item => item.guide)).size, 43);
+  assert.equal(items.flatMap(item => item.phases).filter(p => p.message).length, 54);
   const data = { source: path.basename(process.argv[2]) === "archive.json" ? "Archives LAB" : "Corpus LAB régénéré", items };
   const html = fs.readFileSync(path.join(__dirname, "gamma_cmdb_report.html"), "utf8")
     .replace("@@GAMMA_CASES@@", () => JSON.stringify(data).replaceAll("<", "\\u003c"));
@@ -158,12 +169,15 @@ async function report(page) {
   for (const item of items) {
     await select.selectOption(item.scenario);
     assert.equal(await page.locator("#run").innerText(), item.run_id);
+    assert.equal(await page.locator("#check").textContent(), item.guide);
     assert.deepEqual(await page.locator("#chain [data-node]").evaluateAll(ns => ns.map(n => n.dataset.node)), item.path);
     assert.equal(await page.locator("#empty").isVisible(), item.path.length === 0);
     for (const p of item.phases) {
       await page.locator("#phases [data-phase='" + p.phase + "']").click();
       assert.equal(await page.locator("#receipt").innerText(), p.evidence_id);
       assert.equal(await page.locator("#hash").textContent(), p.payload_hash);
+      assert.equal(await page.locator("#excerpt").textContent(), p.message || "");
+      assert.equal(await page.locator("#excerpt").isVisible(), Boolean(p.message));
     }
   }
   for (const width of [390, 1280]) {
@@ -171,11 +185,16 @@ async function report(page) {
     for (const key of ["PDU_OUTLET_FAILURE", "SAN_LATENCY", "UPS_ON_BATTERY"]) {
       await page.locator('[data-case="' + key + '"]').click();
       assert.equal(await select.inputValue(), key);
+      await page.locator('[data-phase="log"]').click();
+      await page.locator("#details summary").click();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      if (width === 390 && key === "SAN_LATENCY")
+        await page.screenshot({path: path.join(out, "rapport-mobile.png"), fullPage: true});
     }
   }
   assert.deepEqual(unexpected, []);
   console.log("GAMMA_OFFLINE_PASS 43 cases, 38 directed paths, 5 abstentions, 172 receipts, no external request");
+  console.log("GAMMA_GUIDES_PASS 43 scenario guides, 54 bound messages, 16 cases without detailed logs");
 }
 
 async function sessions(page) {

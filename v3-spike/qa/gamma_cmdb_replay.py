@@ -13,6 +13,7 @@ from check_twin_cmdb_roundtrip import fixture
 from enterprise_twin_wire import serialize_graph_for_twin
 from gamma_demo_twin_bridge import run_demo_preview
 from gamma_rag_score import cmdb_cases
+from gamma_scenario_guides import GUIDES
 
 
 def replay(archives):
@@ -49,6 +50,9 @@ def replay(archives):
                 raise ValueError("inconsistent replay")
             cases[rid] = dict(
                 scenario=row["scenario_id"],
+                # Operator review only, never included in the Twin or Copilot inputs.
+                review=dict(guide=GUIDES[row["scenario_id"]],
+                            has_messages=profile is dc and row["scenario_id"] in dc.SCENARIO_MESSAGES),
                 wire=serialize_graph_for_twin(graph, **pair, incident_roots=[root]),
                 enterprise=result["enterprise_context"],
                 dynamic=dict(binding="VERIFIED_DYNAMIC_LAB_NODE", production_authorized=False,

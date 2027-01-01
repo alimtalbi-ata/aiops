@@ -57,6 +57,7 @@ section{min-width:0;padding:24px;background:white;border-radius:16px;border:1px 
 #phases span{font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .track{justify-content:space-between;gap:8px;flex-wrap:wrap}
 #receipt{color:var(--teal);font-weight:bold}
+#excerpt{display:block;color:#d4ede8;background:#102c45;padding:10px 14px;border-radius:8px;margin-top:12px}
 details{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 summary{cursor:pointer;font-size:14px;font-weight:650;color:var(--blue)}
 dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;margin-bottom:0}
@@ -108,6 +109,7 @@ footer{padding:16px 0 28px}footer p{margin:5px 0}footer strong{color:var(--ink)}
   <div class="row"><h2>03 · Les quatre preuves du dossier</h2><small id="date"></small></div>
   <div id="phases" aria-label="Chronologie des preuves"></div>
   <div class="track"><span id="observation"></span><code id="receipt"></code></div>
+  <code id="excerpt" hidden></code>
   <details id="details"><summary>Consulter les identifiants et les empreintes SHA-256</summary>
     <dl>
       <dt>Preuve affichée</dt><dd class="mono" id="hash"></dd>
@@ -229,7 +231,7 @@ function show(key){
     by("chain").append(node(id,index,index===path.length-1));
   });
   set("meaning",linked?"Lire chaque flèche comme « dépend de ». La panne de l’application reste à vérifier.":"L’absence de chemin ne garantit pas la disponibilité du service.");
-  set("check",key==="PDU_OUTLET_FAILURE"?"Vérifier la seconde alimentation et l’état de Payments.":key==="SAN_LATENCY"?"Comparer la latence du volume et celle des paiements.":linked?"Contrôler la santé de l’application avec une sonde indépendante.":"Vérifier le périmètre du graphe et les mesures de service.");
+  set("check",r.guide);
   set("run",r.run_id);set("incident",r.incident_id);set("scenario",key);set("binding",r.binding_sha256);
   set("indicator",r.metric+" · "+r.unit);
   const date=start.occurred_at.slice(0,10).split("-").reverse().join("/");
@@ -246,7 +248,9 @@ function show(key){
     b.onclick=()=>{
       for(const item of phases.children) item.setAttribute("aria-pressed",String(item===b));
       set("receipt",p.evidence_id);set("hash",p.payload_hash);
-      set("observation",["Valeur de référence avant l’incident.","Valeur associée à l’incident dans ce scénario.","Référence du journal rattaché à cet actif.","Référence de l’événement associé au même incident."][i]);
+      set("observation",i>=2 && !p.message ? "Référence vérifiée. Le texte détaillé manque dans ce catalogue." :
+        ["Valeur de référence avant l’incident.","Valeur associée à l’incident dans ce scénario.","Journal de l’actif · extrait du scénario","Événement associé · extrait du scénario"][i]);
+      set("excerpt",p.message || "");by("excerpt").hidden=!p.message;
     };
   });
   phases.children[1].click();

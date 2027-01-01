@@ -8,6 +8,7 @@ on:
       - "v3-spike/qa/gamma_cmdb_report.html"
       - "v3-spike/qa/check_gamma_cmdb_browser.cjs"
       - "v3-spike/vertical/*gamma_demo_twin_bridge.py"
+      - "v3-spike/vertical/gamma_scenario_guides.py"
       - "v3-spike/vertical/operator-guide.js"
       - "v3-spike/vertical/operator.html"
       - "v3-spike/vertical/check_guided_demo.cjs"
