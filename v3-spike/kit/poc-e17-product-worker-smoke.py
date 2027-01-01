@@ -299,7 +299,8 @@ async def audit_recreated(report,root):
     require((root/"temporal-e17"/"enterprise-e2"/"world.sqlite3").is_file(),"audit database missing")
     gate=DurableApprovalGate(EnterpriseClock(root/"temporal-e17"))
     before=gate_snapshot(gate,receipt)
-    require(before==report["target_audit"],"audit lost or changed after recreation")    def read_context(run):
+    require(before==report["target_audit"],"audit lost or changed after recreation")
+    def read_context(run):
         return dynamic_context(18110,TOKEN,run,18111,18112,"NODE-CI-ROOT",include_signals=True,multiasset=True)
     _,context=read_context(rid)
     refs=context["evidence"]
@@ -598,7 +599,8 @@ async def guarded_campaign(root,audit):
             binding = report['collector_binding']
             admission = AdmissionIdentity(tuple(binding['scope']),collector_token,binding['generation'],
                                           binding['episode'],binding['batch'])
-            with guard['authority']() as authority, guard['witness']() as witness:                require(lookup_receipt(authority,witness,admission)==report['collector_history'],
+            with guard['authority']() as authority, guard['witness']() as witness:
+                require(lookup_receipt(authority,witness,admission)==report['collector_history'],
                         "archived receipt changed")
                 require(authority.execute('SELECT generation,state FROM collector_fence').fetchone()==(2,'ARMED'),
                         "final generation not armed")
