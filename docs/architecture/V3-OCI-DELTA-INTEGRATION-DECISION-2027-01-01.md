@@ -63,7 +63,7 @@ At the reviewed `main` SHA:
 
 - `distribution_manifest.py`, `oci_import.py`, `oci_transport.py` and `oci_envelope.py` exist.
 - `oci_partial.py`, `oci_composite.py` and `oci_delta_admission.py` do not exist.
-- Main's `oci_transport.py` recognizes the legacy E17 and E17-capacity profiles (11 and 12 roles); #1192 expands the transport model to Enterprise/console/business profiles and the FULL 24-role profile.
+- Main's `oci_transport.py` recognizes the legacy E17 and E17-capacity profiles (10 and 11 roles); #1192 expands the transport model to Enterprise/console/business profiles and the FULL 24-role profile.
 - #1192 also changes the existing `oci_transport.py` and `oci_envelope.py`, including profile and archive-member bounds. Therefore its higher-level helpers cannot be cherry-picked as standalone files without first reconciling their lower-level schemas and validators.
 
 ## Proposed extraction sequence
