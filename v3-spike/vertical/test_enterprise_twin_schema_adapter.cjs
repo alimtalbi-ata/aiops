@@ -49,5 +49,7 @@ assert.throws(() => adapt(graph(), { run_id: "RUN-CI-bad" }));
 assert.throws(() => adapt(graph(), { incident_id: "INC-CI-bad" }));
 assert.throws(() => adapt(graph(), { incident_roots: ["NODE-CI-MISSING"] }));
 assert.throws(() => adapt({ nodes: [], edges: [] }, { incident_roots: [] }));
+assert.throws(() => adapt(graph(), { incident_roots: [] }));
+assert.throws(() => adapt({ ...graph(), nodes: [] }, { incident_roots: ["NODE-CI-ROOT"] }));
 
-process.stdout.write("ENTERPRISE_TWIN_SCHEMA_ADAPTER_PASS · 16 assertions\n");
+process.stdout.write("ENTERPRISE_TWIN_SCHEMA_ADAPTER_PASS · 18 assertions\n");
