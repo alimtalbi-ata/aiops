@@ -8,8 +8,20 @@ import sys
 
 SERVICES = set('postgres core twin evidence policy temporal-postgres temporal worker gamma e17-target'.split())
 CAPACITY_SERVICES = SERVICES | {'capacity-client'}
-PROFILES = {'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
-            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES}
+ENTERPRISE_SERVICES = CAPACITY_SERVICES | {'enterprise-owner', 'enterprise-browser'}
+CONSOLE_SERVICES = (SERVICES - {'e17-target'}) | {'temporal-ui','prometheus','grafana','alertmanager'}
+ENTERPRISE_CONSOLE_SERVICES = ENTERPRISE_SERVICES | CONSOLE_SERVICES
+BUSINESS_SERVICES = {'glpi','glpi-db','n8n','n8n-intake','mattermost','mattermost-db','mattermost-callback'}
+FULL_ENTERPRISE_SERVICES = ENTERPRISE_CONSOLE_SERVICES | BUSINESS_SERVICES
+BUSINESS_PROFILE = 'DISPOSABLE_POC_BUSINESS_ADDON_IMAGE_BOM'
+FULL_ENTERPRISE_PROFILE = 'DISPOSABLE_POC_FULL_ENTERPRISE_IMAGE_BOM'
+PROFILES = {BUSINESS_PROFILE: BUSINESS_SERVICES,
+            FULL_ENTERPRISE_PROFILE: FULL_ENTERPRISE_SERVICES,
+            'DISPOSABLE_POC_ENTERPRISE_CONSOLE_IMAGE_BOM': ENTERPRISE_CONSOLE_SERVICES,
+            'DISPOSABLE_POC_CONSOLE_IMAGE_BOM': CONSOLE_SERVICES,
+            'DISPOSABLE_POC_E17_IMAGE_BOM': SERVICES,
+            'DISPOSABLE_POC_E17_CAPACITY_IMAGE_BOM': CAPACITY_SERVICES,
+            'DISPOSABLE_POC_ENTERPRISE_IMAGE_BOM': ENTERPRISE_SERVICES}
 NOVASHOP_PROFILE = 'DISPOSABLE_NOVASHOP_IMAGE_BOM'
 NOVASHOP_SERVICES = frozenset('nova-api nova-nginx nova-postgres nova-redis nova-prometheus nova-blackbox nova-s3 nova-grafana'.split())
 MANIFESTS = {'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'}
