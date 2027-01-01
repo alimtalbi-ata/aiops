@@ -44,6 +44,7 @@ const {pathToFileURL}=require('node:url');
     assert.ok((await bot("noc-origin").innerText()).includes("Nº "+id));
     assert.equal(await bot("phase-assets").locator('[data-asset="after"]').count(),after?1:0);
     const fmt=n=>n.toFixed(3).replace(".",",")+" ms";
+    assert.ok(await bot("noc-metrics").evaluate(grid=>grid.children.length===3&&[...grid.children].every(card=>card.getBoundingClientRect().right<=grid.getBoundingClientRect().right+1&&card.scrollWidth<=card.clientWidth+1)));
     const stats=await bot("noc-metrics").locator("strong").allInnerTexts();
     assert.deepEqual(stats,[samples.filter(r=>r[1]===200).length+" / "+samples.length,
      fmt(Math.max(...samples.map(r=>r[2]))),id===4?samples.filter(r=>r[2]>=500).length+" / 3":samples.length+" / 3"]);
@@ -165,6 +166,7 @@ const {pathToFileURL}=require('node:url');
     assert.equal(await bot("case-report").innerText(),report);
     assert.ok(report.includes("Justification locale "+id));
     const panel=bot("summary-panel");
+    assert.ok(await panel.evaluate(el=>el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1));
     assert.ok((await panel.innerText()).includes(reason));
     const relay=require(process.env.RUNNER_TEMP+"/review-"+id+".json");
     assert.equal(await panel.locator(".pair b").last().innerText(),relay.decision);
