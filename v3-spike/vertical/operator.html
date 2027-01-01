@@ -446,6 +446,7 @@ async function loadInventory(requestedRoot=null,requestedType=null,expandedScena
   if(generation!==inventoryGeneration)return;
   if(d.classification!=="SYNTHETIC_ENTERPRISE_INVENTORY"||d.production_authorized!==false||d.operational_decision!=="DENY"||!Array.isArray(d.nodes)||!Array.isArray(d.edges)||!Array.isArray(d.incident_roots))throw Error("unverified inventory");
   const validated=typedInventory(d),byId=validated.nodes;
+  if(("run_id" in d||"incident_id" in d)&&(!componentScope||d.run_id!==componentScope.run||d.incident_id!==componentScope.incident||d.run_id!==selectedDynamicRun||d.incident_id!==overviewIncident||d.incident_roots.length!==1||d.incident_roots[0]!==componentScope.root))throw Error("foreign Twin scope");
   for(const root of d.incident_roots){
    if(!byId.has(root)||!/^NODE-CI-[A-Z0-9-]{1,80}$/.test(root))throw Error("unknown root");
    const option=document.createElement("option");option.value=root;option.textContent=byId.get(root).type+" · "+byId.get(root).name+" ("+root+")";$("inventory-root").appendChild(option);
@@ -1406,7 +1407,7 @@ function renderOverview(data){
  }
  renderOverviewContextSummary(c,a,k,$("overview-context-summary"));
  clearComponentOverview();
- componentScope={run:r.run_id,incident:r.incident_id,evidence:c.evidence.map(e=>({evidence_id:e.evidence_id,payload_hash:e.payload_hash}))};
+ componentScope={run:r.run_id,incident:r.incident_id,root:c.root,evidence:c.evidence.map(e=>({evidence_id:e.evidence_id,payload_hash:e.payload_hash}))};
  $("overview-component-read").disabled=false;$("overview-preaction-read").disabled=false;
  $("overview-content").hidden=false;$("overview-status").textContent="Contexte du dossier vérifié · DENY";
  readModeledOverview(r,c);

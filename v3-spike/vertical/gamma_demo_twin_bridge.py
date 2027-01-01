@@ -6,15 +6,58 @@ not a new telemetry store, RCA engine, source connector, or authority path.
 import re
 
 from copilot_context import answer as copilot_answer
+from enterprise_context import digest
 from enterprise_correlation import preview as correlation_preview
+from evidence_retrieval import index_references
+from ingestion_demo import ingest
 
 
-_RUN_ID = re.compile(r"RUN-CI-[0-9a-f]{16}")
-_INCIDENT_ID = re.compile(r"INC-CI-[0-9a-f]{32}")
+_CI_PAIR = (r"RUN-CI-[0-9a-f]{16}", r"INC-CI-[0-9a-f]{32}")
+_CMDB_PAIR = (r"RUN-[A-F0-9]{16}", r"INC-CI-INGEST-[0-9a-f]{32}")
 
 
-def _valid_identifier(value, pattern):
-    return isinstance(value, str) and pattern.fullmatch(value) is not None
+def _matches(run_id, incident_id, pair):
+    return all(isinstance(value, str) and re.fullmatch(pattern, value)
+               for value, pattern in zip((run_id, incident_id), pair))
+
+
+def _cmdb_projection(run, context, records, graph):
+    """Rebuild the four phases from the submitted batch and its scoped receipts.
+
+    The archive checksum is a consistency check. It conveys no identity or rights.
+    """
+    if len(records) != 4 or context.get("rca") != "UNKNOWN":
+        raise ValueError("complete modeled CMDB window required")
+    incidents = ingest(records)["incidents"]
+    if len(incidents) != 1:
+        raise ValueError("one CMDB incident required")
+    incident = incidents[0]
+    root = incident["resource"]
+    if (context.get("root") != root
+            or run["incident_id"] != "INC-CI-INGEST-" + digest(incident)[:32]):
+        raise ValueError("foreign CMDB incident")
+    refs = index_references(context.get("evidence"))
+    signals = {
+        digest(dict(run_id=run["run_id"], incident_id=run["incident_id"], signal=signal,
+                    correlation_id=incident["id"], resource=root)): signal
+        for signal in incident["evidence"]
+    }
+    if (len(refs) != 4 or len(signals) != 4
+            or any(not re.fullmatch(r"EVD-[A-F0-9]{16}", key) for key in refs)
+            or set(signals) != {ref["payload_hash"] for ref in refs.values()}):
+        raise ValueError("foreign CMDB evidence")
+    details = dict(root=root, run_id=run["run_id"], policy="DENY", production_authorized=False,
+                   evidence=list(refs.values()), verified_signals=[
+                       dict(ref, signal=signals[ref["payload_hash"]]) for ref in refs.values()])
+    projection = graph.project(details, run)
+    bindings = projection.get("scenario_bindings", [])
+    if (len(bindings) != 1 or bindings[0]["state"] != "COMPLETE_MODELED_WINDOW"
+            or projection["causality_established"] is not False
+            or projection["production_authorized"] is not False
+            or projection["operational_decision"] != "DENY"
+            or digest(projection) != context.get("projection_sha256")):
+        raise ValueError("unverified CMDB projection")
+    return projection
 
 
 def run_demo_preview(core, context, records, graph, *, window_seconds=120):
@@ -27,9 +70,10 @@ def run_demo_preview(core, context, records, graph, *, window_seconds=120):
 
     run_id = run.get("run_id")
     incident_id = run.get("incident_id")
+    cmdb = _matches(run_id, incident_id, _CMDB_PAIR)
     if (run.get("mode") != "DEMO"
-            or not _valid_identifier(run_id, _RUN_ID)
-            or not _valid_identifier(incident_id, _INCIDENT_ID)
+            or not (cmdb or _matches(run_id, incident_id, _CI_PAIR))
+            or (not cmdb and "projection_sha256" in context)
             or core.get("production_authorized") is not False
             or context.get("classification") != "SYNTHETIC_LAB_CONTEXT"
             or context.get("production_authorized") is not False
@@ -51,6 +95,7 @@ def run_demo_preview(core, context, records, graph, *, window_seconds=120):
                 or record.get("incident_id") != incident_id):
             raise ValueError("signal missing matching DEMO run/incident binding")
 
+    projection = _cmdb_projection(run, context, records, graph) if cmdb else None
     correlation = correlation_preview(records, graph, window_seconds)
     copilot = copilot_answer(core, context)
     if (correlation.get("classification") != "SYNTHETIC_TEMPORAL_CORRELATION_PREVIEW"
@@ -69,6 +114,7 @@ def run_demo_preview(core, context, records, graph, *, window_seconds=120):
         "incident_id": incident_id,
         "correlation": correlation,
         "copilot": copilot,
+        **({"enterprise_context": projection} if cmdb else {}),
         "inference_performed": False,
         "causality_established": False,
         "incident_created": False,

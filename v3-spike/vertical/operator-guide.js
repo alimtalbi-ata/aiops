@@ -371,9 +371,9 @@ function normalizeTwinImpact(exposure,inventory){
  return [...entries.values()];
 }
 
-// A shortest topological route traverses typed edges in either direction.
- // Preserve the actual edge direction; never infer causal propagation.
-function twinShortestPath(graph,root,target,depth){
+// A dependency chain must follow a consistent direction. A shared rack or
+// service may still be explored as a separate, purely topological connection.
+function twinShortestPath(graph,root,target,depth,direction=0){
  if(!graph?.nodes.has(root)||!graph.nodes.has(target)||!Number.isInteger(depth)||depth<1||depth>3)throw Error("invalid path scope");
  const visited=new Map([[root,{steps:[]}]]),queue=[root];
  const edges=[...graph.edges].sort((a,b)=>JSON.stringify([a.source_id,a.target_id,a.relation_type]).localeCompare(JSON.stringify([b.source_id,b.target_id,b.relation_type])));
@@ -382,11 +382,20 @@ function twinShortestPath(graph,root,target,depth){
   if(id===target)return steps;
   if(steps.length>=depth)continue;
   for(const edge of edges){
-   const next=edge.source_id===id?edge.target_id:edge.target_id===id?edge.source_id:null;
+   if(direction!==0&&!["requires","depends_on","depends"].includes(edge.relation_type))continue;
+   const next=direction>=0&&edge.source_id===id?edge.target_id:direction<=0&&edge.target_id===id?edge.source_id:null;
    if(next&&!visited.has(next)){visited.set(next,{steps:[...steps,{from:id,to:next,source:edge.source_id,target:edge.target_id,relation:edge.relation_type}]});queue.push(next);}
   }
  }
  return null;
+}
+
+function twinRoute(graph,root,target,depth){
+ const forward=twinShortestPath(graph,root,target,depth,1);
+ const reverse=twinShortestPath(graph,root,target,depth,-1);
+ if(forward&&(!reverse||forward.length<=reverse.length))return {steps:forward,kind:"requires"};
+ if(reverse)return {steps:reverse,kind:"dependent"};
+ return {steps:twinShortestPath(graph,root,target,depth),kind:"neighbor"};
 }
 
 // Incident-linked typed Twin explorer. Reuse the validated Enterprise inventory
@@ -490,9 +499,13 @@ function twinShortestPath(graph,root,target,depth){
    for(const item of graph.querySelectorAll("[data-path-edge]"))item.removeAttribute("data-path-edge");
    pathResult.replaceChildren();
    if(guidedGraph!==inventoryGraph||by("overview-content").hidden||!target.value)return;
-   const steps=twinShortestPath(guidedGraph,root.value,target.value,Number(depth.value));
+   const {steps,kind}=twinRoute(guidedGraph,root.value,target.value,Number(depth.value));
    if(!steps){pathResult.textContent="Aucun chemin dans le périmètre affiché.";return;}
-   const summary=document.createElement("p");summary.textContent=steps.length+" relation(s) · parcours topologique, non causal.";
+   const start=guidedGraph.nodes.get(root.value).name,end=guidedGraph.nodes.get(target.value).name;
+   const description=kind==="neighbor"?"Voisinage uniquement. Aucune chaîne de dépendance orientée à cette profondeur.":
+    (kind==="dependent"?end+" dépend de "+start:start+" dépend de "+end)+".";
+   const summary=document.createElement("p");summary.dataset.routeKind=kind;
+   summary.textContent=description+" "+steps.length+" relation(s) · parcours topologique, non causal.";
    const list=document.createElement("ol");list.className="gx-twin-path-steps";
    for(const step of steps){
     const row=document.createElement("li"),name=document.createElement("strong"),meta=document.createElement("small");
@@ -504,6 +517,27 @@ function twinShortestPath(graph,root,target,depth){
    pathResult.append(summary,list);
   }
   target.addEventListener("change",showPath);
+  const apps=document.createElement("div");
+  for(const [id,n] of guidedGraph.nodes){
+   if(n.type!=="application"||id===root.value)continue;
+   const route=twinShortestPath(guidedGraph,root.value,id,3,-1);
+   if(!route)continue;
+   const shortcut=document.createElement("button");shortcut.type="button";
+   shortcut.textContent="Voir le chemin vers "+n.name;
+   shortcut.addEventListener("click",()=>{
+    if(!pathPanel.isConnected||guidedGraph!==inventoryGraph||by("overview-content").hidden)return;
+    if(route.length>Number(depth.value)){depth.value=String(route.length);render();}
+    const choice=by("gx-twin-target");
+    choice.value=id;choice.dispatchEvent(new Event("change"));choice.focus({preventScroll:true});
+    by("gx-twin-path").scrollIntoView({block:"nearest"});
+   });
+   apps.append(shortcut);
+  }
+  if(apps.childElementCount){
+   apps.id="gx-twin-apps";
+   apps.prepend(document.createTextNode("Applications dépendantes à trois niveaux au plus "));
+   pathPanel.insertBefore(apps,pathLabel);
+  }
   const makeNode=(node)=>{
    const card=document.createElement("div");
    const active=node.id===root.value,exposed=impactRoot===root.value&&impactNodes.has(node.id);
@@ -545,7 +579,7 @@ function twinShortestPath(graph,root,target,depth){
    }
    section.append(title,list);graph.append(section);
   }
-  const children=[heading,legend,layers,graph,pathPanel];
+  const children=[heading,legend,pathPanel,layers,graph];
   if(impactRoot===root.value){
    const section=document.createElement("section");section.id="gx-relations-impact-summary";section.style.cssText="margin-top:12px;padding:12px;border:1px solid #f0c48a;border-radius:9px;background:#fffbeb";
    const title=document.createElement("h5");title.textContent="Exposition potentielle référencée";title.style.cssText="margin:0 0 6px";

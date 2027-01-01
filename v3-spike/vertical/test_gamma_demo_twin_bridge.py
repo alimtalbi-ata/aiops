@@ -2,7 +2,10 @@ import unittest
 
 from gamma_demo_twin_bridge import run_demo_preview
 from test_enterprise_context import graph
-from enterprise_context import P, ROOT
+from enterprise_context import P, ROOT, digest
+from enterprise_catalog_v2 import batch
+from ingestion_demo import ingest
+from test_enterprise_catalog_v2 import expanded_graph
 
 
 def record(ident, resource, at, run_id, incident_id):
@@ -130,6 +133,64 @@ class GammaDemoTwinBridgeTest(unittest.TestCase):
         bad_record = dict(rows[0], incident_id="")
         with self.assertRaises(ValueError):
             run_demo_preview(core, context, [bad_record], graph())
+
+
+class ModeledWindowTest(unittest.TestCase):
+    def setUp(self):
+        self.graph = expanded_graph()
+        rows = batch("K8S_CAPACITY", 1, "2026-01-01T10:00:00Z")
+        inc, = ingest(rows)["incidents"]
+        rid, iid = "RUN-ABCDEF0123456789", "INC-CI-INGEST-" + digest(inc)[:32]
+        self.run = dict(run_id=rid, incident_id=iid, mode="DEMO")
+        self.core = dict(run=self.run, production_authorized=False)
+        self.rows = [dict(row, run_id=rid, incident_id=iid) for row in rows]
+        root = inc["resource"]
+        refs, signals = [], []
+        for signal in inc["evidence"]:
+            value = digest(dict(run_id=rid, incident_id=iid, signal=signal,
+                                correlation_id=inc["id"], resource=root))
+            ref = dict(evidence_id="EVD-" + value[:16].upper(), payload_hash=value)
+            refs.append(ref)
+            signals.append(dict(ref, signal=signal))
+        details = dict(root=root, run_id=rid, policy="DENY", production_authorized=False,
+                       evidence=refs, verified_signals=signals)
+        self.projection = self.graph.project(details, self.run)
+        self.context = dict(classification="SYNTHETIC_LAB_CONTEXT", run_id=rid, incident_id=iid,
+                            root=root, policy="DENY", rca="UNKNOWN", production_authorized=False,
+                            affected=[dict(node_id=root, depth=0)], evidence=refs,
+                            projection_sha256=digest(self.projection))
+
+    def test_scoped_replay_preserves_ids_and_projection(self):
+        result = run_demo_preview(self.core, self.context, self.rows, self.graph)
+        self.assertEqual(result["enterprise_context"], self.projection)
+        self.assertEqual(result["copilot"]["sources"], self.context["evidence"])
+        self.assertEqual(result["correlation"]["unique"], 4)
+        self.assertEqual(result["operational_decision"], "DENY")
+        self.assertFalse(result["production_authorized"])
+        for key in ("run_id", "incident_id"):
+            self.assertEqual(result[key], self.run[key])
+
+    def test_rejects_mixed_profiles_and_relabelled_batch(self):
+        for field, value in (("run_id", "RUN-CI-" + "0"*16), ("incident_id", "INC-CI-" + "0"*32),
+                             ("run_id", "RUN-" + "0"*16), ("incident_id", "INC-CI-INGEST-" + "0"*32)):
+            change = {field: value}
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                run_demo_preview(dict(self.core, run=dict(self.run, **change)),
+                                 dict(self.context, **change),
+                                 [dict(row, **change) for row in self.rows], self.graph)
+
+    def test_rejects_stale_incomplete_or_foreign_receipts(self):
+        refs = self.context["evidence"]
+        for changes in (dict(root=ROOT), dict(projection_sha256=None), dict(projection_sha256="0"*64),
+                        dict(rca="KNOWN"), dict(evidence=refs[:-1]),
+                        dict(evidence=refs[:3] + [refs[0]]),
+                        dict(evidence=refs[:3] + [dict(refs[3], payload_hash="a"*64)]),
+                        dict(evidence=refs[:3] + [dict(refs[3], evidence_id="EVD-" + "0"*16)])):
+            with self.subTest(fields=changes.keys()), self.assertRaises(ValueError):
+                run_demo_preview(self.core, dict(self.context, **changes), self.rows, self.graph)
+        for records in (self.rows[:-1], self.rows + self.rows[:1], self.rows[:3] + self.rows[:1]):
+            with self.assertRaises(ValueError):
+                run_demo_preview(self.core, self.context, records, self.graph)
 
 
 if __name__ == "__main__":
