@@ -76,6 +76,13 @@ footer{padding:16px 0 28px}footer p{margin:5px 0}footer strong{color:var(--ink)}
  #phases{grid-template-columns:1fr 1fr;gap:7px}#phases button{padding:10px}
  dl{display:block}dd{margin-bottom:9px}.scope{gap:6px}
 }
+#lookup{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-10px 0 18px}
+#reference{flex:1;min-width:0;padding:11px 12px;border:1px solid #c9d6e1;border-radius:9px;font:inherit;color:var(--ink)}
+#recent{flex:1;max-width:330px}
+#feedback{flex-basis:100%;font-size:14px;color:var(--teal)}
+#feedback:empty{display:none}
+#feedback[data-error=true]{color:#963617}
+@media(max-width:850px){#lookup label{flex-basis:100%}#recent{max-width:none}}
 </style>
 <header><div>
   <div class="brand"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#69e1c8"/><path d="M4 17h6l4-9 5 16 3-7h6" fill="none" stroke="#112f46" stroke-linejoin="round" stroke-width="2.6"/></svg><b>GAMMA</b><span>AIOps V3 · Revue des incidents</span></div>
@@ -90,6 +97,13 @@ footer{padding:16px 0 28px}footer p{margin:5px 0}footer strong{color:var(--ink)}
   </nav>
   <div class="case"><label for="dossier">43 dossiers</label><select id="dossier"></select></div>
 </div>
+<form id="lookup" autocomplete="off">
+  <label for="reference">Référence exacte</label>
+  <input id="reference" type="search" maxlength="96" placeholder="Run, incident, preuve ou scénario" spellcheck="false">
+  <button type="submit">Retrouver</button>
+  <select id="recent" aria-label="Derniers dossiers consultés dans cet onglet"></select>
+  <p id="feedback" role="status"></p>
+</form>
 <div class="row head"><div aria-live="polite"><div class="eyebrow" id="root"></div><h1 id="title"></h1></div><code id="run"></code></div>
 <div class="split">
   <section class="metric">
@@ -211,7 +225,50 @@ function value(n,unit){
   return n.toLocaleString("fr-FR")+(suffix[unit]||"");
 }
 const steps=["Référence","Incident","Journal","Événement"];
-function show(key){
+// The archive is immutable. Keep only the last phase per visited Run in memory.
+const recent = new Map();
+function remember(row,index){
+  recent.delete(row.run_id);
+  recent.set(row.run_id,{row,index});
+  if(recent.size>6) recent.delete(recent.keys().next().value);
+  const menu=by("recent");
+  menu.replaceChildren(new Option("Reprendre un dossier précédent",""));
+  for(const [id,entry] of [...recent].reverse()){
+    if(id!==row.run_id) menu.append(new Option(names[entry.row.scenario][0]+" · "+steps[entry.index],id));
+  }
+  menu.disabled=menu.options.length===1;
+}
+by("recent").onchange=e=>{
+  const entry=recent.get(e.target.value);
+  if(entry) show(entry.row.scenario,entry.index);
+};
+function resolveReference(rows,input){
+  const key=input.trim().toUpperCase();
+  if(!key) return null;
+  const matches=[];
+  for(const row of rows){
+    if([row.run_id,row.incident_id,row.scenario].some(id=>id.toUpperCase()===key))
+      matches.push({row,index:1});
+    row.phases.forEach((phase,index)=>{
+      if(phase.evidence_id.toUpperCase()===key) matches.push({row,index});
+    });
+  }
+  return matches.length===1 ? matches[0] : null;
+}
+by("lookup").onsubmit=e=>{
+  e.preventDefault();
+  const match=resolveReference(items,by("reference").value);
+  by("feedback").dataset.error=String(!match);
+  if(!match){
+    set("feedback","Référence absente ou ambiguë. Le dossier affiché reste inchangé.");
+    return;
+  }
+  show(match.row.scenario,match.index);
+  set("feedback",names[match.row.scenario][0]+" · "+steps[match.index]+" · "+match.row.phases[match.index].evidence_id);
+};
+function show(key,index=1){
+  by("reference").value="";
+  set("feedback","");
   const r=items.find(v=>v.scenario===key), [start,incident]=r.phases;
   const path=r.path, linked=path.length>0;
   by("dossier").value=key;
@@ -246,6 +303,8 @@ function show(key){
     caption.textContent=steps[i];detail.textContent=i<2?value(p.value,r.unit):i===2?"Entrée corrélée":"Signal associé";
     b.append(time,caption,detail);phases.append(b);
     b.onclick=()=>{
+      remember(r,i);
+      set("feedback","");
       for(const item of phases.children) item.setAttribute("aria-pressed",String(item===b));
       set("receipt",p.evidence_id);set("hash",p.payload_hash);
       set("observation",i>=2 && !p.message ? "Référence vérifiée. Le texte détaillé manque dans ce catalogue." :
@@ -253,7 +312,7 @@ function show(key){
       set("excerpt",p.message || "");by("excerpt").hidden=!p.message;
     };
   });
-  phases.children[1].click();
+  phases.children[index].click();
 }
 set("source",source+" · Lecture seule");
 for(const r of items) by("dossier").append(new Option(names[r.scenario][0],r.scenario));
