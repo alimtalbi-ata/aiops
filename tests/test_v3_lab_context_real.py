@@ -26,7 +26,7 @@ class LabContextReal(unittest.TestCase):
                 sample=requests.post("http://127.0.0.1:1815/api/evidence",json={"source":"ci-lab-"+phase,"claim":"synthetic latency sample","confidence":0.5,"provenance":{"run_id":"RUN-CI-CONTEXT","synthetic":True},"payload":{"metric":"latency_ms","phase":phase,"value":value}},headers=evidence_headers,timeout=5)
                 sample.raise_for_status()
                 ids.append(sample.json()["evidence_id"])
-            result=context(1814,1815,"RUN-CI-CONTEXT","NODE-CI-ROOT")
+            result=context(1814,1815,"RUN-CI-CONTEXT","NODE-CI-ROOT",evidence_token=os.environ.get("AIOPS_INTERNAL_TOKEN") or os.environ["AIOPS_ADMIN_TOKEN"])
             self.assertEqual(result["diagnosis"]["evidence_ids"],ids)
             self.assertEqual(result["diagnosis"]["preview"]["conditional_reduction_ms"],120)
             self.assertEqual({x["node_id"] for x in result["affected"]},{"NODE-CI-ROOT","NODE-CI-CHILD"})
