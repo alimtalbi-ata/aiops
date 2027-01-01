@@ -88,6 +88,21 @@ assert.deepEqual(JSON.parse(JSON.stringify(affectedPath.map(s=>[s.source,s.targe
  [['PSU','PDU','requires'],['ESXI','PSU','requires'],['PAY','ESXI','requires']]);
 assert.equal(shortestTwin(facilitiesPath,'PDU','PAY',2),null);
 console.log('FACILITIES_DEPENDENCY_DIRECTION_PASS · 2 cases');
+const routeFor=vm.runInNewContext(guideSource.slice(guideSource.indexOf('function twinShortestPath('),guideSource.indexOf('// Incident-linked typed Twin explorer.'))+'\n twinRoute');
+const shared={nodes:new Map([...facilitiesPath.nodes,['INFRA',{}],['CACHE',{}],['CRM',{}]]),
+ edges:[...facilitiesPath.edges,pathEdge('INFRA','PDU','contains'),pathEdge('INFRA','CACHE','contains'),
+        pathEdge('PAY','CACHE','requires'),pathEdge('CRM','CACHE','requires')]};
+for(const edges of [shared.edges,[...shared.edges].reverse()]){
+ const graph={...shared,edges};
+ const reverse=routeFor(graph,'PDU','PAY',3);
+ assert.equal(reverse.kind,'dependent');
+ assert.deepEqual(Array.from(reverse.steps,s=>s.to),['PSU','ESXI','PAY']);
+ assert.equal(routeFor(graph,'PAY','PDU',3).kind,'requires');
+ assert.equal(routeFor(graph,'PDU','CRM',3).kind,'neighbor');
+ assert.equal(routeFor(graph,'PAY','CRM',2).kind,'neighbor');
+ assert.equal(routeFor(graph,'PDU','PAY',2).steps,null);
+}
+console.log('TWIN_DEPENDENCY_OR_NEIGHBOR_PASS · 12 assertions');
 
 if(process.argv.includes('--unit-only'))process.exit(0);
 
