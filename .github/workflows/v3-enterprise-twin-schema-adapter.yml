@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "v3-spike/vertical/enterprise_twin_schema_adapter.cjs"
+      - "v3-spike/vertical/enterprise_twin_wire.py"
+      - "v3-spike/vertical/test_enterprise_twin_wire.py"
       - "v3-spike/vertical/test_enterprise_twin_schema_adapter.cjs"
       - "v3-spike/vertical/twin_topology_contract.cjs"
       - "v3-spike/vertical/test_twin_topology_contract.cjs"
@@ -22,6 +24,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -34,3 +39,7 @@ jobs:
         run: node v3-spike/vertical/test_twin_topology_contract.cjs
       - name: Enterprise Twin adapter tests
         run: node v3-spike/vertical/test_enterprise_twin_schema_adapter.cjs
+      - name: Python Enterprise Graph to Node Twin integration
+        env:
+          PYTHONPATH: v3-spike/vertical
+        run: python -m unittest v3-spike/vertical/test_enterprise_twin_wire.py -v
