@@ -33,8 +33,9 @@ assert.throws(() => validateTwinInventory({ ...raw, incident_roots: ["NODE-CI-MI
 assert.throws(() => validateTwinInventory({ ...raw, incident_roots: [a.node_id, a.node_id] }));
 assert.throws(() => validateTwinInventory({ ...raw, edges: Array(1001).fill(edge("A", "B")) }));
 
-assert.equal(directTwinRelations(graph, a.node_id, 1).length, 1);
-assert.equal(directTwinRelations(graph, a.node_id, 2).length, 2);
+// Traversal is bidirectional for discovery: both edges incident to A are in depth 1.
+assert.equal(directTwinRelations(graph, a.node_id, 1).length, 2);
+assert.equal(directTwinRelations(graph, a.node_id, 2).length, 3);
 assert.equal(directTwinRelations(graph, a.node_id, 3).length, 3);
 assert.throws(() => directTwinRelations(graph, a.node_id, 0));
 assert.throws(() => directTwinRelations(graph, a.node_id, 4));
