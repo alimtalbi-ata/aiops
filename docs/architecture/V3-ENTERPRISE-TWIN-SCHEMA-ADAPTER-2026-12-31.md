@@ -27,6 +27,30 @@ The Python serializer rejects more than 100 nodes, 1,000 edges, or 100 incident 
 
 The dedicated workflow runs Python 3.12 and Node 22, syntax checks, the existing Twin topology regression, adapter tests, and a Python-to-Node integration test. CI results must be evaluated against the exact PR head SHA. No local test execution is claimed by this document.
 
+## Cross-branch GAMMA CMDB check
+
+The adapter accepts two paired formats. It does not convert identifiers or accept mixed formats.
+
+| Profile | Run | Incident |
+| --- | --- | --- |
+| CI | `RUN-CI-[0-9a-f]{16}` | `INC-CI-[0-9a-f]{32}` |
+| CMDB | `RUN-[A-F0-9]{16}` | `INC-CI-INGEST-[0-9a-f]{32}` |
+
+The twelve directed Datacenter dependencies come from the GAMMA seed. The contract still rejects unknown or reversed dependencies. A matching format alone cannot bind a Run to an incident.
+
+Use two trusted checkouts. Set GAMMA to the absolute path of #1194 at 244ae11051af6c2368ca6fa6a56bd3b8ee425cfd and TWIN to the absolute path of this adapter checkout. Run from GAMMA so its graph, ingestion and archive modules take precedence. These checks are independent of the standalone adapter CI.
+
+```bash
+cd "$GAMMA/v3-spike/vertical" || exit 1
+export PYTHONPATH="$TWIN/v3-spike/vertical"
+python -B -m check_enterprise_twin_cmdb
+python -B -m check_twin_cmdb_roundtrip
+# Optional replay of existing complete LAB persistence reports
+python -B -m check_enterprise_twin_cmdb --archives "$DC_REPORT" "$EXPANDED_REPORT"
+```
+
+The smoke generates 27 Datacenter and 16 Expanded incidents offline. The round trip writes temporary test reports, reloads them and checks rejection of swapped Run IDs. Archive mode reuses GAMMA cmdb_cases for consistency checks before projection. It does not write to the recorder, authenticate the source, publish messages or execute a worker. The #1198 Copilot session keys are separate from these CMDB reports. Do not infer an incident ID from a ticket number or Run alone.
+
 ## Follow-up
 
 A future production integration must obtain run/incident/tenant/actor context from trusted server-side sources and verify signed provenance before passing any graph to this adapter. The new serializer is a deterministic shape conversion only; it does not authenticate the graph or authorize its caller.

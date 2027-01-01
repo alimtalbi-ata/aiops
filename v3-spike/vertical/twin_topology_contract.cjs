@@ -37,7 +37,13 @@ const RELATION_ENDPOINTS = {
     "container|container_platform", "container|registry",
     "load_balancer|dns", "load_balancer|firewall", "firewall|network",
     "message_broker|compute", "vpn|network", "backup|object_storage",
-    "object_storage|storage"
+    "object_storage|storage",
+    // Directed dependencies from kit/poc-seed-datacenter.sql.
+    "ups|site_power", "pdu|ups", "power_supply|pdu",
+    "esxi_host|power_supply", "esxi_host|cooling",
+    "san_path|san_volume", "san_path|san_controller", "san_path|san_fabric",
+    "nas_share|nas_node", "nas_share|nas_volume",
+    "object_bucket|object_endpoint", "object_bucket|object_pool"
   ]),
   uses_device: new Set(["user|endpoint"])
 };
