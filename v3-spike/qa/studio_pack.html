@@ -34,11 +34,31 @@ dialog::backdrop{background:#020a14ed}
 #full{width:100%;height:calc(100vh - 175px);object-fit:contain;margin:8px 0}
 dialog nav,#gallery .line{justify-content:space-between}
 button:disabled{opacity:.55;cursor:default}
+#noc{display:grid;grid-template-columns:210px minmax(0,1fr) 315px;gap:22px;margin-bottom:16px;align-items:center;background:linear-gradient(115deg,#112c44,#0b1c31)}
+#noc small{font-size:11px}#noc h2{margin:2px 0;font-size:17px}
+#noc p{margin:0;font-size:13px}
+#dial{display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:conic-gradient(var(--ink) var(--part),#263f57 0)}
+#dial b{display:grid;place-items:center;background:#10263b;width:55px;height:55px;border-radius:50%;font-size:19px}
+#summary{display:flex;align-items:center;gap:12px;margin-top:8px}
+#bars{font-size:13px;font-variant-numeric:tabular-nums}
+.reading{display:grid;grid-template-columns:108px 72px 1fr 95px 148px;align-items:center;gap:8px;min-height:26px}
+.reading span:nth-child(n+4){text-align:right}
+.track{background:#243c54;border-radius:4px;position:relative;height:9px}
+.track i{display:block;height:100%;border-radius:4px}
+.track em{position:absolute;height:17px;width:2px;background:#ffe8b5;top:-4px}
+#noc nav{gap:7px;margin-top:8px}#noc button{font-size:13px;padding:5px 10px}
+#nocState{border-left:1px solid #33516d;padding-left:18px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
 <p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
-<nav id="list"></nav><div class="grid"><section><small id="ref"></small><h2 id="title"></h2>
+<nav id="list"></nav>
+<section id="noc" aria-label="NOC des lectures S3">
+<div><small>NOC　/　INCIDENT S3</small><div id="summary"><div id="dial"><b id="affected"></b></div><div><h2 id="signal"></h2><p id="errors"></p></div></div></div>
+<div id="bars"></div>
+<div id="nocState"><small>CONTRÔLE HISTORIQUE</small><h2 id="health"></h2><p id="note"></p>
+<nav><button id="toCli">Voir la collecte</button><button id="toReport">Voir le rapport</button></nav></div>
+</section><div class="grid"><section><small id="ref"></small><h2 id="title"></h2>
 <video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav><button id="latest"></button></section>
 <aside><h2 id="count"></h2><div id="synced" aria-live="polite"></div><div id="marks"></div></aside></div>
 <section id="gallery"><div class="line"><h2 id="total"></h2><nav><button id="backShot">←</button><button id="forwardShot">→</button></nav></div>
@@ -56,7 +76,41 @@ const views=/*DATA*/;
 const el=id=>document.getElementById(id),film=el("film");
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 let current,active=-1;
+function renderNoc(index){
+ const {during,after,limit,final}=current.metrics;
+ const done=index>=final, compare=done&&after;
+ const errors=during.filter(r=>r.code!==200).length;
+ const slow=r=>limit!==null&&r.ms>=limit;
+ const affected=during.filter(r=>r.code!==200||slow(r)).length;
+ const color=errors?"#ff8b89":"#ffcb73";
+ const fmt=n=>n.toFixed(3).replace(".",",")+" ms";
+ const peak=Math.max(...during.map(r=>r.ms));
+ const scale=Math.max(limit||0,peak,...(compare?after.map(r=>r.ms):[]));
+ el("dial").style.setProperty("--part",affected/3*100+"%");
+ el("dial").style.setProperty("--ink",color);
+ el("affected").textContent=affected+"/3";
+ el("signal").textContent=errors?"Échec HTTP":"Latence élevée";
+ el("errors").textContent=errors+" erreur"+(errors===1?"":"s")+" HTTP";
+ const bars=el("bars");
+ bars.replaceChildren();
+ const head=add(bars,"div","");head.className="reading";
+ for(const title of ["OBJET","HTTP","DURÉE"+(limit?" · SEUIL 500 MS":""),"INCIDENT","CONTRÔLE"])add(head,"small",title);
+ during.forEach((r,i)=>{
+  const row=add(bars,"div","");row.className="reading";
+  const tint=r.code!==200?"#ff8b89":slow(r)?"#ffcb73":"#77dfcc";
+  add(row,"span",r.name);
+  add(row,"strong",r.code).style.color=tint;
+  const track=add(row,"div","");track.className="track";
+  const bar=add(track,"i","");bar.style.width=r.ms/scale*100+"%";bar.style.background=tint;
+  if(limit)add(track,"em","").style.left=limit/scale*100+"%";
+  add(row,"span",fmt(r.ms));
+  add(row,"span",compare?after[i].code+" · "+fmt(after[i].ms):"—").style.color=compare?"#77dfcc":"#8195aa";
+ });
+ el("health").textContent=!done?"Rapport à venir":compare?"PASS · 3 lectures HTTP 200":"Non effectué";
+ el("note").textContent=!done?"Pic incident · "+fmt(peak):compare?"Mesures archivées du LAB":current.steps.at(-1).title;
+}
 function showStep(index){
+ renderNoc(index);
  const j=current.steps.findLastIndex(step=>step.index<=index),step=current.steps[j];
  for(const [k,b] of [...el("steps").children].entries())b.setAttribute("aria-pressed",String(k===j));
  el("latest").textContent="Dernier suivi GLPI　·　"+(step?.title||"En attente de prise en charge")+"　↓";
@@ -120,6 +174,10 @@ function select(v){
   jump.disabled=true;
   jump.onclick=()=>{film.pause();marker.click()};
  }
+ for(const [id,index] of [["toCli",v.metrics.cli],["toReport",v.metrics.final]]){
+  el(id).disabled=true;
+  el(id).onclick=()=>{film.pause();el("marks").children[index].click()};
+ }
  showStep(-1);
  const strip=el("strip");
  strip.replaceChildren();
@@ -152,7 +210,7 @@ function select(v){
 }
 film.onloadedmetadata=()=>{
  if(!Number.isFinite(film.duration))return;
- for(const jump of document.querySelectorAll("#events button,#steps button"))jump.disabled=false;
+ for(const jump of document.querySelectorAll("#events button,#steps button,#noc button"))jump.disabled=false;
  for(const [i,b] of [...el("marks").children].entries()){
   b.disabled=false;
   if(current.marks[i].offset_ms>film.duration*1000)b.textContent+=" · fin disponible";

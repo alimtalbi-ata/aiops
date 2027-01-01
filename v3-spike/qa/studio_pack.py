@@ -1,6 +1,7 @@
 """Assemble the isolated replay run without modifying its video or JSON receipts."""
 from pathlib import Path
 from datetime import datetime
+import re
 import hashlib, json, subprocess, sys, zipfile
 
 artifacts=[[18413675427,"a14e909d5c6ffeaeaab13ef5001cba4353fe5425f987ee21d3fd0eefe3d26570","proof-53167709105"],[18413365392,"70812708db9f95632edbfd4ad6186c0d0c8b8a4e7260255c031cf10f6d8e12f1","s3-2-unanswered"],[18413157315,"f31baf2524971cc237d95e0232c792e588f8894e7b4b2c9e20eb92426c799635","s3-4-standard"],[18412831690,"6c408476fef25afe9b0efc560934333b57921c26abcba1950ee7a69642341ca1","s3-4-precheck"],[18412454779,"5b7cff219132a48d2cd4eadada9c4bbb06125235dc759efc282f76937a909b85","s3-3-standard"],[18412438321,"e1063153deed6fa08872dd382eecfb01cea40436fb9deb9786f4c8951e3f76e0","s3-2-standard"]]
@@ -64,6 +65,41 @@ def glpi_steps(d, journal, report):
         steps.append(dict(index=index, utc=e["utc"], title=e["title"], detail=detail))
     assert len(steps) >= 6 and d["markers"][steps[-1]["index"]]["label"].endswith(" · Rapport")
     return steps
+
+
+def noc_metrics(ticket, steps, report):
+    def reads(step, phase):
+        lines = step["detail"].splitlines()
+        assert lines[0] == f"python incident_cli.py {ticket} {phase}"
+        rows = []
+        for line in lines[1:]:
+            if line.startswith("products/"):
+                match = re.fullmatch(r"products/1/(\S+) +HTTP (\d{3}) +(\d+\.\d{3}) ms", line)
+                assert match
+                name, code, ms = match.groups()
+                rows.append(dict(name=name, code=int(code), ms=float(ms)))
+        assert [row["name"] for row in rows] == ["image.png", "description.txt", "demo.mp4"]
+        return rows
+
+    cli, = [s for s in steps if s["title"].startswith("Collecte CLI · ")]
+    during = reads(cli, "during")
+    errors = sum(r["code"] != 200 for r in during)
+    peak = max(r["ms"] for r in during)
+    assert f"Erreurs HTTP · {errors}/3    Maximum · {peak:.3f} ms" in cli["detail"].splitlines()
+    status, = [line for line in report.splitlines() if line.startswith("Contrôle de santé historique · ")]
+    health = [s for s in steps if s["title"] == "Santé · PASS"]
+    assert status == "Contrôle de santé historique · " + ("PASS" if health else "Non effectué")
+    after = None
+    limit = None
+    if ticket == 4:
+        assert "seuil de 500 ms" in report
+        limit = 500
+    if health:
+        final, = health
+        assert final == steps[-1] and "Contrôle historique uniquement." in final["detail"]
+        after = reads(final, "after")
+        assert all(r["code"] == 200 and (not limit or r["ms"] < limit) for r in after)
+    return dict(during=during, after=after, limit=limit, cli=cli["index"], final=steps[-1]["index"])
 
 
 def capture_frames(folder, marks, video_hash):
@@ -143,7 +179,8 @@ def build(src, dest, demo):
         assert digest(video)==d["video_sha256"]
         links, outcome = synchronize(ticket, marks, events, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
         steps = glpi_steps(d, journal, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
-        views[key]=dict(shots=capture_frames(folder, marks, d["video_sha256"]), steps=steps,links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
+        metrics = noc_metrics(ticket, steps, (folder/f"GLPI-{ticket}-rapport.txt").read_text())
+        views[key]=dict(metrics=metrics, shots=capture_frames(folder, marks, d["video_sha256"]), steps=steps,links=links,outcome=outcome,name=names[key],ticket=ticket,run=d["run_id"],proof=journal["evidence_id"],
                        marks=marks,events=events,video=video.name,meta=meta.name,folder=key)
     payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
     html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)
