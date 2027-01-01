@@ -18,11 +18,12 @@ class LabContextReal(unittest.TestCase):
             c.execute("insert into aiops.twin_nodes(node_id,type,name) values ('NODE-CI-ROOT','service','CI root'),('NODE-CI-CHILD','service','CI child')")
             c.execute("insert into aiops.twin_edges(edge_id,source_id,target_id,relation_type,confidence) values ('EDGE-CI-01','NODE-CI-ROOT','NODE-CI-CHILD','depends',1)")
         try:
-            response=requests.post("http://127.0.0.1:1815/api/evidence",json={"source":"ci-lab","claim":"synthetic observation","confidence":0.5,"provenance":{"run_id":"RUN-CI-CONTEXT","synthetic":True},"payload":{"metric":"latency","value":42}},timeout=5)
+            evidence_headers={"Authorization":"Bearer "+(os.environ.get("AIOPS_INTERNAL_TOKEN") or os.environ["AIOPS_ADMIN_TOKEN"])}
+            response=requests.post("http://127.0.0.1:1815/api/evidence",json={"source":"ci-lab","claim":"synthetic observation","confidence":0.5,"provenance":{"run_id":"RUN-CI-CONTEXT","synthetic":True},"payload":{"metric":"latency","value":42}},headers=evidence_headers,timeout=5)
             response.raise_for_status()
             ids=[]
             for phase,value in (("baseline",40),("incident",160)):
-                sample=requests.post("http://127.0.0.1:1815/api/evidence",json={"source":"ci-lab-"+phase,"claim":"synthetic latency sample","confidence":0.5,"provenance":{"run_id":"RUN-CI-CONTEXT","synthetic":True},"payload":{"metric":"latency_ms","phase":phase,"value":value}},timeout=5)
+                sample=requests.post("http://127.0.0.1:1815/api/evidence",json={"source":"ci-lab-"+phase,"claim":"synthetic latency sample","confidence":0.5,"provenance":{"run_id":"RUN-CI-CONTEXT","synthetic":True},"payload":{"metric":"latency_ms","phase":phase,"value":value}},headers=evidence_headers,timeout=5)
                 sample.raise_for_status()
                 ids.append(sample.json()["evidence_id"])
             result=context(1814,1815,"RUN-CI-CONTEXT","NODE-CI-ROOT")
