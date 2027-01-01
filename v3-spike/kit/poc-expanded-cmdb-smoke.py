@@ -22,7 +22,7 @@ def port(service,n):
 def run(prior,*,datacenter=False):
     profile=v3 if datacenter else v2
     describe,batch,SCENARIOS=profile.describe,profile.batch,profile.SCENARIOS
-    expected_nodes,expected_edges=(52,90) if datacenter else (46,78)
+    expected_nodes,expected_edges=(64,115) if datacenter else (46,78)
     expected_runs=len(SCENARIOS)
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
     assert os.environ.get("V3_ROOT")=="/tmp/aiops-v3-ci"
@@ -111,8 +111,8 @@ def run(prior,*,datacenter=False):
         refs=[ref for group in h["groups"] for signal in group["signals"]
               for ref in signal["evidence_refs"]]
         actual={r["evidence_id"]:(r["run_id"],r["incident_id"],r["payload_hash"]) for r in refs}
-        assert len(refs)==len(actual)==len(expected)==16
-        assert actual==expected and h["verified_evidence_count"]==16 and h["unique"]==16
+        assert len(refs)==len(actual)==len(expected)==4*len(ids)
+        assert actual==expected and h["verified_evidence_count"]==4*len(ids) and h["unique"]==4*len(ids)
         assert not h["causality_established"] and not h["incidents_created"] and not h["undated"]
         a=assess(h)
         assert a["analyst"]["root_cause"]=="UNKNOWN" and a["analyst"]["llm_inference_performed"] is False

@@ -20,7 +20,7 @@ def get(port, path):
     finally:
         conn.close()
 
-def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None, include_signals=False, evidence_snapshot=None):
+def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None, include_signals=False, evidence_snapshot=None, evidence_resource=None):
     # Only explicitly named synthetic CI fixtures, never arbitrary tenant data.
     if not re.fullmatch(r"NODE-CI-[A-Z0-9-]{1,80}",node_id):
         raise ValueError("synthetic CI node required")
@@ -55,7 +55,7 @@ def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None,
         if dynamic_incident is not None:
             payload=item["payload"]
             if (item.get("source")!="v3-synthetic-ingestion" or payload.get("run_id")!=run_id
-                or payload.get("incident_id")!=dynamic_incident or payload.get("resource")!=node_id):
+                or payload.get("incident_id")!=dynamic_incident or payload.get("resource")!=(evidence_resource if evidence_resource is not None else node_id)):
                 raise ValueError("dynamic evidence binding mismatch")
         digest=hashlib.sha256(json.dumps(item["payload"],sort_keys=True,separators=(",",":")).encode()).hexdigest()
         if digest!=item["payload_hash"]:
@@ -113,7 +113,7 @@ def context(twin_port, evidence_port, run_id, node_id, *, dynamic_incident=None,
             "tenant_acl_qualified":False,"production_authorized":False,**({"verified_signals":signals} if include_signals else {})}
 
 
-def dynamic_context(core_port, token, run_id, twin_port, evidence_port, node_id, *, include_signals=False, multiasset=False):
+def dynamic_context(core_port, token, run_id, twin_port, evidence_port, node_id, *, include_signals=False, multiasset=False, allow_novashop=False):
     """Only a verified DEMO ingestion run mapped to the explicitly configured lab node."""
     from core_read import read_run
     core=read_run(core_port,token,run_id)
@@ -131,6 +131,16 @@ def dynamic_context(core_port, token, run_id, twin_port, evidence_port, node_id,
         if len(roots)!=1:
             raise ValueError("ambiguous incident root")
         root=next(iter(roots))
+        if allow_novashop is True and isinstance(root,str) and root.startswith("novashop-"):
+            from novashop_context import bind, verify_impact
+            link, observation = bind(items, get(twin_port,"/api/twin/graph"))
+            details=context(twin_port,evidence_port,run_id,link["twin_root"],dynamic_incident=run["incident_id"],
+                            include_signals=include_signals,evidence_snapshot=snapshot,evidence_resource=root)
+            verify_impact(link,details["affected"])
+            details["novashop_observation"]={**observation,"evidence_id":details["evidence"][0]["evidence_id"],
+                "payload_hash":details["evidence"][0]["payload_hash"],"potential_capabilities":link["potential_capabilities"],
+                "action_authorized":False,"causality_established":False,"operational_decision":"DENY"}
+            return core,details
         if root!=node_id:
             if root not in ENTERPRISE_ROOTS:
                 raise ValueError("unknown enterprise root")

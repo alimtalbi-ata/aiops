@@ -6,6 +6,14 @@ on:
       - 'v3-spike/kit/gamma-container.py'
       - 'v3-spike/kit/test_gamma_relay_policy.py'
       - 'v3-spike/kit/poc-gamma-container-smoke.py'
+      - 'v3-spike/vertical/operator-guide.js'
+      - 'v3-spike/vertical/check_gamma_qualification.cjs'
+      - 'v3-spike/vertical/enterprise_correlation.py'
+      - 'v3-spike/vertical/enterprise_datacenter_scenarios.py'
+      - 'v3-spike/vertical/gamma_dashboard.py'
+      - 'v3-spike/vertical/gamma_rag_score.py'
+      - 'v3-spike/vertical/gamma_qualification.py'
+      - 'v3-spike/vertical/gamma_quality_evidence.py'
       - 'v3-spike/vertical/core_ingest.py'
       - 'v3-spike/vertical/bounded_http_transport.py'
       - '.github/workflows/v3-poc-lab-kit-install.yml'
@@ -14,6 +22,20 @@ on:
 permissions:
   contents: read
 jobs:
+  sre-browser:
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.58.2-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify GAMMA SRE evidence and reject inconsistent reports in Chromium
+        working-directory: v3-spike/vertical
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          python3 gamma_qualification.py > qualification.json
+          node check_gamma_qualification.cjs qualification.json
   three-installs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -22,6 +44,9 @@ jobs:
       COMPOSE_PROJECT_NAME: v3-lab-kit-build-ci
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check SRE controls and contradictory decisions
+        working-directory: v3-spike/vertical
+        run: python3 -m unittest test_gamma_quality_evidence test_gamma_dashboard test_gamma_rag_score
       - name: Verify bounded GAMMA ingestion Policy relay
         run: python3 -m unittest discover -s v3-spike/kit -p test_gamma_relay_policy.py -v
       - name: Verify diagnostic fixture redaction and allowlist
@@ -41,7 +66,7 @@ jobs:
           test ! -e "$V3_ROOT"
           install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
           test ! -e "$HOME/.config/docker/daemon.json"
-          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          (umask 077; printf '{"data-root":"%s/build-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
           dockerd-rootless-setuptool.sh install --force
           systemctl --user start docker
           echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
@@ -54,7 +79,7 @@ jobs:
           test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
           test "$(id -u)" != 0
           docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
-          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/build-data"
           export V3_DB_PASSWORD="$(openssl rand -hex 24)"
           export V3_LAB_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$V3_DB_PASSWORD"
@@ -64,7 +89,9 @@ jobs:
           out="$V3_ROOT/bom"
           base=v3-spike/kit/compose.poc-source.yml
           compose=(docker compose --env-file "$V3_ROOT/poc.env" -f "$base" -f v3-spike/kit/compose.gamma-ci.yml --profile orchestration)
-          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 registry:2
+          install -m 0700 -d "$V3_ROOT/registry"
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 \
+            -v "$V3_ROOT/registry:/var/lib/registry" registry:2
           for i in $(seq 1 30); do
             if curl -fsS --max-time 2 http://127.0.0.1:15080/v2/ >/dev/null; then break; fi
             sleep 1
@@ -83,8 +110,65 @@ jobs:
           docker tag postgres:16-alpine 127.0.0.1:15080/aiops-v3/temporal-postgres:ci
           docker tag temporalio/auto-setup:1.29.7 127.0.0.1:15080/aiops-v3/temporal:ci
           python3 v3-spike/kit/poc-image-bom.py create-gamma "$out" "$(git rev-parse HEAD)"
+          # Distinct immutable manifest, same executable layers. No product release claim.
+          candidate=127.0.0.1:15080/aiops-v3/gamma-update
+          printf 'FROM 127.0.0.1:15080/aiops-v3/gamma:ci\nLABEL aiops.lab.revision=update\n' | docker build --network=none --provenance=false -t "$candidate:ci" -
+          docker push "$candidate:ci"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$candidate:ci")
+          [[ "$ref" =~ ^127\.0\.0\.1:15080/aiops-v3/gamma-update@sha256:[0-9a-f]{64}$ ]]
+          echo "V3_GAMMA_UPDATE=$ref" >> "$GITHUB_ENV"
           python3 v3-spike/kit/release-lab/assemble.py "$out/image-bom.json" "$V3_ROOT/bundle"
           tar -C "$V3_ROOT" -czf "$V3_ROOT/lab-kit.tar.gz" bundle
+      - name: Switch disposable rootless Docker to an empty data root
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$V3_ROOT" = /tmp/aiops-v3-rootless-ci
+          test "$(id -u)" != 0
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$DOCKER_HOST" = "unix://$XDG_RUNTIME_DIR/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/build-data"
+          test ! -e "$V3_ROOT/docker-data"
+          registry=$(docker image inspect registry:2 --format '{{index .RepoDigests 0}}')
+          test -n "$registry"
+          docker stop v3-lab-kit-registry
+          systemctl --user stop docker
+          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
+          systemctl --user start docker
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "$V3_ROOT/docker-data"
+          python3 - <<'PY'
+          import subprocess
+          for kind in ("image", "container", "volume"):
+              if subprocess.check_output(["docker", kind, "ls", "-q"] + ([] if kind=="volume" else ["-a"])).strip():
+                  raise SystemExit("non-empty installation daemon: " + kind)
+          PY
+          docker run -d --name v3-lab-kit-registry -p 127.0.0.1:15080:5000 \
+            -v "$V3_ROOT/registry:/var/lib/registry:ro" "$registry"
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:15080/v2/ >/dev/null
+      - name: Install slot 2 before any other application pull
+        run: |
+          set -euo pipefail
+          install -m 0700 -d "$V3_ROOT/install-2"
+          tar -C "$V3_ROOT/install-2" -xzf "$V3_ROOT/lab-kit.tar.gz"
+          cd "$V3_ROOT/install-2/bundle"
+          python3 install-ci.py "$PWD" 2
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path(os.environ["V3_ROOT"])
+          raw=(root/"install-2/install-report.json").read_bytes()
+          row=json.loads(raw)
+          assert row["source_sha"]==os.environ["GITHUB_SHA"] and row["result"]=="PASS" and row["slot"]==2
+          assert row["restart"]["gamma_replay"]=="PASS" and row["production_authorized"] is False
+          evidence=dict(classification="V3_EMPTY_DOCKER_DATA_ROOT",slot=2,source_sha=row["source_sha"],
+                        install_sha256=hashlib.sha256(raw).hexdigest(),manifest_sha256=row["manifest_sha256"],
+                        initial_images=0,initial_containers=0,initial_volumes=0,services=len(row["container_ids"]),
+                        registry_required=True,offline=False,fresh_host=False,production_authorized=False)
+          (root/"cold-install.json").write_text(json.dumps(evidence,sort_keys=True,indent=2))
+          PY
       - name: Force a disposable installation failure and verify cleanup
         run: |
           set -euo pipefail
@@ -93,10 +177,10 @@ jobs:
           python3 v3-spike/qa/check-lab-install-failure.py runtime "$V3_ROOT/install-1/bundle"
           test ! -e "$V3_ROOT/forced-failure"
           mv "$V3_ROOT/install-1" "$V3_ROOT/forced-failure"
-      - name: Three fresh prepared installations from the same package
+      - name: Install remaining slots and compare all three receipts
         run: |
           set -euo pipefail
-          for slot in 1 2 3; do
+          for slot in 1 3; do
             install -m 0700 -d "$V3_ROOT/install-$slot"
             tar -C "$V3_ROOT/install-$slot" -xzf "$V3_ROOT/lab-kit.tar.gz"
             cd "$V3_ROOT/install-$slot/bundle"
@@ -115,9 +199,94 @@ jobs:
           report={"classification":"V3_THREE_PREPARED_CLEAN_INSTALLS","result":"PASS","installations":3,
                   "elapsed_seconds":[r["elapsed_seconds"] for r in rows],"manifest_sha256":rows[0]["manifest_sha256"],
                   "fresh_containers":27,"fresh_volumes":9,"production_authorized":False,
-                  "limitations":["One prepared rootless runner and registry","No cold daemon or offline image archive","No E17 target, restore or upgrade"]}
+                  "limitations":["One prepared rootless runner and registry","Only slot 2 starts with empty Docker storage, registry required","Same-host cold restore only, GAMMA metadata-only update, no E17 target or schema change"]}
           (root/"three-install-report.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
+          PY
+      - name: Read pinned Enterprise routing candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 69de514c70defa75fc9a68cfa1efd7fb67fcbe08
+          persist-credentials: false
+          path: candidate
+          sparse-checkout: |
+            v3-spike/kit
+            v3-spike/vertical
+      - name: Bind three installation receipts to OCI DEMO and offline GAMMA qualification
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          kit=v3-spike/kit/release-lab
+          python3 "$kit/demo_addon.py" build "$RUNNER_TEMP/demo-layout" > /dev/null
+          python3 "$kit/demo_addon_install.py" install "$RUNNER_TEMP/demo-layout" "$RUNNER_TEMP/demo-store" --expected NONE --environment LAB > "$V3_ROOT/activation.json"
+          active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$V3_ROOT/activation.json")
+          python3 -I -B v3-spike/vertical/check_gamma_dgx_contract.py "$PWD/candidate/v3-spike/vertical" Resume
+          rc=0
+          env -u AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE python3 "$kit/demo_addon_qualify.py" \
+            "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/lab-check" \
+            --expected "$active" --lab-receipts "$V3_ROOT" --check-lab || rc=$?
+          test "$rc" -eq 2
+          python3 - "$V3_ROOT/lab-check/preflight.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]))
+          assert p["status"]=="BLOCKED" and not p["issues"]
+          assert "AIOPS_V3_GAMMA_DGX_LOCAL_PROFILE" in p["missing_profile"]
+          assert p["inference_performed"] is False and p["provider_reachability"]=="NOT_TESTED"
+          print("LAB prerequisites and interrupted collection verified without inference")
+          PY
+          printf '{}' > "$RUNNER_TEMP/empty-rag-answers.json"
+          python3 "$kit/demo_addon_qualify.py" "$RUNNER_TEMP/demo-store" "$PWD/candidate/v3-spike/vertical" "$V3_ROOT/qualification" --expected "$active" --lab-receipts "$V3_ROOT" --rag-answers "$RUNNER_TEMP/empty-rag-answers.json"
+          python3 - "$V3_ROOT/qualification" <<'PY'
+          import hashlib,json,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          report=json.loads((root/"operator.json").read_bytes())
+          assert report["status"]=="OFFLINE_ONLY" and report["live_requested"] is False
+          sre=report["sre_evidence"]
+          assert sre==json.loads((root/"dashboard.json").read_bytes())["sre_evidence"]
+          assert sre["scope"]=="DETERMINISTIC_LAB" and sre["production_authorized"] is False
+          hr=report["hr_evidence"]
+          assert hr==json.loads((root/"dashboard.json").read_bytes())["hr_evidence"]
+          assert not hr["failed_inputs"] and hr["unscored"]==0 and hr["production_authorized"] is False
+          for name,n in (("recommend",32),("withhold",48),("conflict",16),("stale",16)):
+              assert hr["groups"][name]==dict(total=n,matched=n)
+          dashboard=json.loads((root/"dashboard.json").read_bytes())
+          assert report["candidate_revision"]=="69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
+          cascades=report["cascade_reviews"]
+          assert len(cascades)==11 and cascades.keys()==dashboard["cascades"]["cases"].keys()
+          assert sorted(c["candidate_links"] for c in cascades.values())==[0,0,0,0,0,1,1,1,2,2,3]
+          assert cascades["power_chain"]["structures"]==["NONE","SINGLE_PATH","SAME_PATH"]
+          assert cascades["shared_app"]["structures"]==["NONE","NONE"]
+          assert cascades["network"]["structures"]==["NONE","SINGLE_PATH"]
+          for name in ("san_dual","power_heat"):
+              assert cascades[name]["structures"]==["NONE","NONE","COMPETING_PATHS"]
+          for key,case in dashboard["cascades"]["cases"].items():
+              assert cascades[key]["modules"]==[report["incident_modules"][x["scenario"]]["module_sha256"] for x in case["timeline"]]
+          print("11 cascade controls with 10 candidate links verified against active OCI modules")
+          chains=dashboard["incident_chains"]["cases"]
+          assert len(chains)==29 and chains.keys()==report["incident_modules"].keys()
+          assert len({h for c in chains.values() for h in c["phases"].values()})==116
+          assert all(set(c["phases"])=={"baseline","incident","log","event"} for c in chains.values())
+          print("29 OCI modules linked to 116 modeled signals and SRE checks")
+          replay=report["rag_comparison"]
+          assert replay==dashboard["rag_comparison"] and replay["outcomes"]=={"NOT_RUN":24}
+          assert replay["submitted"]==0 and replay["aligned_per_submission"] is None
+          assert replay["inference_performed"] is False and replay["production_authorized"] is False
+          assert len([r for r in dashboard["rows"] if "review" in r])==40
+          assert sre["unscored"]==0 and not sre["failed_inputs"]
+          for name,n in (("recommend",78),("withhold",223),("conflict",59),("stale",59)):
+              assert sre["groups"][name]==dict(total=n,matched=n)
+          assert report["kit"]["update"]["rollback"]=="PASS"
+          assert report["kit"]["restore"]["result"]=="PASS"
+          assert report["kit"]["cold_install"]["slot"]==2
+          assert report["kit"]["installations"]==3 and report["datacenter_modules"]==27
+          assert report["dashboard_sha256"]=="sha256:"+hashlib.sha256((root/"dashboard.json").read_bytes()).hexdigest()
+          assert sum(r["idle"] for r in report["groups"].values())==413
+          assert report["guide_order"]==dashboard["guide_order"]==dict(
+              role="ANALYST",total=75,both_correct=0,both_incorrect=0,split=0,
+              unpaired=0,unassessed=75,differences=[])
+          print("75 guide-order pairs checked without model inference")
+          print("Three prepared installs, active OCI and 413 offline cases verified")
           PY
       - name: Preserve bundle and installation receipts
         if: always()
@@ -127,6 +296,11 @@ jobs:
           path: |
             /tmp/aiops-v3-rootless-ci/lab-kit.tar.gz
             /tmp/aiops-v3-rootless-ci/three-install-report.json
+            /tmp/aiops-v3-rootless-ci/cold-install.json
+            /tmp/aiops-v3-rootless-ci/activation.json
+            /tmp/aiops-v3-rootless-ci/lab-check/preflight.json
+            /tmp/aiops-v3-rootless-ci/qualification/operator.json
+            /tmp/aiops-v3-rootless-ci/qualification/dashboard.json
             /tmp/aiops-v3-rootless-ci/install-*/install-report.json
             /tmp/aiops-v3-rootless-ci/install-*/failure-diagnostics.json
             /tmp/aiops-v3-rootless-ci/forced-failure/failure-diagnostics.json

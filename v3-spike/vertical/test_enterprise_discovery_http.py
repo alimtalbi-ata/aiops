@@ -27,7 +27,12 @@ class DiscoveryHTTPTests(unittest.TestCase):
         status,p=self.read()
         self.assertEqual(status,200)
         self.assertEqual(p["schema"],"enterprise-discovery/v1")
-        self.assertEqual(len(p["items"]),64)
+        from enterprise_incident_portfolio import list_enterprise_incidents
+        expected = {r["incident_type"] for r in list_enterprise_incidents()}
+        self.assertEqual(len(expected), 78)
+        self.assertCountEqual([r["incident_type"] for r in p["items"]], expected)
+        self.assertEqual({k:len(v) for k,v in p["scenario_links_by_campaign"].items()},
+                         {"ENTERPRISE_EXPANDED_V2":16, "ENTERPRISE_DATACENTER_V3":27})
         self.assertEqual(len(p["scenario_links"]),16)
         self.assertFalse(p["inventory_authority"])
         for row in p["items"]+p["scenario_links"]:

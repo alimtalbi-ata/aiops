@@ -53,14 +53,14 @@ class GuidedCatalogTest(unittest.TestCase):
                             self.assertEqual(batch, library.batch(name, 1, model(1)["simulated_at"]))
                             self.assertEqual(len(batch), 4)
                             self.assertEqual(len(ingest(batch)["incidents"]), 1)
-                self.assertEqual(publish.call_count, 24)
+                self.assertEqual(publish.call_count, 43)
                 valid = {"campaign": v3.VERSION, "scenario_id": "ESXI_HOST_DOWN", "tick": 1}
                 for invalid in ({"tick": False}, {"tick": 10001}, {"scenario_id": "UNKNOWN"},
                                 {"campaign": v2.VERSION}, {"extra": True}):
                     with self.assertRaises(HTTPError) as rejected:
                         submit({**valid, **invalid})
                     self.assertEqual(rejected.exception.code, 503)
-                self.assertEqual(publish.call_count, 24)
+                self.assertEqual(publish.call_count, 43)
             finally:
                 http.shutdown()
                 worker.join(5)

@@ -1,5 +1,7 @@
 """LAB failure diagnostics: fixture contract and isolated CI port-conflict campaign."""
 import contextlib
+import errno
+import time
 import io
 import json
 import os
@@ -10,7 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path('/tmp/aiops-v3-rootless-ci')
 SERVICES = {'postgres', 'core', 'twin', 'evidence', 'policy', 'temporal-postgres', 'temporal', 'worker', 'gamma'}
@@ -39,7 +41,34 @@ def verify_report(state):
     return report
 
 
+def bind_blocker(blocker):
+    # The preceding cold install can leave loopback connections in TIME_WAIT.
+    # Retry only the bind, never the failure injection or an unrelated error.
+    for attempt in range(76):
+        try:
+            blocker.bind(('127.0.0.1', 18080))
+            return
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE or attempt == 75:
+                raise
+            time.sleep(1)
+
+
 def fixture(installer):
+    with patch.object(time, 'sleep') as sleep:
+        blocker = Mock()
+        blocker.bind.side_effect = [OSError(errno.EADDRINUSE, 'busy'), None]
+        bind_blocker(blocker)
+        sleep.assert_called_once_with(1)
+        for code, count in ((errno.EACCES, 1), (errno.EADDRINUSE, 76)):
+            blocker = Mock()
+            blocker.bind.side_effect = OSError(code, 'fixture')
+            try:
+                bind_blocker(blocker)
+            except OSError as exc:
+                require(exc.errno == code and blocker.bind.call_count == count, 'wrong retry policy')
+            else:
+                raise ValueError('bind failure hidden')
     diagnostic = runpy.run_path(str(installer))['failure_diagnostics']
     canary = 'SYNTHETIC-CREDENTIAL-MUST-NOT-ESCAPE'
     with tempfile.TemporaryDirectory() as tmp:
@@ -75,7 +104,7 @@ def runtime(bundle):
             require(not docker(kind, 'ls', '-aq' if kind == 'container' else '-q', '--filter', 'label=com.docker.compose.project=' + project), 'project resources remain')
     empty_project()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
-        blocker.bind(('127.0.0.1', 18080))
+        bind_blocker(blocker)
         blocker.listen(1)
         child = subprocess.run([sys.executable, str(bundle / 'install-ci.py'), str(bundle), '1'], cwd=bundle, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
         require(child.returncode != 0, 'expected installation failure')

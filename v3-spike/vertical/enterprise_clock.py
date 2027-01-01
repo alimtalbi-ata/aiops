@@ -182,7 +182,7 @@ class EnterpriseClock:
             rows=[r for r in parametric.public_observations(db,self.decode) if r["tick"]<=through_tick]
             projection=correlate_observations(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
             if not legacy_review:return projection
-            from enterprise_legacy_observation_review import review_legacy
+            from enterprise_legacy_observation_review import review_legacy, differential_checks
             from enterprise_context import digest
             review=review_legacy(rows,graph,through_tick=through_tick,lookback_ticks=lookback_ticks)
             if review["occurrences"]!=len(projection["unsupported"]):
@@ -191,6 +191,7 @@ class EnterpriseClock:
                 "through_tick":through_tick,"lookback_ticks":lookback_ticks,
                 "canonical_projection_sha256":projection["projection_sha256"],
                 "unsupported_occurrences":len(projection["unsupported"]),"review":review,
+                "differential_checks":differential_checks(review, projection, graph),
                 "production_authorized":False,"action_authorized":False,"operational_decision":"DENY",
                 "observed_recovery_established":False,"inference_performed":False,"incidents_created":False}
             return {**result,"readback_sha256":digest(result)}

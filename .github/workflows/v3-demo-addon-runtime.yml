@@ -1,0 +1,177 @@
+name: V3 thin OCI add-on NovaShop runtime
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/kit/release-lab/demo_addon*.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon*.py'
+      - 'v3-spike/qa/novashop/**'
+      - 'v3-spike/vertical/novashop_context.py'
+      - 'v3-spike/vertical/test_novashop_context.py'
+      - 'v3-spike/vertical/lab_context.py'
+      - 'v3-spike/vertical/http_demo.py'
+      - 'v3-spike/vertical/operator-guide.js'
+      - '.github/workflows/v3-demo-addon-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disposable-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: app:v3-spike/vertical:v3-spike/qa
+      PYTHONDONTWRITEBYTECODE: '1'
+      V3_ROOT: /tmp/aiops-v3-addon-ci
+      V3_DB_PASSWORD: synthetic-ci-only
+      V3_LAB_TOKEN: synthetic-ci-only-not-real-credential-0000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate direct registry resolution and active configuration fences
+        working-directory: v3-spike/kit/release-lab
+        env:
+          PYTHONPATH: ${{ github.workspace }}/v3-spike/vertical
+        run: python3 -m unittest -v test_demo_addon test_demo_addon_install test_demo_addon_runtime test_demo_addon_incident test_novashop_context
+      - name: Prepare active configuration and pull exact upstream images on disposable runner
+        run: |
+          set -euo pipefail
+          python3 v3-spike/kit/release-lab/demo_addon_runtime.py prepare "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Start only the disposable local Swarm test fixture
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "${DOCKER_HOST-}${DOCKER_CONTEXT-}"
+          python3 v3-spike/kit/release-lab/demo_addon_runtime.py check "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+          test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+          docker swarm init --advertise-addr 127.0.0.1
+          cd "$RUNNER_TEMP/nova-addon/config"
+          docker stack config -c stack.yml > /dev/null
+          docker stack deploy --resolve-image never -c stack.yml novashop
+      - name: Verify actual image identity, services, transactions and S3 media
+        run: python3 v3-spike/kit/release-lab/demo_addon_runtime.py verify "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Capture actual application and Grafana traffic
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 v3-spike/qa/novashop/capture_live.py "$RUNNER_TEMP/nova-addon/browser"
+      - name: Measure and restore exact digest-bound S3 test service
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Measure Redis outage with new and replayed business orders
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
+      - name: Measure PostgreSQL outage, cache expiry and durable order recovery
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
+      - name: Measure gateway outage with independently healthy API and dependencies
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+      - name: Measure partial API loss, survivor identity and business continuity
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
+      - name: Measure S3 latency through bounded proxy and restore direct endpoint
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile s3_latency
+      - name: Measure bounded catalogue traffic with service and media continuity
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py measure "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api_load
+      - name: Publish measured observations and verify persisted Core Evidence and Twin after restart
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$V3_ROOT"
+          mkdir -p "$V3_ROOT/data/postgres"
+          compose=(docker compose -f v3-spike/kit/compose.poc-source.yml)
+          "${compose[@]}" up --build --wait --wait-timeout 300 postgres core evidence twin policy
+          "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U aiops -d aiops < v3-spike/kit/poc-seed-novashop.sql
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile s3_latency
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py publish "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api_load
+          "${compose[@]}" restart core evidence twin policy
+          "${compose[@]}" up --no-build --wait --wait-timeout 180 postgres core evidence twin policy
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+          cmp "$RUNNER_TEMP/nova-addon/incident-publish.json" "$RUNNER_TEMP/nova-addon/incident-readback.json"
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile s3_latency
+          python3 v3-spike/kit/release-lab/demo_addon_incident.py readback "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api_load
+          cmp "$RUNNER_TEMP/nova-addon/redis-incident-publish.json" "$RUNNER_TEMP/nova-addon/redis-incident-readback.json"
+          cmp "$RUNNER_TEMP/nova-addon/postgres-incident-publish.json" "$RUNNER_TEMP/nova-addon/postgres-incident-readback.json"
+          cmp "$RUNNER_TEMP/nova-addon/nginx-incident-publish.json" "$RUNNER_TEMP/nova-addon/nginx-incident-readback.json"
+          cmp "$RUNNER_TEMP/nova-addon/api-incident-publish.json" "$RUNNER_TEMP/nova-addon/api-incident-readback.json"
+          cmp "$RUNNER_TEMP/nova-addon/s3_latency-incident-publish.json" "$RUNNER_TEMP/nova-addon/s3_latency-incident-readback.json"
+          cmp "$RUNNER_TEMP/nova-addon/api_load-incident-publish.json" "$RUNNER_TEMP/nova-addon/api_load-incident-readback.json"
+      - name: Bind recovery measurements to all seven persisted incidents
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py recovery "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Read the persisted measured incident in actual GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA"
+      - name: Switch isolated Redis and S3 incidents in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile redis
+      - name: Verify isolated PostgreSQL, Redis and S3 incidents in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile postgres
+      - name: Verify isolated gateway and storage, cache and database incidents in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile nginx
+      - name: Verify measured API replica capacity and isolated incidents in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api
+      - name: Verify measured S3 latency and isolated dossiers in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile s3_latency
+      - name: Verify measured API request rate and isolated dossiers in GAMMA Chromium
+        run: python3 v3-spike/kit/release-lab/demo_addon_incident.py browser "$RUNNER_TEMP/nova-addon" "$GITHUB_SHA" --profile api_load
+      - name: Retain exact configuration and runtime receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: novashop-addon-runtime-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nova-addon/prepare.json
+            ${{ runner.temp }}/nova-addon/runtime.json
+            ${{ runner.temp }}/nova-addon/novashop-recovery.json
+            ${{ runner.temp }}/nova-addon/browser/
+            ${{ runner.temp }}/nova-addon/s3-observation.json
+            ${{ runner.temp }}/nova-addon/incident-publish.json
+            ${{ runner.temp }}/nova-addon/incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-s3-measured.png
+            ${{ runner.temp }}/nova-addon/redis-observation.json
+            ${{ runner.temp }}/nova-addon/redis-incident-publish.json
+            ${{ runner.temp }}/nova-addon/redis-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-redis-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-redis-measured.png
+            ${{ runner.temp }}/nova-addon/postgres-observation.json
+            ${{ runner.temp }}/nova-addon/postgres-incident-publish.json
+            ${{ runner.temp }}/nova-addon/postgres-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-postgres-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-postgres-measured.png
+            ${{ runner.temp }}/nova-addon/nginx-observation.json
+            ${{ runner.temp }}/nova-addon/nginx-incident-publish.json
+            ${{ runner.temp }}/nova-addon/nginx-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-nginx-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-nginx-measured.png
+            ${{ runner.temp }}/nova-addon/api-observation.json
+            ${{ runner.temp }}/nova-addon/api-incident-publish.json
+            ${{ runner.temp }}/nova-addon/api-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-api-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-api-measured.png
+            ${{ runner.temp }}/nova-addon/s3_latency-observation.json
+            ${{ runner.temp }}/nova-addon/s3_latency-incident-publish.json
+            ${{ runner.temp }}/nova-addon/s3_latency-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-s3_latency-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-s3_latency-measured.png
+            ${{ runner.temp }}/nova-addon/api_load-observation.json
+            ${{ runner.temp }}/nova-addon/api_load-incident-publish.json
+            ${{ runner.temp }}/nova-addon/api_load-incident-readback.json
+            ${{ runner.temp }}/nova-addon/gamma-api_load-incident.json
+            ${{ runner.temp }}/nova-addon/gamma-api_load-measured.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove disposable test fixture
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/nova-addon" ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] && [ -z "${DOCKER_HOST-}${DOCKER_CONTEXT-}" ]; then
+            if [ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock ]; then
+              if [ -d "$V3_ROOT" ]; then docker --context default compose -f v3-spike/kit/compose.poc-source.yml down || true; fi
+              docker --context default stack rm novashop || true
+              docker --context default rm -f novashop-addon-ci-registry || true
+            fi
+          fi

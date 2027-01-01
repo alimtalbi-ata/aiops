@@ -176,6 +176,41 @@ class SupportIsolation(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('policy.lab_autonomy', result.stderr)
 
+    def test_novashop_context_closure_is_staged_and_fail_closed(self):
+        vertical = self.src / 'vertical'
+        for name in ('novashop_context', 'novashop_lab', 'ingestion_demo'):
+            self.assertIn(name, stage.VERTICAL)
+        (vertical / 'lab_context.py').write_text('from novashop_context import marker\n')
+        (vertical / 'novashop_context.py').write_text(
+            'from ingestion_demo import marker\nfrom novashop_lab import metric\n')
+        (vertical / 'ingestion_demo.py').write_text('marker = 1\n')
+        (vertical / 'novashop_lab.py').write_text('metric = 2\n')
+        import hashlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = stage.stage(self.src, self.out, REF)
+        staged = self.out / 'vertical' / 'novashop_context.py'
+        self.assertEqual(staged.read_bytes(), (vertical / staged.name).read_bytes())
+        self.assertEqual(report['files']['vertical/novashop_context.py'], hashlib.sha256(staged.read_bytes()).hexdigest())
+        result = self.probe('lab_context', 'novashop_context', 'novashop_lab', 'ingestion_demo')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'novashop_context.py').unlink()
+        result = self.probe('lab_context')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('novashop_context', result.stderr)
+
+    def test_qualification_history_is_staged_with_http(self):
+        vertical = self.src / 'vertical'
+        self.assertIn('gamma_qualification_history', stage.VERTICAL)
+        (vertical / 'gamma_qualification_http.py').write_text('from gamma_qualification_history import marker\n')
+        (vertical / 'gamma_qualification_history.py').write_text('marker = 1\n')
+        self.build()
+        result = self.probe('gamma_qualification_http', 'gamma_qualification_history')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.out / 'vertical' / 'gamma_qualification_history.py').unlink()
+        result = self.probe('gamma_qualification_http')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('gamma_qualification_history', result.stderr)
+
     def test_unreviewed_policy_module_refused(self):
         self.entry.write_text('from policy.unreviewed import marker\n')
         with self.assertRaisesRegex(ValueError, 'unreviewed local dependencies'):

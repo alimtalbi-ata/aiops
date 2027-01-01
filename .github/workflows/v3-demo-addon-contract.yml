@@ -1,0 +1,75 @@
+name: V3 thin OCI add-on contract
+on:
+  pull_request:
+    paths:
+      - 'v3-spike/kit/release-lab/demo_addon.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon.py'
+      - 'v3-spike/kit/release-lab/demo_addon_install.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon_install.py'
+      - 'v3-spike/kit/release-lab/demo_addon_runtime.py'
+      - 'v3-spike/kit/release-lab/test_demo_addon_runtime.py'
+      - 'v3-spike/kit/poc-seed*.sql'
+      - 'v3-spike/vertical/**'
+      - 'v3-spike/qa/novashop/**'
+      - '.github/workflows/v3-demo-addon-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  addon-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate thin OCI layout and modular update contract (no deploy)
+        working-directory: v3-spike/kit/release-lab
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          python3 -m unittest -v test_demo_addon test_demo_addon_install test_demo_addon_runtime
+          python3 demo_addon.py build "$RUNNER_TEMP/aiops-demo-addon" > "$RUNNER_TEMP/addon-modules.json"
+          python3 demo_addon.py verify "$RUNNER_TEMP/aiops-demo-addon" > /dev/null
+          python3 demo_addon_install.py install "$RUNNER_TEMP/aiops-demo-addon" "$RUNNER_TEMP/aiops-addon-store" --expected NONE --environment LAB > "$RUNNER_TEMP/addon-install.json"
+          python3 demo_addon_install.py status "$RUNNER_TEMP/aiops-addon-store" > "$RUNNER_TEMP/addon-status.json"
+          echo "qualification=local_oci_configuration_activation_only production_authorized=false l4=HOLD"
+      - name: Read pinned Enterprise candidate for SRE compatibility
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 69de514c70defa75fc9a68cfa1efd7fb67fcbe08
+          path: enterprise-candidate
+          persist-credentials: false
+          sparse-checkout: |
+            v3-spike/vertical
+            v3-spike/kit
+      - name: Compare active modules and replay the Enterprise Kubernetes campaign offline
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          active=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["active"])' "$RUNNER_TEMP/addon-install.json")
+          python3 v3-spike/kit/release-lab/demo_addon_install.py sre-active "$RUNNER_TEMP/aiops-addon-store" "$PWD/enterprise-candidate" --expected "$active" > "$RUNNER_TEMP/sre-active.json"
+          cd enterprise-candidate/v3-spike/vertical
+          test "$(git rev-parse HEAD)" = "69de514c70defa75fc9a68cfa1efd7fb67fcbe08"
+          PYTHONPATH=tests:. python3 -B -m unittest -v \
+            test_dgx_runtime.RuntimeTests.test_kubernetes_durable_campaign \
+            test_dgx_runtime.RuntimeTests.test_shared_qwen_fallback_and_persisted_critic_challenge \
+            test_dgx_runtime.RuntimeTests.test_shared_qwen_only_replaces_the_unavailable_role \
+            test_e35_sre_rag.SreRagIntegrationTests.test_sre_sqlite_readback \
+            test_e35_sre_readback.StoredSreTests.test_sqlite_readback_rejects_rehashed_invalid_reference
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD > "$RUNNER_TEMP/enterprise-revision.txt"
+      - name: Retain OCI contract evidence (no image layers)
+        uses: actions/upload-artifact@v4
+        with:
+          name: aiops-demo-addon-module-contract
+          path: |
+            ${{ runner.temp }}/addon-modules.json
+            ${{ runner.temp }}/addon-install.json
+            ${{ runner.temp }}/addon-status.json
+            ${{ runner.temp }}/sre-active.json
+            ${{ runner.temp }}/enterprise-revision.txt
+          if-no-files-found: error
+          retention-days: 7

@@ -196,12 +196,79 @@ class GammaHttpTests(unittest.TestCase):
                         response=page.request.get(base+"/api/v1/enterprise-discovery")
                         self.assertEqual(response.status,200)
                         data=response.json()
-                        self.assertEqual(len(data["items"]),72)
+                        self.assertEqual(len(data["items"]),78)
                         page.goto(base+"/")
+                        for mode, label, count in (("storage", "Stockage lent", 3),
+                                                   ("lock", "Contention SQL", 3),
+                                                   ("both", "Cause indéterminée", 3),
+                                                   ("conflict", "Cause indéterminée", 4),
+                                                   ("missing", "Cause indéterminée", 1)):
+                            page.locator("#sql-case").select_option(mode)
+                            expect(page.locator("#sql-proof")).to_be_empty()
+                            page.locator("#sql-review").click()
+                            expect(page.locator("#sql-verdict")).to_contain_text(label)
+                            evidence = page.locator("#sql-proof").inner_text()
+                            self.assertEqual(evidence.count("SHA-256"), count)
+                            self.assertEqual("STORAGE-PAR" in evidence, count >= 3)
+                            if mode == "both":
+                                self.assertEqual(evidence.count("Priorité 1"), 2)
+                            if mode == "conflict":
+                                self.assertIn("Priorité 1 · Stockage", evidence)
+                                self.assertIn("Priorité 2 · Verrous SQL · signaux contradictoires", evidence)
+                        expect(page.locator('#param-profile option[value="ENTERPRISE_MIX_V2"]')).to_have_text("Enterprise Mix V2 (59 scénarios)")
+                        page.locator("#storage-load").click()
+                        storage = page.locator("#storage-case")
+                        expect(storage.locator("option")).to_have_count(16)
+                        proof = page.locator("#storage-proof")
+                        status = page.locator("#storage-state")
+                        for scenario in storage.locator("option").evaluate_all("opts => opts.map(o => o.value)"):
+                            storage.select_option(scenario)
+                            expect(proof).to_be_empty()
+                            page.locator("#storage-run").click()
+                            expect(status).to_contain_text("Cause non confirmée")
+                            self.assertEqual(proof.inner_text().count("SHA-256"), 2)
+                            self.assertNotIn("Comparaison impossible", status.inner_text())
+                            if scenario == "OBJECT_AUTH_FAILURE":
+                                expect(status).to_contain_text("refus d’accès")
+                            if scenario == "OBJECT_API_ERRORS":
+                                expect(status).to_contain_text("erreurs serveur")
+                        page.locator("#storage-omit").check()
+                        expect(proof).to_be_empty()
+                        page.locator("#storage-run").click()
+                        expect(status).to_contain_text("Comparaison impossible")
+                        self.assertEqual(proof.inner_text().count("SHA-256"), 1)
+                        cascade = page.locator("#cascade-source")
+                        timing = page.locator("#cascade-delay")
+                        trace = page.locator("#cascade-trace")
+                        verdict = page.locator("#cascade-status")
+                        expect(cascade.locator("option")).to_have_count(12)
+                        for case, delay, linked in (("compound", "60", True),
+                                                    ("SITE_POWER_LOSS", "60", True),
+                                                    ("SITE_POWER_LOSS", "0", False),
+                                                    ("UPS_BATTERY_DEGRADED", "60", False),
+                                                    ("NEUTRON_NETWORK_FAILURE", "60", False),
+                                                    ("NOVA_COMPUTE_DOWN", "none", False)):
+                            cascade.select_option(case)
+                            timing.select_option(delay)
+                            expect(trace).to_be_empty()
+                            page.locator("#cascade-play").click()
+                            expect(verdict).to_contain_text("Panne applicative non établie")
+                            self.assertEqual("Lien possible" in verdict.inner_text(), linked)
+                            expect(trace.locator("details")).to_have_count(3 if case=="compound" else 1 if delay=="none" else 2)
+                            if case=="compound":
+                                expect(trace).to_contain_text("Deux pistes de même priorité")
+                                self.assertEqual(trace.inner_text().count("Priorité 1"), 2)
+                            trace.locator("summary").first.click()
+                            expect(trace.locator("details").first).to_contain_text("SHA-256")
+                            if linked:
+                                expect(trace).to_contain_text("APP-PAY → ESXI-PAR → PSU-PAR → PDU-PAR → UPS-PAR → SITEPOWER-PAR")
+                            if delay=="none":
+                                expect(trace).to_contain_text("APP-HR")
+                                expect(trace).not_to_contain_text("APP-PAY")
                         page.locator("#discovery-load").click()
-                        expect(page.locator("#discovery-status")).to_contain_text("72 reference types")
-                        expect(page.locator("#discovery-coverage")).to_contain_text("24/24 modeled scenario links")
-                        expect(page.locator("#discovery-rows tr")).to_have_count(72)
+                        expect(page.locator("#discovery-status")).to_contain_text("78 reference types")
+                        expect(page.locator("#discovery-coverage")).to_contain_text("43/43 modeled scenario links")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(78)
                         expect(page.locator("#novashop-rows tr")).to_have_count(10)
                         page.locator("#novashop-resource").select_option("novashop-s3")
                         expect(page.locator("#novashop-rows tr")).to_have_count(3)
@@ -211,10 +278,10 @@ class GammaHttpTests(unittest.TestCase):
                         page.locator("#discovery-mapped-only").check()
                         mapped_rows=page.locator("#discovery-rows tr")
                         expect(mapped_rows.first).to_be_visible()
-                        self.assertLess(mapped_rows.count(),72)
+                        self.assertLess(mapped_rows.count(),78)
                         self.assertEqual(mapped_rows.filter(has_text="No mapped scenario").count(),0)
                         page.locator("#discovery-mapped-only").uncheck()
-                        expect(mapped_rows).to_have_count(72)
+                        expect(mapped_rows).to_have_count(78)
                         page.locator("#discovery-domain").select_option("cache")
                         expect(page.locator("#discovery-rows tr")).to_have_count(2)
                         expect(page.locator("#discovery-rows")).to_contain_text("ENTERPRISE_EXPANDED_V2 / CACHE_EVICTION")
@@ -228,17 +295,41 @@ class GammaHttpTests(unittest.TestCase):
                         expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-ESXI-PAR")
                         expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi host")
                         expect(page.locator("#inventory-impact")).to_be_enabled()
+                        page.locator("#discovery-domain").select_option("storage")
+                        for root,expected_name in (("NODE-CI-ENT-SANCTRL-PAR","Paris SAN path"),
+                                                   ("NODE-CI-ENT-NASNODE-LYO","Lyon NAS share"),
+                                                   ("NODE-CI-ENT-OBJBUCKET-LYO","Lyon S3 API endpoint")):
+                            row=page.locator("#discovery-rows tr").filter(has_text={
+                                "NODE-CI-ENT-SANCTRL-PAR":"SAN_CONTROLLER_DOWN",
+                                "NODE-CI-ENT-NASNODE-LYO":"NAS_NODE_FAILURE",
+                                "NODE-CI-ENT-OBJBUCKET-LYO":"OBJECT_REPLICATION_LAG"}[root])
+                            row.get_by_role("button",name="Open modeled Twin asset "+root,exact=True).click()
+                            expect(page.locator("#inventory-root")).to_have_value(root)
+                            expect(page.locator("#inventory-graph")).to_contain_text(expected_name)
+                            expect(page.locator("#inventory-impact")).to_be_enabled()
+                            expect(page.locator("#inventory-graph-state")).to_contain_text("topology only / DENY")
+                            target=os.environ.get("GAMMA_MODELED_SCREENSHOTS")
+                            if target:
+                                Path(target).mkdir(parents=True,exist_ok=True)
+                                page.locator("#inventory-graph").screenshot(path=str(Path(target)/("storage-"+root.lower()+".png")))
+                        page.locator("#discovery-domain").select_option("facilities")
+                        expect(page.locator("#discovery-rows tr")).to_have_count(6)
+                        page.get_by_role("button",name="Open modeled Twin asset NODE-CI-ENT-PDU-PAR",exact=True).click()
+                        expect(page.locator("#inventory-root")).to_have_value("NODE-CI-ENT-PDU-PAR")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris rack UPS")
+                        expect(page.locator("#inventory-graph")).to_contain_text("Paris ESXi power supply pair")
+                        expect(page.locator("#inventory-impact")).to_be_enabled()
                         from enterprise_datacenter_scenarios import batch
                         from enterprise_clock import model
                         from ingestion_demo import ingest
                         rid="RUN-"+"A"*16
                         iid="INC-CI-INGEST-"+"a"*32
-                        records=batch("ESXI_HOST_DOWN",7,model(7)["simulated_at"])
+                        records=batch("PDU_OUTLET_FAILURE",7,model(7)["simulated_at"])
                         core={"classification":"SYNTHETIC_CANONICAL_RUN","production_authorized":False,"policy":"DENY","rca":"UNKNOWN","run":{"run_id":rid,"incident_id":iid,"mode":"DEMO","status":"CREATED"}}
                         refs=[{"evidence_id":"EVD-"+format(i,"016X"),"payload_hash":"a"*64} for i in range(1,5)]
                         with patch("http_demo.create_and_persist",return_value={"core":core,"stored_evidence":refs,"correlation":ingest(records),"production_authorized":False}) as publish:
                             page.locator("#discovery-tick").fill("7")
-                            page.get_by_role("button",name="Create modeled incident ESXI_HOST_DOWN",exact=True).click()
+                            page.get_by_role("button",name="Create modeled incident PDU_OUTLET_FAILURE",exact=True).click()
                             expect(page.locator("#dynamic-result")).to_contain_text(rid)
                             expect(page.locator("#dynamic-result")).to_contain_text("MODEL_GENERATED")
                             expect(page.locator("#load-enterprise")).to_be_enabled()

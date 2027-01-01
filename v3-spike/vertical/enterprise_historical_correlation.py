@@ -30,6 +30,7 @@ def historical_preview(run_ids,window_seconds,graph,load):
         raise ValueError("2–5 distinct synthetic ingestion runs required")
     if type(window_seconds) is not int or not 1<=window_seconds<=3600:raise ValueError("invalid window")
     rows=[]
+    per_run=defaultdict(list)
     refs=defaultdict(list)
     evidence_ids=set()
     for rid in sorted(run_ids):
@@ -55,8 +56,28 @@ def historical_preview(run_ids,window_seconds,graph,load):
             evidence_ids.add(eid)
             signal=item["signal"]
             rows.append(reconstruct(signal,details["root"]))
+            per_run[rid].append(rows[-1])
             refs[(signal["event_id"],signal["sha256"])].append({**ref,"run_id":rid,"incident_id":run["incident_id"]})
     result=preview(rows,graph,window_seconds)
+    # Multi-run topology candidates remain available. Never assemble a
+    # diagnostic pair, SQL review or cascade from different runs.
+    keys = ("cascade_reviews", "storage_reviews", "sql_reviews")
+    for key in keys:
+        result.pop(key, None)
+    for rid, records in sorted(per_run.items()):
+        scoped = preview(records, graph, window_seconds)
+        for key in keys:
+            for review in scoped.get(key, []):
+                for signal in review["evidence"]:
+                    signal["evidence_refs"] = [
+                        ref for ref in refs[signal["event_id"], signal["sha256"]]
+                        if ref["run_id"] == rid
+                    ]
+                result.setdefault(key, []).append(dict(review, run_id=rid))
+
+    for key in ("cascade_reviews", "storage_reviews"):
+        attach_precedents(result.get(key, []))
+
     def attach(item):
         source=refs[(item["event_id"],item["sha256"])]
         if not source:raise ValueError("missing evidence source")
@@ -67,3 +88,25 @@ def historical_preview(run_ids,window_seconds,graph,load):
     return {**result,"classification":"SYNTHETIC_HISTORICAL_CORRELATION_PREVIEW",
             "run_ids":sorted(run_ids),"verified_evidence_count":len(evidence_ids),
             "tenant_acl_qualified":False}
+
+
+def attach_precedents(reviews):
+    """Only earlier verified observations from the selected history; no voting."""
+    for current in reviews:
+        current["precedents"] = []
+        if current["indicator"] == "UNKNOWN":
+            continue
+        for prior in reviews:
+            if (prior["run_id"] == current["run_id"]
+                    or any(prior[k] != current[k] for k in
+                           ("resource", "metric", "unit", "indicator", "source"))
+                    or prior["evidence"][-1]["occurred_at"] >= current["evidence"][0]["occurred_at"]):
+                continue
+            current["precedents"].append({
+                "run_id": prior["run_id"],
+                "observed_at": prior["evidence"][-1]["occurred_at"],
+                "evidence_refs": [ref for e in prior["evidence"] for ref in e["evidence_refs"]],
+                "classification": "HISTORICAL_SIMILARITY_ONLY",
+                "causality_established": False,
+            })
+        current["precedents"].sort(key=lambda p: p["observed_at"], reverse=True)

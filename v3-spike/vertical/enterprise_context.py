@@ -11,8 +11,12 @@ CHILD = "NODE-CI-CHILD"
 LYON = P+"ASSET-LYO"
 CAPTURE_ROOTS = frozenset((ROOT,LYON))
 EXPANDED_TYPES={'container_platform','container','registry','dns','load_balancer','firewall','certificate','cache','message_broker','backup','object_storage','vpn'}
-DATACENTER_TYPES={"esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool"}
-DATACENTER_ROOTS=frozenset(P+x for x in ("ESXI-PAR","NOVA-LYO","NEUTRON-LYO","SAN-PAR","NAS-LYO","OBJPOOL-LYO"))
+FACILITIES_TYPES={"site_power","ups","pdu","power_supply","cooling"}
+STORAGE_TYPES={"san_volume","san_controller","san_fabric","nas_node","nas_volume","object_endpoint","object_bucket"}
+DATACENTER_TYPES={"esxi_host","nova_compute","virtual_network","san_path","nas_share","object_pool"} | FACILITIES_TYPES | STORAGE_TYPES
+DATACENTER_ROOTS=frozenset(P+x for x in ("ESXI-PAR","NOVA-LYO","NEUTRON-LYO","SAN-PAR","NAS-LYO","OBJPOOL-LYO",
+    "SITEPOWER-PAR","UPS-PAR","PDU-PAR","PSU-PAR","COOLING-PAR","SANVOL-PAR","SANCTRL-PAR","SANFABRIC-PAR",
+    "NASNODE-LYO","NASVOL-LYO","OBJENDPOINT-LYO","OBJBUCKET-LYO"))
 TECH_TYPES = {"network","compute","database","storage","identity","endpoint"} | EXPANDED_TYPES | DATACENTER_TYPES
 TECH_ROOTS = frozenset(P+x for x in ("NET-PAR","NET-LYO","WAN","LINUX-PAR","WIN-LYO","DB-PAY","DB-CRM","DB-HR","STORAGE-PAR","STORAGE-LYO","IDENTITY","PC-FIN-01","PC-HR-01","PC-SALES-01"))
 EXPANDED_ROOTS=frozenset(P+x for x in ('K8S-PAR','POD-PAY','REGISTRY-PAR','DNS-PAR','LB-PAR','FW-PAR','TLS-PAY','CACHE-PAY','QUEUE-CRM','BACKUP-LYO','OBJECT-LYO','VPN-LYO'))
@@ -26,7 +30,7 @@ REL = {
     "uses": {("user_group","application"),("user","application")},
     "member_of": {("user","user_group")},
     "depends": {("service","service")},
-    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")} | {("application",t) for t in EXPANDED_TYPES | DATACENTER_TYPES} | {("container","container_platform"),("container","registry"),("load_balancer","dns"),("load_balancer","firewall"),("firewall","network"),("message_broker","compute"),("vpn","network"),("backup","object_storage"),("object_storage","storage")},
+    "requires": {("asset","compute"),("compute","network"),("network","network"),("application","database"),("database","storage"),("application","identity")} | {("application",t) for t in EXPANDED_TYPES | (DATACENTER_TYPES-FACILITIES_TYPES-STORAGE_TYPES)} | {("container","container_platform"),("container","registry"),("load_balancer","dns"),("load_balancer","firewall"),("firewall","network"),("message_broker","compute"),("vpn","network"),("backup","object_storage"),("object_storage","storage"),("ups","site_power"),("pdu","ups"),("power_supply","pdu"),("esxi_host","power_supply"),("esxi_host","cooling"),("san_path","san_volume"),("san_path","san_controller"),("san_path","san_fabric"),("nas_share","nas_node"),("nas_share","nas_volume"),("application","object_bucket"),("object_bucket","object_endpoint"),("object_bucket","object_pool")},
     "uses_device": {("user","endpoint")},
 }
 DOCUMENTS = (

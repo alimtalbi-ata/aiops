@@ -42,4 +42,55 @@ class HistoricalCorrelationTest(unittest.TestCase):
         self.assertEqual(d["unique"],1)
         self.assertEqual(len(d["groups"][0]["signals"][0]["evidence_refs"]),2)
         self.assertFalse(d["groups"][0]["independent_sources_verified"])
+    def test_isolate_diagnostic_evidence(self):
+        from test_enterprise_datacenter_scenarios import graph as dc_graph, batch
+        for case, key in (("SITE_POWER_LOSS", "cascade_reviews"),
+                          ("OBJECT_AUTH_FAILURE", "storage_reviews")):
+            rows = batch(case, 1, T)
+            runs = {A: fixture(A, rows[0], "E1"), B: fixture(B, rows[1], "E2")}
+            result = historical_preview([B, A], 120, dc_graph(), runs.__getitem__)
+            self.assertEqual([r["run_id"] for r in result[key]], [A, B])
+            for review in result[key]:
+                self.assertEqual(review["indicator"], "UNKNOWN")
+                sample, = review["evidence"]
+                ref, = sample["evidence_refs"]
+                self.assertEqual(ref["run_id"], review["run_id"])
+
+    def test_two_complete_runs_do_not_form_a_cascade(self):
+        from test_enterprise_datacenter_scenarios import graph as dc_graph, batch
+        runs = {}
+        for rid, rows in ((A, batch("SITE_POWER_LOSS", 1, T)),
+                          (B, batch("ESXI_HOST_DOWN", 2, "2026-01-01T09:01:00Z"))):
+            core, details = fixture(rid, rows[0], rid+"0")
+            _, extra = fixture(rid, rows[1], rid+"1")
+            for key in ("evidence", "verified_signals"):
+                details[key].extend(extra[key])
+            runs[rid] = core, details
+        result = historical_preview([A, B], 120, dc_graph(), runs.__getitem__)
+        self.assertEqual(len(result["cascade_reviews"]), 2)
+        for review in result["cascade_reviews"]:
+            self.assertNotEqual(review["indicator"], "UNKNOWN")
+            self.assertFalse(review["upstream_candidates"])
+
+    def test_precedents_only_before_current_baseline(self):
+        from test_enterprise_datacenter_scenarios import graph as dc_graph, batch
+        for kind, key in (("OBJECT_AUTH_FAILURE", "storage_reviews"),
+                          ("NEUTRON_NETWORK_FAILURE", "cascade_reviews")):
+            runs = {}
+            for rid, tick, at in ((B, 1, T), (A, 2, "2026-01-01T09:02:00Z")):
+                first, second = batch(kind, tick, at)[:2]
+                core, details = fixture(rid, first, rid+"0")
+                _, extra = fixture(rid, second, rid+"1")
+                for field in ("evidence", "verified_signals"):
+                    details[field].extend(extra[field])
+                runs[rid] = core, details
+            result = historical_preview([B, A], 120, dc_graph(), runs.__getitem__)
+            current, earlier = result[key]
+            self.assertEqual(earlier["precedents"], [])
+            prior, = current["precedents"]
+            self.assertEqual(prior["run_id"], B)
+            self.assertEqual([r["run_id"] for r in prior["evidence_refs"]], [B, B])
+            self.assertEqual(current["check_priority"], earlier["check_priority"])
+            self.assertFalse(current["causality_established"])
+
 if __name__=="__main__":unittest.main()

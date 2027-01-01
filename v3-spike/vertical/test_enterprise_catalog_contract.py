@@ -5,7 +5,7 @@ class CatalogContractTests(unittest.TestCase):
     def test_schema(self):
         p=catalog_projection()
         self.assertEqual(p["schema"],"enterprise-discovery/v1")
-        self.assertEqual(len(p["items"]),72)
+        self.assertEqual(len(p["items"]),78)
         self.assertFalse(p["inventory_authority"])
         self.assertEqual(p["asset_types"],sorted({r["asset_type"] for r in p["items"]}))
         keys=set(p["items"][0])
@@ -23,7 +23,7 @@ class CatalogContractTests(unittest.TestCase):
         self.assertEqual(set(links),{V2,V3})
         self.assertEqual(links[V2],scenario_crosswalk())
         self.assertEqual(len(links[V2]),16)
-        self.assertEqual(len(links[V3]),8)
+        self.assertEqual(len(links[V3]),27)
         self.assertTrue(all(row["incident_type"] is not None for rows in links.values() for row in rows))
         ids={r["incident_type"] for r in p["items"]}
         for rows in links.values():
@@ -74,8 +74,8 @@ class CatalogContractTests(unittest.TestCase):
             self.assertEqual(row["modeled_types"],len({r["incident_type"] for r in linked}))
             self.assertEqual(row["modeled_scenarios"],len(linked))
             self.assertEqual(row["types_without_modeled_link"],len(ids)-row["modeled_types"])
-        self.assertEqual(sum(r["documented_types"] for r in rows),72)
-        self.assertEqual(sum(r["modeled_scenarios"] for r in rows),24)
+        self.assertEqual(sum(r["documented_types"] for r in rows),78)
+        self.assertEqual(sum(r["modeled_scenarios"] for r in rows),43)
         self.assertEqual(sum(r["modeled_types"] for r in rows),len({r["incident_type"] for r in links}))
         self.assertEqual(p,catalog_projection())
         rows.clear()

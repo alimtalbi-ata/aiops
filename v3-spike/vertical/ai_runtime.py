@@ -28,6 +28,26 @@ def read_config(root):
     provider_pair(data)
     return data
 
+def compare_history(history, record, assessment):
+    """Compare selections on identical evidence. Agreement is not correctness."""
+    from historical_analyst_critic import analyze
+    rules = analyze(history)
+    if (rules["correlation_sha256"] != record["correlation_sha256"]
+            or assessment["context_sha256"] != record["context_sha256"]):
+        raise ValueError("unbound advisory comparison")
+    candidates = {h["hypothesis_id"]: h["temporal_order"] for h in rules["hypotheses"]}
+    selected = (assessment.get("analyst") or {}).get("candidate_id")
+    if selected is not None and selected not in candidates:
+        raise ValueError("unknown advisory candidate")
+    return {"correlation_sha256": rules["correlation_sha256"],
+            "rule_candidates": candidates, "analyst_selection": selected,
+            "critic_verdict": (assessment.get("critic") or {}).get("verdict"),
+            "advisory_state": assessment["state"],
+            "invocation_count": len(record["invocations"]),
+            "correctness_measured": False, "causality_established": False,
+            "operational_decision": "DENY", "production_authorized": False}
+
+
 class AdvisoryRuntime:
     def __init__(self,clock,providers,forbidden_ports=()):
         if clock is None:raise ValueError("dedicated clock required")
@@ -45,6 +65,7 @@ class AdvisoryRuntime:
                 raise ValueError("unverified persisted review")
             return {"classification":"SYNTHETIC_GAMMA_AI_RUNTIME_E27","review_id":result["review_id"],
                 "receipt_sha256":result["receipt_sha256"],"run_ids":persisted["record"]["run_ids"],
+                "comparison":compare_history(history, persisted["record"], result["assessment"]),
                 "assessment":result["assessment"],"operational_decision":"DENY","production_authorized":False,
                 "tenant_acl_qualified":False}
         finally:self.lock.release()
