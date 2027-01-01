@@ -88,7 +88,7 @@ else:
   const state=states.get(id);
   if(id!==cid||step!==9||!state?.end||!book.open)return null;
   return {events:timeline(id).events.filter(e=>e.kind!=="Interaction locale"),
-   log:state.log.filter(r=>r.i===4||r.i===6),health:state.health,status:statusOf(state)};
+   history:state.log.map(r=>({...r,phase:labels[r.i]})),next:state.next,health:state.health,status:statusOf(state)};
  };
 """
  s+="\n;(()=>{let readReview;\n"+widget.replace(anchor,reader+anchor)

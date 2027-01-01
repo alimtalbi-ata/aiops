@@ -39,6 +39,11 @@ function installPhaseViewer(dossiers,readReview){
  #summary-panel article b{display:block;color:#9bd4ff;margin-bottom:5px}
  #summary-panel article small{display:block;margin-top:6px;color:#b1c7d9}
  #summary-proof{margin-top:12px}
+ #review-controls{display:flex;align-items:center;gap:12px;margin:12px 0}
+ #review-controls output{color:#8ce5d2;font-variant-numeric:tabular-nums}
+ #review-controls button:disabled{opacity:.45}
+ #review-position{width:100%;accent-color:#58d4bd}
+ #review-next-step{color:#f3c68a;line-height:1.55}
  </style>
  <dialog id="phase-view" aria-labelledby="phase-title">
   <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
@@ -97,14 +102,14 @@ function installPhaseViewer(dossiers,readReview){
   else thumb.hidden=true;
   card.querySelector("b").textContent=assets[keys[0]].title+" ↗";
   log.prepend(card);
-  function open(selected=keys){
+  function open(selected=keys,origin=phase.innerText.trim()){
    if(!book.open||!card.isConnected||viewer.open)return;
    const menu=by("phase-assets");
    menu.replaceChildren();
    function show(key){
     const doc=assets[key];
     magnify(false);
-    by("phase-origin").textContent="GLPI nº "+id+" · "+phase.innerText.trim()+" · Lecture seule";
+    by("phase-origin").textContent="GLPI nº "+id+" · "+origin+" · Lecture seule";
     by("phase-title").textContent=doc.title;
     by("phase-caption").querySelector("span").textContent=doc.note;
     by("phase-caption").querySelector("small").textContent=c.run+" · "+c.evidence+" · "+doc.source+" · Archive indépendante de vos choix";
@@ -136,7 +141,7 @@ function installPhaseViewer(dossiers,readReview){
   const tabs=panel.querySelector("nav");
   const sections=[
    ["hitl","Décision humaine","Demande et réponse locales. Seul le décideur peut autoriser la simulation.",
-    data.log.map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
+    data.history.filter(r=>r.i===4||r.i===6).map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
    ["ai","Analyst et Critic","Verdicts archivés et explications reconstituées. Cause inconnue · Production DENY",
     data.events.filter(e=>e.kind==="Lecture guidée").map(e=>[e.source,e.title,e.why]),["audit","during","grafana"]],
    ["chat","Mattermost","#"+c.relay.channel+" · Fil scénarisé. Les réponses privées de cet exercice restent locales.",
@@ -160,6 +165,35 @@ function installPhaseViewer(dossiers,readReview){
     proof.onclick=()=>open(docs);
    };
   }
+  // Read only recorded actions. A jump to the final report never implies intermediate work.
+  const replay=document.createElement("button");
+  replay.id="summary-replay";replay.textContent="Revoir le parcours";tabs.append(replay);
+  let index=0;
+  replay.onclick=()=>{
+   for(const b of tabs.children)b.setAttribute("aria-pressed",String(b===replay));
+   panel.querySelector("p").textContent="Journal local · Lecture seule. Les documents du LAB restent indépendants de cet exercice.";
+   rows.innerHTML='<div id="review-controls"><button id="review-prev">← Précédent</button><output></output><button id="review-next">Suivant →</button></div><input id="review-position" type="range" min="0" aria-label="Événement du dossier"><article aria-live="polite"><b></b><span></span><small></small></article><div id="review-next-step"></div>';
+   const range=by("review-position"),prev=by("review-prev"),next=by("review-next");
+   const last=data.history.length-1;
+   range.max=String(last);
+   function seek(n){
+    index=Math.max(0,Math.min(last,n));
+    const r=data.history[index];
+    range.value=String(index);
+    prev.disabled=index===0;next.disabled=index===last;
+    rows.querySelector("output").textContent=(index+1)+" / "+(last+1);
+    rows.querySelector("b").textContent=r.phase+" · "+r.title;
+    rows.querySelector("span").textContent=r.text;
+    rows.querySelector("small").textContent=r.time+" · GLPI nº "+id+" · "+c.evidence;
+    by("review-next-step").textContent=index===last?"Suite · "+data.next:"";
+    const docs=r.i===8&&!data.health?["during"]:steps[r.i];
+    proof.textContent="Archives de cette étape ↗";
+    proof.onclick=()=>open(docs,r.phase);
+   }
+   range.oninput=()=>seek(range.valueAsNumber);
+   prev.onclick=()=>seek(index-1);next.onclick=()=>seek(index+1);
+   seek(index);
+  };
   tabs.firstElementChild.click();
  }
  book.addEventListener("close",()=>{if(!book.open&&viewer.open)viewer.close()});
