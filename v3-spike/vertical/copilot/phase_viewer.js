@@ -32,7 +32,7 @@ function installPhaseViewer(dossiers,readReview){
  #noc-s3 h2{margin:4px 0 16px;font-size:26px;letter-spacing:-.03em}
  #noc-s3 small{color:#9bc1dc;letter-spacing:.04em}
  #noc-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
- #noc-metrics section{background:#10263ed9;border:1px solid #264663;border-radius:14px;padding:14px 18px}
+ #noc-metrics .noc-card{min-width:0;background:#10263ed9;border:1px solid #264663;border-radius:14px;padding:14px 18px}
  #noc-metrics strong{display:block;font-size:30px;letter-spacing:-.03em;color:var(--tone)}
  #noc-s3 .noc-ring{float:right;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle,#10263e 55%,transparent 57%),conic-gradient(var(--tone) var(--part),#34516c 0)}
  #noc-s3 #phase-measures{width:100%;margin:12px 0}
@@ -91,7 +91,7 @@ function installPhaseViewer(dossiers,readReview){
   <button id="phase-zoom">Agrandir</button><button id="phase-return">Retour au dossier ×</button></header>
   <main><nav id="phase-assets" aria-label="Documents de cette étape"></nav>
   <div id="phase-stage"><img id="phase-image" alt="">
-   <section id="noc-s3" hidden>
+   <div id="noc-s3" hidden>
     <small id="noc-origin"></small><h2></h2>
     <div id="noc-metrics"></div>
     <table id="phase-measures"></table>
@@ -135,7 +135,7 @@ function installPhaseViewer(dossiers,readReview){
   const cards=by("noc-metrics");
   cards.replaceChildren();
   function metric(label,value,color,fraction){
-   const card=document.createElement("section");
+   const card=document.createElement("div");card.className="noc-card";
    card.innerHTML='<i class="noc-ring" aria-hidden="true"></i><small></small><strong></strong>';
    card.style.setProperty("--tone",color);
    card.style.setProperty("--part",100*fraction+"%");
@@ -306,7 +306,7 @@ function installPhaseViewer(dossiers,readReview){
   const data=readReview(Number(id)),report=by("case-report");
   if(!data||!report)return;
   by("summary-panel")?.remove();
-  const panel=document.createElement("section");
+  const panel=document.createElement("div");
   panel.id="summary-panel";
   panel.innerHTML='<div class="tag">Décisions et preuves</div><div class="pair"><div>Exercice local<b></b></div><div>Décision Mattermost · LAB<b></b></div></div><nav aria-label="Consulter le rapport"></nav><p></p><div id="summary-list"></div><button id="summary-proof">Consulter les preuves ↗</button>';
   report.before(panel);
