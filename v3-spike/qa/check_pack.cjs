@@ -62,6 +62,14 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     return count;
    });
    assert.equal(audit,313);
+   await page.locator("#scores summary").click();
+   assert.deepEqual(await page.locator("#scoreBody meter").evaluateAll(bars=>bars.map(b=>b.value)),[0,12,0,0,0,0,43,43]);
+   assert.ok((await page.locator("#pairCount").textContent()).startsWith("0 / 43"));
+   const exception=page.locator("#exceptions button");
+   assert.equal(await exception.count(),1);
+   await exception.click();
+   assert.equal(await page.locator("#archivePicker").inputValue(),"SAN_CONTROLLER_DOWN");
+   assert.ok((await page.locator("#referenceResult .alertText").textContent()).includes("absent"));
    const input=page.locator("#lookupInput");
    await input.fill("evd-c6f496b1fa8c2c42");
    await input.press("Enter");
@@ -90,9 +98,34 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     }
     return total;
    }),172);
+   const focusHref=await page.locator(".focusLink").evaluate(a=>a.href);
+   await twin.goto(focusHref);
+   assert.equal(await twin.locator("#receipt").textContent(),"EVD-C6F496B1FA8C2C42");
+   assert.equal(await twin.locator("#scenario").textContent(),"SAN_LATENCY");
+   assert.equal(await twin.evaluate(async()=>{
+    let n=0;
+    for(const row of items){
+     show(row.scenario,1);
+     await Promise.resolve();
+     for(const mode of ["full","rotation","partial"]){
+      document.querySelector('[data-view="'+mode+'"]').click();
+      const incomplete=mode==="partial";
+      const flags=[...document.querySelectorAll("#roles article > .tag")].map(e=>e.dataset.pass);
+      if(flags.length!==2||flags.some(f=>f!==String(incomplete)))throw Error(row.scenario+" "+mode);
+      if(incomplete!==document.querySelector(".scope strong").textContent.includes("bloquée"))throw Error("triage mismatch");
+      if(by("run").textContent!==row.run_id)throw Error("wrong run");
+      n++;
+     }
+    }
+    return n;
+   }),129);
+   console.log("STUDIO_FOCUS_PASS",width,height,129);
    await twin.goto("about:blank");
    await twin.goto(href.split("#")[0]+"#"+await page.evaluate(()=>current.proof));
    assert.equal(await twin.locator("#receipt").count(),0);
+   assert.ok((await twin.locator("body").innerText()).includes("absente"));
+   await twin.goto(focusHref.split("#")[0]+"#INVALID");
+   assert.equal(await twin.locator("#roles").count(),0);
    assert.ok((await twin.locator("body").innerText()).includes("absente"));
    await twin.close();
    await page.locator("#archivePicker").selectOption("NOVASHOP_S3_DOWN");

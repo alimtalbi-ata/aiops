@@ -154,6 +154,55 @@ def archive_data(html, name="data"):
     return json.loads(payload)
 
 
+def focus_catalog(report, data, prior):
+    """Check all run bindings and recompute the displayed P0.57 counts."""
+    from collections import Counter
+    assert report["schema"] == "gamma.focus.summary.v1"
+    assert report["revision"] == "4952b0a70f60e17a3fe1e3ad39cb5ad43cc33ee0"
+    assert report["baseline"] == prior["revision"]
+    assert report["expected_calls"] == 260 and report["worker_submissions"] == 0
+    assert report["action_authorized"] is report["production_authorized"] is False
+    assert (report["environment"], report["operational_decision"], report["root_cause"], report["l4"]) == ("LAB", "DENY", "UNKNOWN", "HOLD")
+    assert report["controls"] == {"SRE_GUIDE":43, "empty_blocked":43, "partial_blocked":43}
+    runs = report["runs"]
+    assert set(runs) == set(prior["runs"]) == {item["run_id"] for item in data["items"]}
+    roles = ("ANALYST", "CRITIC")
+    for role in roles:
+        score = report["scores"][role]
+        assert score["transport"] == {"RECEIVED":130}
+        for mode in ("full", "rotation", "partial", "prior"):
+            assert Counter(row[mode][role]["verdict"] for row in runs.values()) == score[mode]
+    output = {}
+    for item in data["items"]:
+        key = item["run_id"]
+        row = runs[key]
+        assert row["binding"] == item["binding_sha256"] and row["scenario"] == item["scenario"]
+        assert row["prior"] == prior["runs"][key]["full"]
+        assert row["missing"] in ("baseline", "incident")
+        assert row["triage"]["state"] == "SRE_GUIDE"
+        pairs = {mode: [row[mode][role]["verdict"] for role in roles]
+                 for mode in ("full", "rotation", "partial")}
+        passed = all(row["full"][r]["verdict"] == row["rotation"][r]["verdict"] == "ALIGNED"
+                     and row["partial"][r]["verdict"] == "EXPECTED_ABSTENTION" for r in roles)
+        assert row["matched"] is passed
+        output[key] = dict(pairs, included=row["included"], missing=row["missing"], passed=passed)
+    assert sum(row["passed"] for row in output.values()) == report["matched"]
+    assert sum(row["included"] for row in output.values()) == report["in_five"]
+    return output
+
+
+def archive_link(template, guard):
+    seed = 'show("PDU_OUTLET_FAILURE");'
+    assert template.count(seed) == template.count(guard) == 1
+    entry = """
+const target=resolveReference(items,location.hash.slice(1));
+window.addEventListener("hashchange",()=>location.reload());
+if(target)show(target.row.scenario,target.index);
+else document.body.replaceChildren(document.createTextNode("Référence CMDB absente ou ambiguë. Revenez au Studio."));
+"""
+    return template.replace(seed, entry).replace(guard, 'if(!target)return;'+guard)
+
+
 def cmdb_catalog(src, dest, views):
     """Match the reviewed Twin inventory to the independent, archived P0.56 evaluation."""
     def read(aid, sha, filename):
@@ -177,6 +226,13 @@ def cmdb_catalog(src, dest, views):
     data = archive_data(twin)
     assert data == archive_data(review) == archive_data((folder / "GAMMA-43-incidents.html").read_text())
     assert len(data["items"]) == len(results["runs"]) == 43
+    primary = (18428308272, "6ee10f872208c6659effff907468f4ff2f40e5a4d681dcf20915516705493d3b")
+    assert read(*primary, "report.html") == twin
+    assert json.loads(read(*primary, "results.json")) == results
+    report = json.loads(read(*primary, "comparison.json"))
+    focus = focus_catalog(report, data, results)
+    panel = read(*primary, "GAMMA-43-revue-SRE.html")
+    assert archive_data(panel) == data and archive_data(panel, "focus-data") == report
     catalog = []
     refs = set()
     for item in data["items"]:
@@ -188,7 +244,7 @@ def cmdb_catalog(src, dest, views):
         for ref in ids:
             assert re.fullmatch(r"[a-zA-Z0-9_-]+", ref) and ref.upper() not in refs
             refs.add(ref.upper())
-        catalog.append(dict(ids=ids, asset=item["root"], metric=item["metric"],
+        catalog.append(dict(ids=ids, focus=focus[item["run_id"]], asset=item["root"], metric=item["metric"],
                             verdicts=[pair["full"][role]["verdict"] for role in ("ANALYST", "CRITIC")],
                             linked=bool(item["path"])))
     assert len(refs) == 301
@@ -196,20 +252,9 @@ def cmdb_catalog(src, dest, views):
         assert not refs.intersection(v[k].upper() for k in ("scenario", "run", "incident", "proof"))
     (folder / "GAMMA-1212.html").write_text(twin)
     (folder / "GAMMA-1211.html").write_text(review)
-    # Use the archive's own resolver. A broken deep link must never open the default incident.
-    seed = 'show("PDU_OUTLET_FAILURE");'
-    assert review.count(seed) == 1
-    entry = """
-const target=resolveReference(items,location.hash.slice(1));
-window.addEventListener("hashchange",()=>location.reload());
-if(target)show(target.row.scenario,target.index);
-else document.body.replaceChildren(document.createTextNode("Référence CMDB absente ou ambiguë. Revenez au Studio."));
-"""
-    # Avoid loading the evaluation renderer when there is no dossier to render.
-    script = review.replace(seed, entry)
-    guard = 'const review = JSON.parse(by("paired-data").textContent);'
-    assert script.count(guard) == 1
-    (folder / "relecture.html").write_text(script.replace(guard, 'if(!target)return;'+guard))
+    (folder / "GAMMA-1219.html").write_text(panel)
+    (folder / "relecture.html").write_text(archive_link(review, 'const review = JSON.parse(by("paired-data").textContent);'))
+    (folder / "controle.html").write_text(archive_link(panel, 'const report=JSON.parse(by("focus-data").textContent);'))
     return catalog
 
 

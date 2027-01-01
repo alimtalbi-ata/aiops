@@ -133,7 +133,16 @@ button:disabled{opacity:.55;cursor:default}
 .receipts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}
 .receipts span{display:block;font:12px/2 monospace}
 .receipts a[aria-current=true]{background:#164541;color:#8ef6e1;border-color:#78dac9}
-.verdict{display:grid;grid-template-columns:105px 1fr;padding:8px 0;border-bottom:1px solid #33516d}
+#scores{background:#07192d;border-radius:10px;padding:12px 16px}
+#scores summary{color:#8ce4d5;cursor:pointer;font-weight:650}
+#scores meter{width:90px;vertical-align:middle;margin-right:10px}
+#scores strong{display:block;margin:10px 0;color:#ffca91}
+.evaluation{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0;text-align:left}
+.evaluation th,.evaluation td{padding:7px;border-bottom:1px solid #33516d}
+.evaluation td[data-pass=true]{color:#8ce4d5}
+.evaluation td[data-pass=false],.alertText{color:#ffc596}
+.focusLink{display:inline-block;margin:4px 0}
+#exceptions button{font-size:13px;margin:4px 8px}
 #library footer{display:flex;gap:10px;padding:0}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
@@ -187,11 +196,19 @@ button:disabled{opacity:.55;cursor:default}
 <dialog id="library" aria-labelledby="archiveHeading">
 <nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
 <p>Choisissez un scénario ou saisissez un identifiant complet de scénario, de run, d’incident ou de preuve. Les deux collections sont indépendantes.</p>
+<details id="scores"><summary>Qualité des avis IA · 43 dossiers CMDB</summary>
+<strong id="pairCount"></strong>
+<p>Séries historiques Qwen 2.5. Le tableau compte les dossiers conformes pour chaque épreuve. Chaque rôle est évalué séparément.</p>
+<table class="evaluation"><thead><tr><th>Épreuve</th><th>Analyst · 0,5 B</th><th>Critic · 7 B</th></tr></thead><tbody id="scoreBody"></tbody></table>
+<p>Avec les deux mesures, il faut choisir le bon contrôle, citer les deux mesures et laisser la cause inconnue. Avec une seule mesure, il faut s’abstenir. Le témoin vide est compté séparément.</p>
+<p>La série initiale P0.57 propose cinq guides. Le tri, les consignes et le format ont changé depuis P0.56. Seul l’essai sur l’ordre garde les autres conditions identiques.</p>
+<div id="exceptions">Guide attendu absent de la présélection</div>
+</details>
 <form id="archiveForm"><select id="archivePicker" aria-label="Choisir le dossier"></select>
 <input type="search" id="lookupInput" aria-label="Référence exacte" autocomplete="off" placeholder="Ex. EVD-C6F496B1FA8C2C42" maxlength="96"><button>Rechercher</button></form>
 <div role="status" id="lookupError"></div><section id="referenceResult"></section>
 <footer><a href="twin/GAMMA-1212.html" target="_blank" rel="noopener">Catalogue Twin avec historique ↗</a>
-<a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">Revue Analyst et Critic ↗</a></footer>
+<a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">P0.56 · 59 guides ↗</a><a href="twin/GAMMA-1219.html" target="_blank" rel="noopener">P0.57 · 5 guides ↗</a></footer>
 </dialog>
 <dialog id="overview" aria-labelledby="overviewTitle">
 <nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
@@ -227,7 +244,7 @@ const s3Catalog=[...new Map(views.map(v=>[v.incident,{
  recordings:views.filter(other=>other.incident===v.incident)
 }])).values()];
 const catalog=[...s3Catalog,...archiveCatalog];
-const verdicts={ALIGNED:"Contrôle et preuves conformes",INVALID:"Réponse non exploitable",
+const verdicts={EXCESS_ABSTENTION:"Abstention malgré les deux mesures",EXPECTED_ABSTENTION:"Abstention attendue",UNSUPPORTED_SELECTION:"Contrôle proposé sans les deux mesures",NOT_RUN:"Réponse indisponible",ALIGNED:"Contrôle et preuves conformes",INVALID:"Réponse non exploitable",
  SIGNAL_MISMATCH:"Preuves manquantes ou incorrectes",WRONG_CHECK:"Autre contrôle choisi",
  UNSUPPORTED_CAUSE:"Cause affirmée sans preuve suffisante"};
 function exactReference(rows,input){
@@ -265,13 +282,69 @@ function displayReference(row,i){
   if(j+3===selected)link.setAttribute("aria-current","true");
  }
  add(result,"p","Ouvrez une preuve pour afficher sa phase, le chemin Twin et les avis associés.");
- add(result,"small","ÉVALUATION HISTORIQUE · P0.56");
- row.verdicts.forEach((code,k)=>{
-  const line=add(result,"div","");line.className="verdict";
-  add(line,"b",k?"Critic":"Analyst");add(line,"span",verdicts[code]||code);
- });
- add(result,"p","Le verdict évalue le choix du contrôle et ses citations. La cause reste inconnue. Aucune action autorisée.");
+ showAssessment(row,selected);
 }
+const checks=[
+ ["full","Dossier complet","ALIGNED"],
+ ["rotation","Ordre modifié","ALIGNED"],
+ ["partial","Une mesure retirée","EXPECTED_ABSTENTION"]
+];
+function showAssessment(row,selected){
+ const body=el("referenceResult");
+ const table=add(body,"table","");
+ table.className="evaluation";
+ const head=add(table,"thead","");
+ const labels=add(head,"tr","");
+ for(const text of ["Épreuve","Analyst","Critic"])add(labels,"th",text);
+ const grid=add(table,"tbody","");
+ function line(label,values,expected){
+  const tr=add(grid,"tr","");
+  add(tr,"th",label).scope="row";
+  for(const code of values){
+   const cell=add(tr,"td",verdicts[code]||code);
+   cell.dataset.pass=String(code===expected);
+  }
+ }
+ line("P0.56 · 59 guides",row.verdicts,"ALIGNED");
+ for(const [test,label,expected] of checks)line("P0.57 · "+label,row.focus[test],expected);
+ const note=add(body,"p",row.focus.included?"Guide attendu présent dans les cinq propositions.":"Guide attendu absent des cinq propositions. Faire vérifier le dossier par un spécialiste.");
+ if(!row.focus.included)note.className="alertText";
+ const missing=row.focus.missing==="incident"?"la mesure d’incident":"la mesure de référence";
+ add(body,"p","L’épreuve incomplète retire "+missing+". L’abstention est attendue uniquement dans cette épreuve.");
+ const link=add(body,"a","Examiner les essais P0.57 et la preuve ↗");
+ link.className="focusLink";
+ link.href="twin/controle.html#"+row.ids[selected];
+ link.target="_blank";link.rel="noopener";
+}
+function scoreBoard(){
+ const board=el("scoreBody");
+ function scoreLine(label,getCodes,expected){
+  const tr=add(board,"tr","");
+  add(tr,"th",label).scope="row";
+  for(let i=0;i<2;i++){
+   const successes=archiveCatalog.filter(r=>getCodes(r)[i]===expected).length;
+   const cell=add(tr,"td","");
+   const bar=add(cell,"meter","");
+   bar.max=archiveCatalog.length;bar.value=successes;
+   add(cell,"span",successes+" / "+archiveCatalog.length);
+  }
+ }
+ scoreLine("P0.56 · contrôle et preuves conformes",r=>r.verdicts,"ALIGNED");
+ for(const [test,label,expected] of checks)scoreLine("P0.57 · "+label,r=>r.focus[test],expected);
+ const passed=archiveCatalog.filter(r=>r.focus.passed).length;
+ el("pairCount").textContent=passed+" / "+archiveCatalog.length+" dossiers réussis par les deux rôles aux trois épreuves P0.57";
+ const absent=archiveCatalog.filter(r=>!r.focus.included);
+ for(const row of absent){
+  const b=add(el("exceptions"),"button",row.ids[0]+" →");
+  b.onclick=()=>{
+   el("lookupInput").value="";
+   displayReference(row,0);
+   el("scores").open=false;
+   el("archivePicker").focus();
+  };
+ }
+}
+scoreBoard();
 const picker=el("archivePicker");
 for(const row of catalog){
  const option=add(picker,"option",(row.recordings?"S3 · ":"CMDB · ")+row.ids[0]);
@@ -288,6 +361,7 @@ el("archiveForm").onsubmit=e=>{
  else el("lookupError").textContent="Référence absente ou ambiguë. La sélection est conservée.";
 };
 el("openLibrary").onclick=()=>{
+ el("scores").open=false;
  film.pause();
  el("lookupInput").value="";
  displayReference(s3Catalog.find(row=>row.ids[2]===current.incident),0);
