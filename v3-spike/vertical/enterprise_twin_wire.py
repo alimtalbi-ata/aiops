@@ -27,12 +27,16 @@ def serialize_graph_for_twin(graph, *, run_id, incident_id, incident_roots):
             raise ValueError("enterprise graph node index is inconsistent")
         if not all(isinstance(node.get(field), str) and node[field] for field in ("node_id", "type", "name")):
             raise ValueError("enterprise graph node is incomplete")
+        if len(node["node_id"]) > 100 or len(node["type"]) > 64 or len(node["name"]) > 256:
+            raise ValueError("enterprise graph node field exceeds wire bounds")
         nodes.append({field: node[field] for field in ("node_id", "type", "name")})
 
     wire_edges = []
     for edge in edges:
         if not isinstance(edge, tuple) or len(edge) != 3 or not all(isinstance(part, str) and part for part in edge):
             raise ValueError("enterprise graph edge is malformed")
+        if any(len(part) > 256 for part in edge):
+            raise ValueError("enterprise graph edge field exceeds wire bounds")
         wire_edges.append(list(edge))
 
     roots = list(incident_roots)
