@@ -36,6 +36,26 @@ class EvidenceInternalAuthTests(unittest.TestCase):
     def test_valid_bearer_is_accepted(self):
         authorize_internal("bEaReR expected-secret", "expected-secret")
 
+
+    def test_create_route_rejects_before_database_access(self):
+        from evidence.main import In, create
+        request = In(source="test", claim="test", confidence=0.0)
+        with patch.dict("os.environ", {"AIOPS_INTERNAL_TOKEN": "expected-secret"}):
+            with patch("evidence.main.db") as database:
+                with self.assertRaises(HTTPException) as caught:
+                    create(request, authorization=None)
+        self.assertEqual(caught.exception.status_code, 401)
+        database.assert_not_called()
+
+    def test_get_route_rejects_before_database_access(self):
+        from evidence.main import get
+        with patch.dict("os.environ", {"AIOPS_INTERNAL_TOKEN": "expected-secret"}):
+            with patch("evidence.main.db") as database:
+                with self.assertRaises(HTTPException) as caught:
+                    get("EVD-CI-0000000000000000", authorization=None)
+        self.assertEqual(caught.exception.status_code, 401)
+        database.assert_not_called()
+
     def test_api_checks_auth_before_database_access(self):
         with patch.dict("os.environ", {"AIOPS_INTERNAL_TOKEN": "expected-secret"}):
             with patch("evidence.main.db") as database:
