@@ -84,7 +84,9 @@ button:disabled{opacity:.55;cursor:default}
 <div id="bars"></div>
 <div id="nocState"><small>CONTRÔLE HISTORIQUE</small><h2 id="health"></h2><p id="note"></p>
 <nav><button id="toCli">Voir la collecte</button><button id="toReport">Voir le rapport</button></nav></div>
-</section><div class="grid"><section><small id="ref"></small><div class="line"><h2 id="title"></h2><button id="practice" disabled aria-haspopup="dialog">Exercice HITL</button></div>
+</section><div class="grid"><section><small id="ref"></small><div class="line"><h2 id="title"></h2><button id="practice" disabled aria-haspopup="dialog">Exercice HITL</button>
+<button id="resume">Rouvrir un exercice</button><input id="importPractice" type="file" accept=".json,application/json" hidden></div>
+<div role="status" id="importStatus"></div>
 <video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav><button id="latest"></button></section>
 <aside><h2 id="count"></h2><div id="synced" aria-live="polite"></div><div id="marks"></div></aside></div>
 <section id="gallery"><div class="line"><h2 id="total"></h2><nav><button id="backShot">←</button><button id="forwardShot">→</button></nav></div>
@@ -138,15 +140,59 @@ function clearPractice(){
 }
 exercise.onclose=clearPractice;
 el("cancelPractice").onclick=()=>exercise.close();
-el("practice").onclick=()=>{
- clearPractice();
- film.pause();
- const v=current;
+function checkpoint(v){
  const find=topic=>v.steps.find(s=>s.title.startsWith(topic+" · "));
  const plan=find("Proposition"),recorded=find("Décision");
  const response=v.steps.find(s=>s.title==="Demande HITL · Réponse reçue");
  const ready=!!(plan&&recorded&&response&&response.index<plan.index&&plan.index<recorded.index);
  const index=ready?plan.index:v.links.indexOf(8);
+ return {index,find,ready,recorded,plan,response};
+}
+function practiceRecord(v,choice,why){
+ const {index,recorded}=checkpoint(v);
+ const reference=recorded||v.steps.at(-1);
+ return {schema:"GAMMA_HITL_PRACTICE_V1",production_authorized:false,action_authorized:false,
+    ticket:v.ticket,run_id:v.run,evidence_id:v.proof,recording:v.video,scenario:v.folder,
+    offset_ms:v.marks[index].offset_ms,choice,justification:why,recorded_event:reference.title,
+    recorded_utc:reference.utc,recorded_reason:reference.detail,recorded_outcome:v.outcome.title};
+}
+function validatePractice(record){
+ const v=views.find(view=>view.folder===record?.scenario);
+ if(!v)throw Error("scenario");
+ const {choice,justification}=record;
+ if(!["accept","reject","defer"].includes(choice)||(!checkpoint(v).ready&&choice!=="defer"))throw Error("choice");
+ if(typeof justification!=="string"||!justification.trim()||justification.length>1500||
+    justification.trim()!==justification||justification.includes("\r"))throw Error("reason");
+ const expected=practiceRecord(v,choice,justification);
+ if(Object.keys(record).length!==Object.keys(expected).length||
+    Object.entries(expected).some(([k,value])=>record[k]!==value))throw Error("binding");
+ return v;
+}
+let pendingPractice=null,revision=0;
+el("resume").onclick=()=>el("importPractice").click();
+el("importPractice").onchange=async e=>{
+ const file=e.target.files[0];
+ e.target.value="";
+ if(!file)return;
+ const token=++revision;
+ pendingPractice=null;
+ try{
+  if(file.size>32768)throw Error("size");
+  const record=JSON.parse(await file.text());
+  const v=validatePractice(record);
+  if(token!==revision||document.querySelector("dialog[open]"))return;
+  select(v);
+  pendingPractice=record;
+  el("importStatus").textContent="Ouverture du parcours…";
+ }catch{
+  if(token===revision)el("importStatus").textContent="Import refusé. Sélectionnez un export JSON HITL compatible avec ces enregistrements (32 Kio maximum).";
+ }
+};
+el("practice").onclick=()=>{
+ clearPractice();
+ film.pause();
+ const v=current;
+ const {index,find,ready,recorded,plan,response}=checkpoint(v);
  film.currentTime=(v.marks[index].offset_ms+5)/1000;
  el("caseRef").textContent="GLPI nº "+v.ticket+"　·　"+v.proof+"　·　"+el("marks").children[index].dataset.stamp;
  const brief=el("brief");
@@ -184,10 +230,7 @@ el("practice").onclick=()=>{
   add(box,"b",v.outcome.title);
   add(box,"p",v.outcome.why.split("\n").at(-1));
   el("exportPractice").onclick=()=>{
-   const data={schema:"GAMMA_HITL_PRACTICE_V1",production_authorized:false,action_authorized:false,
-    ticket:v.ticket,run_id:v.run,evidence_id:v.proof,recording:v.video,scenario:v.folder,
-    offset_ms:v.marks[index].offset_ms,choice,justification:why,recorded_event:reference.title,
-    recorded_utc:reference.utc,recorded_reason:reference.detail,recorded_outcome:v.outcome.title};
+   const data=practiceRecord(v,choice,why);
    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
    const link=document.createElement("a");link.href=url;link.download="exercice-"+v.folder+".json";link.click();
    setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -339,6 +382,9 @@ for(const [id,n] of [["backShot",-1],["forwardShot",1]]){
  el(id).onclick=()=>el("strip").scrollBy({left:n*el("strip").clientWidth*0.9,behavior:"smooth"});
 }
 function select(v){
+ revision++;
+ pendingPractice=null;
+ el("importStatus").textContent="";
  current=v;active=-2;el("ask").disabled=el("practice").disabled=true;
  el("synced").replaceChildren();
  film.pause();film.src=v.folder+"/lecture.webm";
@@ -398,6 +444,21 @@ function select(v){
   });
  }
 }
+film.addEventListener("loadeddata",()=>{
+ if(!pendingPractice||pendingPractice.scenario!==current.folder)return;
+ const saved=pendingPractice;
+ pendingPractice=null;
+ el("importStatus").textContent="";
+ el("practice").click();
+ decisionForm.elements.choice.value=saved.choice;
+ el("motive").value=saved.justification;
+ decisionForm.requestSubmit();
+ add(el("comparison"),"small","EXERCICE IMPORTÉ · Auteur et motif non authentifiés");
+});
+film.addEventListener("error",()=>{
+ if(pendingPractice)el("importStatus").textContent="Vidéo indisponible. Décompressez l’archive complète.";
+ pendingPractice=null;
+});
 film.onloadedmetadata=()=>{
  if(!Number.isFinite(film.duration))return;
  el("ask").disabled=el("practice").disabled=false;

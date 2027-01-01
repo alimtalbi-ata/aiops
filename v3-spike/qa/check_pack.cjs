@@ -53,6 +53,24 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     await page.keyboard.press("Escape");
     await marks.first().click();
     await page.waitForFunction(()=>!film.seeking);
+    const upload=page.locator("#importPractice");
+    await page.locator("#list button").nth((i+1)%5).click();
+    await upload.setInputFiles(await download.path());
+    await page.waitForSelector("#exercise[open] #result",{state:"visible"});
+    assert.equal(await page.locator("#list button").nth(i).getAttribute("aria-pressed"),"true");
+    assert.ok((await page.locator("#comparison").textContent()).includes(reason));
+    assert.ok((await page.locator("#comparison").textContent()).includes("non authentifiés"));
+    assert.equal(await page.locator("#comparison test").count(),0);
+    await page.locator("#cancelPractice").click();
+    const corrupt=[{recorded_reason:"inventé"},{action_authorized:true},{offset_ms:0},{scenario:"inconnu"},
+      {justification:" "},{choice:i===3?"accept":"invalid"},{recording:"autre.webm"}];
+    for(const patch of corrupt){
+     await page.locator("#list button").nth(i).click();
+     await upload.setInputFiles({name:"invalid.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...record,...patch}))});
+     await page.waitForFunction(()=>document.querySelector("#importStatus").textContent.includes("refusé"));
+     assert.equal(await page.locator("#exercise[open]").count(),0);
+    }
+    await page.waitForFunction(()=>film.readyState>=2);
     const helper=page.locator("#ask"),thread=page.locator("#thread");
     const topic=label=>page.locator("#topics").getByText(label,{exact:true}).click();
     await helper.click();
