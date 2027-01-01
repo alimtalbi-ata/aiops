@@ -38,7 +38,7 @@ class GuidedCatalogTest(unittest.TestCase):
 
             try:
                 with client.open(base + "/operator-guide.js", timeout=5) as response:
-                    self.assertEqual(response.headers.get_content_type(), "text/javascript")
+                    self.assertEqual(response.headers.get_content_type(), "application/javascript")
                     self.assertEqual(response.headers["Cache-Control"], "no-store")
                     self.assertIn(b"gx-catalog", response.read())
                 with client.open(base + "/api/v1/enterprise-discovery", timeout=5) as response:
