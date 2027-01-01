@@ -48,6 +48,20 @@ button:disabled{opacity:.55;cursor:default}
 .track em{position:absolute;height:17px;width:2px;background:#ffe8b5;top:-4px}
 #noc nav{gap:7px;margin-top:8px}#noc button{font-size:13px;padding:5px 10px}
 #nocState{border-left:1px solid #33516d;padding-left:18px}
+#ask{position:fixed;bottom:18px;right:24px;border-radius:26px;background:#85efd9;color:#09273a;box-shadow:0 6px 22px #0006;font-weight:700;z-index:2;padding:12px 20px}
+#assistant{width:550px;margin:auto 22px auto auto;padding:20px;max-height:94vh}
+#assistant::backdrop{background:#020a1477}
+#assistant p{font-size:14px}
+#topics{justify-content:flex-start;gap:6px}
+#topics button,#thread button{font-size:13px;padding:5px 9px}
+#thread{height:45vh;overflow-y:auto;margin:14px 0;overflow-wrap:anywhere;scrollbar-color:#508ca4 #0a162b}
+#thread strong{display:block;width:fit-content;margin:6px 4px 10px auto;background:#194970;border-radius:14px 14px 0 14px;padding:8px 14px}
+#thread section{background:#07192d;padding:11px;margin:6px 4px 10px 0}
+#thread b{display:block;color:#81e8d2;margin:8px 0}
+#thread p{white-space:pre-wrap}
+#question{display:flex;gap:8px}
+#query{font:inherit;flex:1;background:#081729;color:white;border:1px solid #47728c;border-radius:9px;padding:9px}
+#query::placeholder{color:#b4cbe0}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -70,12 +84,89 @@ button:disabled{opacity:.55;cursor:default}
 <h2>Historique du ticket</h2><p>Chaque horaire ouvre le moment où l’étape a été enregistrée. Les commandes et mesures proviennent du rapport archivé. Aucune commande ne sera exécutée.</p>
 <nav id="steps" aria-label="Historique GLPI"></nav><small id="when"></small><pre id="detail"></pre></section>
 <section id="reason"><h2>Décisions IA et échanges Mattermost</h2><p>Verdicts archivés, explications reconstituées et messages simulés. Le rapport GLPI contient la décision humaine du parcours.</p><div id="events"></div></section>
+<button id="ask" disabled aria-haspopup="dialog">◌　Assistant du replay</button>
+<dialog id="assistant" aria-labelledby="helperTitle">
+<nav><h2 id="helperTitle">Assistant du replay</h2><button id="dismiss">Fermer ×</button></nav>
+<small id="context"></small>
+<p>Recherche locale dans les extraits déjà atteints. Justifications reconstituées et échanges simulés. Cliquez sur un horaire pour revoir la source.</p>
+<nav id="topics"></nav><div id="thread" role="log"></div>
+<form id="question"><input id="query" aria-label="Question sur le replay" placeholder="Pourquoi cette décision ?" maxlength="200" autocomplete="off"><button>Rechercher</button></form>
+</dialog>
 <footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
 <script>
 const views=/*DATA*/;
 const el=id=>document.getElementById(id),film=el("film");
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 let current,active=-1;
+const assistant=el("assistant"),thread=el("thread");
+function historyAt(index){
+ const rows=[];
+ current.links.slice(0,index+1).forEach((id,i)=>{
+  if(id===null)return;
+  const e=id==="report"?current.outcome:current.events[id];
+  if(id!== "report" && current.links.indexOf(id)!==i)return;
+  rows.push({i,topic:id==="report"?"rapport":id>=4?"mattermost":["analyst","critic","politique","hitl"][id],
+   source:e.source,title:e.title,detail:e.why});
+ });
+ for(const s of current.steps){
+  if(s.index>index)break;
+  rows.push({i:s.index,topic:s.title.split(" · ")[0],source:"GLPI",title:s.title,detail:s.detail});
+ }
+ return rows.sort((a,b)=>b.i-a.i);
+}
+function fold(s){return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()}
+function ask(question){
+ const q=fold(question), rows=historyAt(el("ask").index);
+ const patterns=[
+  [/mattermost|messages?|equipe/,/mattermost/],
+  [/hitl|humain|approb|refus|accord|autorisa/,/hitl|decision/],
+  [/cli\b|mesure|latence|http|sonde/,/collecte|sante/],
+  [/critic|critique/,/critic/],[/analyst/,/analyst/],
+  [/cause|rca|deny|politique/,/politique|cause/],
+  [/rapport|bilan|cloture/,/rapport/],
+  [/sante|resol|execut|remed|plan/,/proposition|execution|sante|rapport/],
+  [/decision|avis|pourquoi|\bia\b/,/analyst|critic|politique|decision/],
+  [/glpi|ticket/,/reception|investigation|collecte|cause|hitl|proposition|decision|execution|sante|rapport/]
+ ];
+ const rule=patterns.find(([re])=>re.test(q));
+ const words=q.match(/[a-z0-9]{4,}/g)||[];
+ const matches=rows.filter(r=>rule?rule[1].test(fold(r.topic)):words.length&&words.every(w=>fold(r.title+" "+r.detail).includes(w)));
+ const turn=add(thread,"div","");
+ add(turn,"strong",question);
+ if(!matches.length)add(turn,"p","Aucun extrait correspondant à ce stade. Essayez un thème proposé ou avancez dans le replay.");
+ for(const r of matches){
+  const block=add(turn,"section","");
+  const mark=el("marks").children[r.i];
+  const jump=add(block,"button",mark.dataset.stamp+"　·　"+r.source+"　↗");
+  jump.onclick=()=>{
+   assistant.close();
+   film.currentTime=current.marks[r.i].offset_ms/1000;
+   film.scrollIntoView({block:"center"});
+  };
+  add(block,"b",r.title);
+  add(block,"p",r.detail);
+ }
+ thread.scrollTop+=turn.getBoundingClientRect().top-thread.getBoundingClientRect().top;
+}
+for(const label of ["Décisions IA","Cause racine","Mesures CLI","Mattermost","HITL","Rapport"]){
+ add(el("topics"),"button",label).onclick=()=>ask(label);
+}
+el("ask").onclick=()=>{
+ film.pause();
+ const i=current.marks.findLastIndex(m=>m.offset_ms<=film.currentTime*1000+1);
+ el("ask").index=i;
+ el("context").textContent="GLPI nº "+current.ticket+"　·　"+current.proof+"　·　"+(current.marks[i]?.label||"Début");
+ assistant.showModal();
+ el("query").focus();
+};
+el("dismiss").onclick=()=>assistant.close();
+assistant.onclose=()=>{thread.replaceChildren();el("query").value=""};
+el("question").onsubmit=e=>{
+ e.preventDefault();
+ const q=el("query").value.trim();
+ if(q)ask(q);
+ el("query").value="";
+};
 function renderNoc(index){
  const {during,after,limit,final}=current.metrics;
  const done=index>=final, compare=done&&after;
@@ -149,7 +240,7 @@ for(const [id,n] of [["backShot",-1],["forwardShot",1]]){
  el(id).onclick=()=>el("strip").scrollBy({left:n*el("strip").clientWidth*0.9,behavior:"smooth"});
 }
 function select(v){
- current=v;active=-2;
+ current=v;active=-2;el("ask").disabled=true;
  el("synced").replaceChildren();
  film.pause();film.src=v.folder+"/lecture.webm";
  el("ref").textContent="GLPI Nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof;
@@ -210,6 +301,7 @@ function select(v){
 }
 film.onloadedmetadata=()=>{
  if(!Number.isFinite(film.duration))return;
+ el("ask").disabled=false;
  for(const jump of document.querySelectorAll("#events button,#steps button,#noc button"))jump.disabled=false;
  for(const [i,b] of [...el("marks").children].entries()){
   b.disabled=false;
