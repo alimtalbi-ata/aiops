@@ -52,6 +52,22 @@ class EnterpriseTwinWireIntegrationTest(unittest.TestCase):
         self.assertFalse(result["production_authorized"])
         self.assertEqual(result["operational_decision"], "DENY")
 
+    def test_rejects_graph_over_edge_limit_before_serialization(self):
+        graph = enterprise_graph()
+        graph.edges = tuple(list(graph.edges) + [graph.edges[0]] * 997)
+        with self.assertRaises(ValueError):
+            serialize_graph_for_twin(
+                graph, run_id=RUN, incident_id=INCIDENT, incident_roots=[ROOT]
+            )
+
+    def test_rejects_too_many_incident_roots(self):
+        graph = enterprise_graph()
+        with self.assertRaises(ValueError):
+            serialize_graph_for_twin(
+                graph, run_id=RUN, incident_id=INCIDENT,
+                incident_roots=[ROOT] * 101
+            )
+
     def test_rejects_inconsistent_graph_node_index(self):
         graph = enterprise_graph()
         graph.nodes[P + "COMPANY"]["node_id"] = "NODE-CI-OTHER"
