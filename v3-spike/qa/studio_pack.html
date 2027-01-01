@@ -62,6 +62,18 @@ button:disabled{opacity:.55;cursor:default}
 #question{display:flex;gap:8px}
 #query{font:inherit;flex:1;background:#081729;color:white;border:1px solid #47728c;border-radius:9px;padding:9px}
 #query::placeholder{color:#b4cbe0}
+#practice{background:#75e4ce;color:#0a2335;font-weight:700}
+#exercise{max-width:970px;padding:24px;max-height:92vh}
+#exercise::backdrop{background:#020a14fa}
+#exercise p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+#exercise summary{cursor:pointer;color:#85efd9}
+#practiceGrid{display:grid;grid-template-columns:1.15fr 1fr;gap:24px;margin-top:12px}
+#brief,#comparison{background:#07192d;padding:16px;border-radius:12px}
+#choiceForm label{display:block;margin:9px 0;padding:10px;background:#172e49;border-radius:8px;cursor:pointer}
+#choiceForm label:has(:checked){outline:2px solid #85efd9}
+#choiceForm label:has(:disabled){opacity:.5;cursor:default}
+#motive{box-sizing:border-box;width:100%;margin:7px 0;padding:12px;color:white;background:#091729;border:1px solid #5786a1;border-radius:8px;font:inherit}
+#result nav{margin-top:10px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -72,7 +84,7 @@ button:disabled{opacity:.55;cursor:default}
 <div id="bars"></div>
 <div id="nocState"><small>CONTRÔLE HISTORIQUE</small><h2 id="health"></h2><p id="note"></p>
 <nav><button id="toCli">Voir la collecte</button><button id="toReport">Voir le rapport</button></nav></div>
-</section><div class="grid"><section><small id="ref"></small><h2 id="title"></h2>
+</section><div class="grid"><section><small id="ref"></small><div class="line"><h2 id="title"></h2><button id="practice" disabled aria-haspopup="dialog">Exercice HITL</button></div>
 <video id="film" controls muted playsinline preload="auto"></video><nav id="links"></nav><button id="latest"></button></section>
 <aside><h2 id="count"></h2><div id="synced" aria-live="polite"></div><div id="marks"></div></aside></div>
 <section id="gallery"><div class="line"><h2 id="total"></h2><nav><button id="backShot">←</button><button id="forwardShot">→</button></nav></div>
@@ -92,6 +104,21 @@ button:disabled{opacity:.55;cursor:default}
 <nav id="topics"></nav><div id="thread" role="log"></div>
 <form id="question"><input id="query" aria-label="Question sur le replay" placeholder="Pourquoi cette décision ?" maxlength="200" autocomplete="off"><button>Rechercher</button></form>
 </dialog>
+<dialog id="exercise" aria-labelledby="exerciseTitle">
+<nav><h2 id="exerciseTitle">À vous de décider · LAB</h2><button id="cancelPractice">Fermer ×</button></nav>
+<small id="caseRef"></small>
+<p>Votre choix reste local et ne modifie ni le replay ni le ticket. Les avis IA sont reconstitués. Aucune action sur l’infrastructure.</p>
+<div id="practiceGrid"><div id="brief"></div>
+<form id="choiceForm">
+<b>Quelle suite donner à l’incident ?</b>
+<label><input required type="radio" name="choice" value="accept"> Autoriser la simulation</label>
+<label><input required type="radio" name="choice" value="reject"> Refuser le plan</label>
+<label><input required type="radio" name="choice" value="defer"> <span id="deferLabel"></span></label>
+<b>Motif et précautions</b>
+<textarea id="motive" aria-label="Motif et précautions" required rows="4" maxlength="1500" placeholder="Quelles preuves, incertitudes ou conditions motivent ce choix ?"></textarea>
+<button>Comparer au parcours enregistré</button></form>
+<div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button></nav></div>
+</div></dialog>
 <footer>Données synthétiques · Production DENY · Cause non établie. La lecture utilise une copie indexée. Pour le réimport Studio, utilisez la vidéo originale et son fichier de repères du même dossier.</footer></main>
 <script>
 const views=/*DATA*/;
@@ -99,6 +126,78 @@ const el=id=>document.getElementById(id),film=el("film");
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 let current,active=-1;
 const assistant=el("assistant"),thread=el("thread");
+const exercise=el("exercise"),decisionForm=el("choiceForm");
+function clearPractice(){
+ decisionForm.reset();
+ el("motive").setCustomValidity("");
+ el("comparison").replaceChildren();
+ el("brief").replaceChildren();
+ el("result").hidden=true;
+ decisionForm.hidden=false;
+ el("exportPractice").onclick=null;
+}
+exercise.onclose=clearPractice;
+el("cancelPractice").onclick=()=>exercise.close();
+el("practice").onclick=()=>{
+ clearPractice();
+ film.pause();
+ const v=current;
+ const find=topic=>v.steps.find(s=>s.title.startsWith(topic+" · "));
+ const plan=find("Proposition"),recorded=find("Décision");
+ const response=v.steps.find(s=>s.title==="Demande HITL · Réponse reçue");
+ const ready=!!(plan&&recorded&&response&&response.index<plan.index&&plan.index<recorded.index);
+ const index=ready?plan.index:v.links.indexOf(8);
+ film.currentTime=(v.marks[index].offset_ms+5)/1000;
+ el("caseRef").textContent="GLPI nº "+v.ticket+"　·　"+v.proof+"　·　"+el("marks").children[index].dataset.stamp;
+ const brief=el("brief");
+ function fact(title,body){
+  add(brief,"small",title);
+  add(brief,"p",body);
+ }
+ fact("MATTERMOST · QUESTION SRE",v.events[7].title+"\n"+v.events[7].why);
+ if(ready){
+  fact("GLPI · RÉPONSE TECHNIQUE",response.detail);
+  fact("PLAN LAB",plan.detail);
+ }else fact("EN ATTENTE","Aucune réponse technique ni proposition à examiner à ce stade. Quel complément demander ?");
+ const notes=add(brief,"details","");
+ add(notes,"summary","Consulter les avis IA et les mesures CLI");
+ for(const e of v.events.slice(0,3))add(notes,"p",e.source+" · "+e.title+"\n"+e.why);
+ add(notes,"p",find("Collecte CLI").detail);
+ for(const radio of decisionForm.querySelectorAll("input"))radio.disabled=!ready&&radio.value!=="defer";
+ el("deferLabel").textContent=ready?"Demander un complément":"Relancer et suspendre";
+ el("motive").oninput=()=>el("motive").setCustomValidity("");
+ decisionForm.onsubmit=event=>{
+  event.preventDefault();
+  const choice=decisionForm.elements.choice.value,why=el("motive").value.trim();
+  if(!why){el("motive").setCustomValidity("Précisez le motif de votre choix.");el("motive").reportValidity();return}
+  if(!choice||(!ready&&choice!=="defer"))return;
+  const labels={accept:"Autoriser la simulation",reject:"Refuser le plan",defer:el("deferLabel").textContent};
+  const reference=recorded||v.steps.at(-1);
+  const match={accept:"Décision · Simulation autorisée",reject:"Décision · Refus",defer:"Demande HITL · Sans réponse"}[choice]===reference.title;
+  const box=el("comparison");
+  decisionForm.hidden=true;el("result").hidden=false;
+  add(box,"h2",match?"Même orientation que le parcours":"Choix différent du parcours");
+  add(box,"b","Votre choix · "+labels[choice]);
+  add(box,"p",why);
+  add(box,"b","GLPI · "+reference.title);
+  add(box,"p",reference.detail);
+  add(box,"b",v.outcome.title);
+  add(box,"p",v.outcome.why.split("\n").at(-1));
+  el("exportPractice").onclick=()=>{
+   const data={schema:"GAMMA_HITL_PRACTICE_V1",production_authorized:false,action_authorized:false,
+    ticket:v.ticket,run_id:v.run,evidence_id:v.proof,recording:v.video,scenario:v.folder,
+    offset_ms:v.marks[index].offset_ms,choice,justification:why,recorded_event:reference.title,
+    recorded_utc:reference.utc,recorded_reason:reference.detail,recorded_outcome:v.outcome.title};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+   const link=document.createElement("a");link.href=url;link.download="exercice-"+v.folder+".json";link.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  el("reviewPractice").onclick=()=>{exercise.close();el("marks").children[reference.index].click();film.scrollIntoView({block:"center"})};
+  el("reviewPractice").focus();
+ };
+ exercise.showModal();
+ exercise.scrollTop=0;
+};
 function historyAt(index){
  const rows=[];
  current.links.slice(0,index+1).forEach((id,i)=>{
@@ -240,7 +339,7 @@ for(const [id,n] of [["backShot",-1],["forwardShot",1]]){
  el(id).onclick=()=>el("strip").scrollBy({left:n*el("strip").clientWidth*0.9,behavior:"smooth"});
 }
 function select(v){
- current=v;active=-2;el("ask").disabled=true;
+ current=v;active=-2;el("ask").disabled=el("practice").disabled=true;
  el("synced").replaceChildren();
  film.pause();film.src=v.folder+"/lecture.webm";
  el("ref").textContent="GLPI Nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof;
@@ -301,7 +400,7 @@ function select(v){
 }
 film.onloadedmetadata=()=>{
  if(!Number.isFinite(film.duration))return;
- el("ask").disabled=false;
+ el("ask").disabled=el("practice").disabled=false;
  for(const jump of document.querySelectorAll("#events button,#steps button,#noc button"))jump.disabled=false;
  for(const [i,b] of [...el("marks").children].entries()){
   b.disabled=false;
