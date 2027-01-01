@@ -586,8 +586,48 @@
   if(!embedded)return sync(state,reason);
   complete(state,app,reason);
  }
+ // Read-only decision summary for a scoped Copilot conversation.
+ const decisionButton=document.createElement("button");
+ decisionButton.id="decision-chat";
+ decisionButton.textContent="Décisions";
+ decisionButton.hidden=true;
+ el("audit-chat").after(decisionButton);
+ function decisionScope(){
+  return (app==="Grafana"||app==="Mattermost")&&!!cases[ticket];
+ }
+ function showDecision(){
+  if(!refresh()||!decisionScope()||el("panel").hidden)return;
+  const c=cases[ticket],r=reviews[ticket],d=dossiers[ticket];
+  const matches=(v,verdict)=>v?.candidate_id==="C001"&&v.verdict===verdict&&
+   Array.isArray(v.evidence_ids)&&v.evidence_ids.length===1&&v.evidence_ids[0]===c.evidence;
+  if(!d||d[1]!==c.run||d[2]!==c.evidence||!r?.review_sha256?.startsWith(d[3])||
+     !matches(r.analyst,"SELECT_CANDIDATE")||!matches(r.critic,"AGREE_CANDIDATE")){
+   say("Revue indisponible pour ce dossier. Production DENY.");
+   return;
+  }
+  const log=states.get(ticket)?.log||[];
+  const choice=log.find(e=>e.i===6)?.title;
+  const hitl=choice==="Refus"?"Refus":choice==="Simulation autorisée"?choice:
+   log.some(e=>e.i===4&&e.title==="Sans réponse")?"Escalade sans réponse":"Aucune décision enregistrée";
+  const run=log.find(e=>e.i===7)?.title;
+  const health=log.find(e=>e.i===8)?.title;
+  const result=[
+   "GLPI nº "+ticket+" · "+c.incident,
+   c.run+" · "+c.evidence,
+   "Analyst · C001 retenu. "+c.alert,
+   "Critic · Accord sur la même preuve. Cause inconnue.",
+   "Dossier local · "+hitl,
+   "Simulation · "+(run||"Non effectuée"),
+   "Santé historique · "+(health||"Non consultée"),
+   "Revue archivée · "+r.review_id,
+   "Journal IA pour les détails. Production DENY."
+  ];
+  say(result.join("\n"),"state");
+ }
+ decisionButton.onclick=showDecision;
  function launch(){
   refresh();if(host.hidden)return;
+  decisionButton.hidden=!decisionScope();
   el("audit-chat").hidden=!cases[ticket];
   el("flow-open").hidden=true;el("launch").hidden=true;el("launch").setAttribute("aria-expanded","true");
   el("panel").hidden=false;
@@ -615,6 +655,7 @@
   const value=el("ask").value.trim();if(!value)return;
   el("ask").value="";say(value,"me");
   const q=value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if(q==="/aiops decision"&&decisionScope()){showDecision();return;}
   if(eligible()){
    const intent=/approuv|valid|refus|execut|relanc|fermer/.test(q)?"Action bloquée":/hitl|propos|revue/.test(q)?"Demande de revue":/preuve|evidence|source|run|ticket/.test(q)?"Preuves":/critic|analyst|cause|rca/.test(q)?"Avis Critic":null;
    if(!intent)note("Consultation","Demande locale sans action. "+cases[ticket].scope);

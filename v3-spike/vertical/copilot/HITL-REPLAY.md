@@ -13,3 +13,11 @@ Dans le rapport final, choisir **Synthèse des décisions**. La revue apparaît 
 Le bouton de relecture ouvre le motif dans le journal local ou l’escalade en cas de silence. La synthèse ne recopie pas les champs privés. La santé provient du LAB historique et ne mesure pas un effet de l’exercice.
 
 La CI utilise le paquet GLPI synchronisé 18414051942 et les contrôles du commit 59bbd5dd. Elle vérifie les empreintes, limite les changements HTML au lecteur et à la lecture de la revue, puis contrôle les cinq vidéos et six parcours S3 dans chaque résolution. Aucune nouvelle inférence.
+
+## Copilot dans les vues Grafana et Mattermost
+
+Depuis le rapport, fermer le dossier puis choisir Grafana dans les écrans associés ou Mattermost pour le ticket nº 2. Ouvrir GAMMA Copilot puis **Décisions**, ou saisir `/aiops decision`. **Journal IA** donne accès aux détails de la revue et au fil scénarisé.
+
+La réponse distingue les avis historiques de l’exercice GLPI de cette page. Elle ne reprend ni les motifs libres ni les réponses privées. Elle ne transmet rien aux services. Une autre page ne partage pas le journal local. Le bouton exige un ticket S3 et la synthèse vérifie les références Run, Evidence, candidat et préfixe de revue. Cette vérification de cohérence ne valide pas une signature.
+
+La version Copilot repart de la galerie 18414321618 (235a2727). Les tests hors ligne vérifient les deux accès, les références du dossier, le retour GLPI et la disparition de la réponse en changeant de vue.

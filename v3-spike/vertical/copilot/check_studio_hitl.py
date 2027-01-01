@@ -87,6 +87,25 @@ def exercise(page, ticket, outcome):
         assert data["events"][pos] in page.inner_text("#route-reader [aria-current]")
         click("route-close")
         assert page.inner_text("#case-report") == report
+    click("case-close")
+    for view in ([2, 3] if ticket == 2 else [2]):
+        click(f"link-view-{view}", "launch", "decision-chat")
+        reply = page.locator("#feed p").last.inner_text()
+        assert data["incident"] in reply and data["run"] in reply and data["evidence"] in reply, reply
+        assert "Production DENY" in reply and private not in reply
+        assert "Critic · Accord sur la même preuve" in reply
+        assert {"escalate":"Escalade sans réponse", "deny":"Refus",
+                "failure":"Échec simulé", "health":"Santé historique · PASS"}[outcome] in reply
+        page.fill("#ask", "/aiops décision")
+        click("send")
+        assert page.locator("#feed p").last.inner_text() == reply
+        click("audit-chat")
+        assert data["evidence"] in page.inner_text("#audit-detail")
+        click("audit-close", "close")
+        print("COPILOT_TRACE_PASS", ticket, outcome, view, flush=True)
+    click("link-view-0", "launch")
+    assert page.locator("#decision-chat").is_hidden()
+    assert data["incident"] not in page.inner_text("#feed")
     print("S3_HITL_PASS", page.viewport_size, ticket, outcome, positions, data["events"][-1], flush=True)
 
 

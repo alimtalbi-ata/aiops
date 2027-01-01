@@ -23,7 +23,7 @@ jobs:
           python test_hitl_replay.py -v
       - uses: actions/checkout@v6
         with:
-          ref: 59bbd5dd15c58b23ed64ae3a4a36ac1562900a0c
+          ref: 235a2727a0ac7927506e8b805a867d85eb9a695d
           path: qa
           sparse-checkout: v3-spike/qa
           persist-credentials: false
@@ -32,13 +32,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18414051942/zip" > studio.zip
-          echo '02365d6972dda3304f8f0cbb340923f0e9b695ec03fd3bf3f97786b18072255f  studio.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18414321618/zip" > studio.zip
+          echo '8dc8d2011c98535dd799eb80680008f06a95a9d9c490322dab4271833137a297  studio.zip' | sha256sum -c -
           unzip -q studio.zip -d Studio
           (cd Studio && sha256sum -c SHA256SUMS)
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18405024467/zip" > relay.zip
           gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/v3-spike/vertical/copilot/phase_viewer.js?ref=968e09c2be3037e6052d179844bf00f8e3d7c962" > old.js
-      - name: Verify that only the embedded viewer changed
+      - name: Verify embedded viewer and scoped Copilot changes
         run: |
           (cd v3-spike/vertical && python copilot/export_demo.py "$GITHUB_WORKSPACE/demo.html" --dossiers "$GITHUB_WORKSPACE/relay.zip")
           python - <<'PY'
@@ -52,7 +52,15 @@ jobs:
           anchor = b"return {events:timeline(id).events"
           assert original.count(old) == original.count(anchor) == 1
           expected = original.replace(old, new).replace(anchor, b"return {review:reviews[id],events:timeline(id).events")
+          widget = Path("v3-spike/vertical/copilot/copilot.js").read_bytes()
+          start = widget.index(b" // Read-only decision summary")
+          end = widget.index(b" function launch(){", start)
+          for entry in [widget[start:end], b"  decisionButton.hidden=!decisionScope();\n",
+                        b'  if(q==="/aiops decision"&&decisionScope()){showDecision();return;}\n']:
+              assert demo.count(entry) == 1
+              demo = demo.replace(entry, b"")
           assert expected == demo
+          demo = Path("demo.html").read_bytes()
           manifest = Path("Studio/SHA256SUMS")
           before = sha256(original).hexdigest()
           assert manifest.read_text().count(before) == 1
@@ -67,6 +75,6 @@ jobs:
           python v3-spike/vertical/copilot/check_studio_hitl.py
       - uses: actions/upload-artifact@v4
         with:
-          name: GAMMA-Studio-Decisions
+          name: GAMMA-Studio-Copilot
           path: Studio/
           if-no-files-found: error
