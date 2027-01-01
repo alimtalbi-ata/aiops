@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "GAMMA Copilot · Démo LAB",
+  "description": "Dossier GLPI local, collecte, revue humaine, résolution simulée et rapport. Aucune action réelle.",
+  "version": "1.5.1",
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/front/ticket.form.php*",
+        "http://127.0.0.1/d/*",
+        "http://127.0.0.1/aiops-lab/channels/incident-lab*"
+      ],
+      "js": [
+        "copilot.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "session.js"
+  }
+}

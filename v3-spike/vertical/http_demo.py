@@ -44,6 +44,64 @@ def enterprise_projection(graph, details, run, clock, search_query=None):
         result["document_references"]=[]
     return result
 
+NOC_WIDGET = "/copilot/copilot.js"
+NOC_WIDGET_SHA256 = "5040e68c2c810149e7d31f9af15303cae1c8de2180718d4cf818cf1269113b8b"
+NOC_BOARDS = {
+    "/noc/gamma-redis.json": "64d0792c86afcdceac9faf2d3a5b131d678a44d17f3bced03ed2eb93d0abc7a2",
+    "/noc/gamma-s3-2.json": "e989dd1a96dd96172fd182cf33fbf5d61cb83c828a9d1c6da050ffa483062c39",
+    "/noc/gamma-s3-3.json": "a0519af4883e10d7a790f1d1a0b77721ef9f9a1dd88a020a1c0de7f9634c29c6",
+    "/noc/gamma-s3-4.json": "e9c4c56d5a21999257c52ec894abf59974e064e7cf17e0efa2bf028245a813e8",
+    "/noc/gamma-guided.json": "aec5d1ed49a8112dde9efb546bf8bc28c1ecfd3e2741f5b769e891b66b391da5",
+    "/noc/gamma-vcenter.json": "7ae50de9228ff75ee010d0a35b60e1145ed6fe7ebb23f5fa60f627ad6273e28a",
+    "/noc/gamma-archive.json": "a8263c15e7d0802dd78cbfc22894bd5033619768fb800c4660763c49b55edbd7",
+    "/noc/gamma-core-noc.json": "fc73336f1bd60e29814f4e17d280633ecaef35413b3930539f25ad5da3771917",
+    "/noc/gamma-shop-noc.json": "c18fad6d9a7e330a3235bb3b1df7532101569c694a7f968f5548288d71f1e926",
+}
+
+DEMO_SHOTS = {
+    "/demo-shots/journal-2.png": "1f0bf30b1aa1d1b75143a9c7accf7156e2eabbfff8af8103223caf79e3abebaf",
+    "/demo-shots/journal-3.png": "7a6747b46deeae1956748fac5abda60b45a38cbcaa5ffd3b178aca245a225f00",
+    "/demo-shots/journal-4.png": "74eb42746dcf8bea4d345a8511078f63d9bd36f8a7ff06a289f860e620de293d",
+    "/demo-shots/gamma-redis.png": "168dc8fb3a7387e3303c741623e5fb1c971477797129c2f2920b6c63130d21fa",
+    "/demo-shots/gamma-s3-2.png": "5b694450293374be9104da2bba0c1ef571a6c79249e776db1ad0a9bc49602420",
+    "/demo-shots/gamma-s3-3.png": "9245a89fe3974b71c763df815754ad7d864534947ee47d1f22eb911343740ce5",
+    "/demo-shots/gamma-s3-4.png": "6b5bee6285bf9f172156955bf9c588d46286d49d1605b69a9da68c0148575721",
+    "/demo-shots/decision-3.png": "19b3886cb337a7e864c2329353b4eaae47345c4775a2840d86388ea484956649",
+    "/demo-shots/decision-4.png": "5e555cf25bfaf1c59645069c0bc61d22ac317f8d0ca8f2d02f4ee85669a4857c",
+    "/demo-shots/review-3.png": "f1bf01b754cbb95de8e07430d7025d6dc8b22e57f04709955e50bf23c8076bb3",
+    "/demo-shots/review-4.png": "5229500a057a2e9e71fed493efc2e57d8ca02629bbc1a841953144f360668ce9",
+    "/demo-shots/relay-glpi.png": "1b4f437a30e72e9669dbfd3d3cb28e0cbe51e289376f72124d3f483da4515243",
+    "/demo-shots/relay-mattermost.png": "f6baf5ddbbfd064e05af214cf54ccc6ed3186cf846aad831764a1db2acf8618f",
+    "/demo-shots/relay-return.png": "7e576be593ced39d11e4a4eca192a6da69e4fd05bb6b7f73e306d8ca74a8ff82",
+    "/demo-shots/mattermost.png": "437df2d7078234ee6cf2e16451447890bb452394fb3eacb57b1b0e082a0e2b46",
+    "/demo-shots/glpi-s3-2.png": "f75f17e0b4f82ca65a6d870b95f2e93caef486b6326439cbfb509f6573b3a5c4",
+    "/demo-shots/glpi-s3-3.png": "eb729bdca6b120785716041a1c2c9cc7694acfd376393ab4ab470ac676214598",
+    "/demo-shots/glpi-s3-4.png": "1f30548c87170bf8de09d6c3102db6d34702bdcbc0f427db362346f76a7b05db",
+    "/demo-shots/grafana-guided.png": "b0b117da8589ba25d163c3bdc60283ace1fd2305a586579dcdef5f1dc5c3f2d4",
+    "/demo-shots/grafana-vcenter.png": "7c60b5aff91fefd0105b7ecfe6d2ba7b9313c1916b63355268bcf9887e21a9b7",
+    "/demo-shots/gamma-core-noc-0.png": "2ff01b6a068ae937cb234862f157e049143d73aaec4bb39c90acc9e5025dc508",
+    "/demo-shots/gamma-shop-noc-0.png": "8bccd827bb01e5ac6684ad69bc688fbf8fc2d4984546fb197c45b2a85da9675a",
+    "/demo-shots/grafana-noc.png": "fbba129d200c901edbc89ea874d8a1cbb3534f7701edb1d261193d7f685a1b07",
+    "/demo-shots/n8n.png": "2c1e77c2fa2207af3542927a55b456fde1d9300b59f71eae29c8009a20fd1a74",
+    "/demo-shots/glpi.png": "3921ca16bbf1196e69b2218d6b46ee0a10a4b88ec9cb7c384701a696d6a53b68",
+    "/demo-shots/keep-gamma-desktop.png": "c3f108d5394fbbab6391226ec6c340624cfd5f08b9bb8a938a39d4b60feb19b1",
+    "/demo-shots/keep-named-hd.png": "0cce134d2c492a22ab5c5c6c63b6f5e0c1061ea10b5961b2b670e4170566d9ad",
+    "/demo-shots/enterprise-dossier-not-recovered-1920x1080.png": "a69f23d9d094e4c630f73f09cfba42bc2380c193b2a074e9d88b13959b95866d",
+    "/demo-shots/enterprise-dossier-recovered-1920x1080.png": "005305ddac686f4966436ccde1c65f38e5f096c82dcd344e842885e542693627",
+    "/demo-shots/enterprise-proxy-1920x1080.png": "aec6f6988de82c5f1793a331d3279f51b01dcb5bb9752d9f361d9b338bbe4837",
+    "/demo-shots/gamma-live-run-1920x1080.png": "a39ba7c3cb2e3423fe9f38e7ce503f271dc97a2dc8442cac6ff7acf868e007d8",
+    "/demo-shots/grafana-novashop-1920x1080.png": "2b594196b1f6b1ecf07c89a77cc475abd7a4089d10f5525fa0e5e6f8b7646d59",
+    "/demo-shots/grafana-s3-1920x1080.png": "02366d1572c7dbf585b96032baba24dd06fd31861cbe4b491aa0c76758587f4a",
+    "/demo-shots/guided-1920-latency-1.png": "962218a477c0d86dfd6c74995d995ee349604231bb659b2e9711b58f3b5c946a",
+    "/demo-shots/guided-1920-payment-1.png": "bb4f4fb2e8f9afb122aa127f403d1b71770954fe35437ba6a440446b5fe5dfe3",
+    "/demo-shots/guided-1920-payment-2.png": "9afa83dcfbb081439fd19e148449b4d10768f3c6c7b8f433f687f5377c8fa471",
+    "/demo-shots/guided-1920-payment-3.png": "3bc868bd02bab55ee5e634938f60e7cfb8038b68f5b8ffa979b75ebcc18252ec",
+    "/demo-shots/guided-1920-payment-4.png": "c56fa54446126156dc989db20b803b4817b670dfee920b48a39b421f8e4661bd",
+    "/demo-shots/guided-1920-twin-1.png": "34abaa3f85956cf24b2460e21dd0f1c94d965dec636bdb04cf5fef4f40cbcad9",
+    "/demo-shots/novashop-1920x1080.png": "ec9f977b6302a6add0aecf73caa50f10805f3affdb7224e2e01372d8664d096e",
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, data, mime="application/json"):
         self.send_response(status)
@@ -377,7 +435,30 @@ class Handler(BaseHTTPRequestHandler):
                 # This profile has no guided publication capability; never load
                 # its launch controls or enlarge the historical GET allowlist.
                 operator = operator.replace(b'<script src="/operator-guide.js"></script>', b'', 1)
+            elif (Path(__file__).parent / "copilot" / "copilot.js").is_file():
+                tag = b'<script src="/operator-guide.js"></script>'
+                operator = operator.replace(tag, tag + b'<script src="/copilot/copilot.js"></script>', 1)
             self.reply(200, operator, "text/html; charset=utf-8")
+        elif self.path == NOC_WIDGET and not isinstance(self, HistoricalLabHandler):
+            try:
+                from hashlib import sha256
+                script = (Path(__file__).parent / "copilot" / "copilot.js").read_bytes()
+                if sha256(script).hexdigest() != NOC_WIDGET_SHA256:
+                    raise OSError("Unverified widget")
+            except OSError:
+                self.reply(404, b'{"error":"COPILOT_UNAVAILABLE"}')
+            else:
+                self.reply(200, script, "text/javascript; charset=utf-8")
+        elif (self.path in DEMO_SHOTS or self.path in NOC_BOARDS) and not isinstance(self, HistoricalLabHandler):
+            from hashlib import sha256
+            try:
+                image = (Path(__file__).parent / self.path[1:]).read_bytes()
+            except OSError:
+                image = b""
+            if sha256(image).hexdigest() != (DEMO_SHOTS.get(self.path) or NOC_BOARDS.get(self.path)):
+                self.reply(404, b'{"error":"CAPTURE_UNAVAILABLE"}')
+            else:
+                self.reply(200, image, "image/png" if self.path in DEMO_SHOTS else "application/json")
         elif self.path == "/operator-guide.js":
             try:
                 guide = Path(__file__).with_name("operator-guide.js").read_bytes()

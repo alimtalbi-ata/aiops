@@ -1,0 +1,512 @@
+{
+  "uid": "gamma-s3-3",
+  "title": "NovaShop   /   S3 · Objet absent   ·   GLPI nº 3",
+  "description": "Archive 49044515561 · NOVASHOP_S3_MEDIA_MISSING · RUN-AA13C79BD7899E99 · EVD-DD01C92922FACC73 · Aucune exécution.",
+  "version": 2,
+  "schemaVersion": 39,
+  "editable": false,
+  "panels": [
+    {
+      "id": 7,
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "## NovaShop   /   S3 · Objet absent   ·   GLPI nº 3   ·   Archive LAB\n\nRUN-AA13C79BD7899E99   /   EVD-DD01C92922FACC73   /   CI 49044515561"
+      }
+    },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Image · HTTP",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "gamma-archive"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "Incident,Contrôle\n404,200",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "gamma-archive"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#b96921"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bd3b56"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Contrôle"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#147d73"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      },
+      "description": "products/1/image.png · Archive LAB. Une absence de contrôle ne vaut pas rétablissement."
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Description · HTTP · Non remesuré",
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "gamma-archive"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "Incident\n200",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "gamma-archive"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#16796c"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#256aa0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      },
+      "description": "products/1/description.txt · Archive LAB. Une absence de contrôle ne vaut pas rétablissement."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Vidéo · HTTP · Non remesuré",
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "gamma-archive"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "Incident\n200",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "gamma-archive"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#16796c"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#256aa0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      },
+      "description": "products/1/demo.mp4 · Archive LAB. Une absence de contrôle ne vaut pas rétablissement."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Durée maximale · image au contrôle",
+      "gridPos": {
+        "x": 18,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "gamma-archive"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "Incident,Contrôle\n10.444,10.08",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "gamma-archive"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4c4aab"
+          },
+          "decimals": 3
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#514ba1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Contrôle"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#147d73"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": false
+      }
+    },
+    {
+      "id": 5,
+      "type": "barchart",
+      "title": "Temps de réponse par média · y compris les erreurs",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 15,
+        "h": 14
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "gamma-archive"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "Média,Incident\nImage,10.444\nDescription,8.702\nVidéo,9.621",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "gamma-archive"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "gradientMode": "opacity",
+            "axisWidth": 100
+          },
+          "max": 14,
+          "decimals": 3
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Incident"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ff9674"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "vertical",
+        "showValue": "always",
+        "groupWidth": 0.7,
+        "barWidth": 0.85,
+        "barRadius": 0.14,
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom",
+          "displayMode": "list"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "piechart",
+      "title": "Réponses HTTP · incident uniquement",
+      "gridPos": {
+        "x": 15,
+        "y": 8,
+        "w": 9,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "gamma-archive"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "HTTP 200,HTTP 404\n2,1",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "gamma-archive"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HTTP 200"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#29cfad"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HTTP 404"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffa94f"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "placement": "right",
+          "displayMode": "table",
+          "values": [
+            "value"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 15,
+        "y": 17,
+        "w": 9,
+        "h": 5
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Contrôle LAB** · Image HTTP 200 en 10,080 ms, empreinte identique à la référence.\n\nDescription et vidéo non remesurées. Le refus de la démo reste distinct de cette archive."
+      }
+    }
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timepicker": {
+    "hidden": true
+  }
+}

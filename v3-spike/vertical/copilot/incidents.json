@@ -1,0 +1,148 @@
+{
+  "2": {
+    "name": "Indisponibilité des médias",
+    "alert": "Santé du stockage à 0 au lieu de 1. Les trois médias du produit 1 sont indisponibles.",
+    "scope": "Le catalogue répond HTTP 200 et la commande HTTP 201. Le défaut concerne la lecture des médias.",
+    "hypothesis": "Indisponibilité du chemin commun vers S3. Distinguer une interruption du service d’un défaut réseau ou de passerelle.",
+    "question": "Y a-t-il eu un arrêt de maintenance ou une modification de la route vers S3 ? Préciser le changement et son horaire.",
+    "plan": "Rétablir le chemin de lecture vers le stockage LAB après contrôle de la cible. Tester les trois médias en lecture seule.",
+    "fallback": "Revenir à la configuration réseau précédente si les erreurs persistent. Escalader à l’équipe stockage.",
+    "criteria": "Sonde à 1 et trois lectures HTTP 200",
+    "incident": "INC-CI-INGEST-a300493248e0b0a74fa4d21a82c0cc39",
+    "run": "RUN-AA9E10DF0C1BDAC1",
+    "evidence": "EVD-C22B5DAF901ED1D5",
+    "scenario": "NOVASHOP_S3_DOWN",
+    "when": "2026-12-13T00:16:28+00:00",
+    "file": "s3.json",
+    "sha256": "de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78",
+    "during": [
+      [
+        "products/1/image.png",
+        503,
+        11.088
+      ],
+      [
+        "products/1/description.txt",
+        503,
+        6.991
+      ],
+      [
+        "products/1/demo.mp4",
+        503,
+        10.525
+      ]
+    ],
+    "after": [
+      [
+        "products/1/image.png",
+        200,
+        9.709
+      ],
+      [
+        "products/1/description.txt",
+        200,
+        8.37
+      ],
+      [
+        "products/1/demo.mp4",
+        200,
+        9.443
+      ]
+    ],
+    "signal": 1.0
+  },
+  "3": {
+    "name": "Image produit introuvable",
+    "alert": "Indicateur d’objet absent à 1. L’image du produit 1 répond HTTP 404.",
+    "scope": "La description et la vidéo répondent HTTP 200. La sonde S3 est disponible. La panne générale est peu probable.",
+    "hypothesis": "Objet absent ou clé incorrecte. Comparer la clé attendue à la version publiée et vérifier la politique de rétention.",
+    "question": "Le retrait de products/1/image.png était-il volontaire ? Quelle version de référence faut-il conserver ?",
+    "plan": "Restaurer dans le LAB la version de référence de l’image si le retrait est involontaire. Comparer son empreinte avant publication.",
+    "fallback": "Annuler la restauration si la version est incorrecte. Transmettre au responsable du catalogue.",
+    "criteria": "Image HTTP 200 et empreinte identique à la référence",
+    "incident": "INC-CI-INGEST-793e5fd3558ed4c0c8c26581726fda97",
+    "run": "RUN-AA13C79BD7899E99",
+    "evidence": "EVD-DD01C92922FACC73",
+    "scenario": "NOVASHOP_S3_MEDIA_MISSING",
+    "when": "2026-12-13T00:16:52+00:00",
+    "file": "s3.json",
+    "sha256": "de0748da8ebb65c5ad6119e447659e94168b9fbb0e4041d51bf4abe8b3e81a78",
+    "during": [
+      [
+        "products/1/image.png",
+        404,
+        10.444
+      ],
+      [
+        "products/1/description.txt",
+        200,
+        8.702
+      ],
+      [
+        "products/1/demo.mp4",
+        200,
+        9.621
+      ]
+    ],
+    "after": [
+      [
+        "products/1/image.png",
+        200,
+        10.08
+      ]
+    ],
+    "signal": true
+  },
+  "4": {
+    "name": "Dégradation des lectures S3",
+    "alert": "Sonde à 811 ms pour un seuil de 500 ms. Trois lectures dépassent 800 ms malgré HTTP 200.",
+    "scope": "La sonde de disponibilité est à 1. Le catalogue répond HTTP 200. Les temps de réponse révèlent la dégradation.",
+    "hypothesis": "Un délai réseau de 800 ms est documenté dans le test. Il explique le scénario injecté sans établir une cause en production.",
+    "question": "Confirmez-vous une injection de délai sur le chemin S3 ? Indiquer son périmètre et la fenêtre du test.",
+    "plan": "Retirer le délai de test sur la cible LAB identifiée, puis comparer la sonde et les trois temps de lecture au seuil.",
+    "fallback": "Restaurer le profil réseau initial et escalader au réseau si la sonde reste au-dessus du seuil.",
+    "criteria": "Sonde et trois lectures sous 500 ms avec HTTP 200",
+    "incident": "INC-CI-INGEST-34e4c31b25ac2b664222c9298927500f",
+    "run": "RUN-7D7467F3E5D1AB57",
+    "evidence": "EVD-7FBF4F0DE2791545",
+    "scenario": "NOVASHOP_S3_LATENCY",
+    "when": "2026-12-13T00:17:18+00:00",
+    "file": "s3-latency.json",
+    "sha256": "ad7831a10c954e024fada281a7c80b03f84f8d40df0da925f820da8e6dfe07fe",
+    "during": [
+      [
+        "products/1/image.png",
+        200,
+        812.787
+      ],
+      [
+        "products/1/description.txt",
+        200,
+        812.891
+      ],
+      [
+        "products/1/demo.mp4",
+        200,
+        812.723
+      ]
+    ],
+    "after": [
+      [
+        "products/1/image.png",
+        200,
+        10.822
+      ],
+      [
+        "products/1/description.txt",
+        200,
+        9.447
+      ],
+      [
+        "products/1/demo.mp4",
+        200,
+        8.505
+      ]
+    ],
+    "signal": 7.997
+  }
+}
