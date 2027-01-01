@@ -20,11 +20,13 @@ if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
   raise ValueError("Archive attendue · GAMMA native-relay 53028036321")
  cases=json.loads(Path("copilot/incidents.json").read_text())
  snapshots={}
+ relays={}
  with zipfile.ZipFile(io.BytesIO(raw)) as archive:
   for key,c in cases.items():
    r=json.loads(archive.read("relay-"+key+".json"))
    if (r["ticket"],r["run"],r["evidence"],r["source"])!=(int(key),c["run"],c["evidence"],"Mattermost"):
     raise ValueError("Liaison de ticket incorrecte")
+   relays[key]={field:r[field] for field in ("channel","decision")}
    rows=[]
    for prefix,title,note in [
     ("01-glpi","GLPI · Demande",c["alert"]+" Le brouillon reste dans cet onglet."),
@@ -41,6 +43,7 @@ if len(sys.argv)==4 and sys.argv[2] in ("--relays","--dossiers"):
   pins=Path("http_demo.py").read_text()
   for key,c in cases.items():
    assets={}
+   c["relay"]=relays[key]
    for name,(title,image,note) in zip(("request","channel","resume","audit","return","readback"),snapshots[key]):
     assets[name]=dict(title=title,image=image,note=note,source="CI 53028036321")
    for name,stem,title,note in [
@@ -74,10 +77,23 @@ for f in Path("noc").glob("*.json"):
 assert s.count('data:application/json;base64,')==9
 assert 'wall-from' not in s.replace('#wall-from','') and 'wall-open' not in s.replace('#wall-open','')
 s='const $=id=>document.getElementById(id);\n'+s
-s+="\n;"+Path("copilot/copilot.js").read_text()
-if guided:
+widget=Path("copilot/copilot.js").read_text()
+if not guided:
+ s+="\n;"+widget
+else:
+ # Keep the optional reader private to this export, outside the Studio event stream.
+ anchor=" function report(id,s){"
+ if widget.count(anchor)!=1:raise ValueError("Dossier incompatible")
+ reader=""" readReview=id=>{
+  const state=states.get(id);
+  if(id!==cid||step!==9||!state?.end||!book.open)return null;
+  return {events:timeline(id).events.filter(e=>e.kind!=="Interaction locale"),
+   log:state.log.filter(r=>r.i===4||r.i===6),health:state.health,status:statusOf(state)};
+ };
+"""
+ s+="\n;(()=>{let readReview;\n"+widget.replace(anchor,reader+anchor)
  s+="\n;"+Path("copilot/phase_viewer.js").read_text()
- s+="\ninstallPhaseViewer("+json.dumps(cases,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c")+");"
+ s+="\ninstallPhaseViewer("+json.dumps(cases,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c") +",readReview);})();"
 html='''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GAMMA · Parcours NOC</title><style>body{margin:0;background:#07111f}#wall{min-width:1150px}</style></head><body><script>'''+s+'''</script></body></html>'''
 p=Path(sys.argv[1])
 assert "/demo-shots/" not in s and "/noc/" not in s

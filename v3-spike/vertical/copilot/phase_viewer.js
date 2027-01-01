@@ -1,5 +1,5 @@
 // Optional offline companion. The casebook remains mounted and owns all decisions.
-function installPhaseViewer(dossiers){
+function installPhaseViewer(dossiers,readReview){
  const root=document.getElementById("gamma-assistant").shadowRoot;
  const by=id=>root.getElementById(id);
  const book=by("casebook"),nav=by("case-nav"),log=by("case-log");
@@ -27,6 +27,18 @@ function installPhaseViewer(dossiers){
  #phase-view caption{text-align:left;font-size:22px;margin-bottom:22px}
  #phase-view th,#phase-view td{padding:16px 10px;text-align:left;border-bottom:1px solid #274560}
  #phase-view td{color:#87e8d9}
+ #summary-panel{padding:18px;border:1px solid #335571;border-radius:14px;background:#0b1c2f;margin:18px 0;overflow-wrap:anywhere}
+ #summary-panel .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+ #summary-panel .pair div{background:#122d43;border-radius:9px;padding:12px}
+ #summary-panel .pair b{display:block;color:#89edda;margin-top:6px}
+ #summary-panel .pair div+div b{color:#f3c68a}
+ #summary-panel nav{display:flex;gap:6px;flex-wrap:wrap}
+ #summary-panel button{font-size:14px;padding:9px 12px}
+ #summary-panel [aria-pressed=true]{background:#18494e;color:#a0f4e3;border-color:#51c6b3}
+ #summary-panel article{border-bottom:1px solid #29425a;padding:14px 0;white-space:pre-wrap;line-height:1.45}
+ #summary-panel article b{display:block;color:#9bd4ff;margin-bottom:5px}
+ #summary-panel article small{display:block;margin-top:6px;color:#b1c7d9}
+ #summary-proof{margin-top:12px}
  </style>
  <dialog id="phase-view" aria-labelledby="phase-title">
   <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
@@ -85,7 +97,7 @@ function installPhaseViewer(dossiers){
   else thumb.hidden=true;
   card.querySelector("b").textContent=assets[keys[0]].title+" ↗";
   log.prepend(card);
-  function open(){
+  function open(selected=keys){
    if(!book.open||!card.isConnected||viewer.open)return;
    const menu=by("phase-assets");
    menu.replaceChildren();
@@ -102,13 +114,53 @@ function installPhaseViewer(dossiers){
     if(doc.image){photo.alt=doc.title;photo.src=doc.image}
     else{photo.removeAttribute("src");measurements(c,key==="after")}
    }
-   for(const key of keys){
+   for(const key of selected){
     const b=document.createElement("button");
     b.dataset.asset=key;b.textContent=assets[key].title;b.onclick=()=>show(key);menu.append(b);
    }
-   show(keys[0]);viewer.showModal();
+   show(selected[0]);viewer.showModal();
   }
-  card.onclick=open;
+  card.onclick=()=>open();
+  if(i!==9)return;
+  const data=readReview(Number(id)),report=by("case-report");
+  if(!data||!report)return;
+  by("summary-panel")?.remove();
+  const panel=document.createElement("section");
+  panel.id="summary-panel";
+  panel.innerHTML='<div class="tag">Décisions et preuves</div><div class="pair"><div>Exercice local<b></b></div><div>Décision Mattermost · LAB<b></b></div></div><nav aria-label="Consulter le rapport"></nav><p></p><div id="summary-list"></div><button id="summary-proof">Consulter les preuves ↗</button>';
+  report.before(panel);
+  const [local,lab]=panel.querySelectorAll(".pair b");
+  local.textContent=data.status;
+  lab.textContent=c.relay.decision;
+  const rows=by("summary-list"),proof=by("summary-proof");
+  const tabs=panel.querySelector("nav");
+  const sections=[
+   ["hitl","Décision humaine","Demande et réponse locales. Seul le décideur peut autoriser la simulation.",
+    data.log.map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
+   ["ai","Analyst et Critic","Verdicts archivés et explications reconstituées. Cause inconnue · Production DENY",
+    data.events.filter(e=>e.kind==="Lecture guidée").map(e=>[e.source,e.title,e.why]),["audit","during","grafana"]],
+   ["chat","Mattermost","#"+c.relay.channel+" · Fil scénarisé. Les réponses privées de cet exercice restent locales.",
+    data.events.filter(e=>e.kind==="Scénario LAB").map(e=>[e.source,e.title,e.why]),["channel","resume","audit"]],
+   ["health","Santé",data.health?"Contrôle historique · "+data.health:"Aucun contrôle après action.",
+    [["Critères",c.criteria,"Repli · "+c.fallback]],data.health?["after","during"]:["during"]]
+  ];
+  for(const [key,name,hint,items,docs] of sections){
+   const tab=document.createElement("button");
+   tab.id="summary-"+key;tab.textContent=name;tabs.append(tab);
+   tab.onclick=()=>{
+    for(const b of tabs.children)b.setAttribute("aria-pressed",String(b===tab));
+    panel.querySelector("p").textContent=hint;
+    rows.replaceChildren();
+    for(const [label,value,detail] of items){
+     const row=document.createElement("article"),title=document.createElement("b"),note=document.createElement("small");
+     title.textContent=label;note.textContent=detail;
+     row.append(title,document.createTextNode(value),note);rows.append(row);
+    }
+    proof.textContent=key==="health"&&!data.health?"Voir les mesures initiales ↗":"Consulter les preuves ↗";
+    proof.onclick=()=>open(docs);
+   };
+  }
+  tabs.firstElementChild.click();
  }
  book.addEventListener("close",()=>{if(!book.open&&viewer.open)viewer.close()});
  const watch=new MutationObserver(update);

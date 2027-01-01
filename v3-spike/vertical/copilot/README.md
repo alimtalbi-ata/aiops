@@ -89,3 +89,7 @@ Le générateur refuse une archive dont l’empreinte diffère. L’export auton
 Le même ZIP vérifié alimente la consultation des dossiers. Cliquer sur la vignette du volet droit pour consulter le ticket, le signal Grafana, les messages, la demande HITL ou les suivis associés à l’étape. Cliquer sur l’image pour l’agrandir. Échap ou **Retour au dossier** conserve le brouillon. Une capture ne valide aucune décision. Après un refus ou une escalade, les étapes de simulation et de santé non exécutées ne proposent pas de résultat. Le rapport permet de comparer le retour historique dans GLPI à l’exercice local.
 
 Les mesures CLI et de santé proviennent des extraits de la campagne 49044515561. Le retour dans GLPI et les échanges du LAB sont archivés séparément de la saisie en cours. Les champs libres restent dans la page et dans le rapport TXT local.
+
+### Revue du rapport dans l’export hors ligne
+
+Avec `--dossiers`, la dernière étape regroupe la demande et la décision humaines, les avis Analyst et Critic, les cinq messages scénarisés et le contrôle de santé. Chaque rubrique permet de rouvrir les documents du ticket. Les motifs privés sont rendus comme texte local. Le verdict de la campagne 53028036321 reste distinct du choix de l’exercice. Après un refus ou une escalade, seules les mesures initiales sont proposées dans la rubrique Santé. Le rapport TXT et les événements de navigation Studio conservent leur format.
