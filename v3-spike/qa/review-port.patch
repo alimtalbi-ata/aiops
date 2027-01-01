@@ -1029,7 +1029,7 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..d63e224b3b5d0f1e931c8380cbd57b73
        "matches": [
 diff --git a/v3-spike/vertical/copilot/phase_viewer.js b/v3-spike/vertical/copilot/phase_viewer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..5159a365a0d61530701565e130ecbb8a4137a1fa
+index 0000000000000000000000000000000000000000..7de2e7fadd1196e10ee27f2c6a27dc2bee310ca4
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/phase_viewer.js
 @@ -0,0 +1,390 @@
@@ -1132,7 +1132,7 @@ index 0000000000000000000000000000000000000000..5159a365a0d61530701565e130ecbb8a
 +    <table id="phase-measures"></table>
 +    <footer><small id="noc-legend"></small><button id="noc-mode">Tableau seul</button></footer>
 +    <p id="noc-scope"></p>
-+   </section>
++   </div>
 +  </div></main>
 +  <div id="phase-caption"><span></span><small></small></div>
 + </dialog>`;
