@@ -34,7 +34,7 @@ const {pathToFileURL}=require('node:url');
    await page.goto(pathToFileURL(process.env.RUNNER_TEMP+'/dossiers.html').href);
    const bot=id=>page.locator("#gamma-assistant #"+id),tap=id=>bot(id).click();
    const cases=require(process.cwd()+"/copilot/incidents.json");
-   const screens=new Set();
+   const screens=new Set(),bookmarks=[];
    async function review(id,count,last){
     const report=await bot("case-report").innerText();
     await tap("summary-replay");
@@ -51,6 +51,14 @@ const {pathToFileURL}=require('node:url');
     assert.ok(await bot("review-next").isDisabled());
     assert.ok((await row.innerText()).includes(last));
     assert.ok((await bot("review-next-step").innerText()).startsWith("Suite"));
+    const [download]=await Promise.all([page.waitForEvent("download"),tap("route-save")]);
+    const raw=require("node:fs").readFileSync(await download.path(),"utf8");
+    assert.doesNotMatch(raw,/Justification locale|Brouillon privé|Tester le précontrôle|Confirmer le périmètre|Astreinte SRE/);
+    const bookmark=JSON.parse(raw);
+    assert.equal(bookmark.position,count-1);
+    assert.equal(bookmark.ticket,id);
+    assert.deepEqual(Object.keys(bookmark).sort(),["events","evidence","format","incident","position","run","source","ticket","times"]);
+    bookmarks.push(bookmark);
     await tap("summary-proof");
     assert.ok((await bot("phase-origin").innerText()).includes("GLPI nº "+id));
     assert.equal(await bot("phase-assets").locator('[data-asset="after"]').count(),count===10?1:0);
@@ -167,6 +175,50 @@ const {pathToFileURL}=require('node:url');
    console.log("PHASE_VIEWER_PASS",width,height,screens.size);
    console.log("DECISION_REVIEW_PASS",width,height,12);
    await page.close();
+   const fresh=await browser.newPage({viewport:{width,height},offline:true});
+   fresh.setDefaultTimeout(5000);
+   fresh.on("pageerror",err=>errors.push(err.message));
+   fresh.on("request",req=>{if(/^https?:/.test(req.url()))errors.push("external request")});
+   await fresh.goto(pathToFileURL(process.env.RUNNER_TEMP+"/dossiers.html").href);
+   const field=id=>fresh.locator("#gamma-assistant #"+id),clickField=id=>field(id).click();
+   const loadFile=async raw=>{
+    const [chooser]=await Promise.all([fresh.waitForEvent("filechooser"),clickField("route-load")]);
+    await chooser.setFiles({name:"case.json",mimeType:"application/json",buffer:Buffer.from(raw)});
+   };
+   let current=2;
+   for(const mark of bookmarks){
+    if(current!==mark.ticket){await clickField("pick-"+mark.ticket);current=mark.ticket;}
+    await field("owner").fill("Brouillon conservé "+current);
+    const state=await field("case-state").innerText();
+    await loadFile(JSON.stringify(mark));
+    await field("route-reader").waitFor();
+    const selected=field("route-reader").locator('[aria-current="step"]');
+    assert.ok((await selected.innerText()).includes(mark.events.at(-1)));
+    assert.ok((await field("route-source").innerText()).includes(mark.evidence));
+    await clickField("route-proof");
+    await field("phase-view").waitFor();
+    assert.equal(await field("phase-assets").locator('[data-asset="after"]').count(),mark.events.length===10?1:0);
+    await clickField("phase-return");
+    await field("route-reader").locator("li button").first().click();
+    assert.ok((await selected.innerText()).includes("Pris en charge"));
+    await clickField("route-close");
+    assert.equal(await field("owner").inputValue(),"Brouillon conservé "+current);
+    assert.equal(await field("case-state").innerText(),state);
+    assert.equal(await field("case-report").count(),0);
+   }
+   await clickField("pick-3");
+   const m=bookmarks[1];
+   const bad=[bookmarks[0],{...m,run:"wrong"},{...m,evidence:"wrong"},{...m,source:"wrong"},
+    {...m,position:999},{...m,events:[...m.events,"PASS"],times:[...m.times,m.times.at(-1)]},
+    {...m,times:m.times.slice().reverse()},{...m,production_authorized:true},{...m,events:["<script>"]}];
+   for(const input of [...bad.map(v=>JSON.stringify(v)),"{"," ".repeat(8193)]){
+    await loadFile(input);
+    await field("route-error").filter({hasText:"incompatible"}).waitFor();
+    assert.equal(await field("route-reader").isVisible(),false);
+   }
+   assert.deepEqual(errors,[]);
+   console.log("BOOKMARK_PASS",width,height,bookmarks.length,bad.length+2);
+   await fresh.close();
   }
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

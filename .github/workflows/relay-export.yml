@@ -17,7 +17,7 @@ jobs:
           sparse-checkout: v3-spike/qa
       - uses: actions/checkout@v4
         with:
-          ref: 733eae9414df223fdb6954eb6a0e25b640008ab8
+          ref: 5e3aa611784c31780d9f3502a18d2decb2039e12
           persist-credentials: false
           path: candidate
           sparse-checkout: v3-spike/vertical

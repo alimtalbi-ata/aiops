@@ -926,10 +926,10 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2e
        "matches": [
 diff --git a/v3-spike/vertical/copilot/phase_viewer.js b/v3-spike/vertical/copilot/phase_viewer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..bd06a2d2778c08d9764a3d4f59b7cc040a0bc948
+index 0000000000000000000000000000000000000000..ad6fe35342a685c5ffc7a4e3ae33c2c4ca5b18d7
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/phase_viewer.js
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,295 @@
 +// Optional offline companion. The casebook remains mounted and owns all decisions.
 +function installPhaseViewer(dossiers,readReview){
 + const root=document.getElementById("gamma-assistant").shadowRoot;
@@ -976,7 +976,23 @@ index 0000000000000000000000000000000000000000..bd06a2d2778c08d9764a3d4f59b7cc04
 + #review-controls button:disabled{opacity:.45}
 + #review-position{width:100%;accent-color:#58d4bd}
 + #review-next-step{color:#f3c68a;line-height:1.55}
++ #route-reader{width:min(920px,85vw);padding:24px;color:#ebf6ff;background:#0a1a2e;border:1px solid #41647f;border-radius:18px}
++ #route-reader::backdrop{background:#010916da}
++ #route-reader header{display:flex;justify-content:space-between;align-items:center}
++ #route-reader ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;list-style:none;padding:0}
++ #route-reader li button{width:100%;text-align:left}
++ #route-reader [aria-current=step]{background:#12474b;color:#9cf4df;border-color:#51c6b3}
++ #route-reader article{border-left:3px solid #68dcc2;padding:14px;background:#102943;line-height:1.6;margin:16px 0}
++ #route-load,#route-save{margin:0 0 12px;width:100%}
++ #route-error{color:#ffb79f}
 + </style>
++ <dialog id="route-reader" aria-labelledby="route-name">
++  <header><b id="route-name"></b><button id="route-close">Fermer ×</button></header>
++  <p>Relecture locale · Fichier non authentifié · Aucune action sur le ticket</p>
++  <small id="route-source"></small><ol></ol>
++  <article aria-live="polite"><b></b><div></div></article>
++  <button id="route-proof">Voir les documents du LAB ↗</button>
++ </dialog>
 + <dialog id="phase-view" aria-labelledby="phase-title">
 +  <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
 +  <button id="phase-zoom">Agrandir</button><button id="phase-return">Retour au dossier ×</button></header>
@@ -1012,8 +1028,58 @@ index 0000000000000000000000000000000000000000..bd06a2d2778c08d9764a3d4f59b7cc04
 +   for(const v of [key,status,ms.toFixed(3).replace(".",",")+" ms"])row.insertCell().textContent=v;
 +  }
 + }
++ // This compact bookmark contains no free text or authority. Display only bundled content.
++ const reader=by("route-reader");
++ by("route-close").onclick=()=>reader.close();
++ function routes(c){
++  const start=[[0,"Pris en charge",c.alert],[1,"Signal qualifié",c.scope],
++   [2,"Extrait vérifié","Lectures S3 pendant l’incident · "+c.file],
++   [3,"RCA inconnue","Hypothèse à vérifier · "+c.hypothesis],
++   [4,"Information demandée","Question proposée · "+c.question]];
++  const plan=[...start,[4,"Réponse reçue","Réponse privée exclue de la relecture. Elle ne vaut pas autorisation."],[5,"Plan proposé",c.plan]];
++  const approved=[...plan,[6,"Simulation autorisée","Accord local uniquement. Motif privé exclu."]];
++  const executed=[...approved,[7,"Rejeu terminé","Exécution pédagogique sans modification de service."]];
++  return [
++   [...start,[4,"Sans réponse","Relancer le responsable du service. Aucune exécution."]],
++   [...plan,[6,"Refus","Réviser le plan avec le décideur. Aucune exécution."]],
++   [...approved,[7,"Échec simulé","Précontrôle en échec. État inchangé. "+c.fallback]],
++   [...executed,[8,"PASS","Contrôle historique du LAB · "+c.criteria]],
++   [...executed,[8,"FAIL","Contrôle historique en échec · "+c.fallback]]
++  ];
++ }
++ function identity(id,c){
++  return {format:"gamma.s3.bookmark.v1",ticket:Number(id),run:c.run,incident:c.incident,evidence:c.evidence,source:c.sha256};
++ }
++ function restore(raw,id,c,open){
++  const file=JSON.parse(raw),ref=identity(id,c);
++  if(!file||Object.keys(file).length!==Object.keys(ref).length+3||
++     !Object.keys(ref).every(k=>file[k]===ref[k])||!Array.isArray(file.events)||!Array.isArray(file.times))throw Error();
++  const trail=routes(c).find(path=>path.length===file.events.length&&path.every((r,i)=>r[1]===file.events[i]));
++  if(!trail||file.times.length!==trail.length||!Number.isInteger(file.position)||file.position<0||file.position>=trail.length||
++     !file.times.every((t,i)=>typeof t==="string"&&new Date(t).toISOString()===t&&(!i||t>=file.times[i-1])))throw Error();
++  by("route-name").textContent="GLPI nº "+id+" · "+c.name;
++  by("route-source").textContent=c.run+" · "+c.evidence+" · Saisies humaines exclues";
++  const list=reader.querySelector("ol");
++  list.replaceChildren();
++  trail.forEach(([phase,title,detail],n)=>{
++   const li=document.createElement("li"),button=document.createElement("button");
++   button.textContent=String(n+1).padStart(2,"0")+"　"+title;
++   button.onclick=()=>{
++    for(const b of list.querySelectorAll("button"))b.removeAttribute("aria-current");
++    button.setAttribute("aria-current","step");
++    reader.querySelector("article b").textContent=title+" · "+file.times[n];
++    reader.querySelector("article div").textContent=detail;
++    by("route-proof").onclick=()=>open(steps[phase],"Relecture · "+title);
++   };
++   li.append(button);list.append(li);
++  });
++  list.children[file.position].firstChild.click();
++  reader.showModal();
++ }
 + function update(){
 +  if(viewer.open)viewer.close();
++  if(reader.open)reader.close();
++  by("route-tools")?.remove();
 +  by("phase-card")?.remove();
 +  if(!book.open)return;
 +  const pick=root.querySelector('#case-tabs [id^="pick-"][aria-pressed=true]');
@@ -1058,6 +1124,21 @@ index 0000000000000000000000000000000000000000..bd06a2d2778c08d9764a3d4f59b7cc04
 +   show(selected[0]);viewer.showModal();
 +  }
 +  card.onclick=()=>open();
++  const tools=document.createElement("div");
++  tools.id="route-tools";
++  tools.innerHTML='<button id="route-load">Ouvrir un parcours JSON</button><input id="route-file" type="file" accept=".json" hidden><div id="route-error" role="alert"></div>';
++  card.after(tools);
++  const file=by("route-file"),error=by("route-error");
++  by("route-load").onclick=()=>file.click();
++  file.onchange=async()=>{
++   const f=file.files[0];file.value="";error.textContent="";
++   if(!f)return;
++   try{
++    if(f.size>8192)throw Error();
++    const raw=await f.text();
++    if(tools.isConnected&&book.open&&!viewer.open&&!reader.open)restore(raw,id,c,open);
++   }catch{error.textContent="Fichier incompatible. Ouvrez un parcours JSON du ticket nº "+id+"."}
++  };
 +  if(i!==9)return;
 +  const data=readReview(Number(id)),report=by("case-report");
 +  if(!data||!report)return;
@@ -1106,6 +1187,16 @@ index 0000000000000000000000000000000000000000..bd06a2d2778c08d9764a3d4f59b7cc04
 +   panel.querySelector("p").textContent="Journal local · Lecture seule. Les documents du LAB restent indépendants de cet exercice.";
 +   rows.innerHTML='<div id="review-controls"><button id="review-prev">← Précédent</button><output></output><button id="review-next">Suivant →</button></div><input id="review-position" type="range" min="0" aria-label="Événement du dossier"><article aria-live="polite"><b></b><span></span><small></small></article><div id="review-next-step"></div>';
 +   const range=by("review-position"),prev=by("review-prev"),next=by("review-next");
++   const save=document.createElement("button");
++   save.id="route-save";save.textContent="Enregistrer le parcours JSON · sans saisies privées";
++   rows.append(save);
++   save.onclick=()=>{
++    const dataFile={...identity(id,c),events:data.history.map(r=>r.title),times:data.history.map(r=>r.time),position:index};
++    const link=document.createElement("a");
++    link.download="GLPI-"+id+"-parcours.json";
++    link.href=URL.createObjectURL(new Blob([JSON.stringify(dataFile)],{type:"application/json"}));
++    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
++   };
 +   const last=data.history.length-1;
 +   range.max=String(last);
 +   function seek(n){
