@@ -603,7 +603,7 @@ index 6731624dec2e699c335c78f029041a615766ca14..f47227e84c102865e8b04611f473c3f2
    new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open","hidden","alt","data-ticket","data-step"],childList:true});
   }else{
 diff --git a/v3-spike/vertical/copilot/export_demo.py b/v3-spike/vertical/copilot/export_demo.py
-index 2c68394e9077f0fda4300d53bead393599c8aba0..f41b541cb8acfa68612b2e910eaa27ec0d6adde3 100644
+index 2c68394e9077f0fda4300d53bead393599c8aba0..985d03dab9358b7ab30228324e5255314bd5a204 100644
 --- a/v3-spike/vertical/copilot/export_demo.py
 +++ b/v3-spike/vertical/copilot/export_demo.py
 @@ -8,6 +8,67 @@ s=s.replace('wall.showModal();','')
@@ -690,7 +690,7 @@ index 2c68394e9077f0fda4300d53bead393599c8aba0..f41b541cb8acfa68612b2e910eaa27ec
 +  const state=states.get(id);
 +  if(id!==cid||step!==9||!state?.end||!book.open)return null;
 +  return {events:timeline(id).events.filter(e=>e.kind!=="Interaction locale"),
-+   log:state.log.filter(r=>r.i===4||r.i===6),health:state.health,status:statusOf(state)};
++   history:state.log.map(r=>({...r,phase:labels[r.i]})),next:state.next,health:state.health,status:statusOf(state)};
 + };
 +"""
 + s+="\n;(()=>{let readReview;\n"+widget.replace(anchor,reader+anchor)
@@ -926,10 +926,10 @@ index 81dd993016d424e72c68ca6ed52b4e1465dacc25..96717d2eaa8cbae7d81b9cf49b8bfa2e
        "matches": [
 diff --git a/v3-spike/vertical/copilot/phase_viewer.js b/v3-spike/vertical/copilot/phase_viewer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..656d5c930e0752c8b12fb4863f98a3b4ded2bf47
+index 0000000000000000000000000000000000000000..bd06a2d2778c08d9764a3d4f59b7cc040a0bc948
 --- /dev/null
 +++ b/v3-spike/vertical/copilot/phase_viewer.js
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,204 @@
 +// Optional offline companion. The casebook remains mounted and owns all decisions.
 +function installPhaseViewer(dossiers,readReview){
 + const root=document.getElementById("gamma-assistant").shadowRoot;
@@ -971,6 +971,11 @@ index 0000000000000000000000000000000000000000..656d5c930e0752c8b12fb4863f98a3b4
 + #summary-panel article b{display:block;color:#9bd4ff;margin-bottom:5px}
 + #summary-panel article small{display:block;margin-top:6px;color:#b1c7d9}
 + #summary-proof{margin-top:12px}
++ #review-controls{display:flex;align-items:center;gap:12px;margin:12px 0}
++ #review-controls output{color:#8ce5d2;font-variant-numeric:tabular-nums}
++ #review-controls button:disabled{opacity:.45}
++ #review-position{width:100%;accent-color:#58d4bd}
++ #review-next-step{color:#f3c68a;line-height:1.55}
 + </style>
 + <dialog id="phase-view" aria-labelledby="phase-title">
 +  <header><div><small id="phase-origin"></small><b id="phase-title"></b></div>
@@ -1029,14 +1034,14 @@ index 0000000000000000000000000000000000000000..656d5c930e0752c8b12fb4863f98a3b4
 +  else thumb.hidden=true;
 +  card.querySelector("b").textContent=assets[keys[0]].title+" ↗";
 +  log.prepend(card);
-+  function open(selected=keys){
++  function open(selected=keys,origin=phase.innerText.trim()){
 +   if(!book.open||!card.isConnected||viewer.open)return;
 +   const menu=by("phase-assets");
 +   menu.replaceChildren();
 +   function show(key){
 +    const doc=assets[key];
 +    magnify(false);
-+    by("phase-origin").textContent="GLPI nº "+id+" · "+phase.innerText.trim()+" · Lecture seule";
++    by("phase-origin").textContent="GLPI nº "+id+" · "+origin+" · Lecture seule";
 +    by("phase-title").textContent=doc.title;
 +    by("phase-caption").querySelector("span").textContent=doc.note;
 +    by("phase-caption").querySelector("small").textContent=c.run+" · "+c.evidence+" · "+doc.source+" · Archive indépendante de vos choix";
@@ -1068,7 +1073,7 @@ index 0000000000000000000000000000000000000000..656d5c930e0752c8b12fb4863f98a3b4
 +  const tabs=panel.querySelector("nav");
 +  const sections=[
 +   ["hitl","Décision humaine","Demande et réponse locales. Seul le décideur peut autoriser la simulation.",
-+    data.log.map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
++    data.history.filter(r=>r.i===4||r.i===6).map(r=>[r.title,r.text,r.time]),["request","resume","return","readback"]],
 +   ["ai","Analyst et Critic","Verdicts archivés et explications reconstituées. Cause inconnue · Production DENY",
 +    data.events.filter(e=>e.kind==="Lecture guidée").map(e=>[e.source,e.title,e.why]),["audit","during","grafana"]],
 +   ["chat","Mattermost","#"+c.relay.channel+" · Fil scénarisé. Les réponses privées de cet exercice restent locales.",
@@ -1092,6 +1097,35 @@ index 0000000000000000000000000000000000000000..656d5c930e0752c8b12fb4863f98a3b4
 +    proof.onclick=()=>open(docs);
 +   };
 +  }
++  // Read only recorded actions. A jump to the final report never implies intermediate work.
++  const replay=document.createElement("button");
++  replay.id="summary-replay";replay.textContent="Revoir le parcours";tabs.append(replay);
++  let index=0;
++  replay.onclick=()=>{
++   for(const b of tabs.children)b.setAttribute("aria-pressed",String(b===replay));
++   panel.querySelector("p").textContent="Journal local · Lecture seule. Les documents du LAB restent indépendants de cet exercice.";
++   rows.innerHTML='<div id="review-controls"><button id="review-prev">← Précédent</button><output></output><button id="review-next">Suivant →</button></div><input id="review-position" type="range" min="0" aria-label="Événement du dossier"><article aria-live="polite"><b></b><span></span><small></small></article><div id="review-next-step"></div>';
++   const range=by("review-position"),prev=by("review-prev"),next=by("review-next");
++   const last=data.history.length-1;
++   range.max=String(last);
++   function seek(n){
++    index=Math.max(0,Math.min(last,n));
++    const r=data.history[index];
++    range.value=String(index);
++    prev.disabled=index===0;next.disabled=index===last;
++    rows.querySelector("output").textContent=(index+1)+" / "+(last+1);
++    rows.querySelector("b").textContent=r.phase+" · "+r.title;
++    rows.querySelector("span").textContent=r.text;
++    rows.querySelector("small").textContent=r.time+" · GLPI nº "+id+" · "+c.evidence;
++    by("review-next-step").textContent=index===last?"Suite · "+data.next:"";
++    const docs=r.i===8&&!data.health?["during"]:steps[r.i];
++    proof.textContent="Archives de cette étape ↗";
++    proof.onclick=()=>open(docs,r.phase);
++   }
++   range.oninput=()=>seek(range.valueAsNumber);
++   prev.onclick=()=>seek(index-1);next.onclick=()=>seek(index+1);
++   seek(index);
++  };
 +  tabs.firstElementChild.click();
 + }
 + book.addEventListener("close",()=>{if(!book.open&&viewer.open)viewer.close()});

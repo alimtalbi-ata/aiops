@@ -85,6 +85,11 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
    const [file]=await Promise.all([page.waitForEvent("download"),locator.click()]);
    const path=out+"/"+(name||file.suggestedFilename());await file.saveAs(path);return path;
   };
+  const unanswered=process.env.REVIEW_PATH==="unanswered",failure=process.env.REVIEW_PATH==="precheck";
+  if(unanswered){
+   await tap("escalate");await pause();
+   assert.match(await bot("case-report").innerText(),/Décision sur le plan · Aucune autorisation/);
+  }else{
   await bot("reply-by").fill("Astreinte SRE · LAB");
   await bot("reply").fill(id===3?"Retrait non confirmé. Version de référence à valider avec le propriétaire du catalogue.":id===4?"Injection de 800 ms limitée au chemin S3 pendant le test LAB. Contrôler les trois lectures.":"Exercice isolé. Aucune maintenance confirmée. Limiter le test au modèle local et vérifier les trois médias.");
   await pause();await tap("respond");await pause();await tap("submit-plan");
@@ -96,9 +101,20 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
    assert.match(await bot("case-report").innerText(),/Exécution · Non effectuée/);
    assert.equal(await bot("simulate").count(),0);
   }else{
-  await tap("accept-plan");await pause();await tap("simulate");await pause();
+  await tap("accept-plan");await pause();
+  if(failure){
+   await tap("simulate-failure");await pause();
+   assert.match(await bot("case-report").innerText(),/État inchangé/);
+  }else{
+  await tap("simulate");await pause();
   await tap("verify-health");await pause();await tap("finish");await pause();
   assert.match(await bot("case-report").innerText(),/Contrôle de santé historique · PASS/);
+  }
+  }
+  }
+  if(failure||unanswered){
+   assert.match(await bot("case-report").innerText(),/Contrôle de santé historique · Non effectué/);
+   assert.equal(await bot("verify-health").count(),0);
   }
   await save(bot("case-export"),"GLPI-"+id+"-rapport.txt");
   await tap("audit-open");const journal=await save(bot("audit-save"),"journal.json");
@@ -109,8 +125,9 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   assert.equal(doc.video_sha256,crypto.createHash("sha256").update(bytes).digest("hex"));
   assert.equal(doc.run_id,c.run);assert.equal(doc.incident_id,c.incident);assert.equal(doc.classification,"LOCAL_NAVIGATION_ONLY");
   assert.equal(doc.production_authorized,false);
-  for(const name of ["Avis Analyst","Avis Critic","Politique","Rapport","Décision"])
+  for(const name of ["Avis Analyst","Avis Critic","Politique","Rapport"])
    assert.ok(doc.markers.some(m=>m.label==="Démo GLPI nº "+id+" · "+name),name);
+  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Décision")),!unanswered);
   const messages=doc.markers.filter(m=>m.label.includes("Mattermost · "));
   assert.equal(new Set(messages.map(m=>m.label)).size,5);
   assert.doesNotMatch(fs.readFileSync(journal,"utf8"),/Aucune maintenance confirmée|Interrompre si/);
@@ -118,8 +135,8 @@ const kit=(script,...args)=>JSON.parse(cp.execFileSync("python3",["../kit/releas
   const j=JSON.parse(fs.readFileSync(journal));
   assert.equal(j.ticket,id);
   assert.equal(j.events.filter(e=>e.source.startsWith("Mattermost ·")).length,5);
-  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Simulation")),id!==3);
-  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Contrôle de santé")),id!==3);
+  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Simulation")),id!==3&&!unanswered);
+  assert.equal(doc.markers.some(m=>m.label.endsWith(" · Contrôle de santé")),id!==3&&!unanswered&&!failure);
   for(const other of Object.values(cases).filter(v=>v.run!==c.run)){
    for(const token of [other.run,other.incident,other.evidence])assert.ok(!JSON.stringify([doc,j]).includes(token));
   }

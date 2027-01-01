@@ -35,6 +35,31 @@ const {pathToFileURL}=require('node:url');
    const bot=id=>page.locator("#gamma-assistant #"+id),tap=id=>bot(id).click();
    const cases=require(process.cwd()+"/copilot/incidents.json");
    const screens=new Set();
+   async function review(id,count,last){
+    const report=await bot("case-report").innerText();
+    await tap("summary-replay");
+    const position=bot("review-position"),row=bot("summary-list").locator("article");
+    assert.equal(await position.getAttribute("max"),String(count-1));
+    assert.ok(await bot("review-prev").isDisabled());
+    for(let i=0;i<count;i++){
+     if(i)await tap("review-next");
+     assert.equal(await position.inputValue(),String(i));
+     assert.ok((await row.innerText()).includes(cases[id].evidence));
+     assert.ok(report.includes(await row.locator("span").textContent()));
+     if(i<count-1)assert.equal(await bot("review-next-step").innerText(),"");
+    }
+    assert.ok(await bot("review-next").isDisabled());
+    assert.ok((await row.innerText()).includes(last));
+    assert.ok((await bot("review-next-step").innerText()).startsWith("Suite"));
+    await tap("summary-proof");
+    assert.ok((await bot("phase-origin").innerText()).includes("GLPI nº "+id));
+    assert.equal(await bot("phase-assets").locator('[data-asset="after"]').count(),count===10?1:0);
+    await tap("phase-return");
+    await tap("review-prev");await tap("summary-ai");await tap("summary-replay");
+    assert.equal(await position.inputValue(),String(count-2));
+    await position.press("Home");assert.equal(await position.inputValue(),"0");
+    assert.equal(await bot("case-report").innerText(),report);
+   }
    for(const id of [2,3,4]){
     if(id!==2)await tap("pick-"+id);
     const c=cases[id];
@@ -116,7 +141,28 @@ const {pathToFileURL}=require('node:url');
      assert.equal(await bot("summary-"+section).getAttribute("aria-pressed"),"true");
      assert.equal(await bot("case-report").innerText(),report);
     }
+    await review(id,id===3?8:10,id===3?"Refus":"PASS");
    }
+   await page.reload();
+   for(const id of [2,4]){
+    if(id===4)await tap("pick-4");
+    for(const action of ["take","investigate","collect","attach","qualify","send-request"])await tap(action);
+    if(id===2)await tap("escalate");
+    else{
+     await bot("reply-by").fill("LAB");await bot("reply").fill("Confirmer le périmètre");
+     await tap("respond");await tap("submit-plan");
+     await bot("judge").fill("LAB");await bot("why").fill("Tester le précontrôle");
+     await tap("accept-plan");await tap("simulate-failure");
+    }
+    const report=await bot("case-report").innerText();
+    assert.ok(report.includes("Contrôle de santé historique · Non effectué"));
+    assert.ok(report.includes(id===2?"Aucune autorisation":"Échec simulé avant modification"));
+    await review(id,id===2?6:9,id===2?"Sans réponse":"État inchangé");
+    await tap("summary-health");await tap("summary-proof");
+    assert.deepEqual(await bot("phase-assets").locator("button").evaluateAll(bs=>bs.map(b=>b.dataset.asset)),["during"]);
+    await tap("phase-return");
+   }
+   console.log("CASE_HISTORY_PASS",width,height,5);
    assert.equal(screens.size,27);assert.deepEqual(errors,[]);
    console.log("PHASE_VIEWER_PASS",width,height,screens.size);
    console.log("DECISION_REVIEW_PASS",width,height,12);
