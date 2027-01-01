@@ -149,6 +149,70 @@ def pair_paths(a, b, expected):
     a.update(peer=b["folder"], split=split)
 
 
+def archive_data(html, name="data"):
+    payload, = re.findall(r'<script type="application/json" id="' + name + r'">(.*?)</script>', html, re.S)
+    return json.loads(payload)
+
+
+def cmdb_catalog(src, dest, views):
+    """Match the reviewed Twin inventory to the independent, archived P0.56 evaluation."""
+    def read(aid, sha, filename):
+        archive = src / f"{aid}.zip"
+        assert digest(archive) == sha
+        with zipfile.ZipFile(archive) as z:
+            return z.read(filename).decode()
+
+    twin = read(18416671283, "7fd5ffd27130d14b44972e62e4dab0ca7bc4486c33b618038e22c05087cbc8a3",
+                "GAMMA-43-incidents.html")
+    source = (18427325670, "9a512592e5fb1147aca040e73f97b6c1db26cf39d564631b44a34dcd0ba1a7ae")
+    assert twin == read(*source, "report.html")
+    review = read(*source, "GAMMA-43-incidents-IA.html")
+    results = json.loads(read(*source, "results.json"))
+    assert archive_data(review, "paired-data") == results
+    assert results["revision"] == "69baeb2a4fd73c8dd294e5f5090afb43e161ea06"
+    assert results["operational_decision"] == "DENY" and results["root_cause"] == "UNKNOWN"
+    assert results["action_authorized"] is results["production_authorized"] is False
+    assert results["worker_submissions"] == 0 and results["environment"] == "LAB"
+    folder = dest / "twin"
+    data = archive_data(twin)
+    assert data == archive_data(review) == archive_data((folder / "GAMMA-43-incidents.html").read_text())
+    assert len(data["items"]) == len(results["runs"]) == 43
+    catalog = []
+    refs = set()
+    for item in data["items"]:
+        pair = results["runs"][item["run_id"]]
+        assert pair["binding"] == item["binding_sha256"] and pair["scenario"] == item["scenario"]
+        assert [p["phase"] for p in item["phases"]] == ["baseline", "incident", "log", "event"]
+        ids = [item["scenario"], item["run_id"], item["incident_id"]]
+        ids.extend(p["evidence_id"] for p in item["phases"])
+        for ref in ids:
+            assert re.fullmatch(r"[a-zA-Z0-9_-]+", ref) and ref.upper() not in refs
+            refs.add(ref.upper())
+        catalog.append(dict(ids=ids, asset=item["root"], metric=item["metric"],
+                            verdicts=[pair["full"][role]["verdict"] for role in ("ANALYST", "CRITIC")],
+                            linked=bool(item["path"])))
+    assert len(refs) == 301
+    for v in views.values():
+        assert not refs.intersection(v[k].upper() for k in ("scenario", "run", "incident", "proof"))
+    (folder / "GAMMA-1212.html").write_text(twin)
+    (folder / "GAMMA-1211.html").write_text(review)
+    # Use the archive's own resolver. A broken deep link must never open the default incident.
+    seed = 'show("PDU_OUTLET_FAILURE");'
+    assert review.count(seed) == 1
+    entry = """
+const target=resolveReference(items,location.hash.slice(1));
+window.addEventListener("hashchange",()=>location.reload());
+if(target)show(target.row.scenario,target.index);
+else document.body.replaceChildren(document.createTextNode("Référence CMDB absente ou ambiguë. Revenez au Studio."));
+"""
+    # Avoid loading the evaluation renderer when there is no dossier to render.
+    script = review.replace(seed, entry)
+    guard = 'const review = JSON.parse(by("paired-data").textContent);'
+    assert script.count(guard) == 1
+    (folder / "relecture.html").write_text(script.replace(guard, 'if(!target)return;'+guard))
+    return catalog
+
+
 def build(src, dest, demo):
     dest.mkdir(parents=True,exist_ok=False)
     assert digest(demo)=="c42fa82c5e0d7cc54f22480088d5d261e491c51a64267f3561fb77fa0a4ff046"
@@ -198,7 +262,8 @@ def build(src, dest, demo):
     pair_paths(views["s3-4-standard"], views["s3-4-precheck"], 8)
     payload=json.dumps([views[k] for k in names],ensure_ascii=False).replace("<",r"\u003c")
     html=Path(__file__).with_name("studio_pack.html").read_text().replace("/*DATA*/",payload)
-    (dest/"index.html").write_text(html)
+    catalog = json.dumps(cmdb_catalog(src, dest, views), ensure_ascii=False).replace("<",r"\u003c")
+    (dest/"index.html").write_text(html.replace("/*CMDB*/", catalog))
     (dest/"SHA256SUMS").write_text("".join(f"{digest(p)}  {p.relative_to(dest)}\n" for p in sorted(dest.rglob("*")) if p.is_file()))
 
 if __name__=="__main__":

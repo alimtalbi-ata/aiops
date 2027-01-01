@@ -123,9 +123,21 @@ button:disabled{opacity:.55;cursor:default}
 .rail{display:flex;height:7px;border-radius:4px;overflow:hidden;background:#061221;margin:5px 0}
 #timeKey{margin:12px 0;font-size:13px;color:#c4d9ec}
 #timeKey span{padding-left:6px}
+#library{max-width:950px;padding:24px}
+#archiveForm{display:flex;gap:8px;margin:12px 0}
+#library input,#library select{background:#07192d;color:#eef6ff;font:inherit;border:1px solid #47728c;border-radius:8px;padding:9px;min-width:0;flex:1}
+#archivePicker{max-width:340px}
+#lookupError{color:#ffcb83}
+#referenceResult{margin:12px 0;overflow-wrap:anywhere}
+#referenceResult button{margin:4px 8px 0 0}
+.receipts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}
+.receipts span{display:block;font:12px/2 monospace}
+.receipts a[aria-current=true]{background:#164541;color:#8ef6e1;border-color:#78dac9}
+.verdict{display:grid;grid-template-columns:105px 1fr;padding:8px 0;border-bottom:1px solid #33516d}
+#library footer{display:flex;gap:10px;padding:0}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
-<nav><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
+<nav><button id="openLibrary">Rechercher un dossier</button><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
 <p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
 <nav id="list"></nav>
 <section id="noc" aria-label="NOC des lectures S3">
@@ -172,6 +184,15 @@ button:disabled{opacity:.55;cursor:default}
 <button>Comparer au parcours enregistré</button></form>
 <div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button><button id="printPractice">Rapport imprimable</button></nav></div>
 </div></dialog>
+<dialog id="library" aria-labelledby="archiveHeading">
+<nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
+<p>Choisissez un scénario ou saisissez un identifiant complet de scénario, de run, d’incident ou de preuve. Les deux collections sont indépendantes.</p>
+<form id="archiveForm"><select id="archivePicker" aria-label="Choisir le dossier"></select>
+<input type="search" id="lookupInput" aria-label="Référence exacte" autocomplete="off" placeholder="Ex. EVD-C6F496B1FA8C2C42" maxlength="96"><button>Rechercher</button></form>
+<div role="status" id="lookupError"></div><section id="referenceResult"></section>
+<footer><a href="twin/GAMMA-1212.html" target="_blank" rel="noopener">Catalogue Twin avec historique ↗</a>
+<a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">Revue Analyst et Critic ↗</a></footer>
+</dialog>
 <dialog id="overview" aria-labelledby="overviewTitle">
 <nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
 <p>Sélectionnez un incident pour filtrer les parcours, puis un suivi pour revoir son enregistrement. Les mesures initiales sont comptées une seule fois par incident.</p>
@@ -200,6 +221,81 @@ const views=/*DATA*/;
 const el=id=>document.getElementById(id),film=el("film");
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 let current,active=-1;
+const archiveCatalog=/*CMDB*/;
+const s3Catalog=[...new Map(views.map(v=>[v.incident,{
+ ids:[v.scenario,v.run,v.incident,v.proof],ticket:v.ticket,
+ recordings:views.filter(other=>other.incident===v.incident)
+}])).values()];
+const catalog=[...s3Catalog,...archiveCatalog];
+const verdicts={ALIGNED:"Contrôle et preuves conformes",INVALID:"Réponse non exploitable",
+ SIGNAL_MISMATCH:"Preuves manquantes ou incorrectes",WRONG_CHECK:"Autre contrôle choisi",
+ UNSUPPORTED_CAUSE:"Cause affirmée sans preuve suffisante"};
+function exactReference(rows,input){
+ const key=input.trim().toUpperCase();
+ const found=[];
+ for(const row of rows)row.ids.forEach((value,i)=>{
+  if(value.toUpperCase()===key)found.push({row,i});
+ });
+ return found.length===1?found[0]:null;
+}
+function displayReference(row,i){
+ const result=el("referenceResult");
+ result.replaceChildren();
+ el("archivePicker").value=row.ids[0];
+ el("lookupError").textContent="";
+ add(result,"small",row.recordings?"STUDIO S3　/　GLPI Nº "+row.ticket:"TWIN CMDB　/　ARCHIVES LAB");
+ add(result,"h2",row.ids[0]);
+ add(result,"p",row.ids[1]+"　·　"+row.ids[2]);
+ if(row.recordings){
+  add(result,"p","Preuve S3 · "+row.ids[3]+". Les variantes de replay partagent le même incident.");
+  for(const v of row.recordings){
+   const b=add(result,"button",v.name+" →");
+   b.onclick=()=>{el("library").close();select(v);film.scrollIntoView({block:"center"})};
+  }
+  return;
+ }
+ add(result,"p",row.asset+" · "+row.metric+" · "+(row.linked?"Chemin de dépendance disponible":"Aucun chemin identifié"));
+ const grid=add(result,"div","");grid.className="receipts";
+ const selected=i<3?4:i;
+ for(const [j,label] of ["Référence","Incident","Journal","Événement"].entries()){
+  const link=add(grid,"a","");
+  link.href="twin/relecture.html#"+row.ids[3+j];
+  link.target="_blank";link.rel="noopener";
+  add(link,"b",label+" ↗");add(link,"span",row.ids[3+j]);
+  if(j+3===selected)link.setAttribute("aria-current","true");
+ }
+ add(result,"p","Ouvrez une preuve pour afficher sa phase, le chemin Twin et les avis associés.");
+ add(result,"small","ÉVALUATION HISTORIQUE · P0.56");
+ row.verdicts.forEach((code,k)=>{
+  const line=add(result,"div","");line.className="verdict";
+  add(line,"b",k?"Critic":"Analyst");add(line,"span",verdicts[code]||code);
+ });
+ add(result,"p","Le verdict évalue le choix du contrôle et ses citations. La cause reste inconnue. Aucune action autorisée.");
+}
+const picker=el("archivePicker");
+for(const row of catalog){
+ const option=add(picker,"option",(row.recordings?"S3 · ":"CMDB · ")+row.ids[0]);
+ option.value=row.ids[0];
+}
+picker.onchange=()=>{
+ el("lookupInput").value="";
+ displayReference(catalog[picker.selectedIndex],0);
+};
+el("archiveForm").onsubmit=e=>{
+ e.preventDefault();
+ const found=exactReference(catalog,el("lookupInput").value);
+ if(found)displayReference(found.row,found.i);
+ else el("lookupError").textContent="Référence absente ou ambiguë. La sélection est conservée.";
+};
+el("openLibrary").onclick=()=>{
+ film.pause();
+ el("lookupInput").value="";
+ displayReference(s3Catalog.find(row=>row.ids[2]===current.incident),0);
+ el("library").showModal();
+ el("lookupInput").focus();
+};
+el("closeLibrary").onclick=()=>el("library").close();
+
 const assistant=el("assistant"),thread=el("thread");
 const exercise=el("exercise"),decisionForm=el("choiceForm");
 function clearPractice(){

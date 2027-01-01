@@ -43,6 +43,63 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     assert.ok((await report.pdf({preferCSSPageSize:true})).length>10000);
     await report.close();
    }
+   await page.locator("#openLibrary").click();
+   assert.equal(await page.locator("#archivePicker option").count(),46);
+   const audit=await page.evaluate(()=>{
+    let count=0;
+    for(const row of catalog){
+     row.ids.forEach((value,i)=>{
+      const match=exactReference(catalog,value.toLowerCase());
+      if(!match||match.row!==row||match.i!==i||exactReference([row,row],value))throw Error(value);
+      displayReference(row,i);
+      if(!row.recordings){
+       const link=document.querySelector(".receipts a[aria-current=true]");
+       if(link.hash!=="#"+row.ids[i<3?4:i])throw Error("phase mismatch");
+      }else if(document.querySelectorAll("#referenceResult button").length!==row.recordings.length)throw Error("replay mismatch");
+      count++;
+     });
+    }
+    return count;
+   });
+   assert.equal(audit,313);
+   const input=page.locator("#lookupInput");
+   await input.fill("evd-c6f496b1fa8c2c42");
+   await input.press("Enter");
+   const selected=page.locator(".receipts a[aria-current=true]");
+   assert.equal(await selected.locator("b").textContent(),"Journal ↗");
+   const href=await selected.evaluate(a=>a.href);
+   await input.fill("EVD-C6F496B1FA8C2C4");
+   await input.press("Enter");
+   assert.ok((await page.locator("#lookupError").textContent()).includes("absente"));
+   assert.equal(await selected.evaluate(a=>a.href),href);
+   const twin=await browser.newPage({offline:true,viewport:{width,height}});
+   twin.on("pageerror",e=>errors.push(e.message));
+   twin.on("request",r=>{if(/^https?:/.test(r.url()))errors.push(r.url())});
+   await twin.goto(href);
+   assert.equal(await twin.locator("#receipt").textContent(),"EVD-C6F496B1FA8C2C42");
+   assert.equal(await twin.locator("#scenario").textContent(),"SAN_LATENCY");
+   assert.equal(await twin.locator("#roles [data-role]").count(),2);
+   assert.equal(await twin.evaluate(()=>{
+    let total=0;
+    for(const item of items)for(const p of item.phases){
+     const result=resolveReference(items,p.evidence_id);
+     if(!result||result.row!==item)throw Error("archive mismatch");
+     show(result.row.scenario,result.index);
+     if(by("receipt").textContent!==p.evidence_id)throw Error("evidence mismatch");
+     total++;
+    }
+    return total;
+   }),172);
+   await twin.goto("about:blank");
+   await twin.goto(href.split("#")[0]+"#"+await page.evaluate(()=>current.proof));
+   assert.equal(await twin.locator("#receipt").count(),0);
+   assert.ok((await twin.locator("body").innerText()).includes("absente"));
+   await twin.close();
+   await page.locator("#archivePicker").selectOption("NOVASHOP_S3_DOWN");
+   assert.equal(await page.locator("#referenceResult button").count(),2);
+   await page.locator("#referenceResult button").last().click();
+   assert.equal(await page.locator("#list button").nth(3).getAttribute("aria-pressed"),"true");
+   console.log("STUDIO_ARCHIVE_SEARCH_PASS",audit,width,height);
    const film=page.locator("#film");
    const overview=page.locator("#overview"),routes=page.locator("#routes tr");
    await page.locator("#openOverview").click();
