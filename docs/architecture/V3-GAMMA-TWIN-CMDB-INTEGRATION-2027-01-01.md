@@ -9,7 +9,7 @@ This draft integration branch combines the read-only GAMMA CMDB replay and opera
 - Twin/CMDB adapter baseline: `32736779e3c74b9f592e2cbaf6b796e9ac684876` (PR #1206).
 - GAMMA replay and operator review: `3deda98c173fe95f9cd933a01fc120e8185a53f3` (PR #1207).
 - Legacy LAB dependency bundle: `244ae11051af6c2368ca6fa6a56bd3b8ee425cfd` (PR #1194).
-- Copilot browser extension remains independently pinned by the workflow to `a2907afcf9b609be548e72b6e448727a86ea4be7`.
+- Copilot browser extension remains independently pinned by the workflow to `968e09c2be3037e6052d179844bf00f8e3d7c962`.
 
 ## Why the dependency bundle is explicit
 
@@ -33,7 +33,9 @@ The #1206 Twin topology contract already enumerates the additional datacenter/fa
 
 ## Qualification boundary
 
-This is a synthetic LAB/DEMO replay and a read-only Twin projection. The workflow must remain `DENY`; no causality, source authentication, tenant authorization, trusted Evidence-store resolution, Worker execution, or production authority is established. A passing replay validates deterministic shape/binding consistency only.
+The archived CMDB replay and archive lookup are read-only. The guided scenario catalogue also permits an explicit user-selected synthetic DEMO ingest: the loopback server accepts only an exact `{campaign, scenario_id, tick}` tuple, resolves the scenario against the canonical V2/V3 allowlisted library, generates its four synthetic input records and sends them through the existing Twin graph validation and Core/Evidence DEMO persistence path. It rejects extra fields, unknown campaigns/scenarios, boolean or out-of-range ticks, and unbound enterprise resources. This creates a synthetic Run/Evidence dossier in the disposable LAB; it does not call a Worker, request Policy approval, alter hosts, or authorize LIVE actions.
+
+Across the whole integration, Policy remains `DENY` for operational action. No causality, source authentication, tenant authorization, trusted Evidence-store provenance, Worker identity/execution, or production authority is established. A passing replay validates deterministic shape/binding consistency only.
 
 ## Required review before promotion
 
@@ -49,3 +51,9 @@ The integrated archive now supports exact, case-insensitive lookup against the 4
 The report keeps the six most recently visited dossiers and their last selected phase in an in-memory map for the current browser tab only. Reloading the report clears this navigation history. The archive contents remain immutable: no new API, storage write, model call, Worker action or registry mutation is introduced. The browser test exercises lookup by Run, Incident and Evidence, case/whitespace normalization, ambiguity/truncation rejection, phase restoration, the six-entry cap, and reset on reload. The workflow pins the Copilot browser extension to #1198 revision 968e09c2be3037e6052d179844bf00f8e3d7c962, matching the independently tested #1210 update.
 
 Qualification remains synthetic and offline. The #1210 source workflow reported 301 reference lookups, 129 unrelated associations rejected, and three witness decisions read back; these are archive/navigation checks, not source-authentication or tenant-authorization proof.
+
+## Guided Twin scenario dispatch — ported from PR #1193
+
+The operator catalogue exposes 16 Expanded V2 and 27 Datacenter V3 scenarios. The browser sends only the selected campaign, scenario ID and logical tick. The loopback server enforces the exact request schema and allowlists the scenario via the canonical library `BY_ID` map; it then materializes the scenario through the library's deterministic batch generator and validates every enterprise signal against the current Twin graph before DEMO publication. The integration adds `test_guided_catalog.py`, which exercises all 43 selections against the actual loopback HTTP handler, checks that each generates four deterministic records and one incident, and verifies that five invalid variants are rejected without publication.
+
+This explicit DEMO ingest is the sole write-capable guided path in this UI: it persists synthetic Run/Evidence records. It is not a remediation or Worker action. The separate archive reader, CMDB replay report and last-six in-tab navigation remain read-only and the history is cleared on browser reload.
