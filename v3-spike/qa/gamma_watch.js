@@ -26,14 +26,14 @@ const GammaWatch=(()=>{
     };
   }
   // Accept one time slice at a time. Never use a future return or the private scenario plan.
-  function monitor(rules){
+  function monitor(rules,history=[]){
     let last=0,previous=-Infinity;
     const active=new Map(),normal=new Map();
     const id=r=>JSON.stringify([r.resource,r.metric]);
     const catalog=new Map(rules.map(r=>[id(r),r]));
-    return frame=>{
+    function step(frame,prior=false){
       const time=Date.parse(frame.at);
-      if(!Number.isFinite(time)||time<=previous)throw Error("clock");
+      if(!Number.isFinite(time)||time<=previous||new Date(time).toISOString().replace(".000Z","Z")!==frame.at)throw Error("clock");
       const grouped=new Map();
       for(const v of frame.values){
         const k=id(v),r=catalog.get(k);
@@ -49,12 +49,12 @@ const GammaWatch=(()=>{
       const rows=[];
       for(const [k,values] of grouped){
         const rule=catalog.get(k), before=normal.get(k);
-        const row={rule,values:[...values].sort((a,b)=>a-b),before:before?.value,at:frame.at,
+        const row={rule,values:[...values].sort((a,b)=>a-b),before:before?.value,referenceAt:before?.at,referenceId:before?.id,at:frame.at,
           state:"CONFLICT",guide:null,citations:[]};
         if(values.size!==1){normal.delete(k);active.delete(k);}
         else{
           const value=row.values[0], hit=rule.low?value<=rule.threshold:value>=rule.threshold;
-          const signal={resource:rule.resource,metric:rule.metric,unit:rule.unit,value,at:frame.at,id:"t"+last};
+          const signal={resource:rule.resource,metric:rule.metric,unit:rule.unit,value,at:frame.at,id:(prior?"h":"t")+last};
           if(!hit){
             row.state=active.has(k)?"RETURN":"NORMAL";
             normal.set(k,signal);active.delete(k);
@@ -70,7 +70,14 @@ const GammaWatch=(()=>{
         rows.push(row);
       }
       return rows;
-    };
+    }
+    // Same validation and same evidence rules on both sides of the boundary.
+    // Preserve the clock, but start a separate numbering range for the foreground.
+    if(!Array.isArray(history)||history.length>60)throw Error("history");
+    for(const frame of history)step(frame,true);
+    last=0;
+    return frame=>step(frame);
+
   }
   return {index,monitor};
 })();

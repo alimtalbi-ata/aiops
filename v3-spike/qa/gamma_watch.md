@@ -1,6 +1,6 @@
 # Supervision GAMMA en LAB
 
-Ouvrir GAMMA-Supervision-P060.html hors ligne dans Chromium. Lire le premier avis, comparer référence et seuil, puis choisir « Contradiction suivante ». Le contrôle disparaît. Exporter le relevé pour conserver la justification. La recherche « verrou SQL » consulte séparément les guides et ne modifie aucun avis.
+Ouvrir GAMMA-Supervision-P061.html hors ligne dans Chromium. Lire le premier avis, comparer référence et seuil, puis choisir « Contradiction suivante ». Le contrôle disparaît. Exporter le relevé pour conserver la justification. La recherche « verrou SQL » consulte séparément les guides et ne modifie aucun avis.
 
 Le générateur Enterprise produit trois séquences de 120 instants. La frise affiche la séquence complète. Le tri lit chaque instant dans l’ordre avec les seules observations publiques. Il regroupe par actif et indicateur, écarte les doublons et oublie une référence après cinq minutes ou une contradiction. Un retour dans la plage ne prouve pas le rétablissement du service. Les liens applicatifs proviennent de la CMDB et ne démontrent aucune causalité.
 
@@ -16,3 +16,11 @@ node v3-spike/qa/check_gamma_watch.cjs /tmp/watch
 ```
 
 LAB uniquement. PROD DENY, L4 HOLD, CENTRAL inchangée. Aucun envoi à un exécuteur.
+
+## Contrôle au démarrage
+
+Décochez « Utiliser les 5 minutes précédentes » puis recochez cette option. Le signal et l’instant restent sélectionnés. « Apport de l’historique » passe au prochain cas où seule la présence de la mesure antérieure permet un conseil. Le fichier exporté conserve la source et la date de référence.
+
+Chaque séquence conserve exactement les observations P0.60. Le préfixe E14 indépendant utilise la graine augmentée de 1 000, un horizon de 60 instants et la même fréquence. Seules les mesures publiques entrent dans le moteur. Il rejoue au plus 60 instants du même LAB en mémoire et conserve la dernière mesure hors alerte par actif et indicateur pendant 300 secondes au plus. Une contradiction efface cette référence. Aucun accès à une base de production, aucune attribution de valeur nominale par défaut. La collecte réelle et la conservation durable restent hors de ce périmètre.
+
+Le test compare chaque décision à celle d’un flux continu et conserve les 147 différences par rapport au démarrage à froid dans history.json. Les 784 observations supplémentaires viennent du générateur et ne constituent pas une preuve de stabilité réelle.

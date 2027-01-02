@@ -1,4 +1,4 @@
-name: GAMMA supervision LAB
+name: GAMMA supervision LAB with prior observations
 on:
   pull_request:
     paths:
