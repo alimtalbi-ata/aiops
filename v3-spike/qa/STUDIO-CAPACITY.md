@@ -35,3 +35,9 @@ Les captures proviennent de GAMMA. Quand aucune vue propre à une étape n’exi
 Depuis le NOC, **Assistant du replay** ouvre les extraits de l’étape sélectionnée. Dans le suivi, **Assistant GLPI** et **Assistant Mattermost** ouvrent respectivement les notes et les messages proposés. Choisir un thème ou saisir une question comme « Pourquoi cette décision ? ». **Voir dans le dossier** positionne le lecteur sur le paragraphe source.
 
 La recherche par mots-clés couvre le dossier complet, y compris le bilan. Elle ne sollicite aucun modèle et ne transmet aucune donnée. La rubrique HITL sépare la réponse simulée des observations archivées. Fermer le dialogue efface la conversation. La première pression sur Échap ferme uniquement l’assistant. Aucune action sur les applications natives.
+
+## Depuis le portail du Studio · replays S3
+
+Sur la page d’accueil, choisir un des cinq parcours S3 puis **Grafana**. Dans la visionneuse, **Assistant de la capture** ouvre les lectures de l’incident et leurs références. Pour une lecture lente, comparer les durées au seuil de 500 ms même si les codes HTTP sont à 200. Les séries de contrôle déjà visibles dans les images Grafana sont historiques. Elles ne suffisent pas à établir le rétablissement du parcours choisi.
+
+La recherche utilise le repère de la capture agrandie, même si la vidéo est positionnée plus loin. Échap revient à l’image. Un clic sur l’horaire de la réponse ferme les deux fenêtres et rejoint la scène. L’assistant de la vidéo propose aussi **Grafana** à partir de la première vue du tableau. La mention du bilan dépend du repère atteint dans le parcours sélectionné. Les tableaux et messages restent des archives de démonstration, sans connexion aux services.

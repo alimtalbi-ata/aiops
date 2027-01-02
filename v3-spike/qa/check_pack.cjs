@@ -1050,6 +1050,41 @@ async function checkReviewUI(page,width,height){
      await img.decode();
      if(img.naturalWidth!==1920||img.naturalHeight!==1018)throw Error("unexpected screenshot dimensions");
     })));
+    // Open a past screenshot while the player is already at the report.
+    await page.locator("#toReport").click();
+    await page.waitForFunction(()=>!film.seeking);
+    const pausedAt=await page.locator("#film").evaluate(f=>f.currentTime);
+    await page.locator("#openGrafana").click();
+    await page.locator("#full").evaluate(img=>img.decode());
+    assert.match(await page.locator("#caption").innerText(),/Grafana/);
+    await page.locator("#askShot").click();
+    assert.equal(await thread.locator(".s3Graph > div").count(),3);
+    assert.ok((await thread.innerText()).includes(["503","404","500 ms","503","500 ms"][i]));
+    assert.match(await thread.innerText(),/reste à consulter/);
+    assert.ok(!(await thread.innerText()).includes("Aucun contrôle de santé effectué"));
+    if(width===1920&&i===2){
+     const pic=await page.screenshot();
+     fs.writeFileSync("Studio/assistant-grafana.png",pic);
+     fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  assistant-grafana.png\n");
+    }
+    await topic("Rapport");
+    assert.equal(await thread.locator("section").count(),1);
+    await page.keyboard.press("Escape");
+    await page.locator("#assistant").waitFor({state:"hidden"});
+    assert.ok(await page.locator("#viewer").isVisible());
+    assert.equal(await page.locator("#film").evaluate(f=>f.currentTime),pausedAt);
+    await page.locator("#closeShot").click();
+    await helper.click();await topic("Grafana");
+    assert.ok((await thread.innerText()).includes(passed?"Contrôle historique du parcours":"Aucun contrôle de santé effectué"));
+    await page.locator("#dismiss").click();
+    await cards.filter({hasText:"Avis Critic"}).first().click();
+    await page.locator("#askShot").click();
+    assert.ok((await thread.innerText()).includes("AGREE_CANDIDATE"));
+    await thread.locator("section button").first().click();
+    await page.waitForFunction(()=>!film.seeking);
+    assert.equal(await page.locator("dialog[open]").count(),0);
+    assert.match(await page.locator("#marks button[aria-pressed=true]").innerText(),/Avis Critic/);
+    console.log("STUDIO_SHOT_ASSISTANT_PASS",width,height,i);
     await cards.first().click();
     for(let k=0;k<await cards.count();k++){
      const card=cards.nth(k);

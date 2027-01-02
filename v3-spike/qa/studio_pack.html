@@ -216,16 +216,21 @@ button:disabled{opacity:.55;cursor:default}
  #reviewDialog footer{padding-top:10px}
  #handoff{margin-top:9px;padding-top:8px}
 }
+#openGrafana,#askShot{background:#83e5d0;color:#092238;font-weight:650}
+.s3Graph{margin:12px 0;font:13px/1.6 system-ui;font-variant-numeric:tabular-nums}
+.s3Graph>div{display:grid;grid-template-columns:106px 1fr 132px;gap:8px;align-items:center;margin:6px 0}
+.s3Graph span:last-child{text-align:right}
+#assistant small{overflow-wrap:anywhere;letter-spacing:.6px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><a href="capacity/index.html">Capacité LAB</a><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
-<p>Choisissez une vidéo du guide S3 ou ouvrez un ticket pour enquêter. Pour rejouer une demande de mesure sur les archives CMDB, utilisez « Rechercher un dossier ».</p>
+<p>Choisissez un parcours S3, puis Grafana pour interroger la capture ou un ticket pour enquêter. Pour rejouer une demande de mesure sur les archives CMDB, utilisez « Rechercher un dossier ».</p>
 <nav id="list"></nav>
 <section id="noc" aria-label="NOC des lectures S3">
 <div><small>NOC　/　INCIDENT S3</small><div id="summary"><div id="dial"><b id="affected"></b></div><div><h2 id="signal"></h2><p id="errors"></p></div></div></div>
 <div id="bars"></div>
 <div id="nocState"><small>CONTRÔLE HISTORIQUE</small><h2 id="health"></h2><p id="note"></p>
-<nav><button id="toCli">Voir la collecte</button><button id="toReport">Voir le rapport</button></nav></div>
+<nav><button id="openGrafana" aria-haspopup="dialog">Grafana</button><button id="toCli">Voir la collecte</button><button id="toReport">Voir le rapport</button></nav></div>
 </section><div class="grid"><section><small id="ref"></small><div class="line"><h2 id="title"></h2><button id="practice" disabled aria-haspopup="dialog">Exercice HITL</button>
 <button id="resume">Rouvrir un exercice</button><input id="importPractice" type="file" accept=".json,application/json" hidden></div>
 <div role="status" id="importStatus"></div>
@@ -236,7 +241,7 @@ button:disabled{opacity:.55;cursor:default}
 <section id="gallery"><div class="line"><h2 id="total"></h2><nav><button id="backShot">←</button><button id="forwardShot">→</button></nav></div>
 <p>Images du replay LAB. Ouvrez une capture pour l’agrandir ou retrouver la scène. Les repères trop courts ou sans image stable sont omis.</p>
 <div id="strip"></div></section>
-<dialog id="viewer" aria-labelledby="caption"><nav><strong id="caption"></strong><button id="closeShot">Fermer ×</button></nav>
+<dialog id="viewer" aria-labelledby="caption"><nav><strong id="caption"></strong><button id="askShot" aria-haspopup="dialog">Assistant de la capture</button><button id="closeShot">Fermer ×</button></nav>
 <img id="full" alt=""><nav><button id="prev">← Précédente</button><button id="seekShot">Voir dans le replay</button><button id="next">Suivante →</button></nav></dialog>
 <section id="case"><small>GLPI　/　SIMULATION LAB</small>
 <h2>Historique du ticket</h2><p>Chaque horaire ouvre le moment où l’étape a été enregistrée. Les commandes et mesures proviennent du rapport archivé. Aucune commande ne sera exécutée.</p>
@@ -1502,6 +1507,50 @@ function renderConversation(index){
  if(follow&&!feed.hidden)feed.scrollTop=feed.scrollHeight;
 }
 function fold(s){return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()}
+function grafanaShot(v){
+ return v.shots.find(s=>s.label==="NOC · Grafana S3 nº "+v.ticket);
+}
+function grafanaReading(index){
+ const shot=grafanaShot(current);
+ if(!shot||index<shot.index)return [];
+ const {during,limit,after,final}=current.metrics;
+ const format=ms=>ms.toFixed(3).replace(".",",")+" ms";
+ const peak=Math.max(...during.map(r=>r.ms));
+ const failed=during.filter(r=>r.code!==200);
+ const title=failed.length?failed.length+" / 3 lectures en erreur HTTP":
+  "HTTP 200 sur les trois objets · pic à "+format(peak);
+ const detail=failed.length?"Objets en défaut · "+failed.map(r=>r.name+" (HTTP "+r.code+")").join(", ")+".": 
+  "Les trois réponses dépassent le seuil de "+limit+" ms. Un code 200 ne garantit pas une réponse rapide.";
+ const conclusion=index<final?"Le bilan de ce parcours reste à consulter.":
+  after?"Contrôle historique du parcours · 3 lectures HTTP 200, maximum "+format(Math.max(...after.map(r=>r.ms)))+".":
+  "Aucun contrôle de santé effectué dans ce parcours.";
+ return [{i:shot.index,source:"Grafana · Signal S3",title,detail:detail+"\nLes valeurs de contrôle visibles dans la capture sont historiques. Elles ne prouvent pas la résolution de cet incident.\n"+conclusion,
+  readings:during,limit,peak}];
+}
+function drawReadings(block,r){
+ const graph=add(block,"div","");graph.className="s3Graph";
+ const scale=Math.max(r.peak,r.limit||0);
+ for(const point of r.readings){
+  const line=add(graph,"div","");
+  add(line,"span",point.name);
+  const track=add(line,"div","");track.className="track";
+  const fill=add(track,"i","");
+  fill.style.width=point.ms/scale*100+"%";
+  fill.style.background=point.code!==200?"#ff8b89":r.limit&&point.ms>=r.limit?"#ffcb73":"#77dfcc";
+  if(r.limit)add(track,"em","").style.left=r.limit/scale*100+"%";
+  add(line,"span",point.code+" · "+point.ms.toFixed(3).replace(".",",")+" ms");
+ }
+ add(block,"small",current.run+" · "+current.proof);
+}
+function openReplayAssistant(index,question){
+ film.pause();
+ el("ask").index=index;
+ el("context").textContent="GLPI nº "+current.ticket+"　·　"+current.proof+"　·　"+(current.marks[index]?.label||"Début");
+ thread.replaceChildren();el("query").value="";
+ assistant.showModal();
+ if(question)ask(question);
+ el("query").focus();
+}
 function ask(question){
  const q=fold(question), rows=historyAt(el("ask").index);
  const patterns=[
@@ -1517,7 +1566,7 @@ function ask(question){
  ];
  const rule=patterns.find(([re])=>re.test(q));
  const words=q.match(/[a-z0-9]{4,}/g)||[];
- const matches=rows.filter(r=>rule?rule[1].test(fold(r.topic)):words.length&&words.every(w=>fold(r.title+" "+r.detail).includes(w)));
+ const matches=/grafana|tableau de bord|signal s3/.test(q)?grafanaReading(el("ask").index):rows.filter(r=>rule?rule[1].test(fold(r.topic)):words.length&&words.every(w=>fold(r.title+" "+r.detail).includes(w)));
  const turn=add(thread,"div","");
  add(turn,"strong",question);
  if(!matches.length)add(turn,"p","Aucun extrait correspondant à ce stade. Essayez un thème proposé ou avancez dans le replay.");
@@ -1527,27 +1576,26 @@ function ask(question){
   const jump=add(block,"button",mark.dataset.stamp+"　·　"+r.source+"　↗");
   jump.onclick=()=>{
    assistant.close();
-   film.currentTime=current.marks[r.i].offset_ms/1000;
+   if(el("viewer").open)el("viewer").close();
+   mark.click();
    film.scrollIntoView({block:"center"});
   };
   add(block,"b",r.title);
+  if(r.readings)drawReadings(block,r);
   add(block,"p",r.detail);
  }
  thread.scrollTop+=turn.getBoundingClientRect().top-thread.getBoundingClientRect().top;
 }
-for(const label of ["Décisions IA","Cause racine","Mesures CLI","Mattermost","HITL","Rapport"]){
+for(const label of ["Grafana","Décisions IA","Cause racine","Mesures CLI","Mattermost","HITL","Rapport"]){
  add(el("topics"),"button",label).onclick=()=>ask(label);
 }
 el("ask").onclick=()=>{
  film.pause();
  const i=current.marks.findLastIndex(m=>m.offset_ms<=film.currentTime*1000+1);
- el("ask").index=i;
- el("context").textContent="GLPI nº "+current.ticket+"　·　"+current.proof+"　·　"+(current.marks[i]?.label||"Début");
- assistant.showModal();
- el("query").focus();
+ openReplayAssistant(i);
 };
 el("dismiss").onclick=()=>assistant.close();
-assistant.onclose=()=>{thread.replaceChildren();el("query").value=""};
+assistant.onclose=()=>{if(assistant.open)return;thread.replaceChildren();el("query").value=""};
 el("question").onsubmit=e=>{
  e.preventDefault();
  const q=el("query").value.trim();
@@ -1604,6 +1652,14 @@ function preview(j){
  if(!shot)return;
  film.pause();
  el("caption").textContent=current.name+"　/　"+caption(shot);
+ el("askShot").onclick=()=>{
+  const question=shot===grafanaShot(current)?"Grafana":
+   /Avis Analyst|Avis Critic|Politique/.test(shot.label)?"Décisions IA":
+   /Mattermost/.test(shot.label)?"Mattermost":
+   /CLI/.test(shot.label)?"Mesures CLI":
+   /Rapport/.test(shot.label)?"Rapport":/HITL|Réponse/.test(shot.label)?"HITL":"GLPI";
+  openReplayAssistant(shot.index,question);
+ };
  el("full").alt=caption(shot);
  el("full").src=current.folder+"/"+shot.file;
  for(const [id,n] of [["prev",j-1],["next",j+1]]){
@@ -1661,6 +1717,10 @@ function select(v){
   el(id).onclick=()=>{film.pause();el("marks").children[index].click()};
  }
  showStep(-1);
+ const grafana=grafanaShot(v);
+ el("openGrafana").hidden=!grafana;
+ el("openGrafana").disabled=true;
+ el("openGrafana").onclick=()=>preview(v.shots.indexOf(grafana));
  const strip=el("strip");
  strip.replaceChildren();
  el("total").textContent=v.shots.length+" captures sur "+v.marks.length+" repères";
