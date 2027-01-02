@@ -50,12 +50,17 @@ async function test(){
  const row=run(current,"killed")[0].rows[0];
  a.equal(row.state,"GUIDE");a.deepEqual(row.citations,["t57","t61"]);
  a.equal(run(current)[0].rows[0].state,"MISSING_BEFORE");
+ a.equal(row.baseline,0);a.equal(row.reference_at,"2027-01-02T08:59:40Z");
+ a.deepEqual(row.values,[80]);a.equal(row.threshold,10);
+ a.equal(row.metric,"http_403_rate");a.equal(row.resource,"NODE-CI-ENT-OBJENDPOINT-LYO");
  const initial=inspect("killed");
  const next=line(c.frames[1]);
  for(const bad of [current,next.replace("LAB-01","LAB-02"),next.replace('"LAB"','"PROD"'),
    next.replace("false","true"),next.replace("09:00:05","09:00:01"),"{",next.replace("09:00:05","08:59:55")]){
    run(bad,"killed",true);a.deepEqual(inspect("killed"),initial);
  }
+ const expired=run(current.replace("09:00:00","09:05:01"),"killed")[0].rows[0];
+ a.equal(expired.state,"MISSING_BEFORE");a.equal(expired.guide,null);
  const db=new DatabaseSync(name("killed"));
  db.exec("UPDATE gamma62 SET body=body||' '");db.close();
  run(next,"killed",true);
@@ -71,6 +76,12 @@ async function test(){
  a.equal(run(point("09:00:10",[80]),"conflict")[0].rows[0].state,"MISSING_BEFORE");
  const result={revision,checked,series,guides,rejected,restart_boundaries:9,forced_stop:true,citations:row.citations};
  console.log("REPRISE_OK",JSON.stringify(result));
- if(process.argv[2])fs.writeFileSync(path.join(dir,"restart.json"),JSON.stringify(result,null,2));
+ if(process.argv[2]){
+   a.match(revision,/^[0-9a-f]{40}$/);
+   const html=fs.readFileSync(path.join(__dirname,"gamma_watch_restart.html"),"utf8");
+   a.ok(html.includes(row.guide)&&html.includes("321 secondes")&&html.includes("REVISION_PLACEHOLDER"));
+   fs.writeFileSync(path.join(dir,"GAMMA-Reprise-P062.html"),html.replace("REVISION_PLACEHOLDER",revision));
+   fs.writeFileSync(path.join(dir,"restart.json"),JSON.stringify(result,null,2));
+ }
 }
 test().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(temp,{recursive:true,force:true}));

@@ -55,6 +55,24 @@ const dir=require("node:path").resolve(process.argv[2]);
    a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   await page.screenshot({path:dir+"/mobile.png",fullPage:true});
+  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Reprise-P062.html").href);
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:900});
+    for(const mode of ["cold","stale","resumed"]){
+      await page.locator('label[for="'+mode+'"]').click();
+      const card=page.locator("article:visible");
+      a.equal(await card.count(),1);
+      a.equal(await card.getAttribute("class"),mode);
+      a.equal((await card.innerText()).includes("Comparer les refus"),mode==="resumed");
+      a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await page.click("summary");
+    a.ok(await page.locator("details p").first().isVisible());
+    a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:dir+"/restart-"+width+".png",fullPage:true});
+    await page.click("summary");
+  }
+  console.log("RESTART_CHROMIUM_PASS 6 views");
   a.deepEqual(errors,[]);console.log("WATCH_CHROMIUM_PASS 360 frames 9 exports");
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
