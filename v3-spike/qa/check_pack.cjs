@@ -349,6 +349,34 @@ async function checkReviewUI(page,width,height){
    await page.locator('a[href="capacity/index.html"]').click();
    await page.waitForURL("**/capacity/index.html");
    const seen=new Set();
+   const variants=await page.evaluate(()=>{
+    let allowed=0,blocked=0;
+    function refuses(fn){try{fn()}catch{return}throw Error("unexpected acceptance")}
+    for(const batch of data)for(const row of batch.rows){
+     const make=(key,refs)=>reviewRecord(batch,row,key,"Motif",refs);
+     for(const key of Object.keys(options)){
+      if(key==="plan"&&row.status!=="RECOVERED"){
+       refuses(()=>make(key,[1,3]));blocked++;continue;
+      }
+      const record=make(key,[1,3]);
+      if(validateReview(JSON.parse(JSON.stringify(record))).row!==row)throw Error("wrong run");
+      allowed++;
+      for(const field of ["authenticated","production_authorized","action_authorized"])refuses(()=>validateReview({...record,[field]:true}));
+      refuses(()=>validateReview({...record,run_id:batch.rows.find(x=>x.run!==row.run).run}));
+      refuses(()=>validateReview({...record,archive_sha256:data.find(x=>x!==batch).sha256}));
+      refuses(()=>validateReview({...record,critic:row.analyst}));
+      const altered=structuredClone(record);
+      altered.human.observations[0].reading[1]="forged";
+      refuses(()=>validateReview(altered));
+     }
+     for(const refs of [[0],[1,1],[1,4],[1,5],[-1,3],[3,3]])refuses(()=>make("request",refs));
+     refuses(()=>make("plan",[2]));
+     refuses(()=>make("execute",[1,2]));
+    }
+    return {allowed,blocked};
+   });
+   assert.deepEqual(variants,{allowed:60,blocked:12});
+   let firstReview;
    const packets=new Set();
    for(let p=0;p<2;p++){
     await page.locator("#passes button").nth(p).click();
@@ -400,9 +428,60 @@ async function checkReviewUI(page,width,height){
       await report.locator("figure button").first().click();
       assert.equal(await page.locator("#picture").getAttribute("src"),current.shots[0].file);
       assert.ok(!await report.isVisible());
+      await page.locator("#practice").click();
+      assert.equal(await page.locator("#signals input").count(),4);
+      assert.ok(!await page.locator("#dashboard").isVisible());
+      assert.equal(await page.locator('#choices input[value="plan"]').isDisabled(),k!==0);
+      assert.equal(await page.locator("#why").inputValue(),"");
+      await page.locator("#choices input").nth(k===2?3:k).check();
+      await page.locator("#signals input").nth(3).check();
+      await page.locator("#why").fill("   ");
+      assert.ok(await page.locator("#compare").isDisabled());
+      const sample=p===1&&i===1&&k===1;
+      const reason=sample?"Le quota passe de 64 à 4 Kio libres. Critic conteste le candidat. Je demande à l’équipe stockage de vérifier l’ordre des relevés et les écritures avant toute intervention.":"Comparer les observations du LAB <test> & confirmer la durée.";
+      await page.locator("#why").fill(reason);
+      if(!k)assert.ok(await page.locator("#compare").isDisabled());
+      await page.locator("#signals input").nth(1).check();
+      if(sample&&width===1440){
+       await page.mouse.move(10,10);
+       await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0)});
+       const pic=await page.screenshot({fullPage:true,caret:"hide"});
+       fs.writeFileSync("Studio/capacity/exemple-revue.png",pic);
+       fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  capacity/exemple-revue.png\n");
+      }
+      await page.locator("#compare").click();
+      const annotation=page.locator("#annotation");
+      assert.match(await annotation.innerText(),/Même orientation/);
+      assert.ok((await annotation.textContent()).includes(reason));
+      assert.equal(await annotation.locator("test").count(),0);
+      if(!firstReview){
+       const event=page.waitForEvent("download");
+       await page.locator("#saveOpinion").click();
+       firstReview=JSON.parse(fs.readFileSync(await (await event).path(),"utf8"));
+       assert.equal(firstReview.run_id,current.run);
+       await annotation.locator("button").first().click();
+       await page.locator('#choices input[value="request"]').check();
+       await page.locator("#compare").click();
+       assert.match(await annotation.innerText(),/Orientation différente/);
+      }
+      await page.locator("#return").click();
+      assert.equal(await annotation.textContent(),"");
      }
     }
    }
+   async function loadOpinion(record){
+    await page.locator("#opinionFile").setInputFiles({name:"review.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(record))});
+   }
+   await loadOpinion({...firstReview,action_authorized:true});
+   await page.waitForFunction(()=>document.querySelector("#loadStatus").textContent.includes("refusée"));
+   assert.ok(await page.locator("#dashboard").isVisible());
+   await loadOpinion(firstReview);
+   await page.locator("#annotation").waitFor();
+   assert.ok((await page.locator("#caseId").textContent()).includes(firstReview.run_id));
+   assert.ok((await page.locator("#annotation").textContent()).includes(firstReview.human.justification));
+   await page.keyboard.press("Escape");
+   assert.ok(await page.locator("#dashboard").isVisible());
+   console.log("STUDIO_CAPACITY_HITL_PASS",width,height,variants);
    assert.equal(seen.size,36);
    assert.equal(packets.size,18);
    console.log("STUDIO_CAPACITY_REPORTS_PASS",width,height,packets.size);

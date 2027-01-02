@@ -45,22 +45,63 @@ h1,h2,p{margin:4px 0 10px}h1{font-size:28px}h2{font-size:18px}p,footer{color:#b4
  #report #gallery figure{width:93%;margin:0 auto 6mm}
  #gallery a{border:0}
 }
+#practice,#compare{background:#83e5d0;color:#092238;font-weight:650}
+#openReport{margin-left:0;background:#152e47;color:inherit}
+#practice{margin-left:auto}
+#coach{max-width:1310px}
+#coach h1{margin-top:18px}
+#coach h2{color:#95e8da}
+#coach label:has(input){display:block;background:#172f49;padding:10px 12px;border:1px solid transparent;margin-bottom:8px;cursor:pointer;border-radius:8px}
+#coach label:has(:checked){background:#133d44;border-color:#86ead3}
+#coach label:has(:disabled){opacity:.6;cursor:default}
+#coach input{accent-color:#72e8d0;margin-right:10px}
+#coach code{display:block;color:#a9c5e0;margin:6px 0;font-size:12px}
+#signals{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:15px 0}
+#opinions div{padding:10px 12px;margin:12px 0;background:#09192b;border-radius:8px}
+#opinions p{margin:4px 0}
+#constraint,#feedback,#loadStatus{font-size:14px;color:#ffcf93}
+#why{display:block;width:100%;margin:8px 0 15px;padding:12px;font:inherit;color:white;border:1px solid #406587;background:#07182a;border-radius:8px}
+button:disabled{opacity:.55;cursor:default}
+#annotation{border-left:4px solid #86e8cf;background:#123349;padding:16px;margin:14px 0;overflow-wrap:anywhere}
+#annotation p{white-space:pre-wrap}
+#annotation nav{margin-top:12px}
+@media print{#annotation{background:white;break-inside:avoid}#annotation nav,#loadReview{display:none}}
 </style>
 <main id="dashboard"><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
-<nav><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
+<nav><button id="loadReview">Reprendre une revue</button><input id="opinionFile" type="file" accept=".json" hidden><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
 <p>Durée entre la dernière détection du défaut et la mesure après intervention. Les barres comparent les trois rétablissements du passage sélectionné.</p>
-<div id="families"></div><nav><nav id="outcomes"></nav><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
+<div id="loadStatus" role="status"></div><div id="families"></div><nav><nav id="outcomes"></nav><button id="practice">Revue humaine</button><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
 <div class="columns"><section><small id="scope"></small><h2 id="title"></h2><div id="series"></div><div id="trace"></div>
 <details id="proof"><summary>Preuves citées, identifiants et provenance</summary><div id="ids"></div></details></section>
 <section><small>CAPTURES GAMMA　/　RELECTURE APRÈS REDÉMARRAGE</small>
 <p id="caption"></p><nav id="shots"></nav><a id="zoom" target="_blank" rel="noopener"><img id="picture" alt=""></a>
 <p>Ouvrez la capture pour l’agrandir. Chaque vue correspond à un Run archivé.</p></section></div>
 <footer>Campagnes synthétiques distinctes des tickets S3 et des exercices CMDB. Cause non établie · Identité du Worker non attestée · Aucune exécution depuis le Studio · L4 HOLD · Production DENY</footer></main>
+<main id="coach" hidden>
+<header><small>GAMMA　/　REVUE HUMAINE · EXERCICE LOCAL</small><button id="leave">Retour au NOC ×</button></header>
+<h1 id="subject"></h1><p id="identity"></p>
+<form id="decision" autocomplete="off">
+<div class="columns"><section>
+<h2>01　Relevés disponibles avant la décision</h2>
+<p>Citez les mesures sur lesquelles vous fondez votre avis.</p>
+<div id="signals"></div>
+<h2>02　Avis des modèles</h2><div id="opinions"></div>
+</section>
+<section>
+<h2>03　Quelle suite proposer ?</h2>
+<div id="choices"></div>
+<p id="constraint"></p>
+<label for="why">Justification de l’opérateur</label>
+<textarea id="why" maxlength="1500" rows="4" placeholder="Indiquez le signal observé, les incertitudes et la prochaine vérification."></textarea>
+<nav><button id="compare" disabled>Comparer au replay</button><span id="feedback" role="status"></span></nav>
+</section></div></form>
+<footer>Simulation sans authentification. Aucun envoi ni changement du replay. N’inscrivez aucun secret. Cause inconnue · L4 HOLD · Production DENY</footer>
+</main>
 <main id="report" hidden>
 <header><small>GAMMA　/　SIMULATION LAB　·　AUCUN ENVOI</small><nav><a id="packet" download>Rapport PDF</a><button id="return">Retour au NOC ×</button></nav></header>
 <h1 id="caseTitle"></h1><p id="caseId"></p>
 <p>Textes proposés à partir des archives. Aucun ticket créé ni message publié. Les explications résument les observations et les verdicts enregistrés.</p>
-<div class="columns"><section id="ticket"></section><section id="thread"></section></div>
+<div id="annotation" hidden></div><div class="columns"><section id="ticket"></section><section id="thread"></section></div>
 <section id="gallery"></section><footer>Relecture LAB · Cause inconnue · Identité du Worker non attestée · L4 HOLD · Production DENY</footer>
 </main>
 <script>
@@ -121,6 +162,11 @@ function show(index=0){
  if(d.verification)add(el("ids"),"p","Workflow "+d.workflow+" · Vérification SHA-256 "+d.verification);
  add(el("ids"),"p","Source "+batch.revision+" · Archive GitHub "+batch.artifact+" · SHA-256 "+batch.sha256);
  row.shots.forEach((shot,i)=>button(el("shots"),phases[shot.phase],i===index,()=>show(i)));
+ generation++;
+ el("loadStatus").textContent="";
+ el("annotation").hidden=true;
+ el("annotation").replaceChildren();
+ el("practice").onclick=()=>exercise(batch,row);
  handoff(batch,row,index);
  const shot=row.shots[index];
  el("caption").textContent=phases[shot.phase]+" · "+shot.run;
@@ -183,7 +229,133 @@ function handoff(batch,row,selected){
  if(ok)note(refs,"Contrôle après action",d.comparison,d.verification);
  note(refs,"Empreinte de l’archive","SHA-256",batch.sha256);
 }
+const options={
+ plan:"Préparer une intervention LAB pour examen",
+ escalate:"Transmettre à un spécialiste",
+ request:"Demander un complément d’information",
+ advise:"Limiter la suite à un avis consultatif"
+};
+const orientations={RECOVERED:"plan",ESCALATED:"escalate",ADVISORY_ONLY:"advise"};
+function reviewRecord(batch,row,choice,why,refs){
+ if(!data.includes(batch)||!batch.rows.includes(row)||typeof choice!=="string"||!Object.hasOwn(options,choice))throw Error("scope");
+ if(choice==="plan"&&(row.status!=="RECOVERED"||row.critic.verdict!=="AGREE_CANDIDATE"))throw Error("blocked");
+ if(typeof why!=="string"||!why||why.trim()!==why||why.length>1500||why.includes("\r"))throw Error("reason");
+ if(!Array.isArray(refs)||!refs.length||!refs.every((i,k)=>Number.isInteger(i)&&i>=0&&i<4&&(!k||i>refs[k-1])))throw Error("signal");
+ if(!refs.some(i=>i>=2)||choice==="plan"&&!refs.some(i=>i<2))throw Error("fault or baseline missing");
+ return {schema:"GAMMA_CAPACITY_REVIEW_V1",environment:"LAB",authenticated:false,production_authorized:false,
+  action_authorized:false,operational_decision:"DENY",root_cause:"UNKNOWN",l4:"HOLD",
+  source_revision:batch.revision,archive_sha256:batch.sha256,run_id:row.run,incident_id:row.incident,family:row.family,
+  review_id:row.review,analyst:row.analyst,critic:row.critic,recorded_status:row.status,attempts:row.attempts,
+  human:{choice,justification:why,observations:refs.map(i=>({index:i,reading:row.points[i]}))}};
+}
+function validateReview(record){
+ const batch=data.find(b=>b.sha256===record.archive_sha256);
+ const row=batch.rows.find(r=>r.run===record.run_id);
+ const h=record.human;
+ const expected=reviewRecord(batch,row,h.choice,h.justification,h.observations.map(o=>o.index));
+ function same(a,b){
+  if(a===b)return true;
+  if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
+  return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+ }
+ if(!same(expected,record))throw Error("binding");
+ return {batch,row};
+}
+function capacityScreen(name){
+ for(const id of ["coach","dashboard","report"])el(id).hidden=id!==name;
+ window.scrollTo(0,0);
+}
+function exercise(batch,row,prior){
+ const form=el("decision");
+ form.reset();
+ el("subject").textContent=labels[row.family]+" · Passage "+(data.indexOf(batch)+1);
+ el("identity").textContent=row.run+"　/　"+row.incident+"　/　"+row.points[0][1].slice(0,10)+" UTC";
+ for(const id of ["signals","opinions","choices"])el(id).replaceChildren();
+ function field(id,type,key,label){
+  const wrap=add(el(id),"label","");
+  const input=add(wrap,"input","");
+  input.type=type;input.name=id;input.value=key;
+  add(wrap,"span",label);
+  return input;
+ }
+ row.points.slice(0,4).forEach(([phase,stamp,m],i)=>{
+  const box=field("signals","checkbox",i,phases[phase]+" · "+value(m));
+  add(box.parentNode,"code",stamp.slice(11,23)+" UTC");
+  box.checked=!!prior?.observations.some(o=>o.index===i);
+ });
+ for(const role of ["analyst","critic"]){
+  const x=row[role],block=add(el("opinions"),"div","");
+  add(block,"strong",(role==="analyst"?"Analyst":"Critic")+" · "+row.models[role]);
+  const opinion={SELECT_CANDIDATE:"Propose",AGREE_CANDIDATE:"Confirme",CHALLENGE_CANDIDATE:"Conteste"}[x.verdict];
+  add(block,"p",opinion+" le candidat "+x.candidate_id+".");
+  add(block,"code",x.evidence_ids.join(" · "));
+ }
+ const allowed=row.status==="RECOVERED";
+ for(const [key,title] of Object.entries(options)){
+  const input=field("choices","radio",key,title);
+  input.disabled=key==="plan"&&!allowed;
+  input.checked=prior?.choice===key;
+ }
+ el("constraint").textContent=allowed?"La préparation exige une référence et une mesure en défaut. Aucun ordre ne sera transmis.":
+  row.status==="ESCALATED"?"Critic conteste le candidat. Une intervention reste bloquée.":"Le contrôle historique est consultatif. Il ne permet aucune intervention.";
+ el("why").value=prior?.justification||"";
+ function refresh(){
+  const choice=form.elements.choices.value;
+  const refs=Array.from(el("signals").querySelectorAll(":checked"),i=>Number(i.value));
+  const why=el("why").value.trim();
+  const msg=!choice?"Choisissez une suite.":!refs.some(i=>i>=2)?"Citez le défaut.":choice==="plan"&&!refs.some(i=>i<2)?"Ajoutez une référence.":!why?"Justifiez votre choix.":"";
+  el("compare").disabled=!!msg;
+  el("feedback").textContent=msg;
+  return msg?null:reviewRecord(batch,row,choice,why,refs);
+ }
+ form.oninput=refresh;
+ form.onsubmit=e=>{e.preventDefault();const record=refresh();if(record)compareRecord(record)};
+ refresh();capacityScreen("coach");
+}
+function compareRecord(record){
+ const {batch,row}=validateReview(record);
+ pass=data.indexOf(batch);family=row.family;status=row.status;show();
+ const box=el("annotation"),h=record.human;
+ box.hidden=false;
+ const similar=h.choice===orientations[row.status];
+ add(box,"small","EXERCICE LOCAL · AUTEUR NON AUTHENTIFIÉ");
+ add(box,"h2",similar?"Même orientation que le replay":"Orientation différente du replay");
+ add(box,"p","Votre proposition · "+options[h.choice]+"\n"+h.justification);
+ add(box,"p","Mesures citées · "+h.observations.map(({reading:[phase,t,m]})=>phases[phase]+" "+value(m)+" à "+t.slice(11,23)+" UTC").join(" / "));
+ add(box,"p","Archive · "+states[row.status]+" · "+row.attempts+" tentative. La comparaison porte sur la suite proposée et ne valide aucune action.");
+ const controls=add(box,"nav","");
+ add(controls,"button","Modifier mon avis").onclick=()=>exercise(batch,row,h);
+ const save=add(controls,"button","Exporter en JSON");save.id="saveOpinion";
+ save.onclick=()=>{
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
+  link.download="revue-"+row.run+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+ };
+ add(controls,"button","Imprimer avec mon avis").onclick=()=>window.print();
+ add(controls,"span","Le PDF archivé reste inchangé. Exportez avant de quitter.");
+ capacityScreen("report");
+}
+let generation=0;
+el("loadReview").onclick=()=>el("opinionFile").click();
+el("opinionFile").onchange=async e=>{
+ const file=e.target.files[0];e.target.value="";
+ if(!file)return;
+ const token=++generation;
+ try{
+  if(file.size>32768)throw Error("size");
+  const record=JSON.parse(await file.text());
+  if(token===generation&&!el("dashboard").hidden)compareRecord(record);
+ }catch{
+  if(token===generation)el("loadStatus").textContent="Revue refusée. Sélectionnez un export Capacité LAB de ces campagnes (32 Kio maximum).";
+ }
+};
+el("leave").onclick=closeReport;
 function closeReport(){
+ el("annotation").hidden=true;
+ el("annotation").replaceChildren();
+ el("decision").reset();
+ el("decision").oninput=el("decision").onsubmit=null;
+ el("coach").hidden=true;
  el("report").hidden=true;el("dashboard").hidden=false;
  el("openReport").focus();
 }
