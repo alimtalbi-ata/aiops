@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>GAMMA · Poste de triage</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112f49;--muted:#476079;--sea:#006a5f;--blue:#15599d;--line:#d3dfe9;--gray:#f1f5f9;--gold:#8a4904}
+body{margin:0;color:var(--ink);font:15px/1.48 "Segoe UI",Arial,sans-serif;background:#f1f5f9}
+h1,h2,h3,p{margin:0}button,input,textarea,select{font:inherit;color:inherit;max-width:100%}
+button,summary,select{cursor:pointer}button,input,select,textarea{border-radius:8px;background:white;border:1px solid #bacbd8;padding:9px 13px}
+button{color:#264967;font-size:14px;font-weight:650}button:hover,select:hover{border-color:var(--blue);background:#f4f9ff}
+button[aria-pressed=true],button.strong{color:white;background:var(--ink);border-color:var(--ink)}
+button.strong:hover{background:#1b4e73}
+:focus-visible{outline:3px solid #ec9c29;outline-offset:3px}
+small,.small{font-size:13px;color:var(--muted)}
+main,header>div{max-width:1390px;margin:auto;padding-inline:3.3%}
+header{background:#0d283e;color:white}
+header>div,.row,.group,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.row{justify-content:space-between}
+header>div{min-height:64px;padding-block:12px}
+.brand b{font-size:19px;letter-spacing:.04em}
+.brand span{border-left:1px solid #618295;padding-left:13px;color:#d4e4ee}
+header em{font-size:13px;font-weight:700;color:#9aefdc;font-style:normal}
+header svg{background:#0c7569;padding:5px;border-radius:8px}
+main{padding-block:26px}
+h1{font-size:clamp(25px,3vw,34px);line-height:1.18;letter-spacing:-.03em}
+h2{font-size:21px;line-height:1.25;letter-spacing:-.012em}
+h3{font-size:17px}
+p{color:var(--muted)}
+.kicker{font-size:12px;letter-spacing:.105em;text-transform:uppercase;font-weight:750;color:#116860;margin:0 0 6px}
+.grid{display:grid;grid-template-columns:280px minmax(0,1fr);gap:20px;align-items:start;margin-top:22px}
+aside,.box,details.panel{background:white;border-radius:15px;border:1px solid var(--line);min-width:0}
+aside{padding:16px}
+aside input,aside select{width:100%;margin-top:11px;font-size:14px;padding:10px}
+#list{max-height:665px;overflow:auto;scrollbar-width:thin;margin-top:10px}
+#list button{display:block;width:100%;text-align:left;border:1px solid transparent;margin:2px 0;padding:10px;font-size:14px;font-weight:650;line-height:1.28}
+#list small{display:block;margin-bottom:4px;font-weight:500;letter-spacing:.02em;font-size:12px}
+#list button[aria-pressed=true]{color:#104682;background:#e7f2fe;border-color:#94bce9}
+.jump{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.jump button{font-size:12px;padding:6px 9px;color:#125496}
+main .stack{display:grid;gap:14px;min-width:0}
+.box,details.panel{padding:20px}
+.accent{background:var(--ink);border-radius:15px;color:white;padding:22px}
+.accent .kicker{color:#93ebd4}
+.accent p{color:#d1e2f0}
+.accent h2{font-size:clamp(21px,2.4vw,27px)}
+.accent small{color:#c1d9e8}
+.accent code{color:#c6e5f7;font-size:13px}
+.pill{display:inline-block;font-size:12px;font-weight:650;border-radius:8px;padding:6px 9px;background:#214761;color:#c9e6f4}
+#values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-block:20px}
+.metric{min-width:0}
+.metric b{display:block;margin-top:3px;font-size:23px;line-height:1.3}
+.meter{height:6px;background:#45667e;border-radius:6px;margin-top:11px;overflow:hidden}
+.meter div{height:100%;background:#a7d2fc;border-radius:6px}
+.metric:nth-child(2) b{color:#ffc480}
+.metric:nth-child(2) .meter div{background:#ffc480}
+.metric:nth-child(3) .meter div{background:#86e1d0}
+.accent .small{font-size:13px;margin-top:8px}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.actions button{font-size:13px}
+#decision{background:#e5f5f0;color:#004e45;border:1px solid #a7d9ca;border-radius:13px;padding:17px 19px}
+#decision[data-tone=hold]{background:#fff5e3;color:#753d02;border-color:#edcd9c}
+#decision[data-tone=info]{background:#ebf3fc;color:#184978;border-color:#b4cde8}
+#decision p{color:inherit;margin-top:5px}
+#next{font-weight:600}
+#decision .kicker{color:inherit;margin-bottom:4px}
+#citations{margin-top:7px;display:flex;gap:5px;flex-wrap:wrap}
+#citations:empty{margin-top:0}
+#citations button{font-size:12px;color:inherit;border:1px solid currentColor;background:transparent;padding:5px 9px}
+#timeline{margin-top:8px}
+#timeline details{border-top:1px solid var(--line);margin-top:8px;padding:9px 0 1px}
+#timeline summary{display:grid;grid-template-columns:82px 138px minmax(0,1fr) 20px;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:400}
+#timeline summary::after{content:"＋";text-align:center;font-weight:700}
+#timeline details[open] summary::after{content:"−"}
+#timeline summary:hover{color:var(--blue)}
+#timeline summary time{font:13px Consolas,monospace;color:#466581}
+#timeline details p{padding:9px 0 0;font-size:13px}
+#timeline details[open]{background:#f2f7fb;padding-inline:6px}
+summary{font-weight:700;color:#114f88}
+details.panel>summary{font-size:16px}
+details.panel p{margin-block:10px}
+#paths>div{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:9px 0}
+#paths span{background:#e9f1f8;padding:6px 9px;font-size:13px;border-radius:6px}
+#paths span:first-child{background:#ddf2eb;color:#005747;font-weight:700}
+code,textarea{font:13px/1.5 Consolas,monospace}
+textarea{width:100%;min-height:240px;background:#f6f9fc}
+#editor{margin-top:17px}
+#quick{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+#quick p,.local-note{font-size:14px;margin:9px 0}
+#quick label{font-size:13px;font-weight:600;display:grid;gap:4px;flex:1 1 125px;min-width:0}
+#quick .group{align-items:flex-end}
+#quick input{min-width:0;width:100%;font-size:15px}
+#quickError{color:#8f3402}
+#quickError:empty{margin:0}
+#paths p{color:#334f67}
+#paths code{font-size:13px}
+#paths button{padding:7px 10px;margin-bottom:8px}
+#editor[open] summary{margin-bottom:12px}
+#error{color:#954403;font-weight:600}
+.modelgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:12px;margin:12px 0}
+.modelgrid article{border:1px solid var(--line);border-radius:10px;padding:14px}
+.modelgrid article>strong{display:block;color:var(--sea);font-size:15px}
+.modelgrid article p{margin:6px 0}
+#proof{border-top:1px solid var(--line);margin-top:15px;padding-top:12px}
+small,code,.box,.accent,details,button,input,select,article,main p,main h2,main h1{overflow-wrap:anywhere;min-width:0}
+#summary{font-size:14px;color:var(--muted);margin-top:6px}
+footer{padding:20px 0 8px;font-size:13px;color:var(--muted)}
+[hidden]{display:none!important}
+@media(min-width:1000px){aside{position:sticky;top:15px}#list{max-height:min(65vh,720px)}}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr);gap:13px;margin-top:14px}#list{max-height:132px}aside{padding:13px}main{padding-block:18px}.box,.accent,details.panel{padding:16px}#list button{padding:8px 10px}}
+@media(max-width:560px){body{font-size:14px}header>div{gap:5px}.brand{gap:8px}.brand span{font-size:13px}header em{font-size:12px}#timeline summary{grid-template-columns:68px minmax(0,1fr) 20px;gap:5px}#timeline summary span{grid-row:2;grid-column:1/3}#timeline summary::after{grid-column:3;grid-row:1/3}#values{gap:10px;margin-block:14px}.metric b{font-size:17px}.metric small{font-size:12px}.group{gap:7px}button{font-size:13px;padding:8px 10px}#list{max-height:103px}h2{font-size:19px}}
+</style>
+</head>
+<body>
+<header><div><div class="brand"><svg aria-hidden="true" width="31" height="31" viewBox="0 0 26 26"><path d="M1 14h6l4-11 5 20 4-11h5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><b>GAMMA</b><span>AIOps V3 Enterprise</span></div><em>LAB · Hors ligne · Aucune exécution</em></div></header>
+<main>
+<div class="row"><div><h1>Poste de triage</h1><p id="summary">Examinez les signaux, puis vérifiez le contrôle proposé.</p></div>
+<div class="group"><button id="open">Mes signaux</button><button id="export" class="strong">Exporter la revue ↓</button></div></div>
+<details id="editor" class="panel"><summary>Analyser mes signaux en local</summary>
+<p>Modifiez les valeurs dans le dossier ci-dessous ou collez une fenêtre JSON au même format. Utilisez un seul actif et un seul indicateur par dossier. Aucun fichier ne quitte votre navigateur.</p>
+<textarea id="raw" aria-label="Signaux au format JSON" spellcheck="false" maxlength="32768"></textarea>
+<div class="group"><button id="apply" class="strong">Analyser</button><button id="restore">Reprendre l’exemple</button><button id="sample">Télécharger les signaux ↓</button></div>
+<p id="error" role="status"></p>
+<small>Heures UTC à la seconde. La fenêtre couvre les cinq minutes précédant <code>as_of</code>. Les mesures doivent porter des identifiants distincts. Un journal peut fournir une valeur structurée de comparaison. Le texte libre est présenté à l’opérateur.</small></details>
+<div class="grid">
+<aside>
+<div class="row"><h3>Catalogue</h3><small id="count"></small></div>
+<input type="search" id="search" placeholder="Actif, mesure, incident…" aria-label="Chercher un dossier">
+<select id="group" aria-label="Périmètre"><option value="">Tous les domaines</option><option value="E10">16 dossiers complémentaires</option><option value="Datacenter">27 dossiers datacenter</option><option value="Expanded">16 dossiers services</option></select>
+<div class="jump"><button id="sql">Verrou SQL</button><button id="power">Prise du rack</button><button id="san">SAN</button></div>
+<div id="list" aria-label="Dossiers disponibles"></div>
+</aside>
+<div class="stack">
+<div class="accent" id="signal">
+<div class="row"><div id="resource" class="kicker"></div><span class="pill" id="origin"></span></div>
+<h2 id="title" tabindex="-1"></h2>
+<div id="values"></div><p id="metric"></p>
+</div>
+<section id="decision" aria-live="polite">
+<div class="kicker">Décision de tri · Cause inconnue</div><h2 id="state"></h2><p id="why"></p><p id="next"></p><div id="citations"></div>
+</section>
+<div class="box" id="controls">
+<div class="row"><h3>Vérifier la décision</h3><small>Recalcul local et immédiat</small></div>
+<div class="actions" role="group" aria-label="Choisir le jeu de signaux">
+<button data-variant="original">Dossier complet</button>
+<button data-variant="missing">Mesure absente</button>
+<button data-variant="conflict">Journal contradictoire</button>
+<button data-variant="duplicate">Doublon</button>
+<button data-variant="normal">Valeur normale</button>
+<button data-variant="stale">Relevé ancien</button>
+</div>
+<details id="quick"><summary>Tester mes propres valeurs</summary>
+<p id="unit"></p>
+<div class="group">
+<label>Référence<input inputmode="decimal" id="start" maxlength="24" autocomplete="off"></label>
+<label>Incident<input inputmode="decimal" id="observed" maxlength="24" autocomplete="off"></label>
+<button id="calculate" class="strong">Recalculer</button>
+</div>
+<p role="status" id="quickError"></p>
+<p>Seules ces deux mesures sont reprises, aux heures de l’exemple. Pour ajouter un journal ou changer les dates, utilisez « Mes signaux ».</p>
+</details></div>
+<div class="box" id="localBox" hidden>
+<h3>Relevé local</h3>
+<p class="local-note">Les avis du dossier initial et ses empreintes sont retirés. Modifiez le relevé dans « Mes signaux » ou revenez au catalogue.</p>
+<div class="group"><button id="editAgain">Modifier le relevé</button><button id="localBack">Revenir au dossier initial</button></div>
+</div>
+<section class="box">
+<div class="row"><h3>Chronologie des signaux</h3><small id="dedup"></small></div>
+<div id="timeline"></div><p id="proof" class="small"></p>
+</section>
+<details id="twin" class="panel"><summary>Dépendances de l’inventaire</summary><div id="paths"></div><p class="small">Une flèche indique une dépendance technique. Une relation d’accès ne prouve aucune panne applicative.</p></details>
+<details id="study" class="panel"><summary>Quels avis les modèles ont-ils donnés ?</summary>
+<div id="history"></div></details>
+<details class="panel" id="method"><summary>Résultats et limites</summary>
+<div id="rates"></div>
+<p>Les seuils sont ceux du LAB. Le moteur compare deux mesures sur un actif connu. Un relevé manquant, périmé, contradictoire ou mal associé suspend le conseil. Le texte d’un journal ne vaut jamais consigne ni mesure.</p>
+<p>Les 59 exemples proviennent des générateurs du dépôt. Les 16 cas E10 sont distincts des 43 dossiers de P0.57. Ils appartiennent au catalogue historique. Cet essai ne mesure pas la justesse sur des incidents de production.</p>
+<p>L’inventaire décrit des dépendances possibles. Les identifiants et empreintes permettent de relire les exemples. Les apports locaux ne sont pas authentifiés. La revue ne valide ni une cause, ni un rétablissement, ni une intervention.</p>
+<small id="rev"></small></details>
+</div></div>
+<footer>GAMMA P0.58 · Calcul local · Contrôles à confirmer par un opérateur · Production interdite · L4 suspendu</footer>
+</main>
+<script type="application/json" id="context">/*MANIFEST*/</script>
+<script>/*ENGINE*/</script><script>/*UI*/</script>
+</body></html>
