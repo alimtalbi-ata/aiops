@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: ${SHOP_LAB_SECRET:?}
+  redis:
+    image: redis:7.4-alpine
+  s3:
+    image: chrislusf/seaweedfs:4.54
+    command: ['mini', '-dir=/data']
+    environment:
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: ${SHOP_LAB_SECRET:?}
+      S3_BUCKET: novashop-media
+  api:
+    build: ./novashop/app
+    ports: ['127.0.0.1::8000']
+    depends_on: [postgres, redis, s3]
+    environment:
+      DATABASE_URL: postgresql://shop:${SHOP_LAB_SECRET:?}@postgres:5432/shop
+      REDIS_URL: redis://redis:6379/0
+      LAB_FAULTS: '0'
+      S3_ENDPOINT: http://s3:8333
+      S3_BUCKET: novashop-media
+      AWS_ACCESS_KEY_ID: novashop-lab
+      AWS_SECRET_ACCESS_KEY: ${SHOP_LAB_SECRET:?}

@@ -131,6 +131,28 @@ const dir=require("node:path").resolve(process.argv[2]);
     await page.screenshot({path:dir+"/rates-"+width+".png",fullPage:true});
   }
   console.log("RATES_CHROMIUM_PASS 144 views");
+  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Console-P065.html").href);
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:900});
+    for(const i of [0,2,1]){
+      await page.locator("#timeline button").nth(i).click();
+      for(const j of [1,2,3,0]){
+        await page.locator("#tabs button").nth(j).click();
+        const body=await page.locator("#panel").innerText();
+        if(j===0)a.ok(body.includes(i===1?"40 %":"0 %"));
+        if(j===1)a.ok(body.includes("HTTP 404 × "+(i===1?4:0)));
+        if(j===2)a.ok(body.includes("Cause racine non établie"));
+        if(j===3)a.ok(body.includes("Aucune commande transmise"));
+        a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      const pending=page.waitForEvent("download");await page.click("#export");
+      const file=JSON.parse(fs.readFileSync(await (await pending).path()));
+      a.deepEqual([file.history.length,file.selected,file.action_authorized,file.worker_submissions],[i+1,i+1,false,0]);
+    }
+    await page.screenshot({path:dir+"/console-"+width+".png",fullPage:true});
+    await page.click("#panel button");a.equal(await page.locator("#panel table").count(),1);
+  }
+  console.log("CONSOLE_CHROMIUM_PASS 24 views 6 exports");
   a.deepEqual(errors,[]);console.log("WATCH_CHROMIUM_PASS 360 frames 9 exports");
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

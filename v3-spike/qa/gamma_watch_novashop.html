@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GAMMA · Console NovaShop</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#142f46;font:15px/1.53 system-ui,sans-serif}
+header{background:#102a40;color:white}header div,main{max-width:1180px;margin:auto;padding:17px 4%}
+header div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header b{letter-spacing:2px;font-size:18px}header span{font-size:13px;color:#99e7d8}
+p,h1,h2,h3{margin:0}h1{font-size:clamp(25px,4vw,36px);line-height:1.2;letter-spacing:-.04em;margin:8px 0}
+h2{font-size:21px;line-height:1.3;margin:10px 0}h3{font-size:16px;margin:12px 0 5px}
+small,.sub,footer{color:#48647b}small,footer{font-size:13px}
+.eyebrow{font-weight:750;letter-spacing:1.5px;color:#006e61;font-size:12px;margin-top:8px}
+summary,button{cursor:pointer}button{padding:10px 14px;border-radius:9px;border:1px solid #b7c9d6;background:white;font:600 14px system-ui;color:#183852}
+button[aria-pressed=true]{background:#126358;color:white;border-color:#126358}
+.grid{display:grid;grid-template-columns:30% 1fr;gap:18px;margin:20px 0}
+aside,section,details{background:white;border:1px solid #d6e2ea;border-radius:15px;padding:20px;min-width:0}
+aside button{text-align:left;display:block;width:100%;margin:12px 0;padding:14px}
+aside span{display:block;font-weight:400;font-size:13px;margin-top:7px}
+nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #d6e2ea;padding-bottom:15px}
+nav button{padding:8px 10px}#panel{padding-top:12px;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}
+.kpis div{padding:13px;background:#edf4f8;border-radius:10px}.kpis b{display:block;font-size:26px}
+.kpis .warn{background:#fff1de;color:#8b4903}
+.note{background:#e5f7f1;border-left:4px solid #138173;padding:14px;margin:14px 0}
+.path{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:15px 0}
+.path b{background:#edf4f8;border-radius:7px;padding:8px;font-size:14px}
+summary{font-weight:650}details p{margin-top:12px}code{overflow-wrap:anywhere}footer{padding:16px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:right;border-bottom:1px solid #dce5eb;padding:8px 4px}td:first-child,th:first-child{text-align:left}
+li{margin:8px 0}ol{padding-left:22px}
+@media(max-width:810px){.grid{grid-template-columns:1fr;gap:12px}aside,section,details{padding:14px}aside button{margin:7px 0;padding:10px}aside span{margin-top:3px}nav button{font-size:13px}.kpis{gap:4px}.kpis div{padding:8px}.kpis b{font-size:21px}.kpis small{font-size:12px}header span{font-size:11px}}
+</style></head>
+<body><header><div><b>GAMMA</b><span>AIOps V3 · LAB · Lecture seule</span></div></header>
+<main><div class="row"><div><p class="eyebrow">NOVASHOP &nbsp; / &nbsp; MÉDIAS DU CATALOGUE</p>
+<h1>Disponibilité des images</h1><p class="sub">Suivez les lectures de NovaShop jusqu’au stockage objet compatible S3.</p></div>
+<button id="export">Exporter les preuves ↓</button></div>
+<div class="grid"><aside><h3>Chronologie</h3><div id="timeline"></div>
+<small>Trois fenêtres enregistrées dans le LAB. Sélectionnez une étape pour revoir les mesures.</small></aside>
+<section><nav aria-label="Analyse du relevé" id="tabs"></nav><div id="panel" aria-live="polite"></div></section></div>
+<details><summary>Origine des mesures et limites</summary>
+<p>Une réplique NovaShop a lu des images dans un compartiment SeaweedFS isolé. Le test a demandé volontairement une clé absente à quatre reprises. Les autres demandes ont lu une image existante. Les répétitions ne représentent pas quatre produits différents.</p>
+<p>Le lecteur utilise les variations du compteur <code>shop_media_requests_total</code> par type de média et résultat. Le rôle OBJECT-LYO est attribué au stockage de ce LAB. Le taux décrit les lectures de l’application, sans mesurer la disponibilité globale de S3.</p>
+<p>La page fonctionne hors ligne. Ses boutons affichent les preuves enregistrées. Aucune opération de correction ne peut être exécutée.</p>
+<p>Révision · <code id="rev"></code></p></details>
+<footer>P0.65 · PROD DENY · L4 HOLD · Aucune intervention automatique</footer></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id),d=JSON.parse(el("data").textContent),panel=el("panel");
+const add=(root,tag,text="",cls="")=>{const x=document.createElement(tag);x.textContent=text;x.className=cls;root.append(x);return x;};
+let selected=1,tab=0;
+const names=["Référence","Alerte","Retour dans la plage"],tabs=["Alerte","Preuves","Diagnostic","Actions"];
+for(const [i,w] of d.windows.entries()){
+ const b=add(el("timeline"),"button",names[i]+" · "+w.result.rows[0].values[0]+" %");
+ add(b,"span",w.result.at.slice(11,19)+" UTC · "+w.statuses.length+" lectures");
+ b.onclick=()=>{selected=i;render();};
+}
+tabs.forEach((name,i)=>{add(el("tabs"),"button",name).onclick=()=>{tab=i;render();};});
+function render(){
+ for(const [id,value] of [["timeline",selected],["tabs",tab]])
+   Array.from(el(id).children).forEach((b,i)=>b.setAttribute("aria-pressed",String(i===value)));
+ const w=d.windows[selected],result=w.result,c=result.counts,r=result.rows[0],total=w.statuses.length;
+ const alert=r.state==="GUIDE",back=r.state==="RETURN";
+ panel.replaceChildren();
+ const title=t=>add(panel,"h2",t),p=t=>add(panel,"p",t),note=t=>add(panel,"p",t,"note");
+ add(panel,"small",result.at.slice(0,10)+" · "+result.at.slice(11,19)+" UTC · "+names[selected]);
+ if(tab===0){
+   title(alert?"Des demandes d’image échouent":back?"Les lectures réussissent à nouveau":"Les lectures sont dans la plage attendue");
+   const cards=add(panel,"div","","kpis");
+   for(const [name,val] of [["Échecs",r.values[0]+" %"],["Seuil",r.threshold+" %"],["Lectures",total]]){
+     const x=add(cards,"div","",alert&&name==="Échecs"?"warn":"");add(x,"small",name);add(x,"b",val);
+   }
+   p(c.ok+" lectures réussies · "+c.missing+" réponses « média absent » · "+c.error+" autres erreurs.");
+   note(alert?"Le seuil est franchi. Vérifiez la clé demandée avant de conclure à une panne du stockage.":back?"Le test a repris les lectures de l’image existante. La clé absente n’a pas été réparée.":"Cette mesure peut servir de référence pendant cinq minutes.");
+   add(panel,"button","Voir les preuves →").onclick=()=>{tab=1;render();};
+ }else if(tab===1){
+   title("Des compteurs au taux d’échec");
+   const table=add(panel,"table");
+   const tr=add(table,"tr");["Images","Début","Fin","Écart"].forEach(t=>add(tr,"th",t));
+   for(const [label,key] of [["Réussites","ok"],["Absences","missing"],["Autres erreurs","error"]]){
+     const a=w.previous.series["image."+key],b=w.current.series["image."+key],line=add(table,"tr");
+     [label,a,b,b-a].forEach(t=>add(line,"td",t));
+   }
+   note((c.missing+c.error)+" échecs sur "+total+" lectures, soit "+r.values[0]+" %.");
+   p("HTTP 200 × "+w.statuses.filter(x=>x===200).length+" · HTTP 404 × "+w.statuses.filter(x=>x===404).length);
+   add(panel,"small",r.resource+" · "+r.metric+" · "+(r.citations.join(" puis ")||"t"+result.tick));
+ }else if(tab===2){
+   title(alert?"Média absent, service encore accessible":back?"Retour observé sur le chemin testé":"Point de comparaison");
+   const chain=add(panel,"div","","path");
+   ["Catalogue","API NovaShop","SeaweedFS S3"].forEach((t,i)=>{if(i)add(chain,"span","→");add(chain,"b",t);});
+   p(alert?"Les lectures en échec visent la même clé absente. Les autres images demandées restent accessibles. Le compteur ne permet pas de dire pourquoi cette clé manque.":back?"Les dix lectures concernent une image disponible. Ce résultat ne confirme pas le retour du média absent.":"Une image de référence a été lue dix fois sans échec.");
+   note("Cause racine non établie · Impact limité aux requêtes observées.");
+ }else{
+   title(alert?"Contrôles proposés":"Suivi à effectuer");
+   const list=add(panel,"ol");
+   const actions=alert?[result.control,"Comparer les réponses 404 aux lectures réussies du même compartiment.","Après validation, retester exactement la clé en échec avant de clôturer."]:
+    back?["Retester la clé qui a renvoyé 404.","Garder l’incident ouvert tant que ce contrôle manque."]:["Conserver cette mesure comme référence.","Continuer la collecte sur la même réplique."];
+   actions.forEach(t=>add(list,"li",t));note("Aucune commande transmise. Validation opérateur requise.");
+ }
+}
+el("export").onclick=()=>{
+ const obj={revision:d.revision,environment:d.environment,selected:selected+1,history:d.windows.slice(0,selected+1),action_authorized:false,production_authorized:false,worker_submissions:0};
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"}));
+ a.download="NovaShop-releve-"+(selected+1)+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+el("rev").textContent=d.revision;render();
+</script></body></html>
