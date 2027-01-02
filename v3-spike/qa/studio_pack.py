@@ -326,7 +326,8 @@ def cmdb_catalog(src, dest, views):
         for ref in ids:
             assert re.fullmatch(r"[a-zA-Z0-9_-]+", ref) and ref.upper() not in refs
             refs.add(ref.upper())
-        catalog.append(dict(ids=ids, trials=trial_rows[item["run_id"]], focus=focus[item["run_id"]], asset=item["root"], metric=item["metric"],
+        sources = dict(prior=results["revision"], initial=report["revision"], trials=exp["revision"])
+        catalog.append(dict(ids=ids, sources=sources, trials=trial_rows[item["run_id"]], focus=focus[item["run_id"]], asset=item["root"], metric=item["metric"],
                             verdicts=[pair["full"][role]["verdict"] for role in ("ANALYST", "CRITIC")],
                             linked=bool(item["path"])))
     assert len(refs) == 301

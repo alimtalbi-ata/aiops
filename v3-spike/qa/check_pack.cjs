@@ -1,5 +1,144 @@
 const {chromium}=require("playwright"),assert=require("node:assert/strict");
 const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
+function checkReviewRecords(){
+ const result={total:0,partial:0,manual:0};
+ function refused(fn){
+  try{fn()}catch{return}
+  throw Error("invalid review accepted");
+ }
+ for(const row of archiveCatalog){
+  const other=archiveCatalog.find(item=>item!==row);
+  for(const mode of ["prior","full","rotation","partial"]){
+   for(const fmt of mode==="prior"?["initial"]:["initial","inverted","single"]){
+    const missing=mode==="partial"?row.focus.missing:null;
+    const phases=row.focus.audit.phases.slice(0,2);
+    const refs=phases.filter(p=>p.phase!==missing).map(p=>p.evidence_id);
+    const make=(choice,ids=refs)=>reviewRecord(row,mode,fmt,choice,"À vérifier",ids);
+    const record=make("request");
+    const {human_review:human,model_verdicts:models}=record;
+    if(validateReview(record)!==row||validateReview(make("escalate"))!==row)throw Error("wrong incident");
+    if(record.missing_phase!==missing||human.requested_phase!==missing||human.manual_check!==null)throw Error("request scope");
+    if(record.root_cause!=="UNKNOWN"||record.operational_decision!=="DENY"||record.l4!=="HOLD"||
+       record.production_authorized!==false||record.authenticated!==false||record.action_authorized!==false)throw Error("authority");
+    const choices=fmt==="inverted"?[row.trials.inverted[mode]]:fmt==="single"?row.trials.single[mode]:row.focus.audit.variants[mode];
+    if(models.length!==choices.length||models.some((m,i)=>m.role!==(i?"CRITIC":"ANALYST")||
+       m.verdict!==choices[i].verdict||JSON.stringify(m.citations)!==JSON.stringify(choices[i].citations)))throw Error("wrong AI role");
+    const revision=mode==="prior"?"69baeb2a":fmt==="initial"?"4952b0a7":"0ce58e8c";
+    if(!record.source_revision.startsWith(revision))throw Error("source revision");
+    refused(()=>make("manual",[refs[0]]));
+    refused(()=>make("request",[refs[0],refs[0]]));
+    refused(()=>make("request",[other.ids[3]]));
+    refused(()=>make("escalate",[row.ids[5]]));
+    refused(()=>make("approve"));
+    refused(()=>validateReview({...record,action_authorized:true}));
+    refused(()=>validateReview({...record,incident_id:other.ids[2]}));
+    refused(()=>validateReview({...record,source_revision:"unknown"}));
+    refused(()=>validateReview({...record,model_verdicts:[]}));
+    refused(()=>validateReview({...record,extra:true}));
+    const altered=structuredClone(record);
+    altered.human_review.evidence[0].value++;
+    refused(()=>validateReview(altered));
+    if(missing){
+     const hidden=phases.find(p=>p.phase===missing);
+     if(human.evidence.length!==1||JSON.stringify(record).includes(hidden.evidence_id)||
+        JSON.stringify(record).includes(hidden.payload_hash))throw Error("masked signal");
+     refused(()=>make("request",[hidden.evidence_id]));
+     refused(()=>make("manual",row.ids.slice(3,5)));
+     result.partial++;
+    }else if(mode!=="prior"&&!row.focus.included){
+     refused(()=>make("manual"));
+    }else{
+     const manual=make("manual");
+     if(validateReview(manual)!==row||manual.human_review.manual_check!==row.focus.audit.expected)throw Error("manual reference");
+     result.manual++;
+    }
+    result.total++;
+   }
+  }
+ }
+ refused(()=>reviewRecord(archiveCatalog[0],"prior","single","request","Test",[archiveCatalog[0].ids[3]]));
+ refused(()=>reviewRecord(s3Catalog[0],"full","initial","request","Test",[s3Catalog[0].ids[3]]));
+ return result;
+}
+
+async function checkReviewUI(page,width,height){
+ const loc=id=>page.locator("#"+id);
+ const choice=value=>page.locator('#reviewForm input[value="'+value+'"]');
+ const refs=loc("reviewRefs").locator("input");
+ const submit=loc("saveReview");
+ const why="Mesure à confirmer <test> & comparaison avec le pool SAN.";
+ async function download(){
+  const pending=page.waitForEvent("download");
+  await submit.click();
+  return JSON.parse(fs.readFileSync(await (await pending).path(),"utf8"));
+ }
+ async function loadReview(record){
+  await loc("reviewFile").setInputFiles({name:"review.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(record))});
+ }
+ const counts=await page.evaluate(checkReviewRecords);
+ assert.deepEqual(counts,{total:430,partial:129,manual:295});
+ await loc("openReview").click();
+ assert.ok(await loc("reviewDialog").evaluate(d=>d.scrollWidth<=d.clientWidth&&d.scrollHeight<=d.clientHeight+1));
+ assert.ok(await loc("manualReview").isDisabled());
+ assert.equal(await refs.count(),1);
+ assert.equal(await refs.first().inputValue(),"EVD-8EACD546C8CF4D6F");
+ await choice("request").check();
+ await refs.first().check();
+ await loc("reviewReason").fill("   ");
+ assert.ok(await submit.isDisabled());
+ await loc("reviewReason").fill(why);
+ const one=await download();
+ assert.equal(one.human_review.requested_phase,"baseline");
+ assert.equal(one.human_review.evidence[0].value,0);
+ assert.equal(one.human_review.justification,why);
+ await loc("closeReview").click();
+ await loc('auditModes [data-mode="full"]').click();
+ await loc('formatTabs [data-format="single"]').click();
+ await loc("openReview").click();
+ assert.equal(await loc("reviewReason").inputValue(),"");
+ assert.equal(await refs.count(),2);
+ await choice("manual").check();
+ await loc("reviewReason").fill(why);
+ await refs.first().check();
+ assert.ok(await submit.isDisabled());
+ await refs.last().check();
+ const both=await download();
+ assert.equal(both.human_review.evidence.length,2);
+ assert.equal(both.format,"single");
+ await loc("closeReview").click();
+ await loc("closeAudit").click();
+ await loc("overreach").click();
+ assert.equal(await loc("reviewPicker option").count(),41);
+ await loc("inspectReview").click();
+ assert.equal(await loc('auditModes [aria-pressed=true]').getAttribute("data-mode"),"partial");
+ assert.equal(await loc('formatTabs [aria-pressed=true]').getAttribute("data-format"),"single");
+ await loc("closeAudit").click();
+ await loc("sensitivity").click();
+ assert.equal(await loc("reviewPicker option").count(),21);
+ await loc("reviewPicker").selectOption({index:1});
+ await loc("inspectReview").click();
+ assert.equal(await loc('auditModes [aria-pressed=true]').getAttribute("data-mode"),"rotation");
+ assert.match(await loc("auditRoles").innerText(),/Premier ordre/);
+ await loc("closeAudit").click();
+ await loadReview({...one,production_authorized:true});
+ await page.waitForFunction(()=>document.querySelector("#lookupError").textContent.includes("refusée"));
+ assert.ok(!await loc("reviewDialog").isVisible());
+ await loadReview(one);
+ await loc("reviewDialog").waitFor();
+ assert.equal(await loc("archivePicker").inputValue(),"SAN_CAPACITY");
+ assert.ok(await loc("manualReview").isDisabled());
+ assert.ok(await choice("request").isChecked());
+ assert.equal(await loc("reviewReason").inputValue(),why);
+ assert.deepEqual(await download(),one);
+ await loc("closeReview").click();
+ await loc("closeAudit").click();
+ await loadReview(both);
+ await loc("reviewDialog").waitFor();
+ assert.equal(await loc("reviewDialog test").count(),0);
+ assert.deepEqual(await download(),both);
+ await loc("closeReview").click();
+ console.log("STUDIO_CMDB_REVIEW_PASS",width,height,counts);
+}
 (async()=>{
  const browser=await chromium.launch({channel:"chrome"});
  try{
@@ -82,6 +221,7 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
    assert.equal(await page.locator("#auditProof .withheld").count(),1);
    assert.equal(await page.locator("#auditProof .withheld a").count(),0);
    assert.equal(await page.locator("#auditRoles .correct").count(),2);
+   await checkReviewUI(page,width,height);
    assert.equal(await page.evaluate(()=>{
     let count=0;
     for(const row of archiveCatalog)for(const mode of ["prior","full","rotation","partial"]){

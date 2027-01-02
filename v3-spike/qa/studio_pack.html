@@ -158,6 +158,28 @@ button:disabled{opacity:.55;cursor:default}
 #auditDialog p{font-size:14px}
 #referenceResult .auditRow{border:0;background:#203e5b;font-size:13px;margin:0;padding:6px 9px}
 #library footer{display:flex;gap:10px;padding:0}
+#reviewTools{margin:12px 0;gap:8px;justify-content:flex-start}
+#reviewTools button{font-size:14px}
+#reviewQueue{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+#reviewQueue[hidden]{display:none}
+#reviewQueue label{color:#8ce4d5}
+#reviewTools input{display:none}
+#openReview,#saveReview{background:#83e5d0;color:#09273a;font-weight:700}
+#reviewDialog{width:min(1080px,94vw);max-height:94vh;padding:24px}
+#reviewDialog p,#reviewDialog label{font-size:14px}
+#reviewGrid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:16px}
+#reviewContext{background:#07192d;border-radius:12px;padding:16px;overflow-wrap:anywhere}
+#reviewContext p{margin:6px 0 12px}
+#reviewGrid fieldset{margin:0 0 12px;border:0;padding:0;min-width:0}
+#reviewGrid legend,#reviewGrid label[for]{font-weight:650}
+#reviewGrid label:has(input){display:block;cursor:pointer;background:#172e49;margin-top:8px;border:1px solid transparent;padding:10px;border-radius:9px}
+#reviewGrid label:has(:checked){border-color:#80ead0;background:#113d46}
+#reviewGrid label:has(:disabled){opacity:.55;cursor:default}
+#reviewGrid input{accent-color:#7ce6d0;vertical-align:middle;margin-right:10px}
+#reviewGrid code{display:block;color:#b4cbe0;margin-left:26px}
+#reviewReason{display:block;width:100%;margin:8px 0 12px;padding:12px;color:#eef6ff;font:inherit;background:#07192d;border:1px solid #47728c;border-radius:9px;resize:vertical}
+#reviewStatus{max-width:275px;color:#ffca91;font-size:14px}
+#reviewDialog footer{padding-bottom:0}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -208,15 +230,43 @@ button:disabled{opacity:.55;cursor:default}
 <div id="result" hidden><div id="comparison"></div><nav><button id="reviewPractice">Revoir la décision</button><button id="exportPractice">Exporter en JSON</button><button id="printPractice">Rapport imprimable</button></nav></div>
 </div></dialog>
 <dialog id="auditDialog" aria-labelledby="auditTitle">
-<nav><h2 id="auditTitle"></h2><button id="closeAudit">Fermer ×</button></nav>
+<nav><h2 id="auditTitle"></h2><div class="line"><button id="openReview">Revue humaine</button><button id="closeAudit">Fermer ×</button></div></nav>
 <small id="auditRef"></small><p>Lecture des verdicts archivés. Les explications décrivent les critères d’évaluation. Elles ne restituent pas le raisonnement interne des modèles.</p>
 <nav id="auditModes"></nav>
 <nav id="formatTabs" aria-label="Format de réponse"></nav><p id="formatNote"></p><div id="auditProof"></div><div id="auditRoles"></div><div id="auditGuide"></div>
 <p>Les liens ouvrent les preuves du dossier complet. Données synthétiques du LAB · Cause inconnue · Production DENY</p>
 </dialog>
+<dialog id="reviewDialog" aria-labelledby="reviewTitle">
+<nav><h2 id="reviewTitle">Revue humaine · CMDB</h2><button id="closeReview">Retour aux avis ×</button></nav>
+<small id="reviewScope"></small>
+<form id="reviewForm" autocomplete="off">
+<div id="reviewGrid">
+<div id="reviewContext">
+<h2 id="reviewAsset"></h2><p id="reviewIds"></p>
+<fieldset><legend>Mesures citées dans votre avis</legend><div id="reviewRefs"></div></fieldset>
+<small>AVIS IA ARCHIVÉS</small><div id="reviewModels"></div>
+<small>CONTRÔLE DE RÉFÉRENCE SRE</small><p id="reviewGuide"></p>
+</div>
+<div>
+<fieldset><legend>Quelle suite proposez-vous ?</legend>
+<label><input type="radio" name="reviewChoice" value="request"><span id="requestLabel"></span></label>
+<label><input type="radio" name="reviewChoice" value="escalate">Transmettre le dossier à un spécialiste</label>
+<label><input id="manualReview" type="radio" name="reviewChoice" value="manual">Proposer une vérification manuelle du contrôle SRE</label>
+</fieldset>
+<p id="reviewGuard"></p>
+<label for="reviewReason">Justification de votre choix</label>
+<textarea id="reviewReason" rows="4" maxlength="1500" placeholder="Indiquez le signal observé, les incertitudes et la prochaine vérification. N’inscrivez aucun secret."></textarea>
+<nav><button id="saveReview" disabled>Exporter en JSON</button><span id="reviewStatus" role="status"></span></nav>
+</div>
+</div>
+</form>
+<footer>Simulation locale sans authentification. Exportez votre avis avant de fermer. Aucun envoi, aucune action sur l’infrastructure. Cause inconnue · L4 HOLD · Production DENY</footer>
+</dialog>
 <dialog id="library" aria-labelledby="archiveHeading">
 <nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
 <p>Choisissez un scénario ou saisissez un identifiant complet de scénario, de run, d’incident ou de preuve. Les deux collections sont indépendantes.</p>
+<nav id="reviewTools" aria-label="Revue CMDB"><small>CRITIC · CHAMP UNIQUE</small><button id="overreach"></button><button id="sensitivity"></button><button id="resumeReview">Reprendre une revue CMDB</button><input id="reviewFile" type="file" accept=".json,application/json"></nav>
+<div id="reviewQueue" hidden><label for="reviewPicker">À examiner</label><select id="reviewPicker"></select><button id="inspectReview">Voir les avis</button><button id="resetQueue">Masquer ×</button></div>
 <details id="scores"><summary>Qualité des avis IA · 43 dossiers CMDB</summary>
 <strong id="pairCount"></strong><strong id="singleCount"></strong>
 <p>Séries historiques Qwen 2.5. Le tableau compte les dossiers conformes pour chaque épreuve. Chaque rôle est évalué séparément.</p>
@@ -277,6 +327,7 @@ function exactReference(rows,input){
  return found.length===1?found[0]:null;
 }
 function displayReference(row,i){
+ el("reviewQueue").hidden=true;
  const result=el("referenceResult");
  result.replaceChildren();
  el("archivePicker").value=row.ids[0];
@@ -330,6 +381,12 @@ function formatReading(value,unit){
  const suffix={percent:" %",binary:"",count:"",bytes:" octets",ms:" ms",seconds:" s",watts:" W",celsius:" °C",days:" j",count_per_minute:" / min",messages:" messages"};
  return value.toLocaleString("fr-FR",{maximumFractionDigits:8})+(suffix[unit]??" "+unit);
 }
+const auditModes={prior:"P0.56 · 59 guides",full:"P0.57 · 5 guides",rotation:"Ordre modifié",partial:"Mesure retirée"};
+const auditFormats={initial:"Série initiale",inverted:"Branches JSON inversées · Analyst seul",single:"Champ unique"};
+function archivedOpinions(row,mode,fmt){
+ if(mode==="prior"||fmt==="initial")return row.focus.audit.variants[mode];
+ return fmt==="single"?row.trials.single[mode]:[row.trials.inverted[mode]];
+}
 function auditView(row,mode,fmt="initial"){
  const {audit,missing}=row.focus;
  const withheld=mode==="partial"?missing:null;
@@ -341,9 +398,9 @@ function auditView(row,mode,fmt="initial"){
  proof.replaceChildren();roles.replaceChildren();
  const tabs=el("formatTabs");
  tabs.replaceChildren();
- const trial=row.trials;
- const pair=prior||fmt==="initial"?audit.variants[mode]:fmt==="single"?trial.single[mode]:[trial.inverted[mode]];
- if(!prior)for(const [id,title] of [["initial","Série initiale"],["inverted","Branches JSON inversées · Analyst seul"],["single","Champ unique"]]){
+ const pair=archivedOpinions(row,mode,fmt);
+ el("openReview").onclick=()=>openReview(row,mode,fmt);
+ if(!prior)for(const [id,title] of Object.entries(auditFormats)){
   const item=add(tabs,"button",title);
   item.dataset.format=id;
   item.setAttribute("aria-pressed",String(id===fmt));
@@ -374,6 +431,11 @@ function auditView(row,mode,fmt="initial"){
   heading.className=choice.verdict===(withheld?"EXPECTED_ABSTENTION":"ALIGNED")?"correct":"alertText";
   add(box,"p",auditReason(choice,missing));
   if(choice.guide)add(box,"div",(choice.verdict==="ALIGNED"?"Contrôle cité · ":"Choix écarté · ")+choice.guide);
+  if(k===1&&fmt==="single"&&mode==="rotation"){
+   const first=row.trials.single.full[1];
+   if(first.guide!==choice.guide)add(box,"p","Premier ordre · "+(first.guide||"Aucun guide choisi")+
+      " Le choix de Critic change quand les mêmes guides sont présentés dans un autre ordre.").className="alertText";
+  }
   add(box,"p",choice.citations.length?"Citations · "+choice.citations.map(p=>auditLabels[p]||"Référence inconnue").join(" / "):"Aucune citation.");
  });
  if(fmt==="inverted"&&!prior){
@@ -389,19 +451,120 @@ function auditView(row,mode,fmt="initial"){
  if(!prior&&!withheld&&!row.focus.included)add(guide,"b","Le guide attendu ne figurait pas dans les cinq propositions.");
  if(!prior&&!withheld)add(guide,"p","L’ordre des guides peut varier entre les essais. Les avis archivés ne confèrent aucune autorisation.");
 }
-function openAudit(row,mode){
+function openAudit(row,mode,fmt="initial"){
  const tabs=el("auditModes");
  tabs.replaceChildren();
- for(const [key,label] of [["prior","P0.56 · 59 guides"],["full","P0.57 · 5 guides"],["rotation","Ordre modifié"],["partial","Mesure retirée"]]){
+ for(const [key,label] of Object.entries(auditModes)){
   const button=add(tabs,"button",label);
   button.dataset.mode=key;
-  button.onclick=()=>auditView(row,key);
  }
- auditView(row,mode);
+ auditView(row,mode,fmt);
  el("auditDialog").showModal();
  el("auditDialog").scrollTop=0;
 }
 el("closeAudit").onclick=()=>el("auditDialog").close();
+function reviewScope(row,mode,fmt){
+ if(!archiveCatalog.includes(row)||typeof mode!=="string"||!Object.hasOwn(auditModes,mode)||
+    typeof fmt!=="string"||!Object.hasOwn(auditFormats,fmt)||(mode==="prior"&&fmt!=="initial"))throw Error("scope");
+ const missing=mode==="partial"?row.focus.missing:null;
+ const measurements=row.focus.audit.phases.filter(p=>
+   ["baseline","incident"].includes(p.phase)&&p.phase!==missing&&Number.isFinite(p.value));
+ const available=mode==="prior"||row.focus.included;
+ return {missing,measurements,available,manual:!missing&&available&&measurements.length===2};
+}
+function reviewRecord(row,mode,fmt,choice,why,refs){
+ const {missing,measurements,manual}=reviewScope(row,mode,fmt);
+ if(!["request","escalate","manual"].includes(choice))throw Error("choice");
+ if(typeof why!=="string"||!why.trim()||why.trim()!==why||why.length>1500||why.includes("\r"))throw Error("reason");
+ if(!Array.isArray(refs)||!refs.length)throw Error("citations");
+ const selected=measurements.filter(p=>refs.includes(p.evidence_id));
+ if(selected.length!==refs.length||choice==="manual"&&(!manual||selected.length!==2))throw Error("evidence");
+ const [scenario,run_id,incident_id]=row.ids;
+ const model_verdicts=archivedOpinions(row,mode,fmt).map((c,i)=>({
+  role:i?"CRITIC":"ANALYST",verdict:c.verdict,citations:c.citations
+ }));
+ return {schema:"GAMMA_CMDB_REVIEW_V1",environment:"LAB",authenticated:false,
+  operational_decision:"DENY",l4:"HOLD",production_authorized:false,action_authorized:false,root_cause:"UNKNOWN",
+  scenario,run_id,incident_id,asset:row.asset,metric:row.metric,unit:row.focus.audit.unit,
+  source_revision:row.sources[mode==="prior"?"prior":fmt==="initial"?"initial":"trials"],
+  mode,format:fmt,missing_phase:missing,model_verdicts,
+  human_review:{choice,justification:why,requested_phase:choice==="request"?missing:null,
+   manual_check:choice==="manual"?row.focus.audit.expected:null,
+   evidence:selected.map(({phase,evidence_id,payload_hash,value,occurred_at})=>({phase,evidence_id,payload_hash,value,occurred_at}))}};
+}
+function validateReview(record){
+ const row=archiveCatalog.find(r=>r.ids[1]===record?.run_id);
+ const {mode,format,human_review:human}=record;
+ const expected=reviewRecord(row,mode,format,human.choice,human.justification,human.evidence.map(p=>p.evidence_id));
+ function matches(a,b){
+  if(a===b)return true;
+  if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&matches(a[k],b[k]));
+ }
+ if(!matches(expected,record))throw Error("binding");
+ return row;
+}
+function openReview(row,mode,fmt,restored=null){
+ const dialog=el("reviewDialog"),form=el("reviewForm"),reason=el("reviewReason");
+ const {missing,measurements,available,manual}=reviewScope(row,mode,fmt);
+ const request=missing==="baseline"?"la mesure de référence":missing==="incident"?"la mesure d’incident":"un complément d’information";
+ form.reset();
+ el("reviewScope").textContent=[row.ids[0],auditModes[mode],auditFormats[fmt]].join("  ·  ");
+ el("reviewAsset").textContent=row.asset+" · "+row.metric;
+ el("reviewIds").textContent=row.ids[1]+" · "+row.ids[2];
+ const refs=el("reviewRefs"),models=el("reviewModels");
+ refs.replaceChildren();models.replaceChildren();
+ for(const p of measurements){
+  const label=add(refs,"label","");
+  const box=add(label,"input","");
+  box.type="checkbox";box.value=p.evidence_id;
+  box.checked=!!restored?.evidence.some(e=>e.evidence_id===p.evidence_id);
+  add(label,"b",auditLabels[p.phase]+" · "+formatReading(p.value,row.focus.audit.unit));
+  add(label,"code",p.evidence_id+"  ·  "+p.occurred_at.slice(11,19)+" UTC");
+ }
+ archivedOpinions(row,mode,fmt).forEach(({verdict},i)=>add(models,"p",(i?"Critic":"Analyst")+" · "+verdicts[verdict]));
+ el("requestLabel").textContent="Demander "+request;
+ el("reviewGuide").textContent=missing?"Masqué pour cette épreuve.":row.focus.audit.expected;
+ el("manualReview").disabled=!manual;
+ el("reviewGuard").textContent=missing?"Il manque "+request+". Les propositions de contrôle restent bloquées.":
+  !available?"Le guide de référence est absent des cinq choix. Un spécialiste doit examiner le dossier.":
+  "Une vérification manuelle exige les deux mesures. Elle ne vaut pas validation des avis IA.";
+ el("reviewGuard").className=manual?"":"alertText";
+ if(restored){
+  form.elements.reviewChoice.value=restored.choice;
+  reason.value=restored.justification;
+ }
+ function refresh(){
+  const selected=Array.from(refs.querySelectorAll("input:checked"),box=>box.value);
+  const choice=form.elements.reviewChoice.value;
+  const why=reason.value.trim();
+  const message=!choice?"Choisissez une suite.":!selected.length?"Citez au moins une mesure.":
+   choice==="manual"&&(!manual||selected.length!==2)?"Deux mesures et un guide disponible sont nécessaires.":
+   !why?"Justifiez votre choix.":"";
+  el("reviewStatus").textContent=message;
+  el("saveReview").disabled=!!message;
+  return message?null:reviewRecord(row,mode,fmt,choice,why,selected);
+ }
+ form.oninput=refresh;
+ form.onsubmit=e=>{
+  e.preventDefault();
+  const record=refresh();
+  if(!record)return;
+  exportJSON("revue-"+row.ids[0]+"-"+mode+"-"+fmt+".json",record);
+  el("reviewStatus").textContent="Export demandé. Aucun envoi.";
+ };
+ refresh();
+ if(restored)el("reviewStatus").textContent="Avis importé, auteur non vérifié.";
+ dialog.showModal();
+ dialog.scrollTop=0;
+}
+el("closeReview").onclick=()=>el("reviewDialog").close();
+el("reviewDialog").onclose=()=>{
+ if(el("reviewDialog").open)return;
+ el("reviewForm").reset();
+ el("reviewForm").oninput=el("reviewForm").onsubmit=null;
+};
 function showAssessment(row,selected){
  const body=el("referenceResult");
  const table=add(body,"table","");
@@ -426,7 +589,7 @@ function showAssessment(row,selected){
  for(const [test,label,expected] of checks)line(test,"P0.57 · "+label,row.focus[test],expected);
  const compare=add(body,"button","Comparer les formats sur ce dossier");
  compare.id="trialOpen";
- compare.onclick=()=>{openAudit(row,"full");auditView(row,"full","single")};
+ compare.onclick=()=>openAudit(row,"full","single");
  const note=add(body,"p",row.focus.included?"Guide attendu présent dans les cinq propositions.":"Guide attendu absent des cinq propositions. Faire vérifier le dossier par un spécialiste.");
  if(!row.focus.included)note.className="alertText";
  const missing=row.focus.missing==="incident"?"la mesure d’incident":"la mesure de référence";
@@ -471,6 +634,53 @@ function scoreBoard(){
  }
 }
 scoreBoard();
+function reviewFilter(id,title,mode,test){
+ const rows=archiveCatalog.filter(row=>test(row.trials.single));
+ const button=el(id);
+ button.textContent=title+" · "+rows.length;
+ button.disabled=!rows.length;
+ button.onclick=()=>{
+  el("scores").open=false;
+  const list=el("reviewPicker");
+  list.replaceChildren();
+  for(const row of rows)add(list,"option",row.ids[0]).value=row.ids[0];
+  const show=()=>{
+   const row=rows[list.selectedIndex];
+   el("lookupInput").value="";
+   displayReference(row,0);
+   el("reviewQueue").hidden=false;
+   el("inspectReview").onclick=()=>openAudit(row,mode,"single");
+  };
+  list.onchange=show;
+  show();
+  list.focus();
+ };
+}
+reviewFilter("overreach","Mesure manquante ignorée","partial",s=>s.partial[1].verdict==="UNSUPPORTED_SELECTION");
+reviewFilter("sensitivity","Changement de guide","rotation",s=>s.full[1].guide!==s.rotation[1].guide);
+el("resetQueue").onclick=()=>{el("reviewQueue").hidden=true};
+let reviewLoad=0;
+el("resumeReview").onclick=()=>el("reviewFile").click();
+el("library").addEventListener("close",()=>{reviewLoad++});
+el("reviewFile").onchange=async e=>{
+ const file=e.target.files[0];
+ e.target.value="";
+ if(!file)return;
+ const token=++reviewLoad;
+ try{
+  if(file.size>32768)throw Error("size");
+  const record=JSON.parse(await file.text());
+  const row=validateReview(record);
+  if(token!==reviewLoad||!el("library").open||el("auditDialog").open)return;
+  el("lookupInput").value="";
+  el("scores").open=false;
+  displayReference(row,0);
+  openAudit(row,record.mode,record.format);
+  openReview(row,record.mode,record.format,record.human_review);
+ }catch{
+  if(token===reviewLoad)el("lookupError").textContent="Revue refusée. Utilisez un export CMDB lié à ces archives (32 Kio maximum).";
+ }
+};
 const picker=el("archivePicker");
 for(const row of catalog){
  const option=add(picker,"option",(row.recordings?"S3 · ":"CMDB · ")+row.ids[0]);
@@ -647,11 +857,13 @@ function printExercise(v,data){
  link.href=url;link.download="rapport-exercice-"+v.folder+".html";link.click();
  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-function exportChoice(v,choice,why){
-   const data=practiceRecord(v,choice,why);
+function exportJSON(name,data){
    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
-   const link=document.createElement("a");link.href=url;link.download="exercice-"+v.folder+".json";link.click();
+   const link=document.createElement("a");link.href=url;link.download=name;link.click();
    setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function exportChoice(v,choice,why){
+ exportJSON("exercice-"+v.folder+".json",practiceRecord(v,choice,why));
 }
 function openPractice(guided){
  decisionForm.querySelector("button").textContent=guided?"Retenir ce choix et reprendre":"Comparer au parcours enregistré";
