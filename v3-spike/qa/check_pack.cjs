@@ -869,6 +869,42 @@ async function checkReviewUI(page,width,height){
      fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  noc-sante.png\n");
     }
    }
+   await page.locator("#decisionMode").click();
+   const verdicts=page.locator("#verdicts");
+   assert.equal(await choices.last().getAttribute("aria-pressed"),"true");
+   for(let j=0;j<5;j++){
+    await choices.nth(j).click();
+    const view=await page.evaluate(i=>views[i],j);
+    const cards=verdicts.locator("section");
+    assert.equal(await cards.count(),4);
+    for(let n=0;n<3;n++){
+     assert.equal(await cards.nth(n).locator("h2").textContent(),view.events[n].title);
+     assert.equal(await cards.nth(n).locator("p").textContent(),view.events[n].why);
+    }
+    const human=await cards.last().textContent();
+    assert.ok(human.includes(view.steps.filter(s=>s.title.startsWith("Demande HITL · ")).at(-1).detail));
+    const choice=view.steps.find(s=>s.title.startsWith("Décision · "));
+    assert.equal(!!choice,j!==3);
+    if(choice)assert.ok(human.includes(choice.detail));
+    assert.ok((await verdicts.innerText()).includes(view.outcome.title));
+    assert.ok((await verdicts.innerText()).includes(view.proof));
+    assert.equal(await panel.locator(".healthPair").count(),0);
+    assert.ok(await overview.evaluate(d=>d.scrollWidth<=d.clientWidth));
+    if(j===1&&width===1920){
+     const pic=await page.screenshot();
+     fs.writeFileSync("Studio/noc-avis.png",pic);
+     fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  noc-avis.png\n");
+    }
+   }
+   await verdicts.locator("section").nth(1).getByText("Mattermost ↗",{exact:true}).click();
+   await page.waitForFunction(()=>!film.seeking&&document.querySelector("#marks button[aria-pressed=true]")?.textContent.includes("Mattermost · Critic"));
+   assert.equal(await page.locator("#list button").nth(4).getAttribute("aria-pressed"),"true");
+   await page.locator("#openOverview").click();
+   await page.locator("#decisionMode").click();
+   await page.locator("#healthMode").click();
+   assert.equal(await choices.last().getAttribute("aria-pressed"),"true");
+   assert.equal(await verdicts.count(),0);
+   console.log("STUDIO_NOC_DECISION_PASS",width,height);
    await page.locator("#incidents button").nth(2).click();
    assert.equal(await choices.count(),2);
    await choices.last().click();

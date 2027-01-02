@@ -261,6 +261,19 @@ button:disabled{opacity:.55;cursor:default}
 .unmeasured{grid-column:2/4;color:#ffcb86}
 .healthSummary{padding:9px 13px;background:#102941;border-radius:8px;margin:6px 0 12px}
 #healthChart button{padding:6px 11px;font-size:13px}
+#verdicts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#verdicts .decisionHead,#verdicts .decisionResult{grid-column:1/-1}
+#verdicts section{display:flex;flex-direction:column;border-top:3px solid #78dfce;padding:12px 14px;overflow-wrap:anywhere}
+#verdicts section:nth-of-type(2){border-top-color:#8fbbff}
+#verdicts section:nth-of-type(3){border-top-color:#ffae83}
+#verdicts section:nth-of-type(4){border-top-color:#d9a5ff}
+#verdicts section h2{font-size:16px;margin:3px 0}
+#verdicts section p{margin:2px 0 7px}
+#verdicts nav{margin-top:auto;gap:6px}
+#verdicts button{font-size:12px;padding:4px 9px}
+.decisionResult{display:grid;grid-template-columns:1fr auto;align-items:center;background:#132d47;border-radius:8px;padding:9px 14px}
+.decisionResult button{grid-column:2;grid-row:1/3}
+.decisionResult p{grid-column:1}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><a href="capacity/index.html">Capacité LAB</a><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -384,7 +397,7 @@ button:disabled{opacity:.55;cursor:default}
 <a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">P0.56 · 59 guides ↗</a><a href="twin/GAMMA-1219.html" target="_blank" rel="noopener">P0.57 · 5 guides ↗</a><a href="twin/formats.html" target="_blank" rel="noopener">Formats ↗</a></footer>
 </dialog>
 <dialog id="overview" aria-labelledby="overviewTitle">
-<nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="healthMode" aria-pressed="false">Mesures et santé</button><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
+<nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="healthMode" aria-pressed="false">Mesures et santé</button><button id="decisionMode" aria-pressed="false">Avis IA et HITL</button><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
 <p>Sélectionnez un incident pour filtrer les parcours, puis un suivi pour revoir son enregistrement. Les mesures initiales sont comptées une seule fois par incident.</p>
 <div id="incidents"></div><small id="overviewCount"></small>
 <div id="healthBoard" hidden><div id="healthRoutes"></div><section id="healthChart" aria-live="polite"></section></div>
@@ -1272,7 +1285,41 @@ function goToStep(v,index){
   film.scrollIntoView({block:"center"});
  },{once:true});
 }
+function decisionBoard(v,chart){
+ const board=add(chart,"div","");board.id="verdicts";
+ const header=add(board,"div","");header.className="decisionHead";
+ add(header,"small","GLPI Nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof);
+ add(header,"p","Même preuve pour les deux avis · Justifications reconstituées et messages simulés. Les boutons ouvrent le replay.");
+ function jump(parent,text,index){
+  if(index<0)return;
+  const b=add(parent,"button",text+" ↗");
+  b.onclick=()=>goToStep(v,index);
+ }
+ const decision=v.steps.find(s=>s.title.startsWith("Décision · "));
+ const reply=v.steps.filter(s=>s.title.startsWith("Demande HITL · ")).at(-1);
+ for(const [role,id,message] of [["Analyst",0,5],["Critic",1,6],["Politique",2,null],["Décision humaine · LAB",3,7]]){
+  const card=add(board,"section","");
+  const event=v.events[id];
+  add(card,"small",role);
+  add(card,"h2",id===3?(decision||reply).title:event.title);
+  if(id===3){
+   add(card,"p",reply.detail);
+   if(decision)add(card,"p",decision.detail);
+  }else add(card,"p",event.why);
+  const links=add(card,"nav","");
+  jump(links,id===3?"Demande HITL":"Avis GLPI",v.links.indexOf(id));
+  if(message!==null)jump(links,"Mattermost",v.links.indexOf(message));
+  if(id===2)jump(links,"Collecte CLI",v.metrics.cli);
+  if(id===3)jump(links,decision?"Décision":"Attente", (decision||reply).index);
+ }
+ const result=add(board,"div","");result.className="decisionResult";
+ add(result,"strong",v.outcome.title);
+ add(result,"p",v.outcome.why.split("\n").at(-1));
+ jump(result,"Rapport GLPI",v.links.indexOf("report"));
+}
+let boardSelection,boardRoutes,boardMode="steps";
 function healthBoard(selected,v){
+ boardSelection=v;boardRoutes=selected;
  const selector=el("healthRoutes"),chart=el("healthChart");
  selector.replaceChildren();chart.replaceChildren();
  for(const path of selected){
@@ -1285,6 +1332,7 @@ function healthBoard(selected,v){
    selector.children[selected.indexOf(path)].focus({preventScroll:true});
   };
  }
+ if(boardMode==="decisions")return decisionBoard(v,chart);
  const {during,after,limit,cli,final}=v.metrics;
  const format=n=>n.toFixed(3).replace(".",",")+" ms";
  const peak=rows=>Math.max(...rows.map(p=>p.ms));
@@ -1327,18 +1375,23 @@ function healthBoard(selected,v){
  add(nav,"button",after?"Revoir le contrôle":"Revoir le bilan").onclick=()=>goToStep(v,final);
  add(nav,"small",v.run+" · "+v.proof);
 }
-function healthMode(enabled){
- el("healthBoard").hidden=!enabled;
- el("journeyTable").hidden=enabled;
- el("healthMode").setAttribute("aria-pressed",String(enabled));
- el("healthMode").textContent=enabled?"Revenir aux étapes":"Mesures et santé";
+function setBoardMode(mode){
+ boardMode=mode;
+ el("healthBoard").hidden=mode==="steps";
+ el("journeyTable").hidden=mode!=="steps";
+ for(const [id,key,label] of [["healthMode","health","Mesures et santé"],["decisionMode","decisions","Avis IA et HITL"]]){
+  el(id).setAttribute("aria-pressed",String(mode===key));
+  el(id).textContent=mode===key?"Revenir aux étapes":label;
+ }
+ if(mode!=="steps")healthBoard(boardRoutes,boardSelection);
 }
-el("healthMode").onclick=()=>healthMode(el("healthBoard").hidden);
+el("healthMode").onclick=()=>setBoardMode(boardMode==="health"?"steps":"health");
+el("decisionMode").onclick=()=>setBoardMode(boardMode==="decisions"?"steps":"decisions");
 function overviewRows(incident){
  const selected=views.filter(v=>!incident||v.incident===incident);
  for(const button of el("incidents").children)button.setAttribute("aria-pressed",String(button.dataset.incident===incident));
  el("overviewCount").textContent=new Set(selected.map(v=>v.incident)).size+" incident"+(incident?"":"s")+"　·　"+selected.length+" parcours　·　"+selected.filter(v=>v.metrics.after).length+" avec contrôle historique";
- healthBoard(selected,selected.includes(current)?current:selected[0]);
+ healthBoard(selected,selected.includes(boardSelection)?boardSelection:selected[0]);
  const body=el("routes");
  body.replaceChildren();
  for(const v of selected){
@@ -1404,7 +1457,7 @@ for(const v of incidents){
 });
 el("openOverview").onclick=()=>{
  film.pause();
- healthMode(false);
+ boardSelection=current;setBoardMode("steps");
  overviewRows(null);
  overview.showModal();
 };

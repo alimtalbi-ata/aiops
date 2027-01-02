@@ -59,3 +59,9 @@ Le parcours sans réponse reste suspendu. Un refus ne déclenche aucune exécuti
 Dans **Vue NOC → Mesures et santé**, sélectionner un parcours à gauche ou filtrer par incident en haut. La vue compare les lectures de chaque objet avec une échelle linéaire commune au parcours sélectionné. Les codes HTTP et les durées sont affichés séparément. Le trait vertical indique le seuil de 500 ms du scénario de latence. Pour une erreur HTTP, une durée faible peut simplement indiquer un refus rapide.
 
 Les valeurs de contrôle proviennent uniquement du suivi de santé du parcours sélectionné. Un contrôle absent ne reçoit ni barre ni durée. Le bilan conserve le motif quand une demande reste sans réponse, que le plan est refusé ou que le précontrôle échoue. Les boutons ouvrent les repères vidéo correspondants. Les mesures sont historiques et ne décrivent pas la santé actuelle.
+
+## Avis IA et HITL du NOC S3
+
+Dans **Vue NOC → Avis IA et HITL**, choisir le parcours. La vue rapproche les verdicts Analyst et Critic, la politique, la réponse humaine et le bilan du même enregistrement. Les deux avis portent sur une preuve commune. Leur accord ne confirme pas la cause et ne donne aucun droit d’action. Les justifications sont reconstituées et les échanges sont simulés. En l’absence de réponse, la vue affiche l’attente sans inventer de décision.
+
+Les boutons ouvrent les repères du ticket ou de Mattermost. Basculer entre **Mesures et santé** et **Avis IA et HITL** conserve le parcours même lorsque deux variantes ont le même Run et la même preuve. Le rapport GLPI donne la suite à vérifier.
