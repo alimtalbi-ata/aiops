@@ -17,17 +17,52 @@ h1,h2,p{margin:4px 0 10px}h1{font-size:28px}h2{font-size:18px}p,footer{color:#b4
 #series time{font:12px monospace;color:#b1cce3}#trace p{font-size:14px}#trace strong{color:#9fe0ff}details{margin-top:12px;color:#c3d6ec;font-size:13px}summary{cursor:pointer;color:#86e1d1}
 #picture{width:100%;display:block;border-radius:7px}#zoom{display:block;padding:0;margin-top:12px}#shots button{font-size:13px;padding:6px 11px}footer{font-size:13px}
 @media print{body{background:white;color:black}header nav,button,#families,#outcomes{display:none}section{background:white}.columns{display:block}section{break-inside:avoid}p,small,footer,#trace strong,#series b,#series time,details,summary{color:black!important}#series div{background:white}}
+#openReport,#packet{background:#83e5d0;color:#092238;font-weight:650}
+#openReport{margin-left:auto}
+#report section>div{border-left:3px solid #417094;padding:0 12px;margin:12px 0}
+#report #thread>div{background:#07192d;border-color:#76dbc5;padding:11px 14px}
+#report strong{color:#97d6fe}
+#report p{margin:4px 0}
+#report code{color:#9bc8d4;font:12px/1.35 monospace;overflow-wrap:anywhere}
+#report h2{color:#85e6d3}
+#gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#gallery>h2{grid-column:1/-1}
+#gallery figure{margin:0;break-inside:avoid}
+#gallery a,#gallery img{display:block;width:100%;padding:0}
+#gallery button{margin-top:7px}
+#report footer{margin:15px 0}
+@media print{
+ @page{size:A4;margin:13mm}
+ #report{padding:0;font:10pt/1.3 Arial,sans-serif}
+ #report .columns{margin:0}
+ #report h1{font-size:17pt}
+ #report section{padding:0;border:none;break-inside:auto}
+ #report section>div,#report #thread>div{break-inside:avoid;background:white;padding:2px 10px}
+ #report strong,#report code,#report h2{color:#15364c}
+ #report code{font-size:9pt}
+ #report #thread,#report #gallery{break-before:page}
+ #report #gallery{display:block}
+ #report #gallery figure{width:93%;margin:0 auto 6mm}
+ #gallery a{border:0}
+}
 </style>
-<main><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
+<main id="dashboard"><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
 <nav><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
 <p>Durée entre la dernière détection du défaut et la mesure après intervention. Les barres comparent les trois rétablissements du passage sélectionné.</p>
-<div id="families"></div><nav id="outcomes"></nav>
+<div id="families"></div><nav><nav id="outcomes"></nav><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
 <div class="columns"><section><small id="scope"></small><h2 id="title"></h2><div id="series"></div><div id="trace"></div>
 <details id="proof"><summary>Preuves citées, identifiants et provenance</summary><div id="ids"></div></details></section>
 <section><small>CAPTURES GAMMA　/　RELECTURE APRÈS REDÉMARRAGE</small>
 <p id="caption"></p><nav id="shots"></nav><a id="zoom" target="_blank" rel="noopener"><img id="picture" alt=""></a>
 <p>Ouvrez la capture pour l’agrandir. Chaque vue correspond à un Run archivé.</p></section></div>
 <footer>Campagnes synthétiques distinctes des tickets S3 et des exercices CMDB. Cause non établie · Identité du Worker non attestée · Aucune exécution depuis le Studio · L4 HOLD · Production DENY</footer></main>
+<main id="report" hidden>
+<header><small>GAMMA　/　SIMULATION LAB　·　AUCUN ENVOI</small><nav><a id="packet" download>Rapport PDF</a><button id="return">Retour au NOC ×</button></nav></header>
+<h1 id="caseTitle"></h1><p id="caseId"></p>
+<p>Textes proposés à partir des archives. Aucun ticket créé ni message publié. Les explications résument les observations et les verdicts enregistrés.</p>
+<div class="columns"><section id="ticket"></section><section id="thread"></section></div>
+<section id="gallery"></section><footer>Relecture LAB · Cause inconnue · Identité du Worker non attestée · L4 HOLD · Production DENY</footer>
+</main>
 <script>
 const data=/*CAPACITY*/;
 const el=id=>document.getElementById(id);
@@ -86,11 +121,78 @@ function show(index=0){
  if(d.verification)add(el("ids"),"p","Workflow "+d.workflow+" · Vérification SHA-256 "+d.verification);
  add(el("ids"),"p","Source "+batch.revision+" · Archive GitHub "+batch.artifact+" · SHA-256 "+batch.sha256);
  row.shots.forEach((shot,i)=>button(el("shots"),phases[shot.phase],i===index,()=>show(i)));
+ handoff(batch,row,index);
  const shot=row.shots[index];
  el("caption").textContent=phases[shot.phase]+" · "+shot.run;
  el("picture").alt=labels[family]+" · "+el("caption").textContent;
  el("zoom").href=el("picture").src=shot.file;
 }
+function handoff(batch,row,selected){
+ const d=row.details,ok=row.status==="RECOVERED",blocked=row.status==="ESCALATED";
+ const [,, ,fault]=row.points;
+ const baseline=row.points[1],fresh=row.points[4],after=row.points[5];
+ const metric={CPU_SATURATION:"Charge de test",DISK_CAPACITY:"Quota de 64 Kio",DB_CONNECTION_SATURATION:"Connexions et requête SQL"}[row.family];
+ const measure=p=>value(p[2])+" à "+p[1].slice(11,23)+" UTC";
+ const observation=metric+" · "+measure(baseline)+" → "+measure(fault)+".";
+ const proposal=ok?actions[d.action]+".":blocked?"Aucun accord sur le candidat. La politique refuse la demande (HTTP 409).":"Le précédent "+d.history+" suggère un contrôle. Aucun ordre d’intervention.";
+ const outcome=ok?"Retour à la référence en "+duration(d.seconds)+" · "+measure(after)+". Preuve "+d.comparison+".":
+  blocked?"Défaut encore présent. Escalade requise, aucune tentative.":"Récidive en cours de revue. Aucun contrôle après action ni rétablissement confirmé.";
+ const advice=blocked?"Les observations ont été présentées dans l’ordre inverse. Critic conteste le candidat et juge le précédent inapplicable.":
+  ok?"Critic confirme le candidat proposé. La confirmation porte sur le choix du candidat, la cause reste inconnue.":
+  "Critic confirme le candidat. Les deux rôles jugent le contrôle historique applicable, sans preuve de résolution actuelle.";
+ const question={CPU_SATURATION:"Pouvez-vous confirmer l’état du processus et fournir la charge de l’hôte sur la même période ?",
+  DISK_CAPACITY:"Pouvez-vous confirmer le quota et identifier les écritures sur la période du défaut ?",
+  DB_CONNECTION_SATURATION:"Pouvez-vous confirmer la limite du pool et les sessions qui occupaient les connexions ?"}[row.family];
+ const ticket=el("ticket"),thread=el("thread"),gallery=el("gallery");
+ for(const node of [ticket,thread,gallery])node.replaceChildren();
+ el("caseTitle").textContent=labels[row.family]+" · "+states[row.status];
+ el("caseId").textContent=row.run+"　/　"+row.incident;
+ el("packet").href="reports/"+row.run+".pdf";
+ function note(parent,title,body,ref){
+  const block=add(parent,"div","");
+  add(block,"strong",title);add(block,"p",body);
+  if(ref)add(block,"code",ref);
+ }
+ add(ticket,"h2","GLPI · Projet de suivi");
+ note(ticket,"01　Réception · "+baseline[1].slice(0,10),observation,"Deux fenêtres normales puis deux fenêtres en défaut.");
+ note(ticket,"02　Investigation",fresh?"Recontrôle · "+measure(fresh)+".":"Seules les mesures de détection sont disponibles dans cet épisode.",
+  "Aucune transcription CLI jointe. Cause racine non établie.");
+ note(ticket,"03　Analyst · "+row.models.analyst,"Candidat retenu pour examen · "+row.analyst.candidate_id+". "+(d.history?"Analyst propose de vérifier le précédent "+d.history+".": "Les deux relevés en défaut diffèrent de la référence."),
+  row.analyst.verdict+" · "+row.analyst.evidence_ids.join(" / "));
+ note(ticket,"04　Critic · "+row.models.critic,advice,row.critic.verdict+" · "+row.critic.evidence_ids.join(" / "));
+ note(ticket,"05　Décision et exécution",proposal,ok?"Temporal · "+d.workflow+" · 1 tentative · "+d.receipt:"Aucune soumission au Worker.");
+ note(ticket,"06　Bilan",outcome,"Aucune validation humaine attestée. Aucune clôture GLPI effectuée.");
+ add(thread,"h2","Mattermost · Brouillons");
+ note(thread,"Supervision　/　Signal",labels[row.family]+" · "+observation,row.run);
+ note(thread,"AIOps　/　Point de décision",advice+" "+proposal,row.review);
+ note(thread,"Opérateur　/　Question proposée",question,"Demande non transmise. Aucune réponse humaine enregistrée dans ce dossier.");
+ note(thread,"Exploitation　/　Relève",outcome+" "+(ok?"Surveiller une éventuelle récidive.":blocked?"Solliciter une expertise avant toute nouvelle proposition.":"Vérifier le signal actuel avant toute intervention."));
+ note(thread,"Traçabilité　/　Avis enregistré",row.recorded+" · Archive "+batch.artifact,batch.revision);
+ add(gallery,"h2","GAMMA · Captures associées");
+ row.shots.forEach((s,i)=>{
+  const fig=add(gallery,"figure","");
+  const link=add(fig,"a","");link.href=s.file;link.target="_blank";link.rel="noopener";
+  const img=add(link,"img","");img.alt=phases[s.phase];img.src=s.file;
+  add(fig,"figcaption",phases[s.phase]+" · "+s.run);
+  const jump=add(fig,"button",i===selected?"Revenir à cette vue":"Voir dans le NOC");
+  jump.onclick=()=>{show(i);closeReport()};
+ });
+ const refs=add(gallery,"div","");
+ add(refs,"h2","Références des preuves");
+ for(const p of row.evidence)note(refs,p.evidence_id,p.run_id===row.run?"Incident sélectionné":"Contexte associé · "+p.run_id,p.payload_hash);
+ if(ok)note(refs,"Contrôle après action",d.comparison,d.verification);
+ note(refs,"Empreinte de l’archive","SHA-256",batch.sha256);
+}
+function closeReport(){
+ el("report").hidden=true;el("dashboard").hidden=false;
+ el("openReport").focus();
+}
+el("return").onclick=closeReport;
+el("openReport").onclick=()=>{
+ el("dashboard").hidden=true;el("report").hidden=false;
+ window.scrollTo(0,0);el("return").focus();
+};
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!el("report").hidden)closeReport()});
 el("print").onclick=()=>window.print();
 show();
 </script></html>

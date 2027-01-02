@@ -349,6 +349,7 @@ async function checkReviewUI(page,width,height){
    await page.locator('a[href="capacity/index.html"]').click();
    await page.waitForURL("**/capacity/index.html");
    const seen=new Set();
+   const packets=new Set();
    for(let p=0;p<2;p++){
     await page.locator("#passes button").nth(p).click();
     for(let i=0;i<3;i++){
@@ -366,10 +367,45 @@ async function checkReviewUI(page,width,height){
        assert.deepEqual(file.slice(1),[1600,1000]);
        seen.add(key);
       }
+      const current=await page.evaluate(()=>data[pass].rows.find(r=>r.status===status&&r.family===family));
+      await page.locator("#openReport").click();
+      const report=page.locator("#report");
+      assert.ok(await report.isVisible());
+      const body=await report.innerText();
+      for(const field of [current.run,current.incident,current.review,current.analyst.verdict,current.critic.verdict,
+        ...current.analyst.evidence_ids,...current.critic.evidence_ids])assert.ok(body.includes(field),field);
+      assert.equal(body.includes("HTTP 409"),k===1);
+      assert.equal(body.includes("ACT-"),k===0);
+      assert.equal(body.includes("Aucune soumission"),k!==0);
+      assert.equal(await report.locator("figure").count(),3-k);
+      for(const [idx,image] of current.shots.entries()){
+       const img=report.locator("figure img").nth(idx);
+       await img.evaluate(i=>i.decode());
+       assert.equal(await img.getAttribute("src"),image.file);
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const file="capacity/reports/"+current.run+".pdf";
+      assert.ok(!packets.has(file));
+      packets.add(file);
+      assert.equal(await page.locator("#packet").getAttribute("href"),"reports/"+current.run+".pdf");
+      if(width===1440){
+       fs.mkdirSync("Studio/capacity/reports",{recursive:true});
+       const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
+       assert.ok(pdf.length>50000);
+       fs.writeFileSync("Studio/"+file,pdf);
+       const digest=require("node:crypto").createHash("sha256").update(pdf).digest("hex");
+       fs.appendFileSync("Studio/SHA256SUMS",digest+"  "+file+"\n");
+      }
+      assert.ok(fs.existsSync("Studio/"+file));
+      await report.locator("figure button").first().click();
+      assert.equal(await page.locator("#picture").getAttribute("src"),current.shots[0].file);
+      assert.ok(!await report.isVisible());
      }
     }
    }
    assert.equal(seen.size,36);
+   assert.equal(packets.size,18);
+   console.log("STUDIO_CAPACITY_REPORTS_PASS",width,height,packets.size);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    console.log("STUDIO_CAPACITY_PASS",width,height,seen.size);
    await page.locator('a[href="../index.html"]').click();

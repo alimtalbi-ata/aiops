@@ -76,7 +76,22 @@ def campaign(src, out, aid, sha, revision):
             assert hashlib.sha256(raw).hexdigest() == image["screenshot_sha256"]
             (out/name).write_bytes(raw)
             captures.append(dict(phase=phase, run=key, file=name))
+        cited = decision["observed_evidence"]
+        incident, = {p["incident_id"] for p in cited if p["run_id"] == run}
+        record = review["receipt"]["record"]
+        assert record["review_id"] == saved["review_id"]
+        models = {}
+        for call in record["invocations"]:
+            role = call["role"].lower()
+            assert role in ("analyst", "critic") and role not in models
+            assert call["status"] == "VALIDATED"
+            assert set(decision[role]["evidence_ids"]) <= {p["evidence_id"] for p in cited}
+            models[role] = call["model"]
+        assert len(models) == 2 and decision["analyst"]["candidate_id"] == decision["critic"]["candidate_id"]
+        assert decision["analyst"]["verdict"] == "SELECT_CANDIDATE"
+        assert decision["critic"]["verdict"] == ("CHALLENGE_CANDIDATE" if status == "ESCALATED" else "AGREE_CANDIDATE")
         rows.append(dict(family=family,run=run,status=status,points=points,shots=captures,details=details,
+                         incident=incident, models=models, recorded=record["recorded_at"], evidence=cited,
                          attempts=case["action_attempts"],review=saved["review_id"],
                          analyst=decision["analyst"],critic=decision["critic"]))
     assert not images and not restart
