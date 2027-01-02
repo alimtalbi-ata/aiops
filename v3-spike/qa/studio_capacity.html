@@ -83,10 +83,14 @@ button:disabled{opacity:.55;cursor:default}
 .localExchange strong{display:block;margin-top:12px}
 #ticket .localExchange,#thread .localExchange{border-color:#f1c37e}
 @media print{#report section>div.localExchange{break-inside:auto}.localExchange strong{break-after:avoid}}
+#savePortable{background:#85e6d3;color:#092238;font-weight:bold}
+.sampleLinks,.sampleLinks a{font-size:13px}.sampleLinks a{padding:4px 8px;display:inline-block}
+@media print{.sampleLinks{display:none}}
 </style>
 <main id="dashboard"><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
 <nav><button id="loadReview">Reprendre une revue</button><input id="opinionFile" type="file" accept=".json" hidden><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
 <p>Durée entre la dernière détection du défaut et la mesure après intervention. Les barres comparent les trois rétablissements du passage sélectionné.</p>
+<p class="sampleLinks">Exemple disque · <a href="exemple-suivi.pdf" download>Rapport annoté PDF</a> <a href="exemple-suivi.json" download>JSON à reprendre</a></p>
 <div id="loadStatus" role="status"></div><div id="families"></div><nav><nav id="outcomes"></nav><button id="practice">Revue humaine</button><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
 <div class="columns"><section><small id="scope"></small><h2 id="title"></h2><div id="series"></div><div id="trace"></div>
 <details id="proof"><summary>Preuves citées, identifiants et provenance</summary><div id="ids"></div></details></section>
@@ -143,6 +147,7 @@ button:disabled{opacity:.55;cursor:default}
 </main>
 <script>
 const data=/*CAPACITY*/;
+const pictures=/*PICTURES*/;
 const el=id=>document.getElementById(id);
 function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 const labels={CPU_SATURATION:"Charge CPU bornée",DISK_CAPACITY:"Quota disque logique",DB_CONNECTION_SATURATION:"Pool SQL modélisé"};
@@ -229,6 +234,7 @@ function handoff(batch,row,selected){
  const question=capacityQuestion(row.family);
  const ticket=el("ticket"),thread=el("thread"),gallery=el("gallery");
  for(const node of [ticket,thread,gallery])node.replaceChildren();
+ el("report").dataset.run=row.run;
  el("caseTitle").textContent=labels[row.family]+" · "+states[row.status];
  el("caseId").textContent=row.run+"　/　"+row.incident;
  el("packet").href="reports/"+row.run+".pdf";
@@ -437,6 +443,114 @@ function exercise(batch,row,prior){
  form.onsubmit=e=>{e.preventDefault();const record=refresh();if(record)compareRecord(record)};
  refresh();capacityScreen("coach");
 }
+function portableReport(input){
+ const follow=input.schema==="GAMMA_CAPACITY_EXCHANGE_V1"?validateExchange(input):null;
+ const review=follow?follow.final:input;
+ const {batch,row}=validateReview(review);
+ const h=review.human;
+ if(el("report").hidden||el("annotation").hidden||el("report").dataset.run!==row.run)throw Error("report context");
+ const doc=document.implementation.createHTMLDocument("GAMMA · Revue · "+row.run);
+ doc.documentElement.lang="fr";
+ const charset=doc.createElement("meta");charset.setAttribute("charset","utf-8");doc.head.prepend(charset);
+ const policy=doc.createElement("meta");
+ policy.httpEquiv="Content-Security-Policy";
+ policy.content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+ doc.head.append(policy);
+ add(doc.head,"style",`
+ @page{size:A4;margin:14mm}
+ *{box-sizing:border-box}
+ body{margin:0;color:#142d46;background:#e8eff4;font:15px/1.45 system-ui;overflow-wrap:anywhere}
+ section{margin:20px auto;background:#fff;max-width:980px;padding:35px;break-before:page}
+ section:first-child{break-before:auto}
+ header,footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.86em}
+ header{border-top:5px solid #08786d;padding-top:10px;font-weight:700;color:#07695e}
+ footer{margin-top:20px;border-top:1px solid #cad6df;padding-top:8px;color:#425c72}
+ h1{font-size:1.75em;margin:15px 0 2px;line-height:1.16}
+ h2{color:#12675f;font-size:1.16em;margin:16px 0 5px}
+ h2,strong{break-after:avoid}
+ p{margin:4px 0;white-space:pre-wrap}
+ code{font:0.87em/1.45 monospace;display:block;color:#385976}
+ article{padding:9px 13px;margin:9px 0;border-left:3px solid #3a7cb2;background:#f2f7fc;break-inside:avoid}
+ article.local{border-color:#b7720b;background:#fff7e7;break-inside:auto}
+ .local strong{color:#835208}
+ table{width:100%;margin:12px 0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+ td,th{padding:6px;border-bottom:1px solid #d5e0e6;text-align:left}
+ th{background:#16334d;color:white}td:last-child{font-weight:bold;color:#12675f}
+ figure{margin:16px 0;break-inside:avoid}
+ img{width:100%;display:block;border:1px solid #cad6df}
+ figcaption{font-weight:600;margin-bottom:6px}
+ @media print{body{background:white;font:10pt/1.3 Arial,sans-serif;print-color-adjust:exact}section{margin:0;padding:0}
+ figure{width:92%;margin:10px auto}article{padding:6px 10px}p{orphans:2;widows:2}}
+ `);
+ function sheet(title){
+  const section=add(doc.body,"section","");
+  const head=add(section,"header","");
+  add(head,"span","GAMMA　/　CAPACITÉ LAB　·　SIMULATION HORS LIGNE");
+  add(head,"span",row.run);
+  add(section,"h1",title);
+  add(section,"code",labels[row.family]+" · Passage "+(data.indexOf(batch)+1)+" · "+row.incident);
+  return section;
+ }
+ function block(page,title,body,local=false){
+  const item=add(page,"article","");
+  if(local)item.className="local";
+  add(item,"strong",title);add(item,"p",body);return item;
+ }
+ const intro=sheet("Revue humaine · "+states[row.status]);
+ add(intro,"p","L’avis humain est un exercice non authentifié. Aucun message transmis, aucune action déclenchée par le Studio.");
+ add(intro,"h2","Mesures archivées · "+row.points[0][1].slice(0,10)+" UTC");
+ const grid=add(intro,"table","");
+ const head=add(add(grid,"thead",""),"tr","");
+ for(const label of ["Phase","Heure UTC","Relevé","Cité par l’opérateur"])add(head,"th",label);
+ const body=add(grid,"tbody","");
+ row.points.forEach(([phase,t,m],i)=>{
+  const tr=add(body,"tr","");
+  for(const field of [phases[phase],t.slice(11,23),value(m),h.observations.some(o=>o.index===i)?"Oui":i<4?"—":"Hors exercice"])add(tr,"td",field);
+ });
+ add(intro,"h2","Exercice · Avis déclaratif");
+ if(follow){
+  block(intro,"Demande de complément",follow.question+"\n"+follow.request.human.justification,true);
+  block(intro,follow.answer?"Réponse simulée":"Sans réponse",follow.answer||"La demande reste en attente. Seule l’escalade est proposée.",true);
+ }
+ block(intro,options[h.choice],h.justification,true);
+ add(intro,"h2","Comparaison avec le replay");
+ const result=h.choice===orientations[row.status]?"Même orientation":"Orientation différente";
+ block(intro,result+" · "+row.attempts+" tentative",el("trace").querySelector("p:last-child").textContent);
+ add(intro,"p","Cause non établie. La comparaison ne confirme aucune autorisation. Identité du Worker non attestée.");
+ for(const id of ["ticket","thread"]){
+  const page=sheet(el(id).querySelector("h2").textContent);
+  add(page,"p","Brouillon local construit à partir des archives. Aucun envoi.");
+  for(const note of el(id).querySelectorAll(":scope > div:not(.localExchange)")){
+   const item=block(page,note.querySelector("strong").textContent,note.querySelector("p").textContent);
+   const ref=note.querySelector("code");if(ref)add(item,"code",ref.textContent);
+  }
+  if(follow){
+   add(page,"h2","Complément simulé · Non transmis");
+   for(const label of el(id).querySelectorAll(".localExchange strong"))block(page,label.textContent,label.nextElementSibling.textContent,true);
+  }else block(page,"Proposition de l’opérateur · Exercice",options[h.choice]+"\n"+h.justification,true);
+ }
+ const gallery=sheet("Captures du replay");
+ for(const shot of row.shots){
+  const fig=add(gallery,"figure","");
+  add(fig,"figcaption",phases[shot.phase]+" · "+shot.run);
+  const img=add(fig,"img","");img.alt=shot.run;
+  img.src="data:image/png;base64,"+pictures[shot.file];
+ }
+ const sources=add(gallery,"div","");
+ add(sources,"h2","Traçabilité des preuves");
+ for(const p of row.evidence){
+  const item=block(sources,p.evidence_id,p.run_id===row.run?"Incident sélectionné":"Contexte associé · "+p.run_id);
+  add(item,"code",p.payload_hash);
+ }
+ if(row.details.verification)add(sources,"code","Vérification · "+row.details.verification);
+ add(sources,"code","Source · "+batch.revision+"\nArchive "+batch.artifact+" · SHA-256 "+batch.sha256);
+ for(const page of doc.body.children){
+  const foot=add(page,"footer","");
+  add(foot,"span",row.review);
+  add(foot,"span","LAB · L4 HOLD · Production DENY");
+ }
+ return "<!doctype html>"+doc.documentElement.outerHTML;
+}
 function compareRecord(input){
  const follow=input.schema==="GAMMA_CAPACITY_EXCHANGE_V1"?validateExchange(input):null;
  const record=follow?follow.final:input;
@@ -466,6 +580,14 @@ function compareRecord(input){
   const link=document.createElement("a");
   link.href=URL.createObjectURL(new Blob([JSON.stringify(input,null,2)],{type:"application/json"}));
   link.download=(follow?"suivi-":"revue-")+row.run+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+ };
+ const standalone=add(controls,"button","Rapport autonome HTML");
+ standalone.id="savePortable";
+ standalone.onclick=()=>{
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([portableReport(input)],{type:"text/html;charset=utf-8"}));
+  link.download="GAMMA-revue-"+row.run+".html";link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),2000);
  };
  add(controls,"button","Imprimer avec mon avis").onclick=()=>window.print();
  add(controls,"span","Le PDF archivé reste inchangé. Exportez avant de quitter.");

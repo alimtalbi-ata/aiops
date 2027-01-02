@@ -1,4 +1,5 @@
 """Read the two isolated LAB campaigns with the pinned #1219 auditor."""
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -103,5 +104,10 @@ def build_capacity(src, dest):
     out.mkdir()
     data = [campaign(src, out, *entry) for entry in SOURCES]
     assert len(list(out.glob("*.png"))) == 36
-    html = Path(__file__).with_name("studio_capacity.html").read_text()
+    # Keep the byte-identical PNGs available to offline exports on file://.
+    # Browsers cannot reliably fetch adjacent files or read their canvas pixels.
+    pictures = {p.name: base64.b64encode(p.read_bytes()).decode("ascii")
+                for p in sorted(out.glob("*.png"))}
+    html = Path(__file__).with_name("studio_capacity.html").read_text().replace(
+        "/*PICTURES*/", json.dumps(pictures))
     (out/"index.html").write_text(html.replace("/*CAPACITY*/", json.dumps(data).replace("<",r"\u003c")))

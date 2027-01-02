@@ -406,6 +406,40 @@ async function checkReviewUI(page,width,height){
     return {answered,silent};
    });
    assert.deepEqual(exchanges,{answered:42,silent:18});
+   const standalone=await browser.newPage({offline:true,viewport:{width,height}});
+   standalone.on("pageerror",e=>errors.push(e.message));
+   standalone.on("request",r=>{if(/^https?:/.test(r.url()))errors.push(r.url())});
+   let portableCount=0;
+   function writeSample(name,bytes){
+    const file="capacity/exemple-suivi."+name;
+    fs.writeFileSync("Studio/"+file,bytes);
+    const digest=require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+    fs.appendFileSync("Studio/SHA256SUMS",digest+"  "+file+"\n");
+   }
+   async function inspectPortable(row,expected,kind){
+    const pending=page.waitForEvent("download");
+    await page.locator("#savePortable").click();
+    const download=await pending;
+    assert.equal(download.suggestedFilename(),"GAMMA-revue-"+row.run+".html");
+    const html=fs.readFileSync(await download.path(),"utf8");
+    await standalone.setContent(html);
+    assert.equal(await standalone.locator("script,iframe,test,a,link,button,form").count(),0);
+    const body=await standalone.locator("body").innerText();
+    for(const text of [row.run,row.incident,row.review,expected,"GLPI","Mattermost","Production DENY"])assert.ok(body.includes(text),text);
+    assert.equal(await standalone.locator("tbody tr").count(),row.points.length);
+    assert.equal(await standalone.locator("figure").count(),row.shots.length);
+    assert.equal(body.includes("ACT-"),row.status==="RECOVERED");
+    if(kind==="silent")assert.ok(!body.includes("Le quota est confirmé"));
+    for(const [idx,shot] of row.shots.entries()){
+     const img=standalone.locator("figure img").nth(idx);
+     const original=fs.readFileSync("Studio/capacity/"+shot.file).toString("base64");
+     assert.ok(html.includes('src="data:image/png;base64,'+original+'"'));
+     assert.equal(await img.getAttribute("alt"),shot.run);
+     assert.deepEqual(await img.evaluate(async i=>{await i.decode();return [i.naturalWidth,i.naturalHeight]}),[1600,1000]);
+    }
+    if(kind==="answered"&&width===1440)writeSample("pdf",await standalone.pdf({preferCSSPageSize:true,printBackground:true}));
+    portableCount++;
+   }
    let firstReview,savedExchange;
    const packets=new Set();
    for(let p=0;p<2;p++){
@@ -484,6 +518,7 @@ async function checkReviewUI(page,width,height){
       assert.match(await annotation.innerText(),/Même orientation/);
       assert.ok((await annotation.textContent()).includes(reason));
       assert.equal(await annotation.locator("test").count(),0);
+      await inspectPortable(current,reason,"review");
       if(sample){
        await annotation.locator("button").first().click();
        await page.locator('#choices input[value="request"]').check();
@@ -513,6 +548,8 @@ async function checkReviewUI(page,width,height){
        await page.locator("#saveOpinion").click();
        savedExchange=JSON.parse(fs.readFileSync(await (await event).path(),"utf8"));
        assert.equal(savedExchange.answer,response);
+       await inspectPortable(current,response,"answered");
+       if(width===1440)writeSample("json",JSON.stringify(savedExchange,null,2));
        await annotation.locator("button").first().click();
        assert.equal(await reply.inputValue(),response);
        await page.locator('#answerForm input[value="silent"]').check();
@@ -522,6 +559,7 @@ async function checkReviewUI(page,width,height){
        await page.locator("#finish").click();
        assert.equal(await page.locator("#report test").count(),0);
        assert.ok(!(await report.innerText()).includes(response));
+       await inspectPortable(current,"Aucune réponse reçue <test> escalade.","silent");
        assert.match(await page.locator("#ticket .localExchange").innerText(),/Aucune réponse/);
       }
       if(!firstReview){
@@ -552,6 +590,9 @@ async function checkReviewUI(page,width,height){
    await page.locator("#openReport").click();
    assert.equal(await page.locator(".localExchange").count(),0);
    await page.locator("#return").click();
+   assert.equal(portableCount,20);
+   await standalone.close();
+   console.log("STUDIO_CAPACITY_PORTABLE_PASS",width,height,portableCount);
    console.log("STUDIO_CAPACITY_EXCHANGE_PASS",width,height,exchanges);
    await loadOpinion(firstReview);
    await page.locator("#annotation").waitFor();

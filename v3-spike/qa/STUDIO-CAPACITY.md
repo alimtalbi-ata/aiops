@@ -17,3 +17,9 @@ Le format GAMMA_CAPACITY_REVIEW_V1 reste accepté. GAMMA_CAPACITY_EXCHANGE_V1 aj
 Les tests de studio-pack.yml vérifient 42 choix avec réponse et 18 escalades sans réponse, les substitutions de dossier et d’archive, les droits ajoutés, le scénario disque en Chrome hors ligne, l’impression des rapports d’origine et la reprise JSON. La capture de démonstration se trouve dans capacity/exemple-suivi.png.
 
 Aucune modification de GLPI, Mattermost, du Worker ou des replays. Cause inconnue. L4 HOLD. Production DENY.
+
+## Conserver le rapport annoté
+
+Une fois la comparaison ouverte, choisir **Rapport autonome HTML**. Le document contient les mesures, l’avis local et les captures PNG du seul épisode sélectionné. Les mesures de recontrôle et de santé sont identifiées comme hors exercice. Les références de contexte restent distinguées de celles de l’incident. Le fichier fonctionne hors ligne, sans script. Pour une copie PDF, l’ouvrir dans le navigateur et imprimer au format A4.
+
+Sur le tableau de bord, **Rapport annoté PDF** ouvre un exemple disque avec escalade. Pour le rejouer, enregistrer **JSON à reprendre** puis sélectionner ce fichier dans **Reprendre une revue**. Le texte de la réponse a été saisi pour la démonstration. Les 18 PDF historiques restent indépendants des avis saisis. Un rapport exporté inclut le texte de l’exercice et les captures. Vérifier leur contenu avant de les partager.
