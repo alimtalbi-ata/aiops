@@ -221,6 +221,22 @@ button:disabled{opacity:.55;cursor:default}
 .s3Graph>div{display:grid;grid-template-columns:106px 1fr 132px;gap:8px;align-items:center;margin:6px 0}
 .s3Graph span:last-child{text-align:right}
 #assistant small{overflow-wrap:anywhere;letter-spacing:.6px}
+#relayView{max-width:1760px;padding:20px 24px;background:linear-gradient(125deg,#102a42,#081626 75%)}
+#relayView header{margin-bottom:8px}
+#relayView header h2{font-size:23px}
+#relayView nav{justify-content:flex-start}
+#relayView button,#compareRelay{padding:7px 13px;font-size:14px}
+#relayCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}
+#relayCards section{border-top:3px solid #78dfce;padding:13px 17px;overflow-wrap:anywhere}
+#relayCards section+section{border-top-color:#95b9ff}
+#relayCards section+section small{color:#a9c8ff}
+#relayCards nav{justify-content:space-between}
+#relayCards img{display:block;width:100%;aspect-ratio:1920/1018;object-fit:contain;background:#061221;margin:10px 0;border-radius:6px}
+#relayCards h2{font-size:16px}
+#relayCards p{white-space:pre-line;font-size:14px;margin-bottom:0}
+#relayView footer{padding:10px 0 0;font-size:13px}
+#viewer>nav:first-child{gap:8px}
+#caption{flex:1;min-width:0;font-size:14px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><a href="capacity/index.html">Capacité LAB</a><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -241,8 +257,15 @@ button:disabled{opacity:.55;cursor:default}
 <section id="gallery"><div class="line"><h2 id="total"></h2><nav><button id="backShot">←</button><button id="forwardShot">→</button></nav></div>
 <p>Images du replay LAB. Ouvrez une capture pour l’agrandir ou retrouver la scène. Les repères trop courts ou sans image stable sont omis.</p>
 <div id="strip"></div></section>
-<dialog id="viewer" aria-labelledby="caption"><nav><strong id="caption"></strong><button id="askShot" aria-haspopup="dialog">Assistant de la capture</button><button id="closeShot">Fermer ×</button></nav>
+<dialog id="viewer" aria-labelledby="caption"><nav><strong id="caption"></strong><button id="compareRelay" aria-haspopup="dialog">Comparer GLPI et Mattermost</button><button id="askShot" aria-haspopup="dialog">Assistant de la capture</button><button id="closeShot">Fermer ×</button></nav>
 <img id="full" alt=""><nav><button id="prev">← Précédente</button><button id="seekShot">Voir dans le replay</button><button id="next">Suivante →</button></nav></dialog>
+<dialog id="relayView" aria-labelledby="relayTitle">
+<header><div><small id="relayKey"></small><h2 id="relayTitle">Du ticket GLPI au fil Mattermost</h2></div>
+<button id="endRelay">Retour à la capture ×</button></header>
+<nav id="relayTabs" aria-label="Comparer les échanges"></nav>
+<div id="relayCards"></div>
+<footer>Deux moments du même parcours · Justifications reconstituées et messages simulés. Une demande d’information ne vaut pas autorisation. Aucun envoi.</footer>
+</dialog>
 <section id="case"><small>GLPI　/　SIMULATION LAB</small>
 <h2>Historique du ticket</h2><p>Chaque horaire ouvre le moment où l’étape a été enregistrée. Les commandes et mesures proviennent du rapport archivé. Aucune commande ne sera exécutée.</p>
 <nav id="steps" aria-label="Historique GLPI"></nav><small id="when"></small><pre id="detail"></pre></section>
@@ -1647,11 +1670,57 @@ el("latest").onclick=()=>el("case").scrollIntoView({block:"center"});
 function caption(shot){
  return (shot.ms/1000).toFixed(3).replace(".",",")+" s · "+shot.label.replace(/^Démo GLPI nº [0-9]+ · /,"");
 }
+// Canonical first occurrences only. Some recordings revisit Analyst after the report.
+const relayTopics=[["Analyst",0,5],["Critic",1,6],["Demande HITL",3,7]];
+function relayPairs(v){
+ return relayTopics.map(([name,left,right])=>({
+  name,ids:[left,right],
+  frames:[left,right].map(id=>v.shots.findIndex(shot=>shot.index===v.links.indexOf(id)))
+ })).filter(pair=>pair.frames.every(j=>j>=0));
+}
+function compareRelay(v,pairs,selected){
+ const dialog=el("relayView"),cards=el("relayCards"),tabs=el("relayTabs");
+ const pair=pairs[selected];
+ if(current!==v||!pair)return;
+ cards.replaceChildren();tabs.replaceChildren();
+ el("relayKey").textContent=v.name+"　·　GLPI nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof;
+ pairs.forEach((item,i)=>{
+  const tab=add(tabs,"button",item.name);
+  tab.setAttribute("aria-pressed",String(i===selected));
+  tab.onclick=()=>{compareRelay(v,pairs,i);tabs.children[i].focus()};
+ });
+ pair.frames.forEach((j,k)=>{
+  const shot=v.shots[j],event=v.events[pair.ids[k]];
+  const card=add(cards,"section","");
+  const head=add(card,"nav","");
+  add(head,"small",k?"MATTERMOST · SIMULATION":"GLPI · DOSSIER");
+  const jump=add(head,"button","Agrandir · "+(shot.ms/1000).toFixed(3).replace(".",",")+" s ↗");
+  jump.onclick=()=>{
+   dialog.close();preview(j);
+   el("askShot").focus();
+  };
+  const img=add(card,"img","");
+  img.src=v.folder+"/"+shot.file;img.alt=caption(shot);
+  add(card,"h2",event.title);
+  add(card,"p",event.why);
+ });
+ if(!dialog.open)dialog.showModal();
+}
+el("endRelay").onclick=()=>el("relayView").close();
+el("relayView").onclose=()=>{
+ if(el("relayView").open)return;
+ el("relayCards").replaceChildren();el("relayTabs").replaceChildren();
+ el("relayKey").textContent="";
+};
 function preview(j){
  const shot=current.shots[j];
  if(!shot)return;
  film.pause();
  el("caption").textContent=current.name+"　/　"+caption(shot);
+ const pairs=relayPairs(current);
+ const selected=pairs.findIndex(pair=>pair.frames.includes(j));
+ el("compareRelay").hidden=!pairs.length;
+ el("compareRelay").onclick=()=>compareRelay(current,pairs,Math.max(0,selected));
  el("askShot").onclick=()=>{
   const question=shot===grafanaShot(current)?"Grafana":
    /Avis Analyst|Avis Critic|Politique/.test(shot.label)?"Décisions IA":

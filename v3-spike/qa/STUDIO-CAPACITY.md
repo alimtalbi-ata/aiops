@@ -41,3 +41,9 @@ La recherche par mots-clés couvre le dossier complet, y compris le bilan. Elle 
 Sur la page d’accueil, choisir un des cinq parcours S3 puis **Grafana**. Dans la visionneuse, **Assistant de la capture** ouvre les lectures de l’incident et leurs références. Pour une lecture lente, comparer les durées au seuil de 500 ms même si les codes HTTP sont à 200. Les séries de contrôle déjà visibles dans les images Grafana sont historiques. Elles ne suffisent pas à établir le rétablissement du parcours choisi.
 
 La recherche utilise le repère de la capture agrandie, même si la vidéo est positionnée plus loin. Échap revient à l’image. Un clic sur l’horaire de la réponse ferme les deux fenêtres et rejoint la scène. L’assistant de la vidéo propose aussi **Grafana** à partir de la première vue du tableau. La mention du bilan dépend du repère atteint dans le parcours sélectionné. Les tableaux et messages restent des archives de démonstration, sans connexion aux services.
+
+## Comparaison GLPI et Mattermost dans le Studio S3
+
+Sur le portail, sélectionner un parcours puis **Grafana → Comparer GLPI et Mattermost**. Depuis la galerie, le même bouton est disponible sur chaque capture. La comparaison ouvre volontairement deux moments distincts du parcours complet, même si la vidéo est en pause avant les messages. Les onglets **Analyst**, **Critic** et **Demande HITL** montrent les captures, les explications et les horaires de chaque côté. Le rattachement se fait par les événements du même enregistrement. La première occurrence est retenue pour éviter les retours sur Analyst en fin de vidéo. Une paire incomplète est omise.
+
+Échap ferme la comparaison sur la capture initiale. **Agrandir** sélectionne un des deux moments sans déplacer la vidéo. **Assistant de la capture** respecte alors le repère choisi. **Voir dans le replay** déplace le lecteur. Les échanges sont simulés et les explications reconstituées.
