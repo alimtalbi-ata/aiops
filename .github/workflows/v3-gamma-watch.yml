@@ -5,6 +5,7 @@ on:
       - ".github/workflows/v3-gamma-watch.yml"
       - "v3-spike/qa/*gamma_watch*"
       - "v3-spike/vertical/enterprise_parametric.py"
+      - "v3-spike/vertical/lab_capacity_fixtures.py"
       - "v3-spike/vertical/gamma_signal_review.js"
 permissions:
   contents: read
@@ -32,6 +33,8 @@ jobs:
           node v3-spike/qa/test_gamma_watch.cjs "$INPUT"
       - name: Compare continuous and restarted LAB streams with SQLite
         run: npx --yes --package=node@24 -c 'node v3-spike/qa/test_gamma_watch_stream.cjs "$INPUT"'
+      - name: Capture automatic quota observations before the alert
+        run: npx --yes --package=node@24 -c 'python3 -B v3-spike/qa/test_gamma_watch_capacity.py "$INPUT"'
       - name: Check offline Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2
