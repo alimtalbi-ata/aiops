@@ -1,0 +1,97 @@
+name: GAMMA CMDB evidence and order review
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/v3-gamma-focus.yml"
+      - "v3-spike/qa/*gamma_focus*"
+      - "v3-spike/vertical/gamma_cmdb_controls.py"
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: gamma-focus-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  REV: ${{ github.event.pull_request.head.sha }}
+  PYTHONPATH: v3-spike/vertical:v3-spike/qa
+  INPUT: ${{ github.workspace }}/lab-input
+
+jobs:
+  audit:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/p057-evidence-first-cmdb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - name: Verify the immutable P0.56 and P0.57 bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REV"
+          install -m 0700 -d "$INPUT"
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18427325670/zip" > baseline.zip
+          echo "9a512592e5fb1147aca040e73f97b6c1db26cf39d564631b44a34dcd0ba1a7ae  baseline.zip" | sha256sum --check
+          unzip -q baseline.zip datacenter.json expanded.json report.html blind.json results.json ANALYST.json CRITIC.json -d "$INPUT"
+          # These are the original 260 replies and the 390 follow-up replies.
+          # Rebuild from receipts only. Keep the prior verdicts outside the input folder.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18429827520/zip" > collection.zip
+          echo "8301e27a18ffdb3369f1551012c45166915c772ef75c0188ae211291a807b3c1  collection.zip" | sha256sum --check
+          unzip -q collection.zip 'focus-*.json' 'trial-*.json' comparison.json -d "$INPUT"
+          unzip -p collection.zip experiments.json > "$RUNNER_TEMP/previous.json"
+      - name: Check cohort and run offline regression tests
+        run: |
+          python3 -B -m gamma_focus prepare "$INPUT" "$REV"
+          python3 -B -m unittest -v test_gamma_focus test_gamma_cmdb_blind test_gamma_rag_score
+          rm "$INPUT/ANALYST.json" "$INPUT/CRITIC.json"
+      - name: Recompute both series with the original collection revisions
+        run: |
+          python3 -B -m gamma_focus contrast "$INPUT" 0ce58e8c9bcf3b0ed2acf0dd66da877d329bf64c
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          previous = json.loads((Path(os.environ["RUNNER_TEMP"])/"previous.json").read_text())
+          current = json.loads((Path(os.environ["INPUT"])/"experiments.json").read_text())
+          # The wrong alias table affected only one empty-control classification.
+          assert previous["trials"]["single"].pop("empty") == "INVALID"
+          assert current["trials"]["single"].pop("empty") == "UNSUPPORTED_SELECTION"
+          assert current == previous, "a different result changed during replay"
+          PYTHON
+      - name: Check citations, search, review queue and offline display in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node v3-spike/qa/check_gamma_focus.cjs "$INPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gamma-focus-${{ github.run_id }}
+          path: lab-input
+          retention-days: 14
+      - name: Require transport coverage separately from diagnostic accuracy
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          folder = Path(os.environ["INPUT"])
+          result = json.loads((folder/"comparison.json").read_text())
+          assert result["expected_calls"] == 260 and len(result["runs"]) == 43
+          assert result["controls"] == {"SRE_GUIDE":43, "empty_blocked":43, "partial_blocked":43}
+          assert result["worker_submissions"] == 0 and result["action_authorized"] is False
+          for role in ("ANALYST", "CRITIC"):
+              totals = result["scores"][role]["transport"]
+              assert sum(totals.values()) == 130 and totals.get("RECEIVED",0) > 0
+              assert not totals.get("UNAVAILABLE_OR_INVALID",0)
+          trials = json.loads((folder/"experiments.json").read_text())["trials"]
+          assert set(trials) == {"initial", "reversed", "single", "critic_single"}
+          for sample in trials.values():
+              assert sum(sample["transport"].values()) == 130
+              assert not sample["transport"].get("UNAVAILABLE_OR_INVALID", 0)
+              assert len(sample["runs"]) == 43
+          PYTHON

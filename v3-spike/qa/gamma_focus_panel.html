@@ -1,0 +1,92 @@
+<style>
+#focus{margin:0 0 18px}
+#focus .row{flex-wrap:wrap;gap:12px}
+#focus button{font-size:13px;padding:8px 11px}
+#focus .controls{display:flex;flex-wrap:wrap;gap:7px}
+#focus .tabs{display:flex;gap:4px;padding:4px;border-radius:11px;background:#eef3f8}
+#focus .tabs button{flex:1;background:transparent;color:#36516b;border:0;white-space:nowrap}
+#focus .tabs button[aria-pressed=true]{background:white;color:#134eab;box-shadow:0 1px 5px #142d4426}
+#focus h2{font-size:21px;text-wrap:balance}
+#focus .guard{padding:10px 14px;border:1px solid #d6e1ea;border-radius:10px;background:#f4f8fc}
+#focus .guard p{margin:4px 0 9px}
+#focus .guard strong{font-size:14px;color:#153e69}
+#focus .guard [aria-live]{font-size:13px;font-weight:600;color:#744011;margin:7px 0 0}
+#focus .guard [aria-live]:empty{display:none}
+#focus .guard button{text-align:left;white-space:normal}
+#focus .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:12px 0}
+#focus article{padding:14px 16px;border:1px solid #d6e1ea;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+#focus .tag{font-weight:700;color:#935002;font-size:16px}
+#focus .tag[data-pass=true]{color:#007361}
+#focus .eyebrow{margin-bottom:5px}
+#focus .total{font-weight:600;font-size:13px;color:#425b74;line-height:1.55}
+#focus p{font-size:14px;margin:8px 0;line-height:1.5}
+#focus .cite{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+#focus .cite button{padding:5px 9px}
+#focus .hint{color:#40576d}
+#focus .missing{background:#fff5da;color:#764412;border-radius:8px;padding:9px 12px}
+#focus .prior{color:#586c83;font-size:13px}
+#focus .toolbar{margin-top:14px}
+#focus .toolbar small{flex:1;min-width:180px}
+#focus button:disabled{opacity:.6;cursor:default}
+#focus .expand{margin-top:10px;padding-top:8px}
+#focus .expand p{color:#385069}
+#focus article summary{color:#884608}
+#focus button:focus-visible{outline:3px solid #2e72c8;outline-offset:3px}
+@media(max-width:780px){#focus .cards{grid-template-columns:1fr}#focus .tabs{width:100%;flex-wrap:wrap}
+#focus .tabs button{font-size:12px;padding:8px 6px;white-space:normal}#focus article{padding:12px}}
+#focus .protocol th,#focus .protocol td{text-align:center;padding:9px 5px;border-bottom:1px solid #e1e9ee}
+#focus .protocol td:first-child,#focus .protocol th:first-child{text-align:left}
+#focus .protocol{width:100%;border-collapse:collapse;font-size:13px;margin:9px 0}
+#focus .protocol th{background:#f1f6fa;font-weight:650}
+@media(max-width:540px){#focus .protocol{font-size:11px}#focus .protocol td,#focus .protocol th{padding:7px 3px}}
+#focus .alt summary{color:#165da7}
+#focus .alt .tag{font-size:14px}
+#focus .alt .tag[data-pass=false]{color:#8f4b00}
+#focus .alt .tag[data-pass=true]{color:#007361}
+</style>
+<section id="focus" aria-labelledby="focus-title">
+  <div class="row">
+    <div><div class="eyebrow">Qualification des avis · LAB</div><h2 id="focus-title">Les preuves suffisent-elles ?</h2></div>
+    <div role="group" aria-label="Conditions de lecture des modèles" class="tabs">
+      <button data-view="full">Dossier complet</button>
+      <button data-view="rotation">Ordre modifié</button>
+      <button data-view="partial">Mesure retirée</button>
+    </div>
+  </div>
+  <p id="condition" aria-live="polite"></p>
+  <div class="cards" id="roles"></div>
+  <div class="row toolbar">
+    <small id="focus-summary"></small>
+    <div class="controls">
+      <button id="review">À revoir</button>
+      <button id="unstable">Choix modifié</button>
+      <button id="omitted">Guide absent</button>
+    </div>
+  </div>
+  <div id="guard" class="guard toolbar" hidden>
+    <strong>Critic · Champ unique</strong>
+    <p id="reliability"></p>
+    <div class="controls">
+      <button id="sensitivity">Changement de guide</button>
+      <button id="overreach">Proposition sans les deux mesures</button>
+    </div>
+    <p id="why" aria-live="polite"></p>
+  </div>
+  <details id="correction" class="expand"><summary>Comparer au contrôle de référence</summary><p id="answer-key"></p></details>
+  <details id="forms" class="expand" hidden><summary>Le format de réponse change-t-il les avis ?</summary>
+    <p>Chaque rôle reçoit les mêmes 130 questions que lors de son premier essai. Les résultats du premier passage restent inchangés.</p>
+    <table class="protocol"><thead><tr><th>Format</th><th>Conforme</th><th>Deux ordres</th><th>Abstention¹</th></tr></thead><tbody id="form-table"></tbody></table>
+    <p>¹ Abstention attendue si une mesure manque. La colonne « Deux ordres » exige un contrôle justifié avant et après rotation. Chaque colonne porte sur les mêmes 43 dossiers.</p>
+    <p id="form-recap"></p>
+    <p id="form-here"></p>
+    <p id="form-empty"></p>
+  </details>
+  <details class="expand"><summary>Résultats et limites de l’évaluation</summary>
+    <p id="rates"></p><p id="rates-analyst"></p><p id="rates-critic"></p>
+    <p>Les deux modèles Qwen 2.5 choisissent séparément parmi cinq procédures. La recherche compare les mots des mesures et des journaux aux 59 textes du catalogue. Les modèles ne reçoivent ni corrigé, ni classement, ni réponse de l’autre modèle.</p>
+    <p>La comparaison avec P0.56 porte sur les mêmes dossiers. La liste, les consignes, les noms des preuves et le format de réponse ont changé ensemble. Le test d’ordre conserve tous les autres paramètres. Ces scénarios connus ne mesurent pas la généralisation à de nouveaux incidents.</p>
+    <p>Un avis conforme doit choisir le guide attendu, citer les deux mesures sans doublon et garder la cause inconnue. Un dossier reste à revoir dès qu’un des deux modèles échoue dans l’un des trois essais. Le témoin entièrement vide est compté séparément, une fois par rôle.</p>
+    <p>Le contrôle SRE affiché vient d’une règle qui associe l’actif et l’indicateur. Il doit être confirmé par une personne. Les données, les avis et les preuves sont archivés. Le rapport ne contacte aucun service et ne déclenche aucune action.</p>
+    <small id="trace"></small>
+  </details>
+</section>
