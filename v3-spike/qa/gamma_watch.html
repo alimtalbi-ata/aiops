@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GAMMA · Supervision des incidents</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#15304a;background:#f1f5f8;font:15px/1.48 "Segoe UI",Arial,sans-serif}
+header{background:#102b42;color:white}header>div,main{max-width:1320px;margin:auto;padding:0 4%}
+header>div,.row,.buttons{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header>div,.row{justify-content:space-between}header>div{padding-block:15px}header b{font-size:20px;letter-spacing:.04em}
+header span{font-size:13px;font-weight:bold;color:#9be7d4}main{padding-block:24px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3vw,34px);letter-spacing:-.035em}h2{font-size:19px}h3{font-size:16px}
+small,.hint{color:#4d6277;font-size:13px}.hint{margin-top:7px}
+button,input,select{font:inherit;font-size:14px;background:white;color:#17496b;border:1px solid #becddb;border-radius:8px;max-width:100%;padding:9px 13px}
+button,select,summary{cursor:pointer}button,summary{font-weight:600}button:hover{background:#edf5fa}button:disabled{opacity:.55}
+:focus-visible{outline:3px solid #d38b23;outline-offset:3px}button.primary{color:white;background:#096656;border-color:#096656}
+section,details{background:white;border-radius:15px;padding:18px;border:1px solid #d8e2eb;margin-top:16px;min-width:0;overflow-wrap:anywhere}
+.deck{background:#143956;color:white;border:0}.deck small{color:#cae0f0}
+.deck button:not(.primary),.deck select{background:#214965;border-color:#56758e;color:white}
+.deck button.primary{background:#91ecd7;color:#083e3f;min-width:111px}
+#clock{font-size:24px;font-variant-numeric:tabular-nums}#slider{width:100%;accent-color:#6ce4ca;padding:0;margin:13px 0}
+#sequence{font-size:14px;font-weight:650}#timeline{display:grid;grid-template-columns:repeat(120,1fr);align-items:end;gap:1px;height:39px;margin-top:15px}
+#timeline i{background:#83b4cd;min-height:2px}#timeline i.alert{background:#ffbf78}#timeline i.focus{background:#8ff0d8;outline:1px solid white}
+.grid{display:grid;grid-template-columns:1.04fr 1fr;gap:16px;align-items:start}
+.grid>div{min-width:0}.list{margin-top:12px;max-height:392px;overflow:auto}
+.item{display:flex;text-align:left;width:100%;gap:8px;align-items:center;justify-content:space-between;padding:11px 9px;border:1px solid transparent;border-bottom-color:#dbe4ec;color:#19354e}
+.item span{min-width:0;overflow-wrap:anywhere}.item small{display:block;font-weight:400;margin-top:4px}
+.item[aria-pressed=true]{background:#edf5ff;border-color:#9bbddd}
+mark{display:inline-block;font-size:12px;border-radius:6px;padding:5px 8px;font-weight:650;color:#874100;background:#fff0d9}
+mark.good{color:#035645;background:#d9f6ec}mark.info{color:#315774;background:#e6eff9}
+.item mark{max-width:42%;flex-shrink:0;text-align:center}
+.readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:14px 0}
+.readings div{background:#eff4f9;padding:10px;border-radius:9px}.readings b{display:block;font-size:18px}
+#why,#check{margin:10px 0}#check{padding:12px;background:#edf6f6;border-left:3px solid #13836f;font-weight:600}
+#query{width:100%;margin-top:10px}#results h3{margin:11px 0 3px}#results article{border-top:1px solid #d6e1ea;margin-top:12px;padding-top:5px}
+#results p,details p{font-size:14px;margin:6px 0}details p{color:#415e74}summary{color:#105682}
+#tips button{font-size:12px;padding:6px 9px}#tips{margin-top:9px}
+footer{padding:15px 0;color:#455e73;font-size:13px}#proof{font-size:13px;overflow-wrap:anywhere}
+@media(max-width:850px){.grid{grid-template-columns:minmax(0,1fr);gap:0}.list{max-height:225px}main{padding-block:14px}section{padding:14px}}
+@media(max-width:520px){header>div{gap:4px}button,select{padding:8px 10px}.readings b{font-size:15px}.readings div{padding:7px}.buttons{gap:6px}.item{font-size:13px}.deck{padding:13px}#timeline{gap:0}.deck button.primary{min-width:auto}}
+</style></head>
+<body><header><div><b>GAMMA</b><span>AIOps V3 · LAB hors ligne · Lecture seule</span></div></header>
+<main><div class="row"><div><h1>Supervision des incidents</h1><p>Suivez les alertes et vérifiez les mesures qui justifient chaque conseil.</p></div>
+<button id="export">Exporter le relevé ↓</button></div>
+<section class="deck">
+<div class="row"><div class="buttons"><select id="run" aria-label="Campagne"><option value="0">Séquence 1</option><option value="1">Séquence 2</option><option value="2">Séquence 3</option></select>
+<button id="play" class="primary">Lecture ▶</button><button id="prev" aria-label="Instant précédent">←</button><button id="next" aria-label="Instant suivant">→</button><button id="reset">Début</button></div>
+<div><b id="clock"></b> <small>UTC</small></div></div>
+<div id="timeline" aria-hidden="true"></div>
+<input type="range" min="1" max="120" id="slider" aria-label="Instant de la séquence">
+<div class="row"><div id="sequence"></div><small>Hauteur · volume des signaux &nbsp; / &nbsp; Orange · contradiction</small></div></section>
+<div class="grid"><div>
+<section><div class="row"><h2>Signaux simultanés</h2><mark id="count"></mark></div>
+<div class="buttons" id="tips"><button id="guide">Conseil suivant</button><button id="conflict">Contradiction suivante</button><button id="missing">Référence absente</button></div>
+<div class="list" id="list"></div><p class="hint">Sélectionnez un actif pour suspendre la lecture. Une ligne regroupe les valeurs du même indicateur à cet instant.</p></section>
+<details><summary>Comment lire les résultats du LAB&nbsp;?</summary>
+<p>Trois séquences de 120 instants espacés de cinq secondes proviennent du générateur E14. La lecture accélérée avance d’un instant toutes les deux secondes. L’écran présente les observations reçues à cet instant. Une absence de signal ne confirme aucun retour en service.</p>
+<p>Une référence est une valeur hors alerte déjà observée dans les cinq dernières minutes. Une contradiction efface cette référence. Deux valeurs identiques au même instant ne créent pas deux alertes. Le moteur ne connaît ni le scénario attendu ni les prochaines valeurs.</p>
+<p>La recherche documentaire compare les mots de votre demande aux titres, indicateurs, actifs et guides. Aucun modèle n’est interrogé. Ces séquences utilisent des familles de pannes connues et ne mesurent pas la justesse en production.</p>
+<p id="proof"></p></details></div>
+<div><section id="panel" aria-live="polite"></section>
+<section><h2>Rechercher un guide</h2><p class="hint">Recherche documentaire indépendante de la décision de tri.</p>
+<input id="query" type="search" maxlength="512" placeholder="Par exemple, verrou SQL ou accès S3 403" aria-label="Rechercher un guide">
+<div id="results"></div></section></div></div>
+<footer>P0.60 · Cause à établir · Aucune intervention automatique · Production interdite · L4 suspendu</footer></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>/*SIGNALS*/</script><script>/*WATCH*/</script><script>/*UI*/</script>
+</body></html>
