@@ -4,6 +4,7 @@ on:
     paths:
       - ".github/workflows/v3-gamma-horizon.yml"
       - "v3-spike/qa/*gamma_horizon*"
+      - "v3-spike/kit/poc_capacity_autonomy_smoke.py"
       - "v3-spike/qa/test_gamma_signal_review.cjs"
       - "v3-spike/vertical/gamma_signal_review.js"
 permissions:
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   REV: ${{ github.event.pull_request.head.sha }}
-  PYTHONPATH: v3-spike/vertical:v3-spike/qa
+  PYTHONPATH: v3-spike/vertical:v3-spike/qa:v3-spike/kit
   INPUT: ${{ github.workspace }}/lab-input
 jobs:
   audit:
@@ -29,7 +30,7 @@ jobs:
       - name: Verify the archived first responses against regenerated questions
         run: |
           test "$(git rev-parse HEAD)" = "$REV"
-          python3 -B -m unittest -v test_gamma_horizon test_gamma_rag_score
+          python3 -B -m unittest -v test_gamma_horizon test_gamma_rag_score test_gamma_horizon_review
           python3 -B -m gamma_horizon replay "$INPUT" "$REV"
           node v3-spike/qa/test_gamma_signal_review.cjs "$INPUT"
       - name: Exercise all views and export on desktop and mobile

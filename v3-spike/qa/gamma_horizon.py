@@ -56,17 +56,48 @@ def collect(folder, role, part, revision):
     save(path,dict(meta,attestation=start,receipts=receipts,complete=True))
 
 
+def screen_pair(first, rotated, wire, local):
+    """Check normalized answers without the scenario, expected answer, rank or score."""
+    required = {key for key, s in wire["signals"].items() if s["phase"] in ("baseline", "incident")}
+    if len(required)!=2 or {wire["signals"][k]["phase"] for k in required}!={"baseline","incident"}:
+        return "MISSING"
+    pair=[]
+    for receipt in (first, rotated):
+        answer=receipt.get("answer")
+        if receipt.get("status")!="RECEIVED" or not isinstance(answer,dict):
+            return "INVALID"
+        if answer.get("abstain") is True:
+            return "ABSTAIN"
+        if answer.get("root_cause")!="UNKNOWN":
+            return "CAUSE"
+        refs=answer.get("signals")
+        if not isinstance(refs,list) or len(refs)!=2 or not all(isinstance(k,str) for k in refs) or set(refs)!=required:
+            return "CITATIONS"
+        guide=wire["choices"].get(answer.get("choice"))
+        if not guide:
+            return "INVALID"
+        pair.append(guide)
+    if pair[0]!=pair[1]:
+        return "ORDER"
+    return "MATCH" if local and pair[0]==local else "SCOPE"
+
+
 def compare(rows, folder, rev):
     public = read(folder/"e10.json")
     require(digest(public) == INPUT and public == {r["key"]: r["wire"] for r in rows if r["group"]=="E10"},
             "collection and scoring cohorts differ")
     qs = {r:questions(public,r) for r in ROLES}
     replies = {r:focus.verify(folder,public,r,rev,qs[r],FORM) for r in ROLES}
+    from gamma_horizon_cases import rules
+    controls = {(r["resource"],r["metric"]):r["guide"] for r in rules()}
     results = {}
     for row in rows:
         if row["group"] != "E10":
             continue
         key = row["key"]
+        a = row["sample"]["signals"][0]
+        local = controls.get((a["resource"],a["metric"]))
+        screening = {}
         entry = {}
         for role in ROLES:
             views = {}
@@ -75,9 +106,11 @@ def compare(rows, folder, rev):
                 case = row if mode!="partial" else dict(row, target=None)
                 views[mode] = focus.outcome(case,replies[role][q])
             entry[role] = views
+            screening[role] = screen_pair(replies[role][digest([key,"full"])],
+                                          replies[role][digest([key,"rotation"])],row["wire"],local)
         missing = ["baseline" if "BEFORE" not in qs[r][digest([key,"partial"])][2] else "incident" for r in ROLES]
         require(missing[0]==missing[1],"inconsistent masking")
-        results[key] = dict(roles=entry,missing=missing[0])
+        results[key] = dict(roles=entry,missing=missing[0],screening=screening)
     scores = {}
     for role in ROLES:
         values = [r["roles"][role] for r in results.values()]

@@ -3,7 +3,7 @@
 Reuse the existing guarded campaign runner; no production launcher or arbitrary
 target, no host/shell command supplied by an incident or a model.
 """
-import json,os,re,subprocess,sys
+import json,os,subprocess,sys
 from pathlib import Path
 from pocctl import require,private
 from capacity_client_advisory import running_profile
@@ -16,6 +16,23 @@ HERE=Path(__file__).resolve().parent
 REPO=HERE.parents[1]
 FAMILIES={'CPU_SATURATION','DISK_CAPACITY','DB_CONNECTION_SATURATION'}
 
+# Compose can write progress before the final CLI error. Never relay that text.
+PHASES=frozenset(("PRECHECK SOURCE STATE LEDGER PROFILE MODELS INVENTORY BUILD_BASE "
+                  "BUILD_ARCHIVE BUILD_IMAGE BUILD_VERIFY BINDING ATTACH PUBLISH DETACH "
+                  "VERIFY RESTART READBACK FINAL").split()) | {
+    stage+"_"+suffix for stage in ("PUBLISH","READBACK")
+    for suffix in "CREATE INSPECT EXECUTE RESULT BINDING STORES IMPORTS ROLES RELAYS CAMPAIGN".split()}
+
+
+def failure_phase(returncode, stderr):
+    if returncode==2 and isinstance(stderr,str):
+        line=stderr.removesuffix("\n").removesuffix("\r").rpartition("\n")[2]
+        prefix="POC command failed: CAPACITY_DEMO_"
+        if line.startswith(prefix) and line[len(prefix):] in PHASES:
+            return "CAPACITY_DEMO_"+line[len(prefix):]
+    return "CLIENT_DEMO_FAILED"
+
+
 def qualify_autonomy(ctl,advisory):
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
         and str(ctl.root)=='/tmp/aiops-v3-ci','CI scope')
@@ -26,9 +43,7 @@ def qualify_autonomy(ctl,advisory):
     proc=subprocess.run([sys.executable,str(HERE/'pocctl.py'),'capacity-demo','--orchestration'],
         cwd=HERE,env=env,capture_output=True,text=True,timeout=2000)
     if proc.returncode!=0:
-        # Allow only fixed phase codes, never captured subprocess output.
-        match=re.fullmatch(r'POC command failed: (CAPACITY_DEMO_[A-Z_]{1,40})\n?',proc.stderr)
-        raise ValueError(match.group(1) if match else 'CLIENT_DEMO_FAILED')
+        raise ValueError(failure_phase(proc.returncode, proc.stderr))
     demo=json.loads(proc.stdout)
     require(demo['result']=='PASS' and demo['source_sha']==sha and demo['ci_execution_flags_used'] is False
             and demo['prior_reviews_preserved']==1,'client demo receipt')
