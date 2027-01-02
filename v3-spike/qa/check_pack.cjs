@@ -1088,6 +1088,44 @@ async function checkReviewUI(page,width,height){
       fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  comparaison-critic.png\n");
      }
     }
+    const followTab=relay.locator("#relayTabs").getByText("Décision et bilan",{exact:true});
+    await followTab.click();
+    const archived=await page.evaluate(()=>({
+     steps:current.steps.filter(s=>s.index>current.links.indexOf(8)),
+     title:current.outcome.title,question:current.events[8].title,
+     report:current.folder+"/"+current.shots.find(s=>s.index===current.links.indexOf("report")).file
+    }));
+    assert.equal(await relay.locator("section h2").first().textContent(),archived.question);
+    assert.equal(await relay.locator("section h2").last().textContent(),archived.title);
+    const entries=relay.locator("#relayTimeline > div");
+    assert.equal(await entries.count(),[5,3,5,1,4][i]);
+    for(const [idx,step] of archived.steps.entries()){
+     assert.equal(await entries.nth(idx).locator("strong").textContent(),step.title);
+     assert.equal(await entries.nth(idx).locator("p").textContent(),step.detail);
+    }
+    assert.equal(await relay.locator(".noHealth").count(),passed?0:1);
+    assert.equal(await relay.locator(".nextAction").count(),1);
+    assert.ok(await relay.evaluate(d=>d.scrollWidth<=d.clientWidth));
+    if(i===4&&width===1920){
+     await relay.locator("img").evaluate(img=>img.decode());
+     const pic=await page.screenshot();
+     fs.writeFileSync("Studio/suite-hitl.png",pic);
+     fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  suite-hitl.png\n");
+    }
+    await relay.locator("section nav button").last().click();
+    assert.equal(await page.locator("#full").getAttribute("src"),archived.report);
+    await page.locator("#compareRelay").click();
+    assert.equal(await followTab.getAttribute("aria-pressed"),"true");
+    assert.equal(await page.locator("#film").evaluate(f=>f.currentTime),pausedAt);
+    await entries.first().locator("button").click();
+    await page.waitForFunction(()=>!film.seeking);
+    assert.equal(await page.locator("dialog[open]").count(),0);
+    assert.equal(await page.locator("#detail").textContent(),archived.steps[0].detail);
+    await page.locator("#toReport").click();
+    await page.waitForFunction(()=>!film.seeking);
+    await page.locator("#openGrafana").click();
+    await page.locator("#compareRelay").click();
+    console.log("STUDIO_RELAY_OUTCOME_PASS",width,height,i);
     await page.keyboard.press("Escape");
     await relay.waitFor({state:"hidden"});
     assert.match(await page.locator("#caption").innerText(),/Grafana/);

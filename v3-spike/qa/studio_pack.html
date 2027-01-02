@@ -237,6 +237,13 @@ button:disabled{opacity:.55;cursor:default}
 #relayView footer{padding:10px 0 0;font-size:13px}
 #viewer>nav:first-child{gap:8px}
 #caption{flex:1;min-width:0;font-size:14px}
+#relayTimeline{max-height:47vh;overflow-y:auto;scrollbar-color:#507495 #0b1c2f;padding-right:6px}
+#relayTimeline>div{border-left:3px solid #5486b0;background:#0a1a2c;border-radius:6px;margin:6px 0;padding:9px 12px}
+#relayTimeline button{float:right;font-size:12px;padding:3px 8px;margin-left:8px}
+#relayTimeline strong{color:#a7d6ff;font-size:14px}
+#relayTimeline p{clear:both;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px}
+#relayCards .noHealth{margin-top:10px;color:#ffca88}
+#relayCards .nextAction{margin-top:10px;padding:9px 12px;color:#a6f2de;background:#133e43;border-radius:6px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><a href="capacity/index.html">Capacité LAB</a><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -1671,12 +1678,48 @@ function caption(shot){
  return (shot.ms/1000).toFixed(3).replace(".",",")+" s · "+shot.label.replace(/^Démo GLPI nº [0-9]+ · /,"");
 }
 // Canonical first occurrences only. Some recordings revisit Analyst after the report.
-const relayTopics=[["Analyst",0,5],["Critic",1,6],["Demande HITL",3,7]];
+const relayTopics=[["Analyst",0,5],["Critic",1,6],["Demande HITL",3,7],["Décision et bilan",8,"report"]];
 function relayPairs(v){
  return relayTopics.map(([name,left,right])=>({
   name,ids:[left,right],
   frames:[left,right].map(id=>v.shots.findIndex(shot=>shot.index===v.links.indexOf(id)))
  })).filter(pair=>pair.frames.every(j=>j>=0));
+}
+function relayOutcome(v,pair){
+ const cards=el("relayCards");
+ const left=add(cards,"section",""),right=add(cards,"section","");
+ const message=v.events[8],report=v.outcome;
+ function frame(card,side,title){
+  const j=pair.frames[side],shot=v.shots[j];
+  const head=add(card,"nav","");
+  add(head,"small",title);
+  const jump=add(head,"button","Agrandir · "+(shot.ms/1000).toFixed(3).replace(".",",")+" s ↗");
+  jump.onclick=()=>{el("relayView").close();preview(j);el("askShot").focus()};
+  return shot;
+ }
+ const source=frame(left,0,"MATTERMOST · DERNIER MESSAGE SIMULÉ");
+ const img=add(left,"img","");
+ img.src=v.folder+"/"+source.file;img.alt=caption(source);
+ add(left,"h2",message.title);add(left,"p",message.why);
+ add(left,"small","Aucune réponse ultérieure dans le fil archivé.");
+ frame(right,1,"GLPI · RAPPORT FINAL");
+ add(right,"h2",report.title);
+ const timeline=add(right,"div","");timeline.id="relayTimeline";
+ const request=v.links.indexOf(8);
+ for(const step of v.steps.filter(s=>s.index>request)){
+  const item=add(timeline,"div","");
+  const jump=add(item,"button",step.utc.slice(11,19)+" UTC ↗");
+  jump.title="Voir le repère GLPI dans le replay";
+  jump.onclick=()=>{
+   el("relayView").close();el("viewer").close();
+   el("marks").children[step.index].click();
+   film.scrollIntoView({block:"center"});
+  };
+  add(item,"strong",step.title);
+  add(item,"p",step.detail);
+ }
+ if(!v.metrics.after)add(right,"p","Contrôle de santé non effectué dans ce parcours.").className="noHealth";
+ add(right,"p",report.why.split("\n").find(line=>line.startsWith("Suite · "))||report.why).className="nextAction";
 }
 function compareRelay(v,pairs,selected){
  const dialog=el("relayView"),cards=el("relayCards"),tabs=el("relayTabs");
@@ -1689,7 +1732,8 @@ function compareRelay(v,pairs,selected){
   tab.setAttribute("aria-pressed",String(i===selected));
   tab.onclick=()=>{compareRelay(v,pairs,i);tabs.children[i].focus()};
  });
- pair.frames.forEach((j,k)=>{
+ if(pair.ids[1]==="report")relayOutcome(v,pair);
+ else pair.frames.forEach((j,k)=>{
   const shot=v.shots[j],event=v.events[pair.ids[k]];
   const card=add(cards,"section","");
   const head=add(card,"nav","");

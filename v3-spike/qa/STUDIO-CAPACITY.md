@@ -47,3 +47,9 @@ La recherche utilise le repère de la capture agrandie, même si la vidéo est p
 Sur le portail, sélectionner un parcours puis **Grafana → Comparer GLPI et Mattermost**. Depuis la galerie, le même bouton est disponible sur chaque capture. La comparaison ouvre volontairement deux moments distincts du parcours complet, même si la vidéo est en pause avant les messages. Les onglets **Analyst**, **Critic** et **Demande HITL** montrent les captures, les explications et les horaires de chaque côté. Le rattachement se fait par les événements du même enregistrement. La première occurrence est retenue pour éviter les retours sur Analyst en fin de vidéo. Une paire incomplète est omise.
 
 Échap ferme la comparaison sur la capture initiale. **Agrandir** sélectionne un des deux moments sans déplacer la vidéo. **Assistant de la capture** respecte alors le repère choisi. **Voir dans le replay** déplace le lecteur. Les échanges sont simulés et les explications reconstituées.
+
+### Décision et bilan
+
+Le quatrième onglet de **Comparer GLPI et Mattermost** juxtapose le dernier message simulé de coordination et la suite du rapport GLPI. Le fil s’arrête à la demande de décision. Les réponses et les décisions sont lues dans les suivis du ticket. Les horaires UTC ouvrent les repères de la vidéo, qui peuvent correspondre à un changement d’écran. Le bouton **Agrandir** en tête de la colonne GLPI ouvre directement la capture du rapport.
+
+Le parcours sans réponse reste suspendu. Un refus ne déclenche aucune exécution. Une autorisation de simulation peut encore aboutir à un échec au précontrôle. Seuls les deux parcours avec mesures après intervention affichent les résultats de santé historiques. Aucune clôture réelle ni transmission à Mattermost.
