@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GAMMA · Collecte du stockage</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f9;color:#122d43;font:16px/1.5 system-ui,sans-serif}
+header{background:#102a40;color:white}header div,main{max-width:1090px;margin:auto;padding:17px 4%}
+header div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header b{letter-spacing:2px}header span{font-size:13px;color:#a6e7d8}
+p,h1,h2{margin:0}h1{font-size:clamp(26px,4vw,39px);line-height:1.16;letter-spacing:-.04em;margin:8px 0 12px}
+h2{font-size:20px;line-height:1.3}small,.sub{color:#476377}.sub{max-width:850px}small{font-size:13px}
+.eyebrow{font-weight:700;letter-spacing:1.5px;color:#006e61;font-size:12px;margin-top:12px}
+label,summary,button,select{cursor:pointer}label,select,button{padding:9px 13px;border-radius:8px;border:1px solid #b7c9d6;background:white;font:600 14px system-ui;color:#183852}
+input{accent-color:#006c5f}button[aria-pressed=true]{background:#126358;color:white;border-color:#126358}
+section,details{background:white;border:1px solid #d6e2ea;border-radius:14px;padding:22px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin:20px 0}
+.grid div{background:#f1f6fa;padding:14px;border-radius:10px}.grid b{display:block;font-size:28px}
+progress{width:100%;height:13px;accent-color:#167e71}#now{accent-color:#c3660a}
+.note{background:#fff5e3;border-left:4px solid #b56e02;padding:14px}.good{background:#e5f7f1;border-color:#138173}
+.note p{margin-top:5px}.note b{font-size:18px}section>small{display:block;margin-top:12px}
+summary{font-weight:650}details p{margin-top:12px}code{overflow-wrap:anywhere}footer{color:#496478;font-size:13px;padding:20px 0}
+#steps{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}#steps button{font-size:13px}
+@media(max-width:640px){.grid{grid-template-columns:1fr;gap:8px}.grid div{padding:10px}.grid b{font-size:21px}section,details{padding:14px}header span{font-size:11px}}
+</style></head>
+<body><header><div><b>GAMMA</b><span>AIOps V3 · LAB · P0.63</span></div></header>
+<main><p class="eyebrow">COLLECTE AUTOMATIQUE &nbsp; / &nbsp; STOCKAGE</p>
+<h1>Le quota dépasse 90 %. Que vérifier ?</h1>
+<p class="sub">Comparez deux lectures des mêmes alertes. Dans un cas, GAMMA a commencé à mesurer avant le remplissage du quota. Dans l’autre, la collecte commence au moment de l’alerte.</p>
+<section><div class="row"><select id="run" aria-label="Essai de stockage"></select>
+<label><input id="early" type="checkbox" checked> Collecter avant l’alerte</label></div>
+<div class="grid"><div><small id="prior"></small><b id="before"></b><progress id="last" max="100" aria-label="Utilisation antérieure"></progress><p id="baseline"></p></div>
+<div><small id="time"></small><b id="percent"></b><progress id="now" max="100" aria-label="Utilisation mesurée"></progress><p id="bytes"></p></div></div>
+<h2>Choisir un relevé en alerte</h2><div id="steps"></div>
+<div id="note" class="note" aria-live="polite"><b id="title"></b><p id="advice"></p></div>
+<small id="source"></small></section>
+<details><summary>Que démontrent les dix relevés ?</summary>
+<p>Trois quotas locaux isolés ont été mesurés avant et après l’écriture d’un fichier temporaire de 60 Kio. Les dix relevés en alerte donnent dix conseils avec la référence et aucun à froid. Chaque série concerne le même fichier pendant plusieurs relevés.</p>
+<p>Ces essais reprennent les longueurs des trois séries de stockage du parcours précédent. Le quota logique de 64 Kio reste distinct du disque de la machine. Les nouvelles mesures ne modifient pas les 551 alertes historiques sans référence.</p>
+<p>La page relit les résultats enregistrés. Pour refaire les essais avec Python et Node 24, ouvrez le kit décompressé et lancez <code>python -B test_gamma_watch_capacity.py</code>.</p>
+<p id="rev"></p></details>
+<footer>Lecture seule · Mesures du LAB · Cause à établir · Aucune intervention sur les services</footer></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id),data=JSON.parse(el("data").textContent);
+const fmt=n=>n.toLocaleString("fr-FR"),clock=r=>r.at.slice(11,19)+" UTC";
+let pos=1;
+function render(){
+ const t=data.trials[Number(el("run").value)],r=t.records[pos],first=t.records[0],early=el("early").checked;
+ el("prior").textContent=early?"Référence · "+clock(first):"Référence antérieure";
+ el("before").textContent=early?fmt(first.measured.values[0])+" %":"Absente";
+ el("last").value=first.measured.values[0];el("last").style.visibility=early?"visible":"hidden";
+ el("baseline").textContent=early?fmt(first.raw.used_bytes)+" octet utilisé":"Collecte démarrée en alerte";
+ el("time").textContent="Relevé · "+clock(r);
+ el("percent").textContent=fmt(r.measured.values[0])+" %";el("now").value=r.measured.values[0];
+ el("bytes").textContent=fmt(r.raw.used_bytes)+" / "+fmt(r.raw.quota_bytes)+" octets";
+ el("steps").replaceChildren();
+ t.records.slice(1).forEach((item,i)=>{
+   const b=document.createElement("button");b.textContent=clock(item);b.setAttribute("aria-pressed",String(i+1===pos));
+   b.onclick=()=>{pos=i+1;render();el("steps").children[i].focus();};el("steps").append(b);
+ });
+ const ok=(early?r.measured.state:r.cold)==="GUIDE";
+ el("note").className=ok?"note good":"note";
+ el("title").textContent=ok?"Contrôle proposé":"Conseil suspendu";
+ el("advice").textContent=ok?r.measured.guide:"Le seuil est dépassé. La collecte ne contient aucune mesure antérieure hors alerte.";
+ el("source").textContent=r.measured.resource+" · "+r.measured.metric+(ok?" · Mesures "+r.measured.citations.join(" et "):" · Référence manquante");
+}
+data.trials.forEach((t,i)=>el("run").add(new Option("Quota "+(i+1)+" · "+(t.records.length-1)+" alertes",i)));
+el("run").onchange=()=>{pos=1;render();};el("early").onchange=render;
+el("rev").textContent="Révision du LAB · "+data.revision;render();
+</script></body></html>

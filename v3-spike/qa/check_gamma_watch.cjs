@@ -73,6 +73,36 @@ const dir=require("node:path").resolve(process.argv[2]);
     await page.click("summary");
   }
   console.log("RESTART_CHROMIUM_PASS 6 views");
+  const input=JSON.parse(fs.readFileSync(dir+"/watch.json"));
+  const watch=require("./gamma_watch.js");
+  let missing=0;
+  const counts=input.campaigns.map(c=>{
+    const rows=c.frames.flatMap(watch.monitor(input.rules,c.history)).filter(r=>r.state==="MISSING_BEFORE");
+    missing+=rows.length;
+    return rows.filter(r=>r.rule.resource==="NODE-CI-ENT-STORAGE-PAR"&&r.rule.metric==="capacity_used").length;
+  });
+  a.equal(missing,551);a.deepEqual(counts,[2,5,3]);
+  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Collecte-P063.html").href);
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:900});
+    for(const [j,count] of counts.entries()){
+      await page.selectOption("#run",String(j));
+      a.equal(await page.locator("#steps button").count(),count);
+      for(let i=0;i<count;i++){
+        await page.locator("#steps button").nth(i).click();
+        a.equal(await page.locator("#percent").innerText(),"93,75 %");
+        await page.uncheck("#early");
+        a.equal(await page.locator("#title").innerText(),"Conseil suspendu");
+        a.equal(await page.locator("#before").innerText(),"Absente");
+        await page.check("#early");
+        a.equal(await page.locator("#title").innerText(),"Contrôle proposé");
+        a.ok((await page.locator("#source").innerText()).endsWith("t1 et t"+(i+2)));
+        a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+    }
+    await page.screenshot({path:dir+"/capacity-"+width+".png",fullPage:true});
+  }
+  console.log("CAPACITY_CHROMIUM_PASS 40 views");
   a.deepEqual(errors,[]);console.log("WATCH_CHROMIUM_PASS 360 frames 9 exports");
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
