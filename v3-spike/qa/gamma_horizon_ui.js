@@ -90,10 +90,20 @@
     add(history,"p","Avis enregistrés sur les données initiales. Le guide de référence "+
       (selected.rank?"figure au rang "+selected.rank+" sur cinq.":"ne figure pas dans les cinq propositions.")+
       " Les modèles n’ont vu ni ce rang ni l’identité du scénario.");
+    const reasons={MATCH:"Concordance à vérifier par un opérateur",CAUSE:"Cause non établie",
+      ORDER:"Choix sensible à l’ordre",CITATIONS:"Mesures mal citées",SCOPE:"Guide différent du contrôle local",
+      INVALID:"Réponse inexploitable",ABSTAIN:"Abstention",MISSING:"Mesure manquante"};
+    const missingGuide=!selected.ranked.includes(decision.guide);
+    if(missingGuide)add(history,"p","Le contrôle local ne figurait pas parmi les cinq choix. Il reste visible au-dessus de la chronologie.");
     const group=add(history,"div");group.className="modelgrid";
     for(const [role,label] of [["ANALYST","Analyst · 0,5 B"],["CRITIC","Critic · 7 B"]]){
       const a=add(group,"article"),views=r.roles[role];
       add(a,"strong",label);
+      const code=r.screening[role];
+      const retained=code==="MATCH"&&decision.state==="GUIDE"&&views.full.guide===decision.guide;
+      const note=add(a,"p",(retained?"Avis à relire · ":"Avis écarté · ")+(reasons[code]||reasons.INVALID));
+      note.dataset.review=retained?"keep":"hold";
+      note.style.fontWeight="700";
       for(const [m,title] of [["full","Dossier complet"],["rotation","Ordre modifié"],["partial","Sans la mesure "+(r.missing==="incident"?"d’incident":"de référence")]]){
         add(a,"p",title+" · "+verdict[views[m].verdict]);
         const details=add(a,"details");add(details,"summary","Choix et références");
@@ -239,6 +249,12 @@
   add(by("rates"),"p","Sur les 16 cas E10, la recherche place le guide attendu en tête "+b.first+" fois et parmi les cinq propositions "+b.in_five+
     " fois. Le tri de P0.57 couvre "+b.previous+" cas. Les règles du présent catalogue associent un guide à chaque couple actif et mesure.");
   if(study){
+    const pairs=Object.values(study.results);
+    const kept=pairs.filter(r=>r.screening.CRITIC==="MATCH");
+    const correct=kept.filter(r=>r.roles.CRITIC.full.verdict==="ALIGNED"&&r.roles.CRITIC.rotation.verdict==="ALIGNED");
+    add(by("rates"),"p","Critic · "+kept.length+" avis sur 16 passent le filtre pour relecture, dont "+correct.length+
+      " conformes dans les deux ordres. Le filtre exige les deux mesures exactes, une cause inconnue et le même guide que le tri local. Les autres avis restent consultables. Aucun avis ne déclenche une intervention.");
+    add(by("rates"),"p","Filtre évalué après examen de ces cas connus. Il réduit la couverture et reste à tester sur de nouveaux incidents.");
     const paused=items.filter(s=>s.group==="E10").filter(s=>{
       const phase=study.results[s.key].missing;
       const sample={...s.window,signals:s.window.signals.filter(r=>r.phase!==phase)};

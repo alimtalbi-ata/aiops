@@ -1,4 +1,4 @@
-# Poste de triage GAMMA · P0.58
+# Poste de triage GAMMA · P0.59
 
 Ouvrir `GAMMA-Triage-LAB.html` dans un navigateur. Les contrôles sont calculés localement. Une fenêtre modifiée ne reçoit jamais les avis ni les empreintes de l’exemple initial. Les boutons de téléchargement enregistrent des fichiers JSON sur le poste. Le navigateur n’envoie rien à un serveur.
 
@@ -16,9 +16,9 @@ Les libellés français des journaux E10 sont des résumés. Déplier la ligne p
 Depuis la racine du dépôt, avec Python 3.12 et Node 22 ou plus récent pour les tests JavaScript, sous Linux.
 
 ```bash
-export PYTHONPATH=v3-spike/vertical:v3-spike/qa
+export PYTHONPATH=v3-spike/vertical:v3-spike/qa:v3-spike/kit
 python3 -B -m gamma_horizon replay ./triage-lab "$(git rev-parse HEAD)"
-python3 -B -m unittest -v test_gamma_horizon test_gamma_rag_score
+python3 -B -m unittest -v test_gamma_horizon test_gamma_rag_score test_gamma_horizon_review
 node v3-spike/qa/test_gamma_signal_review.cjs ./triage-lab
 ```
 
@@ -49,6 +49,16 @@ Les 16 scénarios E10 complètent les 27 cas Datacenter et 16 Expanded. Ils sont
 Les lots ne contiennent que les signaux publics et le choix de textes. Les entrées Expanded contenant des libellés de scénario dans leurs journaux ne sont pas projetées. La sélection des cinq guides, les consignes, le schéma à champ unique, les deux modèles et la notation reprennent P0.57. Pour un dossier complet, la note exige le bon guide, les deux références et une cause inconnue. Un retrait de mesure exige une abstention explicite. Les rejets restent au dénominateur, y compris si le bon guide manque dans la liste.
 
 Aucun nouvel avis en direct dans le navigateur. Les empreintes vérifient la cohérence des données de test, sans authentifier un agent ou un locataire. Aucune écriture Core, Evidence ou Worker. LAB seulement. PROD DENY, L4 HOLD et CENTRAL inchangée.
+
+## P0.59 · Relecture des avis
+
+Dans « Verrou SQL », déplier les avis. Critic choisit le même contrôle de messagerie dans les deux ordres. Le filtre l’écarte car il diffère de la procédure de l’actif. Comparer avec « Pertes sur le réseau intersites ». Le guide concorde dans les deux ordres. Sur le dossier modifié, les avis archivés disparaissent.
+
+Le filtre examine les deux réponses normalisées avant de lire les notes. Il exige deux mesures citées exactement une fois, une cause inconnue et le même guide dans les deux ordres et dans l’inventaire. Il s’applique uniquement aux dossiers complets d’origine. Il ne valide ni une cause, ni un rétablissement, ni une action. Les résultats bruts restent consultables.
+
+Sur 16 dossiers connus, cinq avis de Critic restent à relire et concordent avec la référence. Cinq autres sont écartés pour citations, cinq pour changement de guide, un pour désaccord avec l’inventaire. Aucun avis Analyst ne passe. Le filtre a été conçu après observation de ces réponses. Le résultat mesure un compromis de couverture sur le lot de développement. Une évaluation indépendante reste à faire.
+
+Le contrôle CI du démarrage conserve uniquement un code de phase connu sur la dernière ligne de la commande client en échec (sortie 2), même si Compose écrit des messages avant ce code. Les autres erreurs restent génériques. Aucune relance d’action ni modification des délais. Cette correction de diagnostic ne permet pas de déduire la cause de l’interruption P0.58.
 
 ## Résultats de la première collecte
 

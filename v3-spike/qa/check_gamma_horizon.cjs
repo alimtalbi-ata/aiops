@@ -49,6 +49,10 @@ const data=JSON.parse(fs.readFileSync(path.join(dir,"triage.json"),"utf8"));
         }
         if(!get("study").hidden){
           if(get("history").querySelectorAll("article").length!==2)throw Error("missing peer");
+          const filters=Array.from(get("history").querySelectorAll("[data-review]"));
+          if(filters.length!==2||filters.some((node,i)=>node.dataset.review!==
+             (stats.study.results[sample.key].screening[["ANALYST","CRITIC"][i]]==="MATCH"?"keep":"hold")))
+            throw Error("wrong screening");
           models++;
         }
         for(const [mode,state] of Object.entries({original:"GUIDE",missing:"MISSING_DURING",conflict:"CONFLICT",
