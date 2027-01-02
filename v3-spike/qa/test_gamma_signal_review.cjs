@@ -58,3 +58,19 @@ for(const sample of data.samples){
   check("x".repeat(40000),"INVALID");
 }
 console.log("TRIAGE_CHECKS_PASS",tested,"checks on 59 scenarios");
+if(data.study){
+  let held=0;
+  for(const sample of data.samples.filter(x=>x.group==="E10")){
+    const missing=data.study.results[sample.key].missing;
+    const input=structuredClone(sample.window);
+    input.signals=input.signals.filter(row=>row.phase!==missing);
+    const result=app.review(JSON.stringify(input),data.rules);
+    assert.equal(result.state,missing==="baseline"?"MISSING_BEFORE":"MISSING_DURING");
+    assert.equal(result.action_authorized,false);
+    assert.equal(result.guide,null);
+    assert.deepEqual(result.citations,[]);
+    held++;
+  }
+  assert.equal(held,16);
+  console.log("TRIAGE_SAME_MISSING_PASS",held);
+}

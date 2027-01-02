@@ -88,6 +88,16 @@ details.panel p{margin-block:10px}
 code,textarea{font:13px/1.5 Consolas,monospace}
 textarea{width:100%;min-height:240px;background:#f6f9fc}
 #editor{margin-top:17px}
+#quick{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+#quick p,.local-note{font-size:14px;margin:9px 0}
+#quick label{font-size:13px;font-weight:600;display:grid;gap:4px;flex:1 1 125px;min-width:0}
+#quick .group{align-items:flex-end}
+#quick input{min-width:0;width:100%;font-size:15px}
+#quickError{color:#8f3402}
+#quickError:empty{margin:0}
+#paths p{color:#334f67}
+#paths code{font-size:13px}
+#paths button{padding:7px 10px;margin-bottom:8px}
 #editor[open] summary{margin-bottom:12px}
 #error{color:#954403;font-weight:600}
 .modelgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:12px;margin:12px 0}
@@ -141,12 +151,27 @@ footer{padding:20px 0 8px;font-size:13px;color:var(--muted)}
 <button data-variant="duplicate">Doublon</button>
 <button data-variant="normal">Valeur normale</button>
 <button data-variant="stale">Relevé ancien</button>
-</div></div>
+</div>
+<details id="quick"><summary>Tester mes propres valeurs</summary>
+<p id="unit"></p>
+<div class="group">
+<label>Référence<input inputmode="decimal" id="start" maxlength="24" autocomplete="off"></label>
+<label>Incident<input inputmode="decimal" id="observed" maxlength="24" autocomplete="off"></label>
+<button id="calculate" class="strong">Recalculer</button>
+</div>
+<p role="status" id="quickError"></p>
+<p>Seules ces deux mesures sont reprises, aux heures de l’exemple. Pour ajouter un journal ou changer les dates, utilisez « Mes signaux ».</p>
+</details></div>
+<div class="box" id="localBox" hidden>
+<h3>Relevé local</h3>
+<p class="local-note">Les avis du dossier initial et ses empreintes sont retirés. Modifiez le relevé dans « Mes signaux » ou revenez au catalogue.</p>
+<div class="group"><button id="editAgain">Modifier le relevé</button><button id="localBack">Revenir au dossier initial</button></div>
+</div>
 <section class="box">
 <div class="row"><h3>Chronologie des signaux</h3><small id="dedup"></small></div>
 <div id="timeline"></div><p id="proof" class="small"></p>
 </section>
-<details id="twin" class="panel"><summary>Dépendances de l’inventaire</summary><div id="paths"></div><p class="small">Les flèches vont de l’application vers la ressource dont elle dépend. La carte ne suffit pas à prouver une panne applicative.</p></details>
+<details id="twin" class="panel"><summary>Dépendances de l’inventaire</summary><div id="paths"></div><p class="small">Une flèche indique une dépendance technique. Une relation d’accès ne prouve aucune panne applicative.</p></details>
 <details id="study" class="panel"><summary>Quels avis les modèles ont-ils donnés ?</summary>
 <div id="history"></div></details>
 <details class="panel" id="method"><summary>Résultats et limites</summary>

@@ -1,0 +1,66 @@
+{
+  "AUTH_FAILURE": [
+    "Plusieurs applications signalent des échecs de connexion",
+    "Dégradation signalée du service d’identité partagé"
+  ],
+  "CPU_SATURATION": [
+    "Saturation du processus de traitement Linux",
+    "Forte sollicitation des ressources de calcul"
+  ],
+  "CRM_TIMEOUT": [
+    "La recherche d’un client dépasse le délai prévu",
+    "Délai de réponse dépassé dans le CRM"
+  ],
+  "DB_LOCK": [
+    "Des transactions attendent la libération d’un verrou",
+    "Concurrence signalée sur les verrous de la base"
+  ],
+  "DB_POOL_EXHAUSTION": [
+    "Le CRM ne trouve plus de connexion disponible",
+    "Capacité du pool de connexions atteinte"
+  ],
+  "DB_REPLICA_LAG": [
+    "Retard de la réplique des données RH",
+    "Retard de réplication de la base de données"
+  ],
+  "DISK_FULL": [
+    "Alerte de capacité du stockage",
+    "Seuil de remplissage du disque dépassé"
+  ],
+  "FIN_DEVICE_FAILURE": [
+    "Erreurs sur un poste du service Finance",
+    "Défaillance signalée sur un poste individuel"
+  ],
+  "HR_DEVICE_FAILURE": [
+    "Un poste RH ne parvient pas à se connecter",
+    "Défaillance signalée sur un poste RH individuel"
+  ],
+  "HR_HTTP_ERRORS": [
+    "Des requêtes du portail RH échouent",
+    "Seuil d’erreurs du portail RH atteint"
+  ],
+  "IO_STALL": [
+    "Allongement des délais d’entrée et de sortie",
+    "Blocage signalé sur le stockage de Lyon"
+  ],
+  "LOCAL_NETWORK_LOSS": [
+    "Erreurs de connexion à Lyon",
+    "Interruption signalée sur le réseau local"
+  ],
+  "MEMORY_PRESSURE": [
+    "Forte pression mémoire sous Windows",
+    "Seuil de capacité mémoire atteint"
+  ],
+  "PAY_DIRECT_ERROR": [
+    "Une personne signale des requêtes en échec sur Paiement",
+    "Le signalement ne permet pas de confirmer une panne générale"
+  ],
+  "SALES_DEVICE_FAILURE": [
+    "Incident sur un poste commercial",
+    "Accès perturbé pour une seule personne"
+  ],
+  "WAN_LOSS": [
+    "Pertes de paquets entre sites",
+    "Instabilité signalée sur la liaison intersites"
+  ]
+}

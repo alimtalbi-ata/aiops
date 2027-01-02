@@ -92,13 +92,15 @@ def compare(rows, folder, rev):
                 input_sha256=INPUT, results=results,scores=scores, **SAFETY)
 
 
-def render(folder, rev, with_models):
+def render(folder, rev, with_models, *, collection=None):
     from gamma_cmdb_controls import recommend
     from gamma_horizon_cases import catalog, rules
     require(re.fullmatch(r"[a-f0-9]{40}",rev),"incomplete revision")
     rows = catalog()
     settings = rules()
-    study = compare(rows,folder,rev) if with_models else None
+    notes = read(HERE / "gamma_horizon_messages.json")
+    require(set(notes) == {r["label"] for r in rows if r["group"] == "E10"}, "wrong summaries")
+    study = compare(rows,folder,collection or rev) if with_models else None
     samples = []
     benchmark = Counter()
     for r in rows:
@@ -106,6 +108,7 @@ def render(folder, rev, with_models):
                       input_sha256=r["input_sha256"],incident_sha256=r["incident_sha256"],
                       source_hashes=r["source_hashes"])
         if r["group"] == "E10":
+            sample["summaries"] = dict(zip(("log","event"),notes[r["label"]],strict=True))
             ranked = shortlist(r["wire"])
             target = r["wire"]["choices"][r["target"]]
             rank = ranked.index(target)+1 if target in ranked else None
@@ -125,9 +128,26 @@ def render(folder, rev, with_models):
     print("GAMMA_LAB",len(samples),dict(benchmark),study["scores"] if study else "without inference")
 
 
+COLLECTION = "3f67a27a3248575209ddde9c7e73f95579c1a5a1"
+ARCHIVE = "67eb031d39c57a71b8bd62f4deb44f952ab197b90cabd15d379307d28ba87e02"
+
+
+def replay(folder, revision):
+    """Regenerate inputs and score the first archived responses without inference or a network."""
+    archive = read(HERE / "gamma_horizon_replay.json")
+    require(digest(archive) == ARCHIVE and archive["revision"] == COLLECTION, "modified LAB archive")
+    files = archive["files"]
+    require(set(files) == {focus.stamp(role, part, FORM) for role in ROLES
+                           for part in range(focus.PARTS[role])}, "unexpected archive members")
+    prepare(folder)
+    for name, receipt in files.items():
+        save(folder / name, receipt)
+    render(folder, revision, True, collection=COLLECTION)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("prepare","collect","review","offline"))
+    parser.add_argument("step", choices=("prepare","collect","review","offline","replay"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("revision")
     parser.add_argument("--role",choices=ROLES)
@@ -138,6 +158,8 @@ def main():
         prepare(args.folder)
     elif args.step == "collect":
         collect(args.folder,args.role,args.part,args.revision)
+    elif args.step == "replay":
+        replay(args.folder,args.revision)
     else:
         render(args.folder,args.revision,args.step=="review")
 

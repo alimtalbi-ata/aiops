@@ -1,4 +1,4 @@
-name: GAMMA triage LAB and E10 blind review
+name: GAMMA triage LAB and E10 verified replay
 on:
   pull_request:
     paths:
@@ -16,131 +16,8 @@ env:
   PYTHONPATH: v3-spike/vertical:v3-spike/qa
   INPUT: ${{ github.workspace }}/lab-input
 jobs:
-  prepare:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/p058-gamma-signal-review'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.REV }}
-          persist-credentials: false
-      - name: Validate generated cases and check frozen questions
-        run: |
-          test "$(git rev-parse HEAD)" = "$REV"
-          python3 -B -m unittest -v test_gamma_horizon test_gamma_rag_score
-          python3 -B -m gamma_horizon prepare "$INPUT" "$REV"
-          python3 -B -m gamma_horizon offline "$RUNNER_TEMP/triage" "$REV"
-          node v3-spike/qa/test_gamma_signal_review.cjs "$RUNNER_TEMP/triage"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: blind-questions
-          path: lab-input/e10.json
-          retention-days: 14
-  collect:
-    needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {role: ANALYST, port: 18134, model: "qwen2.5:0.5b-instruct", part: 0, form: "single"}
-          - {role: CRITIC, port: 18135, model: "qwen2.5:7b-instruct", part: 0, form: "single"}
-          - {role: CRITIC, port: 18135, model: "qwen2.5:7b-instruct", part: 1, form: "single"}
-          - {role: CRITIC, port: 18135, model: "qwen2.5:7b-instruct", part: 2, form: "single"}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
-      V3_ROOT: /tmp/aiops-v3-blind
-      ROLE: ${{ matrix.role }}
-      PART: ${{ matrix.part }}
-      PORT: ${{ matrix.port }}
-      MODEL: ${{ matrix.model }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.REV }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: blind-questions
-          path: lab-input
-      - name: Require disposable hosted runner and pinned source
-        run: |
-          test "$(git rev-parse HEAD)" = "$REV"
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          install -m 0700 -d "$RUNNER_TEMP/capacity-models"
-      - name: Start isolated rootless daemon
-        run: |
-          set -euo pipefail
-          sudo install -m 0755 -d /etc/apt/keyrings
-          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-          sudo chmod a+r /etc/apt/keyrings/docker.asc
-          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
-          sudo apt-get update
-          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
-          sudo loginctl enable-linger "$USER"
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          test "$GITHUB_ACTIONS" = true
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test ! -e "$V3_ROOT"
-          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
-          test ! -e "$HOME/.config/docker/daemon.json"
-          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
-          dockerd-rootless-setuptool.sh install --force
-          systemctl --user start docker
-          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
-      - name: Start pinned local CPU model for one role
-        run: |
-          set -euo pipefail
-          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/capacity-models/docker-security.json" | grep -q name=rootless
-          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
-          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
-          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
-          docker run -d --name gamma-blind --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=8192 -p "127.0.0.1:$PORT:11434" "$OLLAMA_IMAGE"
-          test "$(docker port gamma-blind 11434/tcp)" = "127.0.0.1:$PORT"
-          for i in $(seq 1 60); do
-            if docker exec gamma-blind ollama list >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          pull_model() {
-            local container="$1" model="$2" attempt rc log
-            log=$(mktemp "$RUNNER_TEMP/model-pull.XXXXXX")
-            for attempt in 1 2 3; do
-              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
-                rm -f "$log"
-                return 0
-              else
-                rc=$?
-              fi
-              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
-                tail -c 2000 "$log" >&2
-                rm -f "$log"
-                return "$rc"
-              fi
-              echo "Transient model registry error for $container; retry $attempt/2"
-              sleep "$((attempt * 15))"
-            done
-          }
-          pull_model gamma-blind "$MODEL"
-      - name: Collect role on loopback without reference labels or peer replies
-        run: python3 -Bu -m gamma_horizon collect "$INPUT" "$REV" --role "$ROLE" --part "$PART"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: receipts-${{ matrix.form }}-${{ matrix.role }}-${{ matrix.part }}
-          path: lab-input/trial-${{ matrix.form }}-${{ matrix.role }}-${{ matrix.part }}.json
-          retention-days: 14
-      - name: Remove disposable inference container
-        if: always()
-        run: |
-          if docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
-            docker rm -f gamma-blind || true
-          fi
-
   audit:
-    needs: collect
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:
@@ -148,14 +25,12 @@ jobs:
         with:
           ref: ${{ env.REV }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          path: lab-input
-          merge-multiple: true
-      - name: Rebuild the catalogue from sources and verify the four shards
+      # First model run at 3f67a27a3248575209ddde9c7e73f95579c1a5a1. Never select a new vote on UI changes.
+      - name: Verify the archived first responses against regenerated questions
         run: |
           test "$(git rev-parse HEAD)" = "$REV"
-          python3 -B -m gamma_horizon review "$INPUT" "$REV"
+          python3 -B -m unittest -v test_gamma_horizon test_gamma_rag_score
+          python3 -B -m gamma_horizon replay "$INPUT" "$REV"
           node v3-spike/qa/test_gamma_signal_review.cjs "$INPUT"
       - name: Exercise all views and export on desktop and mobile
         run: |

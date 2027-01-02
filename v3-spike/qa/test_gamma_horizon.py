@@ -38,6 +38,29 @@ class Horizon(unittest.TestCase):
                 self.assertEqual(len(p["nodes"]),len(p["edges"])+1)
         self.assertEqual(scopes,set(index))
 
+    def test_nearby_does_not_invent_application_paths(self):
+        from gamma_rag_score import cmdb_graph
+        graph=cmdb_graph(True)
+        edges=set(graph.edges)
+        visible=[r for r in rules() if not r["paths"]]
+        self.assertEqual(len(visible),5)
+        self.assertEqual(sum(bool(r["nearby"]) for r in rules()),5)
+        count=0
+        for rule in visible:
+            self.assertTrue(rule["nearby"])
+            root=rule["resource"]
+            for link in rule["nearby"]:
+                if link["kind"]=="access":
+                    count+=1
+                    self.assertIn((link["user"], root, "uses_device"),edges)
+                    self.assertIn((link["user"],link["group"],"member_of"),edges)
+                    self.assertIn((link["group"],link["application"],"uses"),edges)
+                else:
+                    self.assertEqual(link["kind"],"requires")
+                    self.assertIn(root,(link["source"],link["target"]))
+                    self.assertIn((link["source"],link["target"],"requires"),edges)
+        self.assertEqual(count,3)
+
     def test_real_generator_deduplication(self):
         for _,batch in batches():
             normal=ingest(batch)
@@ -117,6 +140,23 @@ class Horizon(unittest.TestCase):
                 app.save(path,item)
                 with self.assertRaises(ValueError):
                     app.compare(self.rows,folder,rev)
+
+    def test_archived_first_results_without_transport(self):
+        with TemporaryDirectory() as tmp, patch.object(app.focus,"transport",side_effect=AssertionError):
+            folder=Path(tmp)
+            app.replay(folder,"1"*40)
+            manifest=app.read(folder/"triage.json")
+            study=manifest["study"]
+            self.assertEqual(study["revision"],app.COLLECTION)
+            self.assertEqual(manifest["revision"],"1"*40)
+            self.assertEqual(study["input_sha256"],app.INPUT)
+            self.assertEqual(len(study["results"]),16)
+            for role in app.ROLES:
+                self.assertEqual(sum(study["scores"][role]["transport"].values()),48)
+            altered=app.read(app.HERE/"gamma_horizon_replay.json")
+            altered["revision"]="0"*40
+            with patch.object(app,"read",return_value=altered), self.assertRaises(ValueError):
+                app.replay(folder,"1"*40)
 
     def test_offline_never_fabricates_votes(self):
         with TemporaryDirectory() as tmp:

@@ -48,6 +48,23 @@ def paths(graph, resource):
     return paths
 
 
+def nearby(graph, resource):
+    """Separate individual access and technical neighbours from application dependencies."""
+    links = []
+    node = graph.nodes[resource]
+    if node["type"] == "endpoint":
+        for user in sorted(graph.reverse({resource}, "uses_device")):
+            for group in sorted(graph.forward({user}, "member_of")):
+                for app in sorted(graph.forward({group}, "uses")):
+                    if graph.nodes[app]["type"] == "application":
+                        links.append(dict(kind="access", user=user, group=group, application=app))
+    else:
+        for a,b,relation in sorted(graph.edges):
+            if relation == "requires" and resource in (a,b):
+                links.append(dict(kind="requires", source=a, target=b))
+    return links
+
+
 def rules():
     known = scoped_guidance()[0]
     graph = cmdb_graph(True)
@@ -65,9 +82,11 @@ def rules():
         title, indicator = labels[name]
         # Preserve neutral, shared-service wording for the CRM and Payments rules.
         guide = known.get((resource, metric), (None, GUIDES[name]))[1]
+        routes = paths(graph, resource)
         result.append(dict(resource=resource, metric=metric, unit=unit, maximum=maximum,
                            threshold=threshold, low=metric in LOW_IS_ALERT, guide=guide,
-                           title=title, indicator=indicator, paths=paths(graph, resource)))
+                           title=title, indicator=indicator, paths=routes,
+                           nearby=[] if routes else nearby(graph, resource)))
     return result
 
 

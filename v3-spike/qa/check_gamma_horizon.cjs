@@ -27,12 +27,26 @@ const data=JSON.parse(fs.readFileSync(path.join(dir,"triage.json"),"utf8"));
     const check=await page.evaluate(()=>{
       const stats=JSON.parse(document.getElementById("context").textContent);
       const get=id=>document.getElementById(id);
-      let views=0, cited=0, models=0;
+      let views=0, cited=0, models=0, local=0, notes=0;
       for(const [index,sample] of stats.samples.entries()){
         get("list").children[index].click();
         const a=sample.window.signals[0],rule=stats.rules.find(r=>r.resource===a.resource&&r.metric===a.metric);
         if(get("next").textContent!==rule.guide||get("title").textContent!==rule.title)throw Error("wrong guide");
         if(get("study").hidden!==(!stats.study||sample.group!=="E10"))throw Error("incorrect study");
+        if(rule.paths.length===0){
+          if(!get("paths").textContent.includes("Aucun chemin technique"))throw Error("unsupported impact");
+          if(rule.nearby.some(x=>x.kind==="access")&&!get("paths").textContent.includes("Accès individuel"))
+            throw Error("missing user scope");
+          local++;
+        }
+        if(sample.group==="E10"){
+          for(const row of sample.window.signals.filter(x=>x.message)){
+            if(!get("timeline").textContent.includes(row.message)||
+               !Array.from(get("timeline").querySelectorAll("summary")).some(el=>el.textContent.includes(sample.summaries[row.phase])))
+              throw Error("lost source log");
+            notes++;
+          }
+        }
         if(!get("study").hidden){
           if(get("history").querySelectorAll("article").length!==2)throw Error("missing peer");
           models++;
@@ -55,9 +69,9 @@ const data=JSON.parse(fs.readFileSync(path.join(dir,"triage.json"),"utf8"));
           views++;
         }
       }
-      return {views,cited,models};
+      return {views,cited,models,local,notes};
     });
-    assert.deepEqual(check,{views:354,cited:236,models:data.study?16:0});
+    assert.deepEqual(check,{views:354,cited:236,models:data.study?16:0,local:5,notes:32});
     for(const width of [390,1280]){
       await page.setViewportSize({width,height:900});
       await get("sql").click();
@@ -67,6 +81,29 @@ const data=JSON.parse(fs.readFileSync(path.join(dir,"triage.json"),"utf8"));
         assert.equal(await page.locator("#history article").count(),2);
         assert.ok(await fits());
       }
+      await page.locator("#quick > summary").click();
+      await get("observed").fill("non");
+      await get("calculate").click();
+      assert.match(await get("quickError").innerText(),/deux nombres/);
+      await get("observed").fill("40,5");
+      await get("calculate").click();
+      assert.equal(await get("state").innerText(),"Seuil non franchi");
+      assert.ok(await get("study").isHidden());
+      const custom=await report("export");
+      assert.equal(custom.incident_sha256,null);
+      assert.equal(custom.window.signals.length,2);
+      assert.equal(custom.window.signals[1].value,40.5);
+      assert.equal(custom.review.action_authorized,false);
+      assert.ok(await fits());
+      await get("localBack").click();
+      await get("search").fill("failed_backup_jobs");
+      await page.locator("#list button").click();
+      await page.locator("#twin > summary").click();
+      assert.ok(await fits());
+      await get("paths").locator("button").filter({hasText:"OBJECT-LYO"}).click();
+      assert.match(await get("title").innerText(),/stockage objet/);
+      assert.match(await get("paths").innerText(),/STORAGE-LYO/);
+      assert.ok(await fits());
       await get("search").fill("io_latency_ms");
       assert.equal(await page.locator("#list button").count(),1);
       await page.locator("#list button").click();

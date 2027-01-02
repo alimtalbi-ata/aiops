@@ -69,6 +69,11 @@
     if(name==="stale")sample.as_of=stamp(new Date(Date.parse(sample.as_of)+360000));
     by("raw").value=JSON.stringify(sample,null,2);mode=name;
     by("editor").open=false;
+    by("quick").open=false;
+    by("start").value=String(a.value).replace(".",",");
+    by("observed").value=String(b.value).replace(".",",");
+    text("quickError","");
+    text("unit",selected.rule.indicator+" · "+(units[a.unit]?.trim()||a.unit)+". Les valeurs décimales acceptent la virgule ou le point.");
     render();
   }
   function line(parent,n,v,u,max,prefix){
@@ -128,6 +133,7 @@
       ". Le seuil d’alerte est atteint sur cet actif.":explain);
     text("next",decision.guide||"Aucun contrôle proposé.");
     text("error",status==="INVALID"?explain:"");
+    if(status==="INVALID")by("editor").open=true;
     text("dedup",decision.unique==null?rows.length+" signaux":decision.received+" reçus · "+decision.unique+" distincts");
     by("citations").replaceChildren();
     const seen=new Set();
@@ -136,7 +142,9 @@
       if(duplicate&&status!=="CONFLICT")continue;
       const d=add(t,"details"),s=add(d,"summary");
       add(s,"time",r.at.slice(11,19));add(s,"b",phases[r.phase]);
-      add(s,"span",[r.message,r.value===undefined?null:number(r.value,r.unit)].filter(Boolean).join(" · "));
+      const summary=mode!=="local"&&selected.source_hashes[r.id]&&selected.summaries?.[r.phase];
+      add(s,"span",[summary||r.message,r.value===undefined?null:number(r.value,r.unit)].filter(Boolean).join(" · "));
+      if(summary)add(d,"p","Texte source · "+r.message);
       add(d,"p",r.resource+" · "+r.metric+" · "+r.at+" · "+r.id);
       if(archived)add(d,"p","Empreinte du signal d’origine · "+selected.source_hashes[r.id]);
       if(decision.citations.includes(r.id)){
@@ -149,7 +157,29 @@
       "Données locales. Empreintes et avis du dossier d’origine retirés. Aucune nouvelle inférence.");
     by("paths").replaceChildren();by("twin").hidden=!scope;
     if(scope){
-      if(!scope.paths.length)add(by("paths"),"p","Aucun chemin technique établi vers une application. Vérifier les dépendances manquantes.");
+      if(!scope.paths.length)add(by("paths"),"p","Aucun chemin technique établi depuis une application. L’impact applicatif reste à vérifier.");
+      for(const link of scope.nearby){
+        if(link.kind==="access"){
+          const line=add(by("paths"),"p","Accès individuel · ");
+          add(line,"code",short(link.user));
+          line.append(document.createTextNode(" utilise ce poste et accède à "));
+          add(line,"code",short(link.application));
+          line.append(document.createTextNode(" via le groupe "));
+          add(line,"code",short(link.group));
+          add(by("paths"),"p","Vérifier le poste et la connexion de cette personne avant de généraliser l’incident.");
+        }else{
+          const div=add(by("paths"),"div");
+          add(div,"span",short(link.source));div.append(document.createTextNode(" → "));add(div,"span",short(link.target));
+          const peer=link.source===scope.resource?link.target:link.source;
+          const other=items.find(r=>r.rule.resource===peer);
+          if(other&&mode!=="local"){
+            const next=add(by("paths"),"button","Voir séparément l’exemple "+short(peer)+" ↗");
+            next.onclick=()=>{by("group").value="";by("search").value="";load(other,true);by("twin").open=true;};
+          }
+        }
+      }
+      if(scope.nearby.some(link=>link.kind==="requires"))
+        add(by("paths"),"p","Ces liens viennent de l’inventaire. Les autres exemples sont des dossiers indépendants.");
       for(const path of scope.paths){
         const div=add(by("paths"),"div");add(div,"span",path.application);
         for(const node of path.nodes.slice(1)){div.append(document.createTextNode(" → "));add(div,"span",short(node));}
@@ -157,6 +187,7 @@
     }
     displayStudy(archived);
     by("controls").hidden=mode==="local";
+    by("localBox").hidden=mode!=="local";
     by("sample").disabled=!active;
     by("export").disabled=!active;
     for(const button of modes)button.setAttribute("aria-pressed",String(mode===button.dataset.variant));
@@ -169,7 +200,26 @@
     setTimeout(()=>URL.revokeObjectURL(url),2000);
   }
   by("open").onclick=()=>{by("editor").open=true;by("raw").focus();};
-  by("restore").onclick=()=>load(selected);
+  by("restore").onclick=by("localBack").onclick=()=>load(selected,true);
+  by("editAgain").onclick=()=>by("open").click();
+  by("calculate").onclick=()=>{
+    const pair=["start","observed"].map(id=>by(id).value.trim().replace(",","."));
+    if(pair.some(s=>!/^\d+(?:\.\d+)?$/.test(s)||!Number.isFinite(Number(s)))){
+      text("quickError","Entrez deux nombres positifs ou nuls, sans unité.");return;
+    }
+    const input=structuredClone(selected.window);
+    input.signals=input.signals.filter(r=>["baseline","incident"].includes(r.phase));
+    input.signals.forEach((s,i)=>{s.value=Number(pair[i]);s.id="local-"+s.phase;});
+    const raw=JSON.stringify(input,null,2);
+    if(GammaSignalReview.review(raw,manifest.rules).state==="INVALID"){
+      text("quickError","Vérifiez les unités et la plage de valeurs autorisée pour cette mesure.");return;
+    }
+    by("raw").value=raw;by("apply").click();
+  };
+  for(const id of ["start","observed"]){
+    by(id).oninput=()=>text("quickError","Modifications en attente. Cliquez sur Recalculer.");
+    by(id).onkeydown=e=>{if(e.key==="Enter")by("calculate").click();};
+  }
   by("apply").onclick=()=>{mode="local";render();if(active){by("editor").open=false;by("signal").scrollIntoView();}};
   by("raw").oninput=()=>{
     by("export").disabled=true;by("sample").disabled=true;
@@ -189,6 +239,14 @@
   add(by("rates"),"p","Sur les 16 cas E10, la recherche place le guide attendu en tête "+b.first+" fois et parmi les cinq propositions "+b.in_five+
     " fois. Le tri de P0.57 couvre "+b.previous+" cas. Les règles du présent catalogue associent un guide à chaque couple actif et mesure.");
   if(study){
+    const paused=items.filter(s=>s.group==="E10").filter(s=>{
+      const phase=study.results[s.key].missing;
+      const sample={...s.window,signals:s.window.signals.filter(r=>r.phase!==phase)};
+      const outcome=GammaSignalReview.review(JSON.stringify(sample),manifest.rules);
+      return outcome.state===(phase==="baseline"?"MISSING_BEFORE":"MISSING_DURING")&&outcome.guide===null;
+    }).length;
+    add(by("rates"),"p","Tri local · Le retrait de la même mesure que dans l’essai IA suspend le conseil sur "+paused+
+      " dossiers sur 16. Le moteur utilise aussi l’actif et les seuils du catalogue, dont les modèles ne disposent pas.");
     for(const [role,label] of [["ANALYST","Analyst"],["CRITIC","Critic"]]){
       const s=study.scores[role];
       add(by("rates"),"p",label+" · "+(s.full.ALIGNED||0)+"/16 avis conformes, "+s.stable+
@@ -197,6 +255,6 @@
     }
     add(by("rates"),"p","Les deux modèles Qwen 2.5 utilisent le format à champ unique de P0.57. Un avis conforme retient le guide attendu, cite les deux mesures et garde la cause inconnue. Les rejets restent comptés.");
   }else add(by("rates"),"p","Version autonome sans réponses de modèles.");
-  text("rev","Révision du dépôt · "+manifest.revision);
+  text("rev","Révision du poste · "+manifest.revision+(study?" · Collecte IA · "+study.revision:""));
   load(items.find(s=>s.rule.metric==="lock_wait_ms"));
 })();
