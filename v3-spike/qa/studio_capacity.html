@@ -1,0 +1,96 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>GAMMA · Capacité LAB</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071321;color:#e5f1ff;font:15px/1.45 system-ui}main{max-width:1640px;padding:24px 3%;margin:auto}
+header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}
+button,a{border-radius:8px;color:inherit;background:#152e47;border:1px solid #335677;font:inherit;cursor:pointer;padding:9px 14px;text-decoration:none}
+button:hover,a:hover,:focus-visible{outline:2px solid #7edbc9}button[aria-pressed=true]{background:#83e5d0;color:#092238;font-weight:650}
+h1,h2,p{margin:4px 0 10px}h1{font-size:28px}h2{font-size:18px}p,footer{color:#b4cbe0}small{color:#85e6d3;font-weight:bold;letter-spacing:1.2px}
+#families,.columns{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:16px 0}
+#families button{padding:14px 18px;text-align:left;background:#102840;color:#eaf4ff}
+#families button[aria-pressed=true]{border-color:#85e6d3;box-shadow:inset 4px 0 #85e6d3}
+#families span{font-size:13px;font-weight:400;color:#aec9df}#families b{float:right;color:#85e6d3;font-size:19px}
+#families i{display:block;background:#243f59;height:6px;border-radius:4px;margin:12px 0 6px}
+#families em{display:block;height:100%;background:#79dbc6;border-radius:4px}
+.columns{grid-template-columns:1.06fr 1fr}section{border:1px solid #28435c;background:#0d2036;padding:18px;border-radius:14px;min-width:0;overflow-wrap:anywhere}
+#series{display:flex;gap:7px;margin:14px 0}#series div{flex:1;background:#07182a;border-radius:8px;text-align:center;padding:9px 1px;font-size:13px}
+#series b{display:block;margin:7px 0;color:#8ce4d5}#series .fault b,#series .fresh b{color:#ffbf88}
+#series time{font:12px monospace;color:#b1cce3}#trace p{font-size:14px}#trace strong{color:#9fe0ff}details{margin-top:12px;color:#c3d6ec;font-size:13px}summary{cursor:pointer;color:#86e1d1}
+#picture{width:100%;display:block;border-radius:7px}#zoom{display:block;padding:0;margin-top:12px}#shots button{font-size:13px;padding:6px 11px}footer{font-size:13px}
+@media print{body{background:white;color:black}header nav,button,#families,#outcomes{display:none}section{background:white}.columns{display:block}section{break-inside:avoid}p,small,footer,#trace strong,#series b,#series time,details,summary{color:black!important}#series div{background:white}}
+</style>
+<main><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
+<nav><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
+<p>Durée entre la dernière détection du défaut et la mesure après intervention. Les barres comparent les trois rétablissements du passage sélectionné.</p>
+<div id="families"></div><nav id="outcomes"></nav>
+<div class="columns"><section><small id="scope"></small><h2 id="title"></h2><div id="series"></div><div id="trace"></div>
+<details id="proof"><summary>Preuves citées, identifiants et provenance</summary><div id="ids"></div></details></section>
+<section><small>CAPTURES GAMMA　/　RELECTURE APRÈS REDÉMARRAGE</small>
+<p id="caption"></p><nav id="shots"></nav><a id="zoom" target="_blank" rel="noopener"><img id="picture" alt=""></a>
+<p>Ouvrez la capture pour l’agrandir. Chaque vue correspond à un Run archivé.</p></section></div>
+<footer>Campagnes synthétiques distinctes des tickets S3 et des exercices CMDB. Cause non établie · Identité du Worker non attestée · Aucune exécution depuis le Studio · L4 HOLD · Production DENY</footer></main>
+<script>
+const data=/*CAPACITY*/;
+const el=id=>document.getElementById(id);
+function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+const labels={CPU_SATURATION:"Charge CPU bornée",DISK_CAPACITY:"Quota disque logique",DB_CONNECTION_SATURATION:"Pool SQL modélisé"};
+const phases={baseline:"Référence",fault:"Défaut",fresh:"Recontrôle",after:"Après",incident:"Incident",recurrence:"Récidive"};
+const states={RECOVERED:"Rétablissement vérifié",ESCALATED:"Refus et escalade",ADVISORY_ONLY:"Récidive · avis seul"};
+const actions={STOP_LAB_CPU_LOAD:"Arrêt de la charge CPU de test",REMOVE_LAB_FIXTURE_FILES:"Suppression des fichiers de test du quota",RELEASE_LAB_CONNECTIONS:"Libération des connexions du pool de test"};
+let pass=1,family="DISK_CAPACITY",status="RECOVERED";
+function button(parent,label,selected,fn){
+ const b=add(parent,"button",label);b.setAttribute("aria-pressed",String(selected));b.onclick=fn;return b
+}
+function duration(x){return x.toFixed(2).replace(".",",")+" s"}
+function value(m){
+ if("load_process_active" in m)return m.load_process_active?"Active":"Arrêtée";
+ if("free_bytes" in m)return m.free_bytes/1024+" Kio libres";
+ return m.active_connections+" conn. · "+(m.query_ok?"OK":"Échec")
+}
+function show(index=0){
+ const batch=data[pass],rows=batch.rows;
+ const row=rows.find(r=>r.family===family&&r.status===status),d=row.details;
+ for(const id of ["passes","families","outcomes","trace","series","shots","ids"])el(id).replaceChildren();
+ data.forEach((_,i)=>button(el("passes"),"Passage "+(i+1),pass===i,()=>{pass=i;show()}));
+ const recovered=rows.filter(r=>r.status==="RECOVERED");
+ const max=Math.max(...recovered.map(r=>r.details.seconds));
+ for(const r of recovered){
+  const card=button(el("families"),labels[r.family],family===r.family,()=>{family=r.family;show()});
+  add(card,"b",duration(r.details.seconds));
+  add(add(card,"i",""),"em","").style.width=r.details.seconds/max*100+"%";
+  const other=data[1-pass].rows.find(o=>o.family===r.family&&o.status==="RECOVERED");
+  add(card,"span","Autre passage · "+duration(other.details.seconds)+"　 /　1 tentative par passage");
+ }
+ for(const [key,name] of Object.entries(states))button(el("outcomes"),name,key===status,()=>{status=key;show()});
+ el("scope").textContent=labels[family].toUpperCase()+"　/　"+row.run;
+ el("title").textContent=states[status]+" · "+row.attempts+" tentative";
+ for(const [phase,stamp,m] of row.points){
+  const box=add(el("series"),"div",phases[phase]);box.className=phase;
+  add(box,"b",value(m));add(box,"time",stamp.slice(11,19));
+ }
+ function line(title,body){add(el("trace"),"strong",title);add(el("trace"),"p",body)}
+ line("01　Détection · "+row.points[0][1].slice(0,10)+" UTC","Deux relevés de référence puis deux en défaut. "+(family==="CPU_SATURATION"?"Le signal indique la présence du processus de charge.":family==="DISK_CAPACITY"?"Quota logique de 64 Kio.":"Le test relève les connexions actives et le succès de la requête."));
+ const disputed=status==="ESCALATED";
+ line("02　Analyst et Critic",disputed?"Ordre des observations inversé. Analyst propose un candidat et retient le précédent. Critic conteste le candidat et juge ce précédent inapplicable.":"Analyst sélectionne un candidat. Critic confirme le même candidat. Cet accord ne démontre pas la cause.");
+ if(status==="RECOVERED"){
+  line("03　Exécution LAB · Temporal",actions[d.action]+". Une seule tentative enregistrée. Reçu "+d.receipt+".");
+  line("04　Santé vérifiée", "Retour à la référence en "+duration(d.seconds)+". Preuve après action "+d.comparison+". Le résultat persiste après redémarrage.");
+ }else if(disputed){
+  line("03　Politique · HTTP 409","Aucun candidat commun. La politique refuse la demande. Aucune soumission au Worker.");
+  line("04　Défaut toujours présent","Escalade enregistrée. Aucun rétablissement confirmé.");
+ }else{
+  line("03　Historique Learn","Les deux rôles jugent le contrôle historique applicable. Le précédent "+d.history+" ne constitue pas une preuve de rétablissement actuel.");
+  line("04　Avis consultatif","Aucune soumission au Worker. Aucune mesure après intervention.");
+ }
+ for(const [name,x] of [["Analyst",row.analyst],["Critic",row.critic]])add(el("ids"),"p",name+" · "+x.verdict+" · "+x.evidence_ids.join(" / "));
+ add(el("ids"),"p","Avis "+row.review+" · "+row.analyst.candidate_id);
+ if(d.verification)add(el("ids"),"p","Workflow "+d.workflow+" · Vérification SHA-256 "+d.verification);
+ add(el("ids"),"p","Source "+batch.revision+" · Archive GitHub "+batch.artifact+" · SHA-256 "+batch.sha256);
+ row.shots.forEach((shot,i)=>button(el("shots"),phases[shot.phase],i===index,()=>show(i)));
+ const shot=row.shots[index];
+ el("caption").textContent=phases[shot.phase]+" · "+shot.run;
+ el("picture").alt=labels[family]+" · "+el("caption").textContent;
+ el("zoom").href=el("picture").src=shot.file;
+}
+el("print").onclick=()=>window.print();
+show();
+</script></html>

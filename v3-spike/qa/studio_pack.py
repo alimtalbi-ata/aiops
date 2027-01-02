@@ -345,6 +345,8 @@ def build(src, dest, demo):
     dest.mkdir(parents=True,exist_ok=False)
     assert digest(demo)=="c42fa82c5e0d7cc54f22480088d5d261e491c51a64267f3561fb77fa0a4ff046"
     (dest/"GAMMA-Preuves-S3.html").write_bytes(demo.read_bytes())
+    from studio_capacity import build_capacity
+    build_capacity(src, dest)
     views={}
     for aid,sha,key in artifacts:
         archive=src/f"{aid}.zip"

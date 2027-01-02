@@ -346,6 +346,34 @@ async function checkReviewUI(page,width,height){
     assert.ok((await report.pdf({preferCSSPageSize:true})).length>10000);
     await report.close();
    }
+   await page.locator('a[href="capacity/index.html"]').click();
+   await page.waitForURL("**/capacity/index.html");
+   const seen=new Set();
+   for(let p=0;p<2;p++){
+    await page.locator("#passes button").nth(p).click();
+    for(let i=0;i<3;i++){
+     await page.locator("#families button").nth(i).click();
+     for(let k=0;k<3;k++){
+      await page.locator("#outcomes button").nth(k).click();
+      assert.equal(await page.locator("#series div").count(),[6,5,4][k]);
+      assert.match(await page.locator("#trace").innerText(),[/Retour à la référence/,/HTTP 409/,/Avis consultatif/][k]);
+      assert.equal(await page.locator("#shots button").count(),3-k);
+      for(let j=0;j<3-k;j++){
+       await page.locator("#shots button").nth(j).click();
+       const key=(await page.locator("#caption").innerText()).split(" · ")[1];
+       const file=await page.locator("#picture").evaluate(async img=>{await img.decode();return [img.src,img.naturalWidth,img.naturalHeight]});
+       assert.ok(file[0].endsWith(key+".png"));
+       assert.deepEqual(file.slice(1),[1600,1000]);
+       seen.add(key);
+      }
+     }
+    }
+   }
+   assert.equal(seen.size,36);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   console.log("STUDIO_CAPACITY_PASS",width,height,seen.size);
+   await page.locator('a[href="../index.html"]').click();
+   await page.waitForURL("**/Studio/index.html");
    await page.locator("#openLibrary").click();
    assert.equal(await page.locator("#archivePicker option").count(),46);
    const audit=await page.evaluate(()=>{

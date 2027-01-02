@@ -2,7 +2,7 @@ name: GAMMA offline Studio collection
 on:
   push:
     branches: [lab/gamma-native-shots-068034b3]
-    paths: ['.github/workflows/studio-pack.yml','v3-spike/qa/studio_pack.py','v3-spike/qa/studio_pack.html','v3-spike/qa/check_pack.cjs']
+    paths: ['.github/workflows/studio-pack.yml','v3-spike/qa/studio_pack.py','v3-spike/qa/studio_pack.html','v3-spike/qa/check_pack.cjs','v3-spike/qa/studio_capacity.*']
 permissions:
   contents: read
   actions: read
@@ -21,13 +21,21 @@ jobs:
           path: candidate
           sparse-checkout: v3-spike/vertical
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 23e2fdabad12a40cbd14cca3fa30e4279a7a049f
+          path: audited
+          sparse-checkout: |
+            v3-spike/qa
+            v3-spike/vertical
+          persist-credentials: false
       - name: Fetch pinned recordings, checks and native S3 captures
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir inputs
-          for id in 18413675427 18413365392 18413157315 18412831690 18412454779 18412438321 18405024467 18416671283 18427325670 18428308272 18429827520; do
+          for id in 18413675427 18413365392 18413157315 18412831690 18412454779 18412438321 18405024467 18416671283 18427325670 18428308272 18429827520 18428758082 18457282499; do
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "inputs/$id.zip"
           done
       - name: Package originals and seekable offline previews
@@ -35,7 +43,7 @@ jobs:
           set -euo pipefail
           if ! command -v ffmpeg; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
           (cd candidate/v3-spike/vertical && python3 copilot/export_demo.py "$GITHUB_WORKSPACE/demo.html" --dossiers "$GITHUB_WORKSPACE/inputs/18405024467.zip")
-          python3 v3-spike/qa/studio_pack.py inputs Studio demo.html
+          PYTHONPATH=audited/v3-spike/qa python3 v3-spike/qa/studio_pack.py inputs Studio demo.html
           (cd Studio && sha256sum -c SHA256SUMS)
           npm install --prefix "$RUNNER_TEMP/pw" playwright@1.58.2 --ignore-scripts
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node v3-spike/qa/check_pack.cjs
