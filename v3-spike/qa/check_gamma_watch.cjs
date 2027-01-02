@@ -1,0 +1,52 @@
+"use strict";
+const {chromium}=require("playwright"),fs=require("node:fs"),a=require("node:assert/strict");
+const dir=require("node:path").resolve(process.argv[2]);
+(async()=>{
+ const browser=await chromium.launch();
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:1040},acceptDownloads:true});
+  const errors=[];
+  page.on("pageerror",e=>errors.push(String(e)));
+  page.on("request",r=>{if(/^https?:/.test(r.url()))errors.push(r.url());});
+  await page.context().setOffline(true);
+  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Supervision-P060.html").href);
+  await page.screenshot({path:dir+"/desktop.png",fullPage:true});
+  for(let i=0;i<3;i++){
+   await page.selectOption("#run",String(i));
+   const checked=await page.evaluate(i=>{
+    const d=JSON.parse(document.querySelector("#data").textContent),s=GammaWatch.monitor(d.rules);
+    const slider=document.querySelector("#slider");
+    return d.campaigns[i].frames.filter((f,j)=>{
+     slider.value=j+1;slider.dispatchEvent(new Event("input"));
+     const rows=s(f),items=document.querySelectorAll("#list .item");
+     if(rows.length!==items.length)return false;
+     const card=document.querySelector("#panel"),check=card.querySelector("#check");
+     if(!rows.length)return !check;
+     const first=items[0].innerText;
+     return rows.some(r=>first.includes(r.rule.resource.replace("NODE-CI-ENT-",""))&&
+       card.innerText.includes(r.rule.metric)&&(check?.textContent??null)===r.guide);
+    }).length;
+   },i);
+   a.equal(checked,120);
+   for(const id of ["missing","conflict","guide"]){
+    await page.click("#"+id);a.equal(await page.locator("#check").count(),Number(id==="guide"));
+    const pending=page.waitForEvent("download");await page.click("#export");
+    const result=JSON.parse(fs.readFileSync(await (await pending).path()));
+    a.equal(result.state,({guide:"GUIDE",missing:"MISSING_BEFORE",conflict:"CONFLICT"})[id]);
+    a.deepEqual([result.production_authorized,result.action_authorized,result.worker_submissions,result.root_cause],[false,false,0,"UNKNOWN"]);
+   }
+  }
+  await page.click("#reset");await page.click("#play");
+  await page.waitForFunction(()=>Number(document.querySelector("#slider").value)>1);
+  await page.click("#play");await page.click("#prev");await page.click("#next");
+  await page.fill("#query","zzzxxxx");a.equal(await page.locator("#results h3").count(),0);
+  await page.fill("#query","verrou SQL");a.match(await page.locator("#results h3").first().innerText(),/SQL/);
+  await page.click("#guide");
+  for(const width of [1440,390]){
+   await page.setViewportSize({width,height:900});
+   a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.screenshot({path:dir+"/mobile.png",fullPage:true});
+  a.deepEqual(errors,[]);console.log("WATCH_CHROMIUM_PASS 360 frames 9 exports");
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

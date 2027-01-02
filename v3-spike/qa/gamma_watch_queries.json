@@ -1,0 +1,18 @@
+[
+ ["Un verrou SQL retient les transactions de paiement", "lock_wait_ms"],
+ ["Le relais DNS répond mais la résolution devient lente", "resolution_latency_ms"],
+ ["Le certificat TLS du portail arrive à expiration", "remaining_validity_days"],
+ ["La prise du rack ne délivre plus de watts", "outlet_power_watts"],
+ ["Le volume SAN répond très lentement aux entrées sorties", "io_latency_ms"],
+ ["Il ne reste aucun espace sur le quota NAS", "quota_free_bytes"],
+ ["Les requêtes S3 échouent avec le code 403", "http_403_rate"],
+ ["Une erreur 5xx revient sur les lectures de l’API S3", "http_5xx_rate"],
+ ["Plus aucun consommateur de messages ne lit la file", "active_consumers"],
+ ["Le pod redémarre en boucle depuis la mise à jour", "restart_count_delta"],
+ ["Les deux chemins vers la baie SAN ont disparu", "active_paths"],
+ ["Des tâches de sauvegarde ont échoué cette nuit", "failed_backup_jobs"],
+ ["La température du rack augmente dans la salle", "rack_temperature_celsius"],
+ ["Le répartiteur ne voit plus de cible saine", "healthy_backends"],
+ ["Sur le serveur Linux le processeur est saturé", "cpu_utilization"],
+ ["Aucune connexion ne reste libre dans le pool SQL", "connection_pool_used"]
+]
