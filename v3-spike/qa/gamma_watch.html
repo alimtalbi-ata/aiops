@@ -45,15 +45,17 @@ footer{padding:15px 0;color:#455e73;font-size:13px}#proof{font-size:13px;overflo
 <div class="row"><div class="buttons"><select id="run" aria-label="Campagne"><option value="0">Séquence 1</option><option value="1">Séquence 2</option><option value="2">Séquence 3</option></select>
 <button id="play" class="primary">Lecture ▶</button><button id="prev" aria-label="Instant précédent">←</button><button id="next" aria-label="Instant suivant">→</button><button id="reset">Début</button></div>
 <div><b id="clock"></b> <small>UTC</small></div></div>
+<div class="row" style="margin-top:12px"><label><input id="history" type="checkbox" checked> Utiliser les 5 minutes précédentes</label><span id="gain"></span></div>
 <div id="timeline" aria-hidden="true"></div>
 <input type="range" min="1" max="120" id="slider" aria-label="Instant de la séquence">
 <div class="row"><div id="sequence"></div><small>Hauteur · volume des signaux &nbsp; / &nbsp; Orange · contradiction</small></div></section>
 <div class="grid"><div>
 <section><div class="row"><h2>Signaux simultanés</h2><mark id="count"></mark></div>
-<div class="buttons" id="tips"><button id="guide">Conseil suivant</button><button id="conflict">Contradiction suivante</button><button id="missing">Référence absente</button></div>
+<div class="buttons" id="tips"><button id="benefit">Apport de l’historique</button><button id="guide">Conseil suivant</button><button id="conflict">Contradiction suivante</button><button id="missing">Référence absente</button></div>
 <div class="list" id="list"></div><p class="hint">Sélectionnez un actif pour suspendre la lecture. Une ligne regroupe les valeurs du même indicateur à cet instant.</p></section>
 <details><summary>Comment lire les résultats du LAB&nbsp;?</summary>
 <p>Trois séquences de 120 instants espacés de cinq secondes proviennent du générateur E14. La lecture accélérée avance d’un instant toutes les deux secondes. L’écran présente les observations reçues à cet instant. Une absence de signal ne confirme aucun retour en service.</p>
+<p>Les cinq minutes avant chaque séquence sont générées séparément avec E14. Les identifiants h désignent ces relevés antérieurs et les identifiants t ceux de la séquence affichée. Décochez l’historique pour comparer le même signal à froid. Le compteur résume la séquence entière.</p>
 <p>Une référence est une valeur hors alerte déjà observée dans les cinq dernières minutes. Une contradiction efface cette référence. Deux valeurs identiques au même instant ne créent pas deux alertes. Le moteur ne connaît ni le scénario attendu ni les prochaines valeurs.</p>
 <p>La recherche documentaire compare les mots de votre demande aux titres, indicateurs, actifs et guides. Aucun modèle n’est interrogé. Ces séquences utilisent des familles de pannes connues et ne mesurent pas la justesse en production.</p>
 <p id="proof"></p></details></div>
@@ -61,7 +63,7 @@ footer{padding:15px 0;color:#455e73;font-size:13px}#proof{font-size:13px;overflo
 <section><h2>Rechercher un guide</h2><p class="hint">Recherche documentaire indépendante de la décision de tri.</p>
 <input id="query" type="search" maxlength="512" placeholder="Par exemple, verrou SQL ou accès S3 403" aria-label="Rechercher un guide">
 <div id="results"></div></section></div></div>
-<footer>P0.60 · Cause à établir · Aucune intervention automatique · Production interdite · L4 suspendu</footer></main>
+<footer>P0.61 · Cause à établir · Aucune intervention automatique · Production interdite · L4 suspendu</footer></main>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>/*SIGNALS*/</script><script>/*WATCH*/</script><script>/*UI*/</script>
 </body></html>

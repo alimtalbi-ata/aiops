@@ -17,11 +17,13 @@ SEEDS = (20270102, 20270103, 20270104)
 FROZEN = "dec0ae7264b42593468645a3356cc6d2bef146082524e1f1a1604e4f86de620c"
 
 
-def campaign(seed):
-    cfg = workload.config(dict(seed=seed, horizon=120, frequency_pct=85, min_duration=2,
+def campaign(seed, history=False):
+    cfg = workload.config(dict(seed=seed+1000 if history else seed, horizon=60 if history else 120, frequency_pct=85, min_duration=2,
                                max_duration=6, max_users=5, catalog_profile=workload.FULL_PROFILE))
     profile = {"configuration": cfg, "version": workload.VERSION, "plan": workload.plan(cfg)}
     start = datetime.strptime(str(seed), "%Y%m%d").replace(hour=9, tzinfo=timezone.utc)
+    if history:
+        start -= timedelta(minutes=5)
     frames = []
     for tick in range(1, cfg["horizon"]+1):
         stamp = (start + timedelta(seconds=5*(tick-1))).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -29,7 +31,9 @@ def campaign(seed):
         values = [{k: row[k] for k in workload.PUBLIC_OBSERVATION_FIELDS} for row in events]
         require(all(r["production_authorized"] is False for r in values), "unexpected authorization")
         frames.append(dict(at=stamp, values=values))
-    return dict(frames=frames, episodes=len(profile["plan"]))
+    if history:
+        return frames
+    return dict(frames=frames, episodes=len(profile["plan"]),history=campaign(seed,True))
 
 
 def build(out, rev):
@@ -37,6 +41,9 @@ def build(out, rev):
     out.mkdir(exist_ok=True,parents=True)
     corpus = rules()
     data = dict(revision=rev, campaigns=[campaign(seed) for seed in SEEDS], rules=corpus, **SAFETY)
+    foreground = [{k:v for k,v in c.items() if k != "history"} for c in data["campaigns"]]
+    original = json.dumps(foreground,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
+    require(hashlib.sha256(original).hexdigest()=="7d27c290c27a4ed8898ddedad1bcdbe6e4efacc60ed9486072ce02f64b900bdd","P0.60 observations changed")
     # The reference key and old ranking are available to tests only.
     raw = (HERE / "gamma_watch_queries.json").read_bytes()
     require(hashlib.sha256(raw).hexdigest()==FROZEN,"changed evaluation set")
@@ -55,7 +62,7 @@ def build(out, rev):
                          ("WATCH", HERE/"gamma_watch.js"),("UI",HERE/"gamma_watch_ui.js")):
         html=html.replace("/*"+marker+"*/",file.read_text(encoding="utf-8"))
     html=html.replace("/*DATA*/",dump(data).replace("<","\\u003c"))
-    (out/"GAMMA-Supervision-P060.html").write_text(html,encoding="utf-8")
+    (out/"GAMMA-Supervision-P061.html").write_text(html,encoding="utf-8")
 
 
 if __name__=="__main__":

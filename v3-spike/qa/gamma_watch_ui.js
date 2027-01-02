@@ -24,6 +24,11 @@
    for(const [key,val] of [["Référence",num(row.before,r)],["Relevé",row.values.map(x=>num(x,r)).join(" / ")],["Seuil LAB",(r.low?"≤ ":"≥ ")+num(r.threshold,r)]]){
      const n=add(nums,"div");add(n,"small",key);add(n,"b",val);
    }
+   if(row.referenceAt && row.state!=="CONFLICT"){
+     const source=row.referenceId.startsWith("h")?"Historique avant démarrage":"Séquence en cours";
+     add(p,"p",source+" · "+row.referenceAt.slice(11,19)+" UTC · "+(Date.parse(row.at)-Date.parse(row.referenceAt))/1000+" s avant ce relevé").className="hint";
+   }
+   if(row.benefit)add(p,"p",get("history").checked?"Sans historique, cette alerte resterait sans conseil.":"Une mesure antérieure est disponible. Cochez l’historique pour la vérifier.").className="hint";
    const explanation={CONFLICT:"Deux valeurs différentes portent sur le même instant. Vérifier la source et reprendre une référence.",
      GUIDE:"Le relevé franchit le seuil par rapport à une référence récente. Contrôle à confirmer par un opérateur.",
      MISSING_BEFORE:"Le seuil est atteint. Obtenir une mesure antérieure hors alerte avant de conclure.",
@@ -55,22 +60,38 @@
  function jump(state){
    pause();
    for(let k=1;k<=frames.length;k++){
-     const n=(pos+k)%frames.length,j=frames[n].rows.findIndex(x=>x.state===state);
+     const n=(pos+k)%frames.length,j=frames[n].rows.findIndex(x=>state==="BENEFIT"?x.benefit:x.state===state);
      if(j>=0){show(n,j);return;}
    }
  }
- function change(){
-   pause();const step=GammaWatch.monitor(data.rules);
-   frames=data.campaigns[Number(get("run").value)].frames.map(f=>({at:f.at,volume:f.values.length,
-     rows:step(f).sort((a,b)=>order.indexOf(a.state)-order.indexOf(b.state))}));
+ function change(keep=false){
+   pause();
+   const c=data.campaigns[Number(get("run").value)],on=get("history").checked;
+   const previous=keep?frames[pos].rows[selected]?.rule:null;
+   const warm=GammaWatch.monitor(data.rules,c.history),cold=GammaWatch.monitor(data.rules);
+   let gain=0,total=0;
+   frames=c.frames.map(f=>{
+     const prior=warm(f),fresh=cold(f);
+     const rows=on?prior:fresh;
+     rows.forEach((r,j)=>{
+       r.benefit=prior[j].state==="GUIDE"&&fresh[j].state==="MISSING_BEFORE";
+       if(r.benefit)gain++;
+       if(r.state==="GUIDE")total++;
+     });
+     return {at:f.at,volume:f.values.length,rows:rows.sort((a,b)=>order.indexOf(a.state)-order.indexOf(b.state))};
+   });
+   get("gain").textContent=total+" conseils sur la séquence · "+gain+(on?" grâce à l’historique":" de plus avec historique");
    const timeline=get("timeline");timeline.replaceChildren();
    for(const f of frames){
      const bar=add(timeline,"i");bar.style.height=Math.max(2,f.volume*35/Math.max(...frames.map(x=>x.volume)))+"px";
      if(f.rows.some(r=>r.state==="CONFLICT"))bar.className="alert";
    }
-   pos=-1;jump("GUIDE");
+   if(keep)show(pos,Math.max(0,frames[pos].rows.findIndex(x=>x.rule===previous)));
+   else{pos=-1;jump("BENEFIT");}
  }
- get("run").onchange=change;
+ get("run").onchange=()=>change();
+ get("history").onchange=()=>change(true);
+ get("benefit").onclick=()=>jump("BENEFIT");
  get("slider").oninput=()=>{pause();show(Number(get("slider").value)-1);};
  get("play").onclick=()=>{
    if(timer){pause();return;}
@@ -95,6 +116,8 @@
    pause();const f=frames[pos],r=f.rows[selected];
    const content={revision:data.revision,environment:"LAB",sequence:Number(get("run").value)+1,tick:pos+1,at:f.at,
      resource:r?.rule.resource??null,metric:r?.rule.metric??null,unit:r?.rule.unit??null,values:r?.values??[],
+     history_enabled:get("history").checked,history_helped:Boolean(r?.benefit&&r.guide),
+     reference_at:r?.referenceAt??null,reference_id:r?.referenceId??null,
      baseline:r?.before??null,state:r?.state??"EMPTY",guide:r?.guide??null,citations:r?.citations??[],
      production_authorized:false,action_authorized:false,worker_submissions:0,root_cause:"UNKNOWN"};
    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:"application/json"}));

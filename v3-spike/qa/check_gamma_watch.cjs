@@ -9,12 +9,20 @@ const dir=require("node:path").resolve(process.argv[2]);
   page.on("pageerror",e=>errors.push(String(e)));
   page.on("request",r=>{if(/^https?:/.test(r.url()))errors.push(r.url());});
   await page.context().setOffline(true);
-  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Supervision-P060.html").href);
+  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Supervision-P061.html").href);
   await page.screenshot({path:dir+"/desktop.png",fullPage:true});
   for(let i=0;i<3;i++){
    await page.selectOption("#run",String(i));
+   await page.click("#benefit");
+   const before=await page.locator("#panel small").first().innerText(),tick=await page.inputValue("#slider");
+   a.equal(await page.locator("#check").count(),1);
+   await page.uncheck("#history");
+   a.equal(await page.inputValue("#slider"),tick);a.equal(await page.locator("#panel small").first().innerText(),before);
+   a.equal(await page.locator("#check").count(),0);
+   await page.check("#history");a.equal(await page.locator("#check").count(),1);
+   a.equal(await page.locator("#panel small").first().innerText(),before);
    const checked=await page.evaluate(i=>{
-    const d=JSON.parse(document.querySelector("#data").textContent),s=GammaWatch.monitor(d.rules);
+    const d=JSON.parse(document.querySelector("#data").textContent),s=GammaWatch.monitor(d.rules,d.campaigns[i].history);
     const slider=document.querySelector("#slider");
     return d.campaigns[i].frames.filter((f,j)=>{
      slider.value=j+1;slider.dispatchEvent(new Event("input"));
