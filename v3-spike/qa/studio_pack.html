@@ -2107,7 +2107,7 @@ function select(v){
  });
  strip.scrollLeft=0;
  el("marks").scrollTop=0;
- for(const [label,file] of [["Rapport PDF","rapport.pdf"],["Index des captures","captures.json"],["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
+ for(const [label,file] of [["Rapport PDF","rapport.pdf"],["Rapport illustré PDF","rapport-illustre.pdf"],["Index des captures","captures.json"],["Rapport GLPI","GLPI-"+v.ticket+"-rapport.txt"],["Journal IA","journal.json"],["Bilan","bilan.json"],["Vidéo originale",v.video],["Repères JSON",v.meta]]){
   const a=add(el("links"),"a",label);a.href=v.folder+"/"+file;a.download=file;
  }
  for(const [j,e] of v.events.entries()){

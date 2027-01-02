@@ -1,5 +1,58 @@
 const {chromium}=require("playwright"),assert=require("node:assert/strict");
 const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
+async function illustratedReport(printer,view){
+ const {folder,entries}=view;
+ assert.match(folder,/^s3-[234]-(standard|unanswered|precheck)$/);
+ const crypto=require("node:crypto");
+ const frames=entries.map(({shot,label,detail})=>{
+  assert.match(shot.file,/^capture-\d+\.webp$/);
+  const bytes=fs.readFileSync("Studio/"+folder+"/"+shot.file);
+  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"),shot.sha256);
+  return {shot,label,detail,src:"data:image/webp;base64,"+bytes.toString("base64")};
+ });
+ // Keep the five original pages and append only the selected replay's frames.
+ await printer.addStyleTag({content:`
+  @page capture{size:A4 landscape;margin:10mm}
+  section.frame{page:capture;break-before:page;height:187mm;display:flex;flex-direction:column}
+  .frame header{align-items:center;font-size:10pt;padding:7px 0}
+  .frame h1{font-size:18pt;margin:5px 0 12px}
+  .frame main{display:grid;grid-template-columns:198mm 1fr;gap:6mm;align-items:start}
+  .frame img{width:198mm;display:block;border-radius:4px}
+  .frame aside{background:#edf5f6;padding:4mm;border-top:3px solid #08786d}
+  .frame p{font-size:9.5pt;line-height:1.32}
+  .frame h2{color:#10665e;font-size:11pt}
+  .frame footer{margin-top:auto;display:flex;justify-content:space-between;font-size:8pt}
+  .frame code{font-size:8pt}
+ `});
+ await printer.evaluate(async ({frames,meta})=>{
+  function put(parent,tag,text){
+   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;
+  }
+  for(const [i,{shot,label,detail,src}] of frames.entries()){
+   const page=put(document.body,"section","");page.className="frame";
+   const top=put(page,"header","");
+   put(top,"span","GAMMA LAB　/　GLPI nº "+meta.ticket+"　·　"+meta.name);
+   put(top,"span","CAPTURE　"+(i+1)+" / "+frames.length);
+   put(page,"h1",(shot.ms/1000).toFixed(3).replace(".",",")+" s　·　"+shot.label);
+   const main=put(page,"main","");
+   const img=put(main,"img","");img.alt=label;img.src=src;
+   const box=put(main,"aside","");
+   put(box,"h2",label);put(box,"p",detail);
+   put(page,"small","Temps relatif au début de la vidéo · Suivis GLPI rapprochés par thème · Justifications reconstituées et échanges simulés.");
+   const foot=put(page,"footer","");
+   put(foot,"span",meta.run+"　/　"+meta.proof);
+   put(foot,"code",shot.file+" · SHA-256 source "+shot.sha256);
+   await img.decode();
+   if(img.naturalWidth!==1920||img.naturalHeight!==1018)throw Error(shot.file);
+  }
+ },{frames,meta:{ticket:view.ticket,name:view.name,run:view.run,proof:view.proof}});
+ assert.equal(await printer.locator("section.frame img").count(),entries.length);
+ const pdf=await printer.pdf({preferCSSPageSize:true,printBackground:true});
+ const file=folder+"/rapport-illustre.pdf";
+ fs.writeFileSync("Studio/"+file,pdf);
+ fs.appendFileSync("Studio/SHA256SUMS",crypto.createHash("sha256").update(pdf).digest("hex")+"  "+file+"\n");
+ console.log("STUDIO_ILLUSTRATED_PASS",folder,entries.length);
+}
 function checkReviewRecords(){
  const result={total:0,partial:0,manual:0};
  function refused(fn){
@@ -315,8 +368,9 @@ async function checkReviewUI(page,width,height){
    await page.goto(pathToFileURL("Studio/index.html").href);
    if(width===1440){
     const printer=await browser.newPage({offline:true});
-    const reports=await page.evaluate(()=>views.map(v=>({folder:v.folder,html:reportHTML(v)})));
-    for(const {folder,html} of reports){
+    const reports=await page.evaluate(()=>views.map(v=>({folder:v.folder,html:reportHTML(v),name:v.name,ticket:v.ticket,run:v.run,proof:v.proof,entries:decisionScreens(v)})));
+    for(const report of reports){
+     const {folder,html}=report;
      assert.match(folder,/^s3-[234]-(standard|unanswered|precheck)$/);
      await printer.setContent(html);
      assert.equal(await printer.locator("section").count(),5);
@@ -330,6 +384,7 @@ async function checkReviewUI(page,width,height){
       const digest=require("node:crypto").createHash("sha256").update(pdf).digest("hex");
       fs.appendFileSync("Studio/SHA256SUMS",digest+"  "+file+"\n");
      }
+     await illustratedReport(printer,report);
     }
     await printer.close();
    }
@@ -990,6 +1045,8 @@ async function checkReviewUI(page,width,height){
     await page.locator("#list button").nth(i).click();
     await page.waitForFunction(()=>document.querySelector("video").readyState>=2&&!document.querySelector("#marks button").disabled);
     const marks=page.locator("#marks button");
+    const illustrated=page.locator('#links a[download="rapport-illustre.pdf"]');
+    assert.equal(await illustrated.getAttribute("href"),await page.evaluate(()=>current.folder+"/rapport-illustre.pdf"));
     assert.equal(await marks.count(),count);
     assert.equal(await page.locator("#events article").count(),9);
     assert.equal(await page.locator("#events article b").filter({hasText:"Mattermost"}).count(),5);
