@@ -122,6 +122,8 @@ async function checkSanExample(page,width){
   async function capture(name){
    await page.mouse.move(20,20);
    await loc("reviewDialog").evaluate(d=>{d.scrollTop=0;document.activeElement.blur()});
+   assert.ok(await loc("reviewDialog").evaluate(d=>d.scrollWidth<=d.clientWidth&&d.scrollHeight<=d.clientHeight+1),
+     "Cropped SAN example: "+name);
    const bytes=await page.screenshot({animations:"disabled",caret:"hide"});
    const file="revue/"+name+".png";
    const hash=require("node:crypto").createHash("sha256").update(bytes).digest("hex");

@@ -182,6 +182,7 @@ button:disabled{opacity:.55;cursor:default}
 #reviewGrid label:has(input){display:block;cursor:pointer;background:#172e49;margin-top:8px;border:1px solid transparent;padding:10px;border-radius:9px}
 #reviewGrid label:has(:checked){border-color:#80ead0;background:#113d46}
 #reviewGrid label:has(:disabled){opacity:.55;cursor:default}
+#reviewRefs label:has(:disabled){opacity:1;cursor:default;border-color:#337d79}
 #reviewGrid input{accent-color:#7ce6d0;vertical-align:middle;margin-right:10px}
 #reviewGrid code{display:block;color:#b4cbe0;margin-left:26px}
 #reviewReason{display:block;width:100%;margin:8px 0 12px;padding:12px;color:#eef6ff;font:inherit;background:#07192d;border:1px solid #47728c;border-radius:9px;resize:vertical}
@@ -203,6 +204,18 @@ button:disabled{opacity:.55;cursor:default}
 #handoffContents h2{color:#99ceff;font-size:16px;margin:0 0 14px}
 #handoffContents h3{margin:12px 0 4px;font-size:14px;color:#8ce4d5}
 #handoffContents p{white-space:pre-wrap}
+@media(max-height:950px){
+ #reviewDialog{padding:16px 22px}
+ #reviewDialog p,#reviewDialog label{line-height:1.35}
+ #priorRequest{margin-top:7px;padding-top:7px}
+ #reviewGrid{margin-top:10px}
+ #reviewGrid fieldset{margin-bottom:8px}
+ #reviewGrid label:has(input){padding:8px 10px;margin-top:6px}
+ #reviewContext{padding:12px 15px}
+ #reviewContext p{margin:4px 0 8px}
+ #reviewDialog footer{padding-top:10px}
+ #handoff{margin-top:9px;padding-top:8px}
+}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -289,7 +302,7 @@ button:disabled{opacity:.55;cursor:default}
 </div>
 </form>
 <details id="handoff" hidden><summary>Brouillons GLPI et Mattermost · simulation locale</summary><div id="handoffContents"></div></details>
-<footer>Simulation locale sans authentification. Exportez votre avis avant de fermer. Aucun envoi, aucune action sur l’infrastructure. Cause inconnue · L4 HOLD · Production DENY</footer>
+<footer>Simulation locale sans authentification · Exportez avant de fermer · Aucun envoi ni exécution · Cause inconnue · L4 HOLD · Production DENY</footer>
 </dialog>
 <dialog id="library" aria-labelledby="archiveHeading">
 <nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
