@@ -71,3 +71,9 @@ Les boutons ouvrent les repères du ticket ou de Mattermost. Basculer entre **Me
 Dans **Vue NOC → Avis IA et HITL**, choisir **Captures** sous un avis. La visionneuse s’ouvre sur le repère du rôle sélectionné, ou sur la question pour le bloc humain. Le menu présente les images disponibles du parcours complet avec leurs horaires vidéo. Les entrées « Fil » correspondent aux échanges Mattermost simulés. Les images CLI et Décision sont sélectionnées par leur libellé exact dans la vidéo, indépendamment de l’heure de rédaction du suivi. Le parcours sans réponse ne comporte aucune image de décision humaine.
 
 Échap ou **Retour au NOC** conserve le filtre, le parcours et la position du lecteur. **Voir dans le replay** ouvre la vidéo du parcours affiché au repère de la capture. L’affichage ne produit ni approbation ni intervention.
+
+### Parcours complet des captures S3
+
+Les cinq parcours affichent les 111 images archivées dans l’ordre vidéo. Utiliser les flèches gauche et droite pour avancer ou reculer. Cliquer sur l’image pour l’agrandir puis faire défiler le détail. Le zoom se réinitialise à chaque changement de capture.
+
+Les textes de suivi GLPI sont rapprochés par thème. Un horaire indique la position de l’image dans la vidéo et ne constitue pas un horodatage de rédaction du ticket. L’image d’attente garde la question ouverte. La réponse figure avec la proposition, ou le rapport indique l’absence de réponse. Seuls les contrôles effectivement archivés présentent des mesures après action. Un retour à Analyst après le rapport est signalé comme relecture.

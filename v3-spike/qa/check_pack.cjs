@@ -900,7 +900,7 @@ async function checkReviewUI(page,width,height){
     }
     await cards.nth(1).locator(".screens").click();
     const images=viewerNoc.locator("#evidenceList button");
-    assert.equal(await images.count(),j===3?12:13);
+    assert.equal(await images.count(),view.shots.length);
     const indices=new Set();
     for(const b of await images.all()){
      await b.click();
@@ -913,6 +913,19 @@ async function checkReviewUI(page,width,height){
      indices.add(shot.index);
      assert.equal(await b.getAttribute("aria-pressed"),"true");
      assert.ok((await viewerNoc.locator("#evidenceCaption").textContent()).includes((shot.ms/1000).toFixed(3).replace(".",",")));
+     const note=await viewerNoc.locator("#evidenceText").textContent();
+     assert.ok(!note.startsWith("Capture du replay")&&!note.includes("Aucun suivi distinct"));
+     const title=shot.label.split(" · ").at(-1);
+     const phase={"Réception":"Réception","Investigation":"Investigation","Cause":"Cause racine","Proposition":"Proposition","Simulation":"Exécution","Contrôle de santé":"Santé"}[title];
+     if(phase)assert.ok(note.includes(view.steps.find(s=>s.title.startsWith(phase+" · ")).detail));
+     if(title==="Réponse attendue")assert.ok(!note.includes("Réponse reçue"));
+     if(title==="Rapport"&&j===3)assert.ok(note.includes("Sans réponse"));
+     if(shot.index>view.links.indexOf("report"))assert.ok(note.includes("Relecture du même avis"));
+     if(title==="Contrôle de santé"&&width===1920&&j===2){
+      const pic=await page.screenshot();
+      fs.writeFileSync("Studio/noc-cycle.png",pic);
+      fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  noc-cycle.png\n");
+     }
      if(shot.label.endsWith("Mattermost · Critic")){
       assert.ok((await viewerNoc.locator("#evidenceText").textContent()).includes(view.events[6].why));
       if(j===2&&width===1920){
@@ -922,6 +935,16 @@ async function checkReviewUI(page,width,height){
       }
      }
     }
+    assert.deepEqual([...indices],view.shots.map(s=>s.index));
+    assert.ok(await page.locator("#newerFrame").isDisabled());
+    await page.locator("#magnify").click();
+    assert.ok(await page.locator("#photoViewport").evaluate(n=>n.scrollWidth>n.clientWidth));
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.locator("#magnify").getAttribute("aria-pressed"),"false");
+    assert.equal(await page.locator("#screenNumber").textContent(),(view.shots.length-1)+" / "+view.shots.length);
+    await page.keyboard.press("ArrowRight");
+    assert.ok(await page.locator("#newerFrame").isDisabled());
+    console.log("STUDIO_LIFECYCLE_PASS",width,height,j,indices.size);
     for(const id of [0,1,2,3,5,6,7,8,"report"])assert.ok(indices.has(view.links.indexOf(id)));
     assert.ok(await viewerNoc.evaluate(d=>d.scrollWidth<=d.clientWidth));
     await viewerNoc.locator("#evidenceClose").click();

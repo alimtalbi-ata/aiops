@@ -277,10 +277,16 @@ button:disabled{opacity:.55;cursor:default}
 #evidenceViewer{max-width:1670px;padding:18px 22px;background:#0a1a2e}
 #evidenceViewer header{margin-bottom:8px}
 #evidenceViewer button,#verdicts .screens{font-size:13px;padding:6px 10px}
-#evidenceBody{display:grid;grid-template-columns:235px minmax(0,1fr);gap:20px}
+#evidenceBody{display:grid;grid-template-columns:264px minmax(0,1fr);gap:20px}
+#evidenceList{max-height:70vh;overflow-y:auto;scrollbar-color:#5184a6 #0a162b;padding:4px 8px 0 3px}
+#screenMoves{margin-bottom:8px}
 #evidenceList button{width:100%;margin-bottom:6px;text-align:left}
 #evidenceList span{float:right;font-variant-numeric:tabular-nums;opacity:.85}
-#evidencePhoto{display:block;width:100%;height:56vh;object-fit:contain;background:#050e1b;margin:10px 0;border-radius:10px}
+#photoViewport{height:56vh;overflow:auto;background:#050e1b;margin:10px 0;border-radius:10px}
+#evidenceViewer #magnify{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+#evidencePhoto{display:block;width:100%;height:56vh;object-fit:contain}
+#evidenceViewer #magnify[aria-pressed=true]{width:170%;cursor:zoom-out}
+#magnify[aria-pressed=true] #evidencePhoto{height:auto}
 #evidenceText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;max-height:12vh;overflow:auto}
 #verdicts .screens,#evidenceSeek{background:#80e3ce;color:#0b2536;font-weight:650}
 #verdicts .screens{font-size:12px;padding:4px 8px}
@@ -409,9 +415,10 @@ button:disabled{opacity:.55;cursor:default}
 <dialog id="evidenceViewer" aria-labelledby="evidenceTitle">
 <header><div><small id="evidenceRef"></small><h2 id="evidenceTitle"></h2></div>
 <button id="evidenceClose">Retour au NOC ×</button></header>
-<div id="evidenceBody"><div id="evidenceList" aria-label="Captures du parcours"></div>
+<div id="evidenceBody"><div><nav id="screenMoves"><button id="olderFrame" aria-label="Capture précédente">←</button><small id="screenNumber"></small><button id="newerFrame" aria-label="Capture suivante">→</button></nav>
+<div id="evidenceList" aria-label="Captures du parcours"></div></div>
 <div><nav><strong id="evidenceCaption"></strong><button id="evidenceSeek">Voir dans le replay ↗</button></nav>
-<img id="evidencePhoto" alt="">
+<div id="photoViewport"><button id="magnify" aria-label="Agrandir ou réduire la capture" aria-pressed="false"><img id="evidencePhoto" alt=""></button></div>
 <p id="evidenceText" aria-live="polite"></p>
 <small>Archives LAB · Justifications reconstituées · Fil Mattermost simulé</small></div></div>
 </dialog>
@@ -1305,42 +1312,70 @@ function goToStep(v,index){
  },{once:true});
 }
 function decisionScreens(v){
- const entries=[];
- function append(label,shot,detail){
-  if(shot)entries.push({label,shot,detail});
- }
- function event(label,id){
-  const e=id==="report"?v.outcome:v.events[id];
-  append(label,v.shots.find(s=>s.index===v.links.indexOf(id)),e.title+"\n"+e.why);
- }
- function named(label,title,detail){
-  const match=v.shots.filter(s=>s.label==="Démo GLPI nº "+v.ticket+" · "+title);
-  if(match.length===1)append(label,match[0],detail);
- }
- append("Grafana",grafanaShot(v),"Signal initial · Les contrôles historiques visibles dans Grafana ne confirment pas le résultat de ce parcours.");
- event("Analyst",0);event("Critic",1);event("Politique",2);
- named("Collecte CLI","Collecte CLI","Commande de lecture du scénario LAB. Aucune commande exécutée par le Studio.");
- const cli=v.steps.find(s=>s.index===v.metrics.cli);
- if(cli)named("Résultats CLI","Résultats CLI",cli.detail);
- event("Demande HITL",3);
- event("Fil · Analyst",5);event("Fil · Critic",6);event("Fil · Question",7);event("Fil · Attente",8);
- const decision=v.steps.find(s=>s.title.startsWith("Décision · "));
- if(decision)named("Décision","Décision",decision.detail);
- event("Rapport","report");
- return entries.sort((a,b)=>a.shot.index-b.shot.index);
+ const steps=new Map(v.steps.map(s=>[s.title.split(" · ")[0],s]));
+ const question=v.steps.find(s=>s.title.startsWith("Demande HITL · "));
+ const reply=steps.get("Demande HITL");
+ const describe=s=>s?s.title+"\n"+s.detail:"Aucun suivi distinct pour cette capture.";
+ const labels=["Analyst","Critic","Politique","Demande HITL","Fil · Dossier","Fil · Analyst","Fil · Critic","Fil · Question","Fil · Attente"];
+ const details=new Map([
+  ["NOC · GLPI","Ouverture du ticket GLPI nº "+v.ticket+" · "+v.run],
+  ["NOC · Mattermost","Ouverture du fil simulé lié au ticket nº "+v.ticket+" · "+v.proof],
+  ["Réception",describe(steps.get("Réception"))],
+  ["Investigation",describe(steps.get("Investigation"))],
+  ["Collecte CLI","Commande de lecture du scénario LAB. Aucune commande exécutée par le Studio."],
+  ["Résultats CLI",steps.get("Collecte CLI")?.detail],
+  ["Cause",describe(steps.get("Cause racine"))],
+  ["Réponse attendue",describe(question)+"\nLa demande reste en attente à cet instant."],
+  ["Proposition",describe(steps.get("Proposition"))+"\n\n"+describe(reply)],
+  ["Décision",describe(steps.get("Décision"))],
+  ["Simulation",describe(steps.get("Exécution"))],
+  ["Santé","Vérification de la sonde et des trois lectures S3 dans le LAB. Voir le contrôle suivant pour les résultats."],
+  ["Contrôle de santé",describe(steps.get("Santé"))]
+ ]);
+ return v.shots.map(shot=>{
+  const id=v.links[shot.index];
+  if(id==="report"){
+   const pending=reply?.title==="Demande HITL · Sans réponse"?describe(reply)+"\n":"";
+   return {shot,label:"Rapport",detail:pending+v.outcome.title+"\n"+v.outcome.why};
+  }
+  if(Number.isInteger(id)&&v.events[id]){
+   const e=v.events[id],again=v.links.indexOf(id)!==shot.index;
+   return {shot,label:(again?"Retour · ":"")+labels[id],detail:(again?"Relecture du même avis après le rapport.\n":"")+e.title+"\n"+e.why};
+  }
+  if(shot===grafanaShot(v))return {shot,label:"Grafana",detail:"Signal initial · Les contrôles historiques visibles dans Grafana ne confirment pas le résultat de ce parcours."};
+  const label=shot.label.replace(/^Démo GLPI nº \d+ · /,"");
+  return {shot,label,detail:details.get(label)||"Capture du replay · "+shot.label};
+ });
 }
 function openDecisionScreens(v,entries,initial){
  const dialog=el("evidenceViewer"),list=el("evidenceList");
  list.replaceChildren();
  el("evidenceTitle").textContent="GLPI nº "+v.ticket+"　/　"+v.name;
  el("evidenceRef").textContent=v.run+" · "+v.proof;
+ let position;
+ const zoom=el("magnify"),viewport=el("photoViewport");
+ function setScale(enlarged){
+  zoom.setAttribute("aria-pressed",String(enlarged));
+  viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;
+  viewport.scrollTop=(viewport.scrollHeight-viewport.clientHeight)/2;
+ }
+ zoom.onclick=()=>setScale(zoom.getAttribute("aria-pressed")!=="true");
  function choose(item){
+  if(!item)return;
+  position=entries.indexOf(item);
+  el("olderFrame").disabled=position===0;
+  el("newerFrame").disabled=position===entries.length-1;
+  el("screenNumber").textContent=(position+1)+" / "+entries.length;
   const {shot,detail}=item;
   for(const [i,b] of [...list.children].entries())b.setAttribute("aria-pressed",String(entries[i]===item));
   el("evidencePhoto").src=v.folder+"/"+shot.file;
   el("evidencePhoto").alt=caption(shot);
   el("evidenceCaption").textContent=caption(shot);
   el("evidenceText").textContent=detail;
+  el("evidenceText").scrollTop=0;
+  setScale(false);
+  const target=list.children[position];
+  list.scrollTop+=target.getBoundingClientRect().top-list.getBoundingClientRect().top-(list.clientHeight-target.offsetHeight)/2;
   el("evidenceSeek").onclick=()=>{dialog.close();goToStep(v,shot.index)};
  }
  for(const item of entries){
@@ -1348,14 +1383,24 @@ function openDecisionScreens(v,entries,initial){
   add(b,"span",(item.shot.ms/1000).toFixed(3).replace(".",",")+" s");
   b.onclick=()=>choose(item);
  }
- choose(initial);
+ el("olderFrame").onclick=()=>choose(entries[position-1]);
+ el("newerFrame").onclick=()=>choose(entries[position+1]);
+ dialog.onkeydown=e=>{
+  if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight")return;
+  e.preventDefault();
+  choose(entries[position+(e.key==="ArrowLeft"?-1:1)]);
+  list.children[position].focus({preventScroll:true});
+ };
  dialog.showModal();
+ choose(initial);
 }
 el("evidenceClose").onclick=()=>el("evidenceViewer").close();
 el("evidenceViewer").onclose=()=>{
  if(el("evidenceViewer").open)return;
  el("evidencePhoto").removeAttribute("src");
  el("evidenceList").replaceChildren();
+ el("evidenceViewer").onkeydown=null;
+ el("olderFrame").onclick=el("newerFrame").onclick=el("magnify").onclick=null;
  el("evidenceSeek").onclick=null;
 };
 function decisionBoard(v,chart){
