@@ -1,0 +1,19 @@
+# Capacité LAB — revue humaine et suivi
+
+Décompresser l’artefact GAMMA-Studio-Twin puis ouvrir index.html et choisir **Capacité LAB**. Le Studio relit les deux campagnes de #1219 en local. Les 18 épisodes et leurs 36 captures GAMMA sont distincts des tickets S3 et des exercices CMDB.
+
+## Rejouer une demande
+
+1. Choisir le passage 2, le quota disque puis **Refus et escalade**.
+2. Ouvrir **Revue humaine**. Citer une mesure en défaut et, pour comparer, une référence. Les 64 Kio libres passent à 4 Kio. Analyst propose un candidat, Critic le conteste.
+3. Choisir **Demander un complément d’information**. Justifier la question, puis sélectionner **Simuler la réponse**. Pour différer, choisir **Voir le replay et exporter**, exporter en JSON puis utiliser **Reprendre une revue** et **Traiter la demande**.
+4. Saisir une réponse fictive ou sélectionner **Aucune réponse**. Justifier la nouvelle orientation et comparer au replay. Sans réponse, seule l’escalade est proposée. La préparation d’une intervention exige un épisode avec accord et rétablissement vérifié ainsi qu’une référence et une mesure en défaut. Elle ne lance rien.
+5. Les deux brouillons GLPI et Mattermost distinguent le récit tiré des archives et les annotations locales. **Imprimer avec mon avis** inclut les annotations. **Rapport PDF** conserve le rapport d’origine. Exporter le suivi avant de quitter.
+
+## Contrat de reprise
+
+Le format GAMMA_CAPACITY_REVIEW_V1 reste accepté. GAMMA_CAPACITY_EXCHANGE_V1 ajoute la question du scénario, la réponse déclarative ou son absence et le nouvel avis lié à la même demande. La reprise vérifie les champs et les mesures contre l’archive, sans authentifier l’auteur ni le texte. Ne saisir aucun secret. Taille limite de 32 Kio.
+
+Les tests de studio-pack.yml vérifient 42 choix avec réponse et 18 escalades sans réponse, les substitutions de dossier et d’archive, les droits ajoutés, le scénario disque en Chrome hors ligne, l’impression des rapports d’origine et la reprise JSON. La capture de démonstration se trouve dans capacity/exemple-suivi.png.
+
+Aucune modification de GLPI, Mattermost, du Worker ou des replays. Cause inconnue. L4 HOLD. Production DENY.

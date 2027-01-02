@@ -376,7 +376,37 @@ async function checkReviewUI(page,width,height){
     return {allowed,blocked};
    });
    assert.deepEqual(variants,{allowed:60,blocked:12});
-   let firstReview;
+   const exchanges=await page.evaluate(()=>{
+    let answered=0,silent=0;
+    function refuses(fn){try{fn()}catch{return}throw Error("unexpected follow-up accepted")}
+    for(const batch of data)for(const row of batch.rows){
+     const ask=reviewRecord(batch,row,"request","Question",[1,3]);
+     const build=(choice)=>exchangeRecord(ask,"answered","Réponse",choice,"Motif");
+     const none=exchangeRecord(ask,"silent",null,"escalate","Attente");
+     validateExchange(none);silent++;
+     for(const choice of ["plan","advise","escalate"]){
+      if(choice==="plan"&&row.status!=="RECOVERED"){refuses(()=>build(choice));continue}
+      const record=build(choice);
+      validateExchange(JSON.parse(JSON.stringify(record)));answered++;
+      for(const field of ["authenticated","production_authorized","action_authorized"]){
+       refuses(()=>validateExchange({...record,[field]:true}));
+       refuses(()=>validateExchange({...record,final:{...record.final,[field]:true}}));
+      }
+      refuses(()=>validateExchange({...record,question:"Autre question"}));
+      refuses(()=>validateExchange({...record,final:{...record.final,run_id:batch.rows.find(x=>x.run!==row.run).run}}));
+      refuses(()=>validateExchange({...record,request:{...ask,archive_sha256:data.find(x=>x!==batch).sha256}}));
+     }
+     refuses(()=>build("request"));
+     refuses(()=>exchangeRecord(ask,"answered","   ","advise","Motif"));
+     refuses(()=>exchangeRecord(ask,"silent",null,"plan","Motif"));
+     refuses(()=>exchangeRecord(ask,"silent",null,"advise","Motif"));
+     refuses(()=>validateExchange({...none,answer:"Fausse réponse"}));
+     refuses(()=>exchangeRecord(reviewRecord(batch,row,"request","Question",[3]),"answered","Oui","plan","Motif"));
+    }
+    return {answered,silent};
+   });
+   assert.deepEqual(exchanges,{answered:42,silent:18});
+   let firstReview,savedExchange;
    const packets=new Set();
    for(let p=0;p<2;p++){
     await page.locator("#passes button").nth(p).click();
@@ -454,6 +484,46 @@ async function checkReviewUI(page,width,height){
       assert.match(await annotation.innerText(),/Même orientation/);
       assert.ok((await annotation.textContent()).includes(reason));
       assert.equal(await annotation.locator("test").count(),0);
+      if(sample){
+       await annotation.locator("button").first().click();
+       await page.locator('#choices input[value="request"]').check();
+       await page.locator("#startExchange").click();
+       const reply=page.locator("#reply");
+       await page.locator('#answerForm input[value="answered"]').check();
+       assert.ok(await page.locator('#nextSteps input[value="plan"]').isDisabled());
+       await page.locator('#nextSteps input[value="escalate"]').check();
+       await page.locator("#replyWhy").fill("L’ordre des relevés reste à vérifier. Je transmets le dossier à l’équipe stockage.");
+       await reply.fill("  ");
+       assert.ok(await page.locator("#finish").isDisabled());
+       const response="Le quota est confirmé à 64 Kio. Les écritures à l’origine de la hausse restent à identifier.";
+       await reply.fill(response);
+       if(width===1440){
+        await page.mouse.move(10,10);
+        await page.evaluate(()=>document.activeElement.blur());
+        const pic=await page.screenshot({fullPage:true,caret:"hide"});
+        fs.writeFileSync("Studio/capacity/exemple-suivi.png",pic);
+        fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  capacity/exemple-suivi.png\n");
+       }
+       await page.locator("#finish").click();
+       for(const selector of ["#ticket","#thread"]){
+        const text=await page.locator(selector+" .localExchange").innerText();
+        assert.ok(text.includes(reason)&&text.includes(response)&&text.includes("stockage"));
+       }
+       const event=page.waitForEvent("download");
+       await page.locator("#saveOpinion").click();
+       savedExchange=JSON.parse(fs.readFileSync(await (await event).path(),"utf8"));
+       assert.equal(savedExchange.answer,response);
+       await annotation.locator("button").first().click();
+       assert.equal(await reply.inputValue(),response);
+       await page.locator('#answerForm input[value="silent"]').check();
+       assert.ok(await reply.isDisabled());
+       assert.equal(await reply.inputValue(),"");
+       await page.locator("#replyWhy").fill("Aucune réponse reçue <test> escalade.");
+       await page.locator("#finish").click();
+       assert.equal(await page.locator("#report test").count(),0);
+       assert.ok(!(await report.innerText()).includes(response));
+       assert.match(await page.locator("#ticket .localExchange").innerText(),/Aucune réponse/);
+      }
       if(!firstReview){
        const event=page.waitForEvent("download");
        await page.locator("#saveOpinion").click();
@@ -475,6 +545,14 @@ async function checkReviewUI(page,width,height){
    await loadOpinion({...firstReview,action_authorized:true});
    await page.waitForFunction(()=>document.querySelector("#loadStatus").textContent.includes("refusée"));
    assert.ok(await page.locator("#dashboard").isVisible());
+   await loadOpinion(savedExchange);
+   await page.locator("#annotation").waitFor();
+   assert.ok((await page.locator("#thread .localExchange").innerText()).includes(savedExchange.answer));
+   await page.locator("#return").click();
+   await page.locator("#openReport").click();
+   assert.equal(await page.locator(".localExchange").count(),0);
+   await page.locator("#return").click();
+   console.log("STUDIO_CAPACITY_EXCHANGE_PASS",width,height,exchanges);
    await loadOpinion(firstReview);
    await page.locator("#annotation").waitFor();
    assert.ok((await page.locator("#caseId").textContent()).includes(firstReview.run_id));

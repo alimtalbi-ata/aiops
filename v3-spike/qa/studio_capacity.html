@@ -66,6 +66,23 @@ button:disabled{opacity:.55;cursor:default}
 #annotation p{white-space:pre-wrap}
 #annotation nav{margin-top:12px}
 @media print{#annotation{background:white;break-inside:avoid}#annotation nav,#loadReview{display:none}}
+#exchange{max-width:1260px}
+#exchange h1{margin-top:16px}
+#exchange h2{color:#8ce4d5}
+#exchange label:has(input){display:block;background:#172e49;margin:9px 0;padding:12px;border-radius:8px;cursor:pointer}
+#exchange label:has(:checked){outline:1px solid #85e6d3;background:#123d47}
+#exchange label:has(:disabled){opacity:.55;cursor:default}
+#exchange input{accent-color:#83e5d0}
+#exchange textarea{display:block;width:100%;margin:9px 0;padding:12px;color:#eef6ff;font:inherit;background:#07192d;border:1px solid #47728c;border-radius:9px;resize:vertical}
+#reply:disabled{opacity:.45}
+#citations{padding:10px 12px;margin:12px 0 20px;background:#07192d;border-radius:8px}
+#initialReason,.localExchange p{white-space:pre-wrap;overflow-wrap:anywhere}
+#initialReason{max-height:120px;overflow:auto}
+#replyGuard,#replyStatus{color:#ffcb91;font-size:14px}
+#finish,#continueRequest{background:#83e5d0;color:#092238;font-weight:650}
+.localExchange strong{display:block;margin-top:12px}
+#ticket .localExchange,#thread .localExchange{border-color:#f1c37e}
+@media print{#report section>div.localExchange{break-inside:auto}.localExchange strong{break-after:avoid}}
 </style>
 <main id="dashboard"><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
 <nav><button id="loadReview">Reprendre une revue</button><input id="opinionFile" type="file" accept=".json" hidden><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
@@ -93,9 +110,29 @@ button:disabled{opacity:.55;cursor:default}
 <p id="constraint"></p>
 <label for="why">Justification de l’opérateur</label>
 <textarea id="why" maxlength="1500" rows="4" placeholder="Indiquez le signal observé, les incertitudes et la prochaine vérification."></textarea>
-<nav><button id="compare" disabled>Comparer au replay</button><span id="feedback" role="status"></span></nav>
+<nav><button id="startExchange" type="button" hidden>Simuler la réponse</button><button id="compare" disabled>Comparer au replay</button><span id="feedback" role="status"></span></nav>
 </section></div></form>
 <footer>Simulation sans authentification. Aucun envoi ni changement du replay. N’inscrivez aucun secret. Cause inconnue · L4 HOLD · Production DENY</footer>
+</main>
+<main id="exchange" hidden>
+<header><small>GAMMA　/　COMPLÉMENT D’INFORMATION · SIMULATION</small><button id="cancelExchange">Revoir la demande</button></header>
+<h1 id="exchangeTitle"></h1><p id="exchangeId"></p>
+<form id="answerForm" autocomplete="off"><div class="columns">
+<section><h2>01　Demande de l’opérateur</h2><p id="initialReason"></p>
+<div id="citations"></div><h2>02　Réponse de l’équipe sollicitée</h2>
+<p id="teamQuestion"></p>
+<label><input name="result" type="radio" value="answered"> Saisir une réponse simulée</label>
+<label><input name="result" type="radio" value="silent"> Aucune réponse</label>
+<textarea id="reply" rows="4" maxlength="1200" aria-label="Réponse simulée" placeholder="Indiquez les informations reçues et les points encore incertains." disabled></textarea>
+</section>
+<section><h2>03　Décision après la demande</h2>
+<p id="replyGuard"></p>
+<div id="nextSteps"></div>
+<label for="replyWhy">Justifiez la suite proposée</label>
+<textarea id="replyWhy" rows="4" maxlength="1200" placeholder="Qu’est-ce qui a changé ? Quelle vérification reste nécessaire ?"></textarea>
+<nav><button id="finish" disabled>Comparer au replay</button><span id="replyStatus" role="status"></span></nav>
+</section></div></form>
+<footer>Exercice non authentifié. Ne saisissez aucun secret. Aucun message envoyé, aucune action exécutée. L4 HOLD · Production DENY</footer>
 </main>
 <main id="report" hidden>
 <header><small>GAMMA　/　SIMULATION LAB　·　AUCUN ENVOI</small><nav><a id="packet" download>Rapport PDF</a><button id="return">Retour au NOC ×</button></nav></header>
@@ -173,6 +210,9 @@ function show(index=0){
  el("picture").alt=labels[family]+" · "+el("caption").textContent;
  el("zoom").href=el("picture").src=shot.file;
 }
+function capacityQuestion(family){return {CPU_SATURATION:"Pouvez-vous confirmer l’état du processus et fournir la charge de l’hôte sur la même période ?",
+  DISK_CAPACITY:"Pouvez-vous confirmer le quota et identifier les écritures sur la période du défaut ?",
+  DB_CONNECTION_SATURATION:"Pouvez-vous confirmer la limite du pool et les sessions qui occupaient les connexions ?"}[family]}
 function handoff(batch,row,selected){
  const d=row.details,ok=row.status==="RECOVERED",blocked=row.status==="ESCALATED";
  const [,, ,fault]=row.points;
@@ -186,9 +226,7 @@ function handoff(batch,row,selected){
  const advice=blocked?"Les observations ont été présentées dans l’ordre inverse. Critic conteste le candidat et juge le précédent inapplicable.":
   ok?"Critic confirme le candidat proposé. La confirmation porte sur le choix du candidat, la cause reste inconnue.":
   "Critic confirme le candidat. Les deux rôles jugent le contrôle historique applicable, sans preuve de résolution actuelle.";
- const question={CPU_SATURATION:"Pouvez-vous confirmer l’état du processus et fournir la charge de l’hôte sur la même période ?",
-  DISK_CAPACITY:"Pouvez-vous confirmer le quota et identifier les écritures sur la période du défaut ?",
-  DB_CONNECTION_SATURATION:"Pouvez-vous confirmer la limite du pool et les sessions qui occupaient les connexions ?"}[row.family];
+ const question=capacityQuestion(row.family);
  const ticket=el("ticket"),thread=el("thread"),gallery=el("gallery");
  for(const node of [ticket,thread,gallery])node.replaceChildren();
  el("caseTitle").textContent=labels[row.family]+" · "+states[row.status];
@@ -248,21 +286,104 @@ function reviewRecord(batch,row,choice,why,refs){
   review_id:row.review,analyst:row.analyst,critic:row.critic,recorded_status:row.status,attempts:row.attempts,
   human:{choice,justification:why,observations:refs.map(i=>({index:i,reading:row.points[i]}))}};
 }
-function validateReview(record){
- const batch=data.find(b=>b.sha256===record.archive_sha256);
- const row=batch.rows.find(r=>r.run===record.run_id);
- const h=record.human;
- const expected=reviewRecord(batch,row,h.choice,h.justification,h.observations.map(o=>o.index));
  function same(a,b){
   if(a===b)return true;
   if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
   return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
  }
+function validateReview(record){
+ const batch=data.find(b=>b.sha256===record.archive_sha256);
+ const row=batch.rows.find(r=>r.run===record.run_id);
+ const h=record.human;
+ const expected=reviewRecord(batch,row,h.choice,h.justification,h.observations.map(o=>o.index));
  if(!same(expected,record))throw Error("binding");
  return {batch,row};
 }
+function exchangeRecord(request,result,answer,choice,why){
+ const {batch,row}=validateReview(request);
+ if(request.human.choice!=="request"||!["answered","silent"].includes(result))throw Error("request");
+ if(result==="silent"){
+  if(answer!==null||choice!=="escalate")throw Error("unanswered");
+ }else if(typeof answer!=="string"||!answer||answer.trim()!==answer||answer.length>1200||answer.includes("\r"))throw Error("answer");
+ if(choice==="request"||typeof why!=="string"||why.length>1200)throw Error("decision");
+ const refs=request.human.observations.map(o=>o.index);
+ const final=reviewRecord(batch,row,choice,why,refs);
+ return {schema:"GAMMA_CAPACITY_EXCHANGE_V1",environment:"LAB",authenticated:false,production_authorized:false,
+  action_authorized:false,operational_decision:"DENY",root_cause:"UNKNOWN",l4:"HOLD",
+  request,question:capacityQuestion(row.family),result,answer,final};
+}
+function validateExchange(item){
+ const expected=exchangeRecord(item.request,item.result,item.answer,item.final.human.choice,item.final.human.justification);
+ if(!same(expected,item))throw Error("exchange binding");
+ return expected;
+}
+function exchange(request,prior=null){
+ const {batch,row}=validateReview(request);
+ const form=el("answerForm"),answer=el("reply"),reason=el("replyWhy"),steps=el("nextSteps");
+ form.reset();steps.replaceChildren();
+ el("exchangeTitle").textContent=labels[row.family]+" · Passage "+(data.indexOf(batch)+1);
+ el("exchangeId").textContent=row.run+" · "+row.incident;
+ el("initialReason").textContent=request.human.justification;
+ el("teamQuestion").textContent=capacityQuestion(row.family);
+ el("citations").textContent=readings(request.human);
+ const canPlan=row.status==="RECOVERED"&&request.human.observations.some(o=>o.index<2);
+ for(const [key,title] of Object.entries(options)){
+  if(key==="request")continue;
+  const label=add(steps,"label",""),radio=add(label,"input","");
+  radio.type="radio";radio.name="next";radio.value=key;
+  radio.checked=prior?.final.human.choice===key;
+  add(label,"span"," "+title);
+ }
+ if(prior){
+  form.elements.result.value=prior.result;
+  answer.value=prior.answer||"";reason.value=prior.final.human.justification;
+ }
+ function refresh(){
+  const result=form.elements.result.value;
+  const silent=result==="silent";
+  answer.disabled=result!=="answered";
+  if(silent)answer.value="";
+  for(const item of steps.querySelectorAll("input")){
+   item.disabled=!result||(silent&&item.value!=="escalate")||(item.value==="plan"&&!canPlan);
+   if(item.disabled)item.checked=false;
+  }
+  el("replyGuard").textContent=silent?"Sans réponse, seule l’escalade est proposée.":
+   row.status==="ESCALATED"?"Critic conteste le candidat. Une réponse simulée ne lève pas ce blocage.":
+   row.status==="ADVISORY_ONLY"?"Le précédent reste consultatif. Aucune intervention possible.":
+   !canPlan?"La demande ne cite pas la référence. Revenez à la demande pour la sélectionner.":
+   "La réponse est déclarative. Préparer une intervention ne donne aucune autorisation.";
+  const choice=form.elements.next.value;
+  const msg=!result?"Indiquez l’issue de la demande.":!silent&&!answer.value.trim()?"Complétez la réponse.":
+   !choice?"Choisissez une suite.":!reason.value.trim()?"Justifiez votre choix.":"";
+  el("replyStatus").textContent=msg;el("finish").disabled=!!msg;
+  return msg?null:exchangeRecord(request,result,silent?null:answer.value.trim(),choice,reason.value.trim());
+ }
+ form.oninput=event=>{if(event.target.name==="result")reason.value="";refresh()};
+ form.onsubmit=e=>{e.preventDefault();const record=refresh();if(record)compareRecord(record)};
+ el("cancelExchange").onclick=()=>exercise(batch,row,request.human);
+ refresh();capacityScreen("exchange");
+}
+function readings(h){
+ return h.observations.map(({reading:[phase,t,m]})=>phases[phase]+" "+value(m)+" à "+t.slice(11,23)+" UTC").join(" / ");
+}
+function appendExchange(item){
+ const answer=item.answer||"Aucune réponse. Le complément reste indisponible.";
+ const h=item.final.human;
+ for(const id of ["ticket","thread"]){
+  const block=add(el(id),"div","");block.className="localExchange";
+  add(block,"small","EXERCICE LOCAL · NON TRANSMIS");
+  for(const [title,body] of [
+   [id==="ticket"?"Demande de complément":"Opérateur · Demande",item.question+"\n"+item.request.human.justification],
+   [item.answer?"Réponse simulée · Non vérifiée":"Demande sans réponse",answer],
+   [id==="ticket"?"Nouvel avis":"Opérateur · Relève",options[h.choice]+"\n"+h.justification]
+  ]){
+   add(block,"strong",title);add(block,"p",body);
+  }
+  add(block,"code",item.final.run_id+" · Les éléments de cet exercice ne modifient pas les preuves archivées.");
+ }
+}
 function capacityScreen(name){
- for(const id of ["coach","dashboard","report"])el(id).hidden=id!==name;
+ for(const id of ["coach","dashboard","exchange","report"])el(id).hidden=id!==name;
  window.scrollTo(0,0);
 }
 function exercise(batch,row,prior){
@@ -304,15 +425,21 @@ function exercise(batch,row,prior){
   const refs=Array.from(el("signals").querySelectorAll(":checked"),i=>Number(i.value));
   const why=el("why").value.trim();
   const msg=!choice?"Choisissez une suite.":!refs.some(i=>i>=2)?"Citez le défaut.":choice==="plan"&&!refs.some(i=>i<2)?"Ajoutez une référence.":!why?"Justifiez votre choix.":"";
+  el("startExchange").hidden=choice!=="request";
+  el("startExchange").disabled=!!msg;
+  el("compare").textContent=choice==="request"?"Voir le replay et exporter":"Comparer au replay";
   el("compare").disabled=!!msg;
   el("feedback").textContent=msg;
   return msg?null:reviewRecord(batch,row,choice,why,refs);
  }
  form.oninput=refresh;
+ el("startExchange").onclick=()=>{const record=refresh();if(record?.human.choice==="request")exchange(record)};
  form.onsubmit=e=>{e.preventDefault();const record=refresh();if(record)compareRecord(record)};
  refresh();capacityScreen("coach");
 }
-function compareRecord(record){
+function compareRecord(input){
+ const follow=input.schema==="GAMMA_CAPACITY_EXCHANGE_V1"?validateExchange(input):null;
+ const record=follow?follow.final:input;
  const {batch,row}=validateReview(record);
  pass=data.indexOf(batch);family=row.family;status=row.status;show();
  const box=el("annotation"),h=record.human;
@@ -321,15 +448,24 @@ function compareRecord(record){
  add(box,"small","EXERCICE LOCAL · AUTEUR NON AUTHENTIFIÉ");
  add(box,"h2",similar?"Même orientation que le replay":"Orientation différente du replay");
  add(box,"p","Votre proposition · "+options[h.choice]+"\n"+h.justification);
- add(box,"p","Mesures citées · "+h.observations.map(({reading:[phase,t,m]})=>phases[phase]+" "+value(m)+" à "+t.slice(11,23)+" UTC").join(" / "));
+ add(box,"p","Mesures citées · "+readings(h));
  add(box,"p","Archive · "+states[row.status]+" · "+row.attempts+" tentative. La comparaison porte sur la suite proposée et ne valide aucune action.");
  const controls=add(box,"nav","");
- add(controls,"button","Modifier mon avis").onclick=()=>exercise(batch,row,h);
+ if(follow){
+  appendExchange(follow);
+  add(controls,"button","Modifier le suivi").onclick=()=>exchange(follow.request,follow);
+ }else{
+  add(controls,"button","Modifier mon avis").onclick=()=>exercise(batch,row,h);
+  if(h.choice==="request"){
+   const next=add(controls,"button","Traiter la demande");
+   next.id="continueRequest";next.onclick=()=>exchange(record);
+  }
+ }
  const save=add(controls,"button","Exporter en JSON");save.id="saveOpinion";
  save.onclick=()=>{
   const link=document.createElement("a");
-  link.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
-  link.download="revue-"+row.run+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(input,null,2)],{type:"application/json"}));
+  link.download=(follow?"suivi-":"revue-")+row.run+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
  };
  add(controls,"button","Imprimer avec mon avis").onclick=()=>window.print();
  add(controls,"span","Le PDF archivé reste inchangé. Exportez avant de quitter.");
@@ -355,6 +491,11 @@ function closeReport(){
  el("annotation").replaceChildren();
  el("decision").reset();
  el("decision").oninput=el("decision").onsubmit=null;
+ el("exchange").hidden=true;
+ el("answerForm").reset();
+ el("answerForm").oninput=el("answerForm").onsubmit=null;
+ el("cancelExchange").onclick=el("startExchange").onclick=null;
+ for(const block of document.querySelectorAll(".localExchange"))block.remove();
  el("coach").hidden=true;
  el("report").hidden=true;el("dashboard").hidden=false;
  el("openReport").focus();
@@ -364,7 +505,7 @@ el("openReport").onclick=()=>{
  el("dashboard").hidden=true;el("report").hidden=false;
  window.scrollTo(0,0);el("return").focus();
 };
-document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!el("report").hidden)closeReport()});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&el("dashboard").hidden)closeReport()});
 el("print").onclick=()=>window.print();
 show();
 </script></html>
