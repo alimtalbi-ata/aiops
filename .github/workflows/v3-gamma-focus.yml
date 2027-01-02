@@ -19,16 +19,16 @@ env:
   INPUT: ${{ github.workspace }}/lab-input
 
 jobs:
-  prepare:
+  audit:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/p057-evidence-first-cmdb'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.REV }}
           persist-credentials: false
-      - name: Verify the immutable P0.56 evidence bundle
+      - name: Verify the immutable P0.56 and P0.57 bundles
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,152 +39,30 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18427325670/zip" > baseline.zip
           echo "9a512592e5fb1147aca040e73f97b6c1db26cf39d564631b44a34dcd0ba1a7ae  baseline.zip" | sha256sum --check
           unzip -q baseline.zip datacenter.json expanded.json report.html blind.json results.json ANALYST.json CRITIC.json -d "$INPUT"
-          # Preserve primary choices, including failures, before testing any alternate response format.
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18428308272/zip" > first.zip
-          echo "6ee10f872208c6659effff907468f4ff2f40e5a4d681dcf20915516705493d3b  first.zip" | sha256sum --check
-          unzip -q first.zip 'focus-*.json' comparison.json -d "$INPUT"
+          # These are the original 260 replies and the 390 follow-up replies.
+          # Rebuild from receipts only. Keep the prior verdicts outside the input folder.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18429827520/zip" > collection.zip
+          echo "8301e27a18ffdb3369f1551012c45166915c772ef75c0188ae211291a807b3c1  collection.zip" | sha256sum --check
+          unzip -q collection.zip 'focus-*.json' 'trial-*.json' comparison.json -d "$INPUT"
+          unzip -p collection.zip experiments.json > "$RUNNER_TEMP/previous.json"
       - name: Check cohort and run offline regression tests
         run: |
           python3 -B -m gamma_focus prepare "$INPUT" "$REV"
           python3 -B -m unittest -v test_gamma_focus test_gamma_cmdb_blind test_gamma_rag_score
-      - uses: actions/upload-artifact@v4
-        with:
-          name: blind-questions
-          path: lab-input/blind.json
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: reference-inputs
-          path: |
-            lab-input/datacenter.json
-            lab-input/expanded.json
-            lab-input/report.html
-            lab-input/results.json
-            lab-input/comparison.json
-            lab-input/focus-*.json
-          retention-days: 14
-
-  collect:
-    needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {role: ANALYST, port: 18134, model: "qwen2.5:0.5b-instruct", part: 0, form: "reversed"}
-          - {role: ANALYST, port: 18134, model: "qwen2.5:0.5b-instruct", part: 0, form: "single"}
-          - {role: CRITIC, port: 18135, model: "qwen2.5:7b-instruct", part: 0, form: "single"}
-          - {role: CRITIC, port: 18135, model: "qwen2.5:7b-instruct", part: 1, form: "single"}
-          - {role: CRITIC, port: 18135, model: "qwen2.5:7b-instruct", part: 2, form: "single"}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      FORM: ${{ matrix.form }}
-      OLLAMA_IMAGE: ollama/ollama@sha256:1514372d3cef7387b6202b253e761d820e00e44b28f268aad5029389d0479e99
-      V3_ROOT: /tmp/aiops-v3-blind
-      ROLE: ${{ matrix.role }}
-      PART: ${{ matrix.part }}
-      PORT: ${{ matrix.port }}
-      MODEL: ${{ matrix.model }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.REV }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: blind-questions
-          path: lab-input
-      - name: Require disposable hosted runner and pinned source
+          rm "$INPUT/ANALYST.json" "$INPUT/CRITIC.json"
+      - name: Recompute both series with the original collection revisions
         run: |
-          test "$(git rev-parse HEAD)" = "$REV"
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          install -m 0700 -d "$RUNNER_TEMP/capacity-models"
-      - name: Start isolated rootless daemon
-        run: |
-          set -euo pipefail
-          sudo install -m 0755 -d /etc/apt/keyrings
-          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-          sudo chmod a+r /etc/apt/keyrings/docker.asc
-          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker-rootless-ci.list
-          sudo apt-get update
-          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras
-          sudo loginctl enable-linger "$USER"
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          test "$GITHUB_ACTIONS" = true
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test ! -e "$V3_ROOT"
-          install -m 0700 -d "$V3_ROOT" "$HOME/.config/docker"
-          test ! -e "$HOME/.config/docker/daemon.json"
-          (umask 077; printf '{"data-root":"%s/docker-data"}\n' "$V3_ROOT" > "$HOME/.config/docker/daemon.json")
-          dockerd-rootless-setuptool.sh install --force
-          systemctl --user start docker
-          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock" >> "$GITHUB_ENV"
-      - name: Start pinned local CPU model for one role
-        run: |
-          set -euo pipefail
-          docker info --format '{{json .SecurityOptions}}' | tee "$RUNNER_TEMP/capacity-models/docker-security.json" | grep -q name=rootless
-          timeout 420s docker pull --platform linux/amd64 "$OLLAMA_IMAGE"
-          docker image inspect --format '{{json .RepoDigests}}' "$OLLAMA_IMAGE" > "$RUNNER_TEMP/capacity-models/runtime-digests.json"
-          python3 -c 'import json,os,sys; assert os.environ["OLLAMA_IMAGE"] in json.load(open(sys.argv[1]))' "$RUNNER_TEMP/capacity-models/runtime-digests.json"
-          docker run -d --name gamma-blind --pull never --cap-drop ALL --security-opt no-new-privileges -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=8192 -p "127.0.0.1:$PORT:11434" "$OLLAMA_IMAGE"
-          test "$(docker port gamma-blind 11434/tcp)" = "127.0.0.1:$PORT"
-          for i in $(seq 1 60); do
-            if docker exec gamma-blind ollama list >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          pull_model() {
-            local container="$1" model="$2" attempt rc log
-            log=$(mktemp "$RUNNER_TEMP/model-pull.XXXXXX")
-            for attempt in 1 2 3; do
-              if timeout 420s docker exec "$container" ollama pull "$model" >"$log" 2>&1; then
-                rm -f "$log"
-                return 0
-              else
-                rc=$?
-              fi
-              if [[ "$attempt" == 3 ]] || ! grep -Eqi '(^|[^0-9])(502|503|504)([^0-9]|$)|connection timeout|connection reset|unexpected EOF' "$log"; then
-                tail -c 2000 "$log" >&2
-                rm -f "$log"
-                return "$rc"
-              fi
-              echo "Transient model registry error for $container; retry $attempt/2"
-              sleep "$((attempt * 15))"
-            done
-          }
-          pull_model gamma-blind "$MODEL"
-      - name: Collect role on loopback without reference labels or peer replies
-        run: python3 -Bu -m gamma_focus collect "$INPUT" "$REV" --role "$ROLE" --part "$PART" --form "$FORM"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: receipts-${{ matrix.form }}-${{ matrix.role }}-${{ matrix.part }}
-          path: lab-input/trial-${{ matrix.form }}-${{ matrix.role }}-${{ matrix.part }}.json
-          retention-days: 14
-      - name: Remove disposable inference container
-        if: always()
-        run: |
-          if docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless; then
-            docker rm -f gamma-blind || true
-          fi
-
-  audit:
-    needs: collect
-    runs-on: ubuntu-24.04
-    timeout-minutes: 14
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.REV }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          path: lab-input
-          merge-multiple: true
-      - name: Rebuild private scoring context from receipts without inference
-        run: |
-          test "$(git rev-parse HEAD)" = "$REV"
-          python3 -B -m gamma_focus contrast "$INPUT" "$REV"
+          python3 -B -m gamma_focus contrast "$INPUT" 0ce58e8c9bcf3b0ed2acf0dd66da877d329bf64c
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          previous = json.loads((Path(os.environ["RUNNER_TEMP"])/"previous.json").read_text())
+          current = json.loads((Path(os.environ["INPUT"])/"experiments.json").read_text())
+          # The wrong alias table affected only one empty-control classification.
+          assert previous["trials"]["single"].pop("empty") == "INVALID"
+          assert current["trials"]["single"].pop("empty") == "UNSUPPORTED_SELECTION"
+          assert current == previous, "a different result changed during replay"
+          PYTHON
       - name: Check citations, search, review queue and offline display in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2

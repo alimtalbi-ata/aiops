@@ -19,7 +19,15 @@
   const count=(r,v)=>report.scores[r][v][v==="partial"?"EXPECTED_ABSTENTION":"ALIGNED"]||0;
   const forms={initial:"Analyst · initial",reversed:"Analyst · inversé",single:"Analyst · champ unique",critic_single:"Critic · champ unique"};
   const experiment=report.experiment;
+  const contrast=r=>experiment.trials.critic_single.runs[r.run_id];
   if(experiment){
+    by("guard").hidden=false;
+    const trial=experiment.trials.critic_single;
+    set("reliability","Sur 43 dossiers, "+trial.stable+" contrôles restent justifiés dans les deux ordres. "+
+      "Quand une mesure manque, Critic s’abstient "+(trial.scores.partial.EXPECTED_ABSTENTION||0)+" fois. "+
+      "La règle indépendante bloque les "+report.controls.partial_blocked+" dossiers incomplets.");
+    set("form-empty","Témoin vide avec le champ unique · Analyst — "+verdict[experiment.trials.single.empty].toLocaleLowerCase("fr")+
+      " · Critic — "+verdict[trial.empty].toLocaleLowerCase("fr")+".");
     by("forms").hidden=false;
     for(const [form,name] of Object.entries(forms)){
       if(form==="critic_single"){
@@ -40,6 +48,7 @@
   function display(){
     const row=current(), rec=entry(row), wrap=by("roles");
     wrap.replaceChildren();
+    set("why","");
     by("correction").open=false;
     set("answer-key","");
     set("check","Vérifier les preuves avec un spécialiste.");
@@ -65,6 +74,11 @@
     by("condition").className=partial||!rec.included?"missing":"hint";
     set("answer-key",row.guide);
     if(experiment){
+      const alternate=contrast(row);
+      if(mode==="rotation" && alternate.full.guide!==alternate.rotation.guide)
+        set("why","Même dossier, autre choix. Premier ordre — "+verdict[alternate.full.verdict]+". Ordre modifié — "+verdict[alternate.rotation.verdict]+".");
+      if(partial && alternate.partial.verdict==="UNSUPPORTED_SELECTION")
+        set("why","Le contrôle proposé par Critic est écarté. Il manque "+absent+".");
       const here=Object.entries(forms).map(([id,label])=>label+" — "+
         verdict[experiment.trials[id].runs[row.run_id][mode].verdict].toLocaleLowerCase("fr"));
       set("form-here","Dossier affiché · "+here.join("  /  "));
@@ -132,16 +146,23 @@
     unstable:["Choix modifié",r=>roles.some(role=>changed(r,role))],
     omitted:["Guide absent",r=>!r.included]
   };
+  if(experiment){
+    filters.sensitivity=["Changement de guide",(_,row)=>contrast(row).full.guide!==contrast(row).rotation.guide];
+    filters.overreach=["Proposition sans les deux mesures",(_,row)=>contrast(row).partial.verdict==="UNSUPPORTED_SELECTION"];
+  }
   for(const [id,[label,test]] of Object.entries(filters)){
-    const group=items.filter(row=>test(entry(row))),button=by(id);
+    const group=items.filter(row=>test(entry(row),row)),button=by(id);
     button.textContent=label+" · "+group.length+(group.length?" →":"");
     button.disabled=group.length===0;
     button.onclick=()=>{
       if(!group.length)return;
       const ix=group.indexOf(current());
       show(group[(ix+1)%group.length].scenario);
-      if(id==="unstable")queueMicrotask(()=>{mode="rotation";display();});
-      by("title").scrollIntoView({block:"start"});
+      const view={unstable:"rotation",sensitivity:"rotation",overreach:"partial"}[id];
+      queueMicrotask(()=>{
+        if(view){mode=view;display();}
+        by(id==="sensitivity"||id==="overreach"?"focus-title":"title").scrollIntoView({block:"start"});
+      });
     };
   }
   set("focus-summary", "Série initiale · Trois essais réussis par les deux modèles · "+report.matched+"/43");

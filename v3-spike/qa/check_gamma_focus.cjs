@@ -108,6 +108,26 @@ const { chromium } = require("playwright");
       await tab("partial").click();
       assert.ok(await fits());
       if(width===390)await page.screenshot({path:path.join(folder,"mobile.png"),fullPage:true});
+      if(experiment){
+        const samples=experiment.trials.critic_single.runs;
+        const cases=[
+          ["sensitivity","rotation",r=>r.full.guide!==r.rotation.guide],
+          ["overreach","partial",r=>r.partial.verdict==="UNSUPPORTED_SELECTION"]
+        ];
+        for(const [id,mode,accept] of cases){
+          const n=Object.values(samples).filter(accept).length;
+          assert.equal(await get(id).isDisabled(),!n);
+          assert.ok((await get(id).innerText()).includes("· "+n));
+          if(!n)continue;
+          await get(id).click();
+          assert.ok(accept(samples[await get("run").innerText()]));
+          assert.equal(await tab(mode).getAttribute("aria-pressed"),"true");
+          assert.ok((await get("why").innerText()).length>0);
+          assert.ok(await fits());
+          await tab("full").click();
+          assert.equal(await get("why").textContent(),"");
+        }
+      }
       const filters={
         review:r=>!r.matched, omitted:r=>!r.included,
         unstable:r=>["ANALYST","CRITIC"].some(x=>r.full[x].guide!==r.rotation[x].guide)

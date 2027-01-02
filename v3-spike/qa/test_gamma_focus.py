@@ -63,6 +63,29 @@ class Focus(unittest.TestCase):
                         self.assertNotIn(private, str(w))
         self.assertNotEqual(self.questions["ANALYST"],self.questions["CRITIC"])
 
+    def test_empty_control_keeps_presented_aliases_even_if_cases_are_reordered(self):
+        def choose(folder, screens, role, revision, questions, form=mod.MAIN):
+            return {k:dict(status="RECEIVED", request=mod.digest(q[0]), answer=(
+                dict(choice=q[1]["A"], signals=[], root_cause="UNKNOWN")
+                if k=="empty" else {"abstain":True})) for k,q in questions.items()}
+        selected = mod.empty_key(self.screens)
+        self.assertEqual(selected, min(k for k,w in self.screens.items() if not w["signals"]))
+        for role, qs in self.questions.items():
+            payload, aliases, refs = qs["empty"]
+            wire = self.screens[selected]
+            self.assertEqual(refs, {})
+            self.assertEqual(payload["checks"], {k:wire["choices"][v] for k,v in aliases.items()})
+        cases = dict(sorted(self.cases.items(), reverse=True))
+        screens = dict(reversed(list(self.screens.items())))
+        with patch.object(mod,"verify",choose), patch.object(mod,"references",
+                return_value=(cases, screens, self.baseline)):
+            main = mod.score(self.folder, self.rev)
+            trials = mod.score_trials(self.folder, self.rev, mod.ORIGINAL)
+        for series in (*main["scores"].values(), *trials["trials"].values()):
+            self.assertEqual(series["empty"], "UNSUPPORTED_SELECTION")
+        with self.assertRaises(ValueError):
+            mod.empty_key({k:v for k,v in self.screens.items() if v["signals"]})
+
     def test_shortlist_never_forces_a_target(self):
         for c in self.cases.values():
             if not c["target"]:

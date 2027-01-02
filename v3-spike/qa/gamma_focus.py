@@ -142,13 +142,21 @@ def project(wire, role, mode, candidates):
     return payload, {k: original[v] for k, v in choices.items()}, refs
 
 
+def empty_key(screens):
+    # Every empty window has its own guide aliases. Score the exact window shown.
+    key = min((k for k, wire in screens.items() if not wire["signals"]), default=None)
+    require(key is not None, "missing empty control")
+    return key
+
+
 def questions(screens, role):
     require(role in ROLES and len(screens) == 86, "unexpected source")
     result = {}
+    blank = empty_key(screens)
     for key, wire in sorted(screens.items()):
         check_wire(key, wire)
         if not wire["signals"]:
-            if "empty" not in result:
+            if key == blank:
                 result["empty"] = project(wire, role, "empty", shortlist(wire))
             continue
         candidates = shortlist(wire)
@@ -253,7 +261,7 @@ def score(folder, revision):
               for row in read(folder/f)["scenarios"]}
     qs = {r: questions(screens, r) for r in ROLES}
     receipts = {r: verify(folder, screens, r, revision, qs[r]) for r in ROLES}
-    empty = next(c for c in cases.values() if not c["wire"]["signals"])
+    empty = cases[empty_key(screens)]
     blank = {r: outcome(empty, receipts[r]["empty"])["verdict"] for r in ROLES}
     controls, runs = Counter(), {}
     for key, c in cases.items():
@@ -303,7 +311,7 @@ def score(folder, revision):
 def score_trials(folder, revision, original_sha):
     """Controlled protocol comparisons against each role's identical original inputs."""
     cases, screens, _ = references(folder)
-    empty = next(c for c in cases.values() if not c["wire"]["signals"])
+    empty = cases[empty_key(screens)]
     reports = {}
     schedules = [("ANALYST", MAIN), ("ANALYST", "reversed"), ("ANALYST", "single"), ("CRITIC", "single")]
     for role, form in schedules:
