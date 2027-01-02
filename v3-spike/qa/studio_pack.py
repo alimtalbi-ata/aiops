@@ -216,6 +216,53 @@ def focus_catalog(report, data, prior):
     return output
 
 
+def validate_trials(exp, report, data):
+    """Keep the original scores distinct from experiments with different response formats."""
+    from collections import Counter
+    assert exp["schema"] == "gamma.focus.trials.v1" and exp["baseline"] == report["revision"]
+    assert exp["revision"] == "0ce58e8c9bcf3b0ed2acf0dd66da877d329bf64c"
+    for field in ("environment", "action_authorized", "production_authorized", "l4",
+                  "operational_decision", "root_cause", "worker_submissions"):
+        assert exp[field] == report[field]
+    trials = exp["trials"]
+    assert set(trials) == {"initial", "reversed", "single", "critic_single"}
+    modes = ("full", "rotation", "partial")
+    for label, trial in trials.items():
+        assert trial["role"] == ("CRITIC" if label == "critic_single" else "ANALYST")
+        assert trial["form"] == ("single" if label == "critic_single" else label)
+        assert set(trial["runs"]) == set(report["runs"])
+        assert sum(trial["transport"].values()) == 130
+        assert trial["transport"].get("UNAVAILABLE_OR_INVALID", 0) == 0
+        assert trial["transport"].get("RECEIVED", 0) > 0
+        for mode in modes:
+            assert Counter(row[mode]["verdict"] for row in trial["runs"].values()) == trial["scores"][mode]
+        assert sum(row["full"]["verdict"] == row["rotation"]["verdict"] == "ALIGNED"
+                   for row in trial["runs"].values()) == trial["stable"]
+    assert trials["initial"]["protocol"] == report["protocol"]
+    assert trials["single"]["protocol"] == trials["critic_single"]["protocol"]
+    assert len({t["protocol"] for t in trials.values()}) == 3
+    output = {}
+    for item in data["items"]:
+        key = item["run_id"]
+        original = report["runs"][key]
+        for mode in modes:
+            assert trials["initial"]["runs"][key][mode] == original[mode]["ANALYST"]
+        variants = {mode: [trials[label]["runs"][key][mode] for label in ("single","critic_single")]
+                    for mode in modes}
+        reversed_only = {mode:trials["reversed"]["runs"][key][mode] for mode in modes}
+        for mode in modes:
+            for choice in [*variants[mode], reversed_only[mode]]:
+                assert all(ref in ("baseline","incident","log","event","unknown") for ref in choice["citations"])
+                if choice["verdict"] == "ALIGNED":
+                    assert mode != "partial" and choice["guide"] == item["guide"]
+                    assert sorted(choice["citations"]) == ["baseline","incident"]
+        passed = all(all(choice["verdict"] == ("EXPECTED_ABSTENTION" if mode == "partial" else "ALIGNED")
+                         for choice in variants[mode]) for mode in modes)
+        output[key] = dict(single=variants, inverted=reversed_only, passed=passed)
+    assert sum(row["passed"] for row in output.values()) == exp["single_matched"]
+    return output
+
+
 def archive_link(template, guard):
     seed = 'show("PDU_OUTLET_FAILURE");'
     assert template.count(seed) == template.count(guard) == 1
@@ -258,6 +305,16 @@ def cmdb_catalog(src, dest, views):
     focus = focus_catalog(report, data, results)
     panel = read(*primary, "GAMMA-43-revue-SRE.html")
     assert archive_data(panel) == data and archive_data(panel, "focus-data") == report
+    comparison = (18429827520, "8301e27a18ffdb3369f1551012c45166915c772ef75c0188ae211291a807b3c1")
+    assert read(*comparison, "report.html") == twin
+    assert json.loads(read(*comparison, "comparison.json")) == report
+    exp = json.loads(read(*comparison, "experiments.json"))
+    trial_rows = validate_trials(exp, report, data)
+    contrast = read(*comparison, "GAMMA-43-revue-SRE.html")
+    assert archive_data(contrast) == data
+    assert archive_data(contrast, "focus-data") == dict(report, experiment=exp)
+    (folder / "formats.html").write_text(contrast)
+    (folder / "formats-preuves.html").write_text(archive_link(contrast, 'const report=JSON.parse(by("focus-data").textContent);'))
     catalog = []
     refs = set()
     for item in data["items"]:
@@ -269,7 +326,7 @@ def cmdb_catalog(src, dest, views):
         for ref in ids:
             assert re.fullmatch(r"[a-zA-Z0-9_-]+", ref) and ref.upper() not in refs
             refs.add(ref.upper())
-        catalog.append(dict(ids=ids, focus=focus[item["run_id"]], asset=item["root"], metric=item["metric"],
+        catalog.append(dict(ids=ids, trials=trial_rows[item["run_id"]], focus=focus[item["run_id"]], asset=item["root"], metric=item["metric"],
                             verdicts=[pair["full"][role]["verdict"] for role in ("ANALYST", "CRITIC")],
                             linked=bool(item["path"])))
     assert len(refs) == 301

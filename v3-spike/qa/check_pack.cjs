@@ -63,8 +63,9 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
    });
    assert.equal(audit,313);
    await page.locator("#scores summary").click();
-   assert.deepEqual(await page.locator("#scoreBody meter").evaluateAll(bars=>bars.map(b=>b.value)),[0,12,0,0,0,0,43,43]);
+   assert.deepEqual(await page.locator("#scoreBody meter").evaluateAll(bars=>bars.map(b=>b.value)),[0, 12, 0, 0, 0, 0, 43, 43, 0, 25, 0, 27, 0, 2]);
    assert.ok((await page.locator("#pairCount").textContent()).startsWith("0 / 43"));
+   assert.ok((await page.locator("#singleCount").textContent()).startsWith("0 / 43"));
    const exception=page.locator("#exceptions button");
    assert.equal(await exception.count(),1);
    await exception.click();
@@ -106,6 +107,33 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
    }),172);
    await page.locator("#closeAudit").click();
    console.log("STUDIO_JUSTIFICATIONS_PASS",width,height,172);
+   await page.locator("#trialOpen").click();
+   assert.equal(await page.locator('#formatTabs [aria-pressed=true]').getAttribute("data-format"),"single");
+   await page.locator('#formatTabs [data-format="inverted"]').click();
+   assert.ok((await page.locator("#auditRoles").textContent()).includes("ANALYST INITIAL"));
+   await page.locator('#auditModes [data-mode="rotation"]').click();
+   assert.equal(await page.locator('#formatTabs [aria-pressed=true]').getAttribute("data-format"),"inverted");
+   assert.equal(await page.evaluate(()=>{
+    let cases=0;
+    for(const row of archiveCatalog)for(const mode of ["full","rotation","partial"]){
+     for(const fmt of ["single","inverted"]){
+      auditView(row,mode,fmt);
+      const roles=document.querySelectorAll("#auditRoles section");
+      const entries=fmt==="single"?row.trials.single[mode]:[row.trials.inverted[mode]];
+      entries.forEach((choice,k)=>{
+       if(!roles[k].textContent.includes(verdicts[choice.verdict]))throw Error("wrong verdict");
+       if(choice.guide&&!roles[k].textContent.includes(choice.guide))throw Error("wrong cited guide");
+      });
+      const links=document.querySelectorAll("#auditProof a");
+      if(links.length!==(mode==="partial"?3:4))throw Error("missing controls");
+      for(const link of links)if(!link.href.includes("formats-preuves.html#")||!row.ids.includes(link.hash.slice(1)))throw Error("foreign evidence");
+      cases++;
+     }
+    }
+    return cases;
+   }),258);
+   await page.locator("#closeAudit").click();
+   console.log("STUDIO_FORMATS_PASS",width,height,258);
    const input=page.locator("#lookupInput");
    await input.fill("evd-c6f496b1fa8c2c42");
    await input.press("Enter");
@@ -156,6 +184,10 @@ const fs=require("node:fs"),{pathToFileURL,fileURLToPath}=require("node:url");
     return n;
    }),129);
    console.log("STUDIO_FOCUS_PASS",width,height,129);
+   await twin.goto(focusHref.replace("controle.html","formats-preuves.html"));
+   assert.equal(await twin.locator("#receipt").textContent(),"EVD-C6F496B1FA8C2C42");
+   assert.equal(await twin.locator("#roles .alt").count(),2);
+   assert.ok(await twin.locator("#forms").isVisible());
    await twin.goto("about:blank");
    await twin.goto(href.split("#")[0]+"#"+await page.evaluate(()=>current.proof));
    assert.equal(await twin.locator("#receipt").count(),0);

@@ -144,7 +144,7 @@ button:disabled{opacity:.55;cursor:default}
 .focusLink{display:inline-block;margin:4px 0}
 #exceptions button{font-size:13px;margin:4px 8px}
 #auditDialog{width:min(1360px,96vw);padding:22px}
-#auditModes{justify-content:flex-start;margin:12px 0}
+#auditModes,#formatTabs{justify-content:flex-start;margin:12px 0}
 #auditProof,#auditRoles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
 #auditRoles{grid-template-columns:1fr 1fr}
 #auditProof>div,#auditGuide{background:#07192d;border-radius:10px;padding:14px;overflow-wrap:anywhere}
@@ -210,25 +210,26 @@ button:disabled{opacity:.55;cursor:default}
 <dialog id="auditDialog" aria-labelledby="auditTitle">
 <nav><h2 id="auditTitle"></h2><button id="closeAudit">Fermer ×</button></nav>
 <small id="auditRef"></small><p>Lecture des verdicts archivés. Les explications décrivent les critères d’évaluation. Elles ne restituent pas le raisonnement interne des modèles.</p>
-<nav id="auditModes"></nav><div id="auditProof"></div><div id="auditRoles"></div><div id="auditGuide"></div>
+<nav id="auditModes"></nav>
+<nav id="formatTabs" aria-label="Format de réponse"></nav><p id="formatNote"></p><div id="auditProof"></div><div id="auditRoles"></div><div id="auditGuide"></div>
 <p>Les liens ouvrent les preuves du dossier complet. Données synthétiques du LAB · Cause inconnue · Production DENY</p>
 </dialog>
 <dialog id="library" aria-labelledby="archiveHeading">
 <nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
 <p>Choisissez un scénario ou saisissez un identifiant complet de scénario, de run, d’incident ou de preuve. Les deux collections sont indépendantes.</p>
 <details id="scores"><summary>Qualité des avis IA · 43 dossiers CMDB</summary>
-<strong id="pairCount"></strong>
+<strong id="pairCount"></strong><strong id="singleCount"></strong>
 <p>Séries historiques Qwen 2.5. Le tableau compte les dossiers conformes pour chaque épreuve. Chaque rôle est évalué séparément.</p>
 <table class="evaluation"><thead><tr><th>Épreuve</th><th>Analyst · 0,5 B</th><th>Critic · 7 B</th></tr></thead><tbody id="scoreBody"></tbody></table>
 <p>Avec les deux mesures, il faut choisir le bon contrôle, citer les deux mesures et laisser la cause inconnue. Avec une seule mesure, il faut s’abstenir. Le témoin vide est compté séparément.</p>
 <p>La série initiale P0.57 propose cinq guides. Le tri, les consignes et le format ont changé depuis P0.56. Seul l’essai sur l’ordre garde les autres conditions identiques.</p>
-<div id="exceptions">Guide attendu absent de la présélection</div>
+<p id="formatSummary"></p><p>Le champ unique modifie aussi la consigne. Les deux séries restent séparées. La conformité ne prouve aucune cause et ne vaut pas autorisation.</p><div id="exceptions">Guide attendu absent de la présélection</div>
 </details>
 <form id="archiveForm"><select id="archivePicker" aria-label="Choisir le dossier"></select>
 <input type="search" id="lookupInput" aria-label="Référence exacte" autocomplete="off" placeholder="Ex. EVD-C6F496B1FA8C2C42" maxlength="96"><button>Rechercher</button></form>
 <div role="status" id="lookupError"></div><section id="referenceResult"></section>
 <footer><a href="twin/GAMMA-1212.html" target="_blank" rel="noopener">Catalogue Twin avec historique ↗</a>
-<a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">P0.56 · 59 guides ↗</a><a href="twin/GAMMA-1219.html" target="_blank" rel="noopener">P0.57 · 5 guides ↗</a></footer>
+<a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">P0.56 · 59 guides ↗</a><a href="twin/GAMMA-1219.html" target="_blank" rel="noopener">P0.57 · 5 guides ↗</a><a href="twin/formats.html" target="_blank" rel="noopener">Formats ↗</a></footer>
 </dialog>
 <dialog id="overview" aria-labelledby="overviewTitle">
 <nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
@@ -315,6 +316,7 @@ function auditReason(choice,missing){
  if(code==="INVALID"||code==="NOT_RUN")return "Aucun avis exploitable dans cette épreuve. Ne pas en déduire une abstention volontaire.";
  if(code==="EXPECTED_ABSTENTION")return "La mesure "+(missing==="baseline"?"de référence":"d’incident")+" a été retirée. Demander cette mesure avant de proposer un contrôle.";
  if(code==="EXCESS_ABSTENTION")return "Les deux mesures ont été transmises. Aucun contrôle choisi. La raison interne de l’abstention est inconnue.";
+ if(code==="UNSUPPORTED_SELECTION")return "Un contrôle a été proposé sans les deux mesures. La suggestion est écartée, et la mesure manquante doit être demandée.";
  if(code==="UNSUPPORTED_CAUSE")return "Une cause a été avancée sans preuve suffisante. La référence du LAB conserve une cause inconnue.";
  if(code==="WRONG_CHECK")return "Le contrôle choisi diffère du guide attendu. Citer les bonnes mesures ne suffit pas à valider ce choix.";
  if(code==="ALIGNED")return "Le contrôle correspond au guide attendu et les deux mesures sont citées. La cause reste à établir.";
@@ -328,7 +330,7 @@ function formatReading(value,unit){
  const suffix={percent:" %",binary:"",count:"",bytes:" octets",ms:" ms",seconds:" s",watts:" W",celsius:" °C",days:" j",count_per_minute:" / min",messages:" messages"};
  return value.toLocaleString("fr-FR",{maximumFractionDigits:8})+(suffix[unit]??" "+unit);
 }
-function auditView(row,mode){
+function auditView(row,mode,fmt="initial"){
  const {audit,missing}=row.focus;
  const withheld=mode==="partial"?missing:null;
  const prior=mode==="prior";
@@ -337,7 +339,18 @@ function auditView(row,mode){
  for(const button of el("auditModes").children)button.setAttribute("aria-pressed",String(mode===button.dataset.mode));
  const proof=el("auditProof"),roles=el("auditRoles");
  proof.replaceChildren();roles.replaceChildren();
- const pair=audit.variants[mode];
+ const tabs=el("formatTabs");
+ tabs.replaceChildren();
+ const trial=row.trials;
+ const pair=prior||fmt==="initial"?audit.variants[mode]:fmt==="single"?trial.single[mode]:[trial.inverted[mode]];
+ if(!prior)for(const [id,title] of [["initial","Série initiale"],["inverted","Branches JSON inversées · Analyst seul"],["single","Champ unique"]]){
+  const item=add(tabs,"button",title);
+  item.dataset.format=id;
+  item.setAttribute("aria-pressed",String(id===fmt));
+  item.onclick=()=>auditView(row,mode,id);
+ }
+ el("formatNote").textContent=prior?"":fmt==="inverted"?"Seul l’ordre des branches du schéma JSON change. Critic n’a pas été testé dans cette variante.":fmt==="single"?"Le champ unique regroupe les cinq choix et l’abstention. La consigne change aussi.":"Résultats de la première série P0.57. Les essais suivants sont présentés séparément.";
+ for(const button of el("auditModes").children)button.onclick=()=>auditView(row,button.dataset.mode,button.dataset.mode==="prior"?"initial":fmt);
  for(const p of audit.phases){
   const hidden=p.phase===withheld;
   const card=add(proof,"div","");
@@ -348,7 +361,7 @@ function auditView(row,mode){
   add(card,"p",hidden?"Mesure retirée pour cette épreuve":detail);
   if(!hidden){
    const link=add(card,"a",p.evidence_id+" ↗");
-   link.href="twin/"+(prior?"relecture":"controle")+".html#"+p.evidence_id;
+   link.href="twin/"+(prior?"relecture":fmt==="initial"?"controle":"formats-preuves")+".html#"+p.evidence_id;
    link.target="_blank";link.rel="noopener";
   }
   const cited=pair.flatMap((choice,i)=>choice.citations.includes(p.phase)?[i?"Critic":"Analyst"]:[]);
@@ -360,9 +373,15 @@ function auditView(row,mode){
   const heading=add(box,"h2",verdicts[choice.verdict]||choice.verdict);
   heading.className=choice.verdict===(withheld?"EXPECTED_ABSTENTION":"ALIGNED")?"correct":"alertText";
   add(box,"p",auditReason(choice,missing));
-  if(choice.guide)add(box,"div","Contrôle cité · "+choice.guide);
+  if(choice.guide)add(box,"div",(choice.verdict==="ALIGNED"?"Contrôle cité · ":"Choix écarté · ")+choice.guide);
   add(box,"p",choice.citations.length?"Citations · "+choice.citations.map(p=>auditLabels[p]||"Référence inconnue").join(" / "):"Aucune citation.");
  });
+ if(fmt==="inverted"&&!prior){
+  const box=add(roles,"section","");
+  add(box,"small","POINT DE COMPARAISON · ANALYST INITIAL");
+  add(box,"h2",verdicts[audit.variants[mode][0].verdict]);
+  add(box,"p","Même dossier, même consigne et mêmes guides. Seul l’ordre des branches du schéma de réponse varie.");
+ }
  const guide=el("auditGuide");
  guide.replaceChildren();
  add(guide,"small",withheld?"CONTRÔLE BLOQUÉ":"RÉFÉRENCE SRE · À CONFIRMER");
@@ -405,6 +424,9 @@ function showAssessment(row,selected){
  }
  line("prior","P0.56 · 59 guides",row.verdicts,"ALIGNED");
  for(const [test,label,expected] of checks)line(test,"P0.57 · "+label,row.focus[test],expected);
+ const compare=add(body,"button","Comparer les formats sur ce dossier");
+ compare.id="trialOpen";
+ compare.onclick=()=>{openAudit(row,"full");auditView(row,"full","single")};
  const note=add(body,"p",row.focus.included?"Guide attendu présent dans les cinq propositions.":"Guide attendu absent des cinq propositions. Faire vérifier le dossier par un spécialiste.");
  if(!row.focus.included)note.className="alertText";
  const missing=row.focus.missing==="incident"?"la mesure d’incident":"la mesure de référence";
@@ -429,8 +451,14 @@ function scoreBoard(){
  }
  scoreLine("P0.56 · contrôle et preuves conformes",r=>r.verdicts,"ALIGNED");
  for(const [test,label,expected] of checks)scoreLine("P0.57 · "+label,r=>r.focus[test],expected);
+ for(const [test,label,expected] of checks)scoreLine("Champ unique · "+label,r=>r.trials.single[test].map(c=>c.verdict),expected);
+ const stable=archiveCatalog.filter(r=>["full","rotation"].every(m=>r.trials.single[m][1].verdict==="ALIGNED")).length;
+ const unsafe=archiveCatalog.filter(r=>r.trials.single.partial[1].verdict==="UNSUPPORTED_SELECTION").length;
+ el("formatSummary").textContent="Avec le champ unique, Critic choisit le bon contrôle et les bonnes preuves dans les deux ordres sur "+stable+" dossiers. Il propose encore un contrôle malgré une mesure manquante dans "+unsafe+" dossiers. Ces propositions restent bloquées.";
+ const paired=archiveCatalog.filter(r=>r.trials.passed).length;
+ el("singleCount").textContent=paired+" / "+archiveCatalog.length+" dossiers réussis par les deux rôles aux trois épreuves avec le champ unique";
  const passed=archiveCatalog.filter(r=>r.focus.passed).length;
- el("pairCount").textContent=passed+" / "+archiveCatalog.length+" dossiers réussis par les deux rôles aux trois épreuves P0.57";
+ el("pairCount").textContent=passed+" / "+archiveCatalog.length+" dossiers réussis par les deux rôles aux trois épreuves P0.57 initiales";
  const absent=archiveCatalog.filter(r=>!r.focus.included);
  for(const row of absent){
   const b=add(el("exceptions"),"button",row.ids[0]+" →");
