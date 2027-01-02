@@ -244,6 +244,23 @@ button:disabled{opacity:.55;cursor:default}
 #relayTimeline p{clear:both;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px}
 #relayCards .noHealth{margin-top:10px;color:#ffca88}
 #relayCards .nextAction{margin-top:10px;padding:9px 12px;color:#a6f2de;background:#133e43;border-radius:6px}
+#healthBoard:not([hidden]){display:grid;grid-template-columns:310px minmax(0,1fr);gap:16px;margin-top:12px}
+#healthRoutes button{width:100%;margin-bottom:8px;padding:12px;text-align:left;background:#102840;color:#e5f1ff}
+#healthRoutes button[aria-pressed=true]{border-color:#85e6d3;background:#173c48;box-shadow:inset 4px 0 #85e6d3}
+#healthRoutes strong,.healthScore strong{display:block;margin-top:3px}
+#healthBoard small{font-size:11px;letter-spacing:.8px}
+#healthChart{background:#09192b;padding:15px 20px;font-variant-numeric:tabular-nums}
+.healthScore{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.healthScore>div{background:#132d47;border-radius:8px;padding:9px 13px}
+.healthScore strong{font-size:20px}
+#healthChart p{font-size:13px;margin:6px 0}
+.healthPair{display:grid;grid-template-columns:130px 1fr;align-items:center;padding:8px 0;border-top:1px solid #264059;font-size:14px}
+.healthLine{display:grid;grid-template-columns:80px 1fr 192px;gap:12px;align-items:center;line-height:24px;color:#b9d1e6}
+.healthLine b{text-align:right;font-size:13px;color:#e3efff}
+.healthLine .track{height:10px}
+.unmeasured{grid-column:2/4;color:#ffcb86}
+.healthSummary{padding:9px 13px;background:#102941;border-radius:8px;margin:6px 0 12px}
+#healthChart button{padding:6px 11px;font-size:13px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><a href="capacity/index.html">Capacité LAB</a><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -367,12 +384,13 @@ button:disabled{opacity:.55;cursor:default}
 <a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">P0.56 · 59 guides ↗</a><a href="twin/GAMMA-1219.html" target="_blank" rel="noopener">P0.57 · 5 guides ↗</a><a href="twin/formats.html" target="_blank" rel="noopener">Formats ↗</a></footer>
 </dialog>
 <dialog id="overview" aria-labelledby="overviewTitle">
-<nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
+<nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="healthMode" aria-pressed="false">Mesures et santé</button><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
 <p>Sélectionnez un incident pour filtrer les parcours, puis un suivi pour revoir son enregistrement. Les mesures initiales sont comptées une seule fois par incident.</p>
 <div id="incidents"></div><small id="overviewCount"></small>
-<div class="line" id="timeKey">Temps vidéo avant le rapport</div>
+<div id="healthBoard" hidden><div id="healthRoutes"></div><section id="healthChart" aria-live="polite"></section></div>
+<div id="journeyTable"><div class="line" id="timeKey">Temps vidéo avant le rapport</div>
 <table><thead><tr><th>Parcours LAB</th><th>Investigation</th><th>Réponse HITL</th><th>Proposition</th><th>Décision</th><th>Exécution</th><th>Santé</th><th>Bilan</th></tr></thead><tbody id="routes"></tbody></table>
-<p>Les durées correspondent à la vidéo de démonstration. Un tiret indique une étape non atteinte. PASS correspond à un contrôle historique du LAB.</p>
+<p>Les durées correspondent à la vidéo de démonstration. Un tiret indique une étape non atteinte. PASS correspond à un contrôle historique du LAB.</p></div>
 </dialog>
 <dialog id="paths" aria-labelledby="fork">
 <nav><nav id="pairs"></nav><button id="closePaths">Fermer ×</button></nav>
@@ -1254,10 +1272,73 @@ function goToStep(v,index){
   film.scrollIntoView({block:"center"});
  },{once:true});
 }
+function healthBoard(selected,v){
+ const selector=el("healthRoutes"),chart=el("healthChart");
+ selector.replaceChildren();chart.replaceChildren();
+ for(const path of selected){
+  const button=add(selector,"button","");
+  button.setAttribute("aria-pressed",String(v===path));
+  add(button,"small","GLPI Nº "+path.ticket+"　·　"+(path.metrics.after?"CONTRÔLE PASS":"NON CONTRÔLÉ"));
+  add(button,"strong",path.name);
+  button.onclick=()=>{
+   healthBoard(selected,path);
+   selector.children[selected.indexOf(path)].focus({preventScroll:true});
+  };
+ }
+ const {during,after,limit,cli,final}=v.metrics;
+ const format=n=>n.toFixed(3).replace(".",",")+" ms";
+ const peak=rows=>Math.max(...rows.map(p=>p.ms));
+ const scale=Math.max(limit||0,peak(during),after?peak(after):0);
+ const score=add(chart,"div","");score.className="healthScore";
+ for(const [name,value] of [
+  ["Pic incident",format(peak(during))],
+  ["Pic au contrôle",after?format(peak(after)):"Non mesuré"],
+  ["Erreurs HTTP",during.filter(p=>p.code!==200).length+" / 3"+(after?" → "+after.filter(p=>p.code!==200).length+" / 3":"")],
+  [limit?"Seuil de latence":"Santé LAB",limit?limit+" ms":after?"PASS":"Non vérifiée"]
+ ]){
+  const item=add(score,"div","");add(item,"small",name);add(item,"strong",value);
+ }
+ add(chart,"p","Durées sur une même échelle de 0 à "+format(scale)+(limit?" · Trait vertical à "+limit+" ms":" · Un échec HTTP reste une erreur, même si la réponse est rapide."));
+ for(const [i,p] of during.entries()){
+  const group=add(chart,"div","");group.className="healthPair";
+  add(group,"strong",p.name);
+  const stack=add(group,"div","");
+  for(const [label,point] of [["Incident",p],["Contrôle",after?.[i]]]){
+   const line=add(stack,"div","");line.className="healthLine";
+   add(line,"span",label);
+   if(!point){
+    const missing=add(line,"span","Contrôle non effectué");missing.className="unmeasured";
+    continue;
+   }
+   const track=add(line,"div","");track.className="track";
+   const bar=add(track,"i","");
+   bar.style.width=point.ms/scale*100+"%";
+   bar.style.background=point.code!==200?"#ff8b89":limit&&point.ms>=limit?"#ffcb73":label==="Incident"?"#87bcff":"#77dfcc";
+   if(limit)add(track,"em","").style.left=limit/scale*100+"%";
+   add(line,"b","HTTP "+point.code+" · "+format(point.ms));
+  }
+ }
+ const summary=add(chart,"div","");summary.className="healthSummary";
+ add(summary,"strong",v.outcome.title);
+ add(summary,"p",after?v.steps.at(-1).detail.split("\n").filter(x=>/^(Santé S3|Sonde ·|PASS ·)/.test(x)).join(" · "):v.steps.at(-1).detail);
+ add(summary,"p",v.outcome.why.split("\n").at(-1));
+ const nav=add(chart,"nav","");
+ add(nav,"button","Revoir la collecte CLI").onclick=()=>goToStep(v,cli);
+ add(nav,"button",after?"Revoir le contrôle":"Revoir le bilan").onclick=()=>goToStep(v,final);
+ add(nav,"small",v.run+" · "+v.proof);
+}
+function healthMode(enabled){
+ el("healthBoard").hidden=!enabled;
+ el("journeyTable").hidden=enabled;
+ el("healthMode").setAttribute("aria-pressed",String(enabled));
+ el("healthMode").textContent=enabled?"Revenir aux étapes":"Mesures et santé";
+}
+el("healthMode").onclick=()=>healthMode(el("healthBoard").hidden);
 function overviewRows(incident){
  const selected=views.filter(v=>!incident||v.incident===incident);
  for(const button of el("incidents").children)button.setAttribute("aria-pressed",String(button.dataset.incident===incident));
  el("overviewCount").textContent=new Set(selected.map(v=>v.incident)).size+" incident"+(incident?"":"s")+"　·　"+selected.length+" parcours　·　"+selected.filter(v=>v.metrics.after).length+" avec contrôle historique";
+ healthBoard(selected,selected.includes(current)?current:selected[0]);
  const body=el("routes");
  body.replaceChildren();
  for(const v of selected){
@@ -1323,6 +1404,7 @@ for(const v of incidents){
 });
 el("openOverview").onclick=()=>{
  film.pause();
+ healthMode(false);
  overviewRows(null);
  overview.showModal();
 };

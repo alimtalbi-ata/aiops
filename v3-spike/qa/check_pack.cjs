@@ -847,6 +847,38 @@ async function checkReviewUI(page,width,height){
     assert.equal(await row.locator("td button").count(),[6,4,6,2,5][i]);
     assert.ok(fs.existsSync(fileURLToPath(await row.locator("a").evaluate(a=>a.href))));
    }
+   await page.locator("#healthMode").click();
+   const panel=page.locator("#healthChart"),choices=page.locator("#healthRoutes button");
+   assert.equal(await choices.count(),5);
+   for(let j=0;j<5;j++){
+    await choices.nth(j).click();
+    const data=await page.evaluate(i=>views[i],j);
+    assert.ok((await panel.innerText()).includes(data.outcome.title));
+    assert.equal(await panel.locator(".unmeasured").count(),data.metrics.after?0:3);
+    assert.equal(await panel.locator(".track em").count(),data.metrics.limit?(data.metrics.after?6:3):0);
+    for(const [k,obj] of data.metrics.during.entries()){
+     const pair=panel.locator(".healthPair").nth(k);
+     assert.equal(await pair.locator("strong").textContent(),obj.name);
+     const readings=[obj,...(data.metrics.after?[data.metrics.after[k]]:[])];
+     assert.deepEqual(await pair.locator("b").allTextContents(),readings.map(r=>"HTTP "+r.code+" · "+r.ms.toFixed(3).replace(".",",")+" ms"));
+    }
+    assert.ok(await overview.evaluate(d=>d.scrollWidth<=d.clientWidth));
+    if(j===2&&width===1920){
+     const pic=await page.screenshot();
+     fs.writeFileSync("Studio/noc-sante.png",pic);
+     fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  noc-sante.png\n");
+    }
+   }
+   await page.locator("#incidents button").nth(2).click();
+   assert.equal(await choices.count(),2);
+   await choices.last().click();
+   assert.equal(await panel.locator(".track").count(),3);
+   await panel.locator("nav button").last().click();
+   await page.waitForFunction(()=>!film.seeking&&document.querySelector("#latest").textContent.includes("Échec simulé"));
+   assert.equal(await page.locator("#list button").nth(4).getAttribute("aria-pressed"),"true");
+   await page.locator("#openOverview").click();
+   assert.ok(await routes.first().isVisible());
+   console.log("STUDIO_HEALTH_BOARD_PASS",width,height);
    await routes.nth(4).locator(".warn").click();
    await page.waitForFunction(()=>!film.seeking&&document.querySelector("#latest").textContent.includes("Échec simulé"));
    assert.equal(await page.locator("#list button").nth(4).getAttribute("aria-pressed"),"true");

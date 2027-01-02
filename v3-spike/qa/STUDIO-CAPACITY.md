@@ -53,3 +53,9 @@ Sur le portail, sélectionner un parcours puis **Grafana → Comparer GLPI et Ma
 Le quatrième onglet de **Comparer GLPI et Mattermost** juxtapose le dernier message simulé de coordination et la suite du rapport GLPI. Le fil s’arrête à la demande de décision. Les réponses et les décisions sont lues dans les suivis du ticket. Les horaires UTC ouvrent les repères de la vidéo, qui peuvent correspondre à un changement d’écran. Le bouton **Agrandir** en tête de la colonne GLPI ouvre directement la capture du rapport.
 
 Le parcours sans réponse reste suspendu. Un refus ne déclenche aucune exécution. Une autorisation de simulation peut encore aboutir à un échec au précontrôle. Seuls les deux parcours avec mesures après intervention affichent les résultats de santé historiques. Aucune clôture réelle ni transmission à Mattermost.
+
+## Mesures et santé des parcours S3
+
+Dans **Vue NOC → Mesures et santé**, sélectionner un parcours à gauche ou filtrer par incident en haut. La vue compare les lectures de chaque objet avec une échelle linéaire commune au parcours sélectionné. Les codes HTTP et les durées sont affichés séparément. Le trait vertical indique le seuil de 500 ms du scénario de latence. Pour une erreur HTTP, une durée faible peut simplement indiquer un refus rapide.
+
+Les valeurs de contrôle proviennent uniquement du suivi de santé du parcours sélectionné. Un contrôle absent ne reçoit ni barre ni durée. Le bilan conserve le motif quand une demande reste sans réponse, que le plan est refusé ou que le précontrôle échoue. Les boutons ouvrent les repères vidéo correspondants. Les mesures sont historiques et ne décrivent pas la santé actuelle.
