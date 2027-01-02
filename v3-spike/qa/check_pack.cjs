@@ -236,7 +236,7 @@ async function checkReviewUI(page,width,height){
   const pending=page.waitForEvent("download");
   await loc("printFollowup").click();
   const html=fs.readFileSync(await (await pending).path(),"utf8");
-  const report=await page.context().newPage();
+  const report=await page.context().browser().newPage({offline:true});
   await report.setContent(html);
   assert.equal(await report.locator("script,test,img,iframe").count(),0);
   const body=await report.locator("body").innerText();
