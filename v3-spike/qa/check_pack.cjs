@@ -449,7 +449,7 @@ async function checkReviewUI(page,width,height){
      for(let k=0;k<3;k++){
       await page.locator("#outcomes button").nth(k).click();
       assert.equal(await page.locator("#series div").count(),[6,5,4][k]);
-      assert.match(await page.locator("#trace").innerText(),[/Retour à la référence/,/HTTP 409/,/Avis consultatif/][k]);
+      assert.match(await page.locator("#trace").textContent(),[/Retour à la référence/,/HTTP 409/,/Avis consultatif/][k]);
       assert.equal(await page.locator("#shots button").count(),3-k);
       for(let j=0;j<3-k;j++){
        await page.locator("#shots button").nth(j).click();
@@ -460,6 +460,31 @@ async function checkReviewUI(page,width,height){
        seen.add(key);
       }
       const current=await page.evaluate(()=>data[pass].rows.find(r=>r.status===status&&r.family===family));
+      for(let stage=0;stage<4;stage++){
+       await page.locator("#walk button").nth(stage).click();
+       const target=[0,0,Math.min(1,2-k),2-k][stage];
+       assert.equal(await page.locator("#picture").getAttribute("src"),current.shots[target].file);
+       assert.equal(await page.locator("#gallery figure.linked img").getAttribute("src"),current.shots[target].file);
+       assert.equal(await page.locator("#series .linked").count(),stage<2?4:k===2?0:1);
+       const notes=await page.locator("#focusNotes").innerText();
+       for(const id of ["ticket","thread"]){
+        const linked=await page.locator("#"+id+" > .linked").allTextContents();
+        assert.ok(linked.length);
+        for(const t of linked)assert.ok(notes.replace(/\s/g,"").includes(t.replace(/\s/g,"")));
+       }
+       if(stage===1)for(const token of [current.review,current.analyst.verdict,current.critic.verdict])assert.ok(notes.includes(token));
+       if(width===1920&&stage===1&&p===1&&k===1&&current.family==="DISK_CAPACITY"){
+        await page.evaluate(()=>window.scrollTo(0,0));
+        const pic=await page.screenshot({fullPage:true});
+        fs.writeFileSync("Studio/capacity/exemple-decision.png",pic);
+        fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  capacity/exemple-decision.png\n");
+       }
+       if(stage===2)assert.ok(notes.includes("Demande non transmise"));
+       if(stage===3){
+        assert.equal(notes.includes("HTTP 409"),k===1);
+        assert.equal(notes.includes("ACT-"),k===0);
+       }
+      }
       await page.locator("#openReport").click();
       const report=page.locator("#report");
       assert.ok(await report.isVisible());

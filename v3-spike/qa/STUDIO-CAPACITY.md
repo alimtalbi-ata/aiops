@@ -23,3 +23,9 @@ Aucune modification de GLPI, Mattermost, du Worker ou des replays. Cause inconnu
 Une fois la comparaison ouverte, choisir **Rapport autonome HTML**. Le document contient les mesures, l’avis local et les captures PNG du seul épisode sélectionné. Les mesures de recontrôle et de santé sont identifiées comme hors exercice. Les références de contexte restent distinguées de celles de l’incident. Le fichier fonctionne hors ligne, sans script. Pour une copie PDF, l’ouvrir dans le navigateur et imprimer au format A4.
 
 Sur le tableau de bord, **Rapport annoté PDF** ouvre un exemple disque avec escalade. Pour le rejouer, enregistrer **JSON à reprendre** puis sélectionner ce fichier dans **Reprendre une revue**. Le texte de la réponse a été saisi pour la démonstration. Les 18 PDF historiques restent indépendants des avis saisis. Un rapport exporté inclut le texte de l’exercice et les captures. Vérifier leur contenu avant de les partager.
+
+## Suivre la décision dans le NOC
+
+Choisir un passage, une famille et une issue. Les quatre boutons **Signal**, **Avis IA**, **Investigation** et **Bilan** permettent de parcourir le dossier. Le cadre turquoise identifie les mesures associées et les paragraphes correspondants dans **Suivi GLPI et Mattermost**. L’avis s’appuie sur les relevés initiaux. Le recontrôle et la mesure de santé restent séparés. Le parcours est une lecture thématique du dossier complet, sans simulation d’horodatage des messages.
+
+Les captures proviennent de GAMMA. Quand aucune vue propre à une étape n’existe, la légende indique la réutilisation de la capture de contexte. Les textes GLPI et Mattermost sont des brouillons locaux. La récidive consultative ne dispose ni de recontrôle ni de preuve de retour à la normale.

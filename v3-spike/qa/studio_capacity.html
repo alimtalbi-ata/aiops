@@ -86,16 +86,31 @@ button:disabled{opacity:.55;cursor:default}
 #savePortable{background:#85e6d3;color:#092238;font-weight:bold}
 .sampleLinks,.sampleLinks a{font-size:13px}.sampleLinks a{padding:4px 8px;display:inline-block}
 @media print{.sampleLinks{display:none}}
+@media screen{
+ #walk{display:flex;gap:4px;padding:4px;background:#061627;border-radius:11px}
+ #walk button{flex:1;padding:8px 3px;font-size:14px;border:0}
+ #series .linked{outline:2px solid #79dbc6}
+ #focusNotes article{border-left:3px solid #76dbc5;padding:0 12px;margin:12px 0}
+ #focusNotes article:last-child{border-color:#95b9ff}
+ #focusNotes p{margin:4px 0;font-size:14px}
+ #focusNotes strong{font-size:14px;color:#a6d9fc}
+ #focusNotes code{font-size:12px;color:#adc6de}
+ #focusNotes summary{font-weight:bold}
+ #report .linked{outline:2px solid #79dbc6;outline-offset:3px;border-radius:5px}
+ #context{font-size:13px;color:#98cbe8;margin-top:8px}
+}
+@media print{#walk,#focusNotes,#context{display:none}#trace{display:block!important}}
 </style>
 <main id="dashboard"><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
 <nav><button id="loadReview">Reprendre une revue</button><input id="opinionFile" type="file" accept=".json" hidden><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
 <p>Durée entre la dernière détection du défaut et la mesure après intervention. Les barres comparent les trois rétablissements du passage sélectionné.</p>
 <p class="sampleLinks">Exemple disque · <a href="exemple-suivi.pdf" download>Rapport annoté PDF</a> <a href="exemple-suivi.json" download>JSON à reprendre</a></p>
 <div id="loadStatus" role="status"></div><div id="families"></div><nav><nav id="outcomes"></nav><button id="practice">Revue humaine</button><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
-<div class="columns"><section><small id="scope"></small><h2 id="title"></h2><div id="series"></div><div id="trace"></div>
+<div class="columns"><section><small id="scope"></small><h2 id="title"></h2><nav id="walk" aria-label="Étapes du dossier"></nav><div id="series"></div>
+<div id="focusNotes" aria-live="polite"></div><button id="fullTrace" aria-expanded="false" aria-controls="trace">Chronologie complète</button><div id="trace" hidden></div>
 <details id="proof"><summary>Preuves citées, identifiants et provenance</summary><div id="ids"></div></details></section>
 <section><small>CAPTURES GAMMA　/　RELECTURE APRÈS REDÉMARRAGE</small>
-<p id="caption"></p><nav id="shots"></nav><a id="zoom" target="_blank" rel="noopener"><img id="picture" alt=""></a>
+<p id="caption"></p><nav id="shots"></nav><div id="context"></div><a id="zoom" target="_blank" rel="noopener"><img id="picture" alt=""></a>
 <p>Ouvrez la capture pour l’agrandir. Chaque vue correspond à un Run archivé.</p></section></div>
 <footer>Campagnes synthétiques distinctes des tickets S3 et des exercices CMDB. Cause non établie · Identité du Worker non attestée · Aucune exécution depuis le Studio · L4 HOLD · Production DENY</footer></main>
 <main id="coach" hidden>
@@ -164,7 +179,11 @@ function value(m){
  if("free_bytes" in m)return m.free_bytes/1024+" Kio libres";
  return m.active_connections+" conn. · "+(m.query_ok?"OK":"Échec")
 }
-function show(index=0){
+el("fullTrace").onclick=()=>{
+ el("trace").hidden=!el("trace").hidden;
+ el("fullTrace").setAttribute("aria-expanded",String(!el("trace").hidden));
+};
+function show(index=0,step){
  const batch=data[pass],rows=batch.rows;
  const row=rows.find(r=>r.family===family&&r.status===status),d=row.details;
  for(const id of ["passes","families","outcomes","trace","series","shots","ids"])el(id).replaceChildren();
@@ -214,6 +233,37 @@ function show(index=0){
  el("caption").textContent=phases[shot.phase]+" · "+shot.run;
  el("picture").alt=labels[family]+" · "+el("caption").textContent;
  el("zoom").href=el("picture").src=shot.file;
+ syncStep(row,step??({incident:0,recurrence:0,fresh:2,after:3})[shot.phase]);
+}
+function syncStep(row,step){
+ const last=row.shots.length-1;
+ const stages=[
+  ["Signal",0,[0],[0],["baseline","fault"]],
+  ["Avis IA",0,[2,3],[1],["baseline","fault"]],
+  ["Investigation",Math.min(last,1),[1],[2],last?["fresh"]:[]],
+  ["Bilan",last,[4,5],[3],last===2?["after"]:last?["fresh"]:[]]
+ ];
+ const [label,index,ticket,thread,metrics]=stages[step];
+ const shot=row.shots[index],walk=el("walk"),notes=el("focusNotes");
+ walk.replaceChildren();notes.replaceChildren();
+ stages.forEach(([name,target],i)=>button(walk,(i+1)+" · "+name,i===step,()=>{
+  show(target,i);
+  el("walk").children[i].focus({preventScroll:true});
+ }));
+ for(const box of el("series").children)box.classList.toggle("linked",metrics.includes(box.className));
+ el("context").textContent=label+" · "+(step===1||step===2&&!last||step===3&&last<2?
+  "Capture de contexte réutilisée · "+phases[shot.phase]+". Aucune vue distincte pour cette étape.":
+  "Capture GAMMA du relevé sélectionné.")+" Brouillons hors ligne, aucun envoi.";
+ for(const [id,title,indices] of [["ticket","GLPI",ticket],["thread","Mattermost",thread]]){
+  const group=add(notes,"article","");
+  add(group,"small",title+" · BROUILLON");
+  const blocks=el(id).querySelectorAll(":scope > div");
+  indices.forEach(i=>{
+   blocks[i].classList.add("linked");
+   group.append(blocks[i].cloneNode(true));
+  });
+ }
+ el("gallery").querySelectorAll("figure")[index].classList.add("linked");
 }
 function capacityQuestion(family){return {CPU_SATURATION:"Pouvez-vous confirmer l’état du processus et fournir la charge de l’hôte sur la même période ?",
   DISK_CAPACITY:"Pouvez-vous confirmer le quota et identifier les écritures sur la période du défaut ?",
