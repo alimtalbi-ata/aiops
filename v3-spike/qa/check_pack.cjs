@@ -61,6 +61,105 @@ function checkReviewRecords(){
  return result;
 }
 
+function checkFollowupRecords(){
+ const result={archived:0,unanswered:0,manual:0};
+ function refused(fn){
+  try{fn()}catch{return}
+  throw Error("invalid followup accepted");
+ }
+ for(const row of archiveCatalog){
+  const phases=row.focus.audit.phases.slice(0,2);
+  const missing=phases.find(p=>p.phase===row.focus.missing);
+  const original=phases.find(p=>p!==missing);
+  for(const fmt of ["initial","inverted","single"]){
+   const first=reviewRecord(row,"partial",fmt,"request","Besoin de la mesure",[original.evidence_id]);
+   const complete=(choice="escalate",format=fmt,mode="full")=>reviewRecord(row,mode,format,choice,"Lecture complète",row.ids.slice(3,5));
+   const escalation=reviewRecord(row,"partial",fmt,"escalate","Sans réponse",[original.evidence_id]);
+   const unanswered=followupRecord(first,"unanswered",escalation);
+   validateFollowup(JSON.parse(JSON.stringify(unanswered)));
+   if(unanswered.archived_measurement!==null||JSON.stringify(unanswered).includes(missing.evidence_id)||
+      JSON.stringify(unanswered).includes(missing.payload_hash))throw Error("hidden receipt leaked");
+   result.unanswered++;
+   const retrieved=followupRecord(first,"archived",complete());
+   validateFollowup(JSON.parse(JSON.stringify(retrieved)));
+   const reply=retrieved.archived_measurement;
+   if(reply.evidence_id!==missing.evidence_id||reply.payload_hash!==missing.payload_hash||
+      reply.phase!==first.missing_phase||reply.value!==missing.value||reply.occurred_at!==missing.occurred_at||
+      retrieved.reassessment.model_verdicts.length!==(fmt==="inverted"?1:2))throw Error("mismatched reply");
+   result.archived++;
+   if(row.focus.included){
+    const manual=followupRecord(first,"archived",complete("manual"));
+    validateFollowup(manual);
+    result.manual++;
+   }else refused(()=>followupRecord(first,"archived",complete("manual")));
+   const other=archiveCatalog.find(item=>item!==row);
+   const otherDecision=reviewRecord(other,"full",fmt,"escalate","Autre dossier",other.ids.slice(3,5));
+   refused(()=>followupRecord(first,"archived",otherDecision));
+   refused(()=>followupRecord(first,"archived",escalation));
+   refused(()=>followupRecord(first,"unanswered",complete()));
+   refused(()=>followupRecord(first,"unanswered",first));
+   refused(()=>followupRecord(first,"archived",complete("request")));
+   refused(()=>followupRecord(first,"archived",complete("escalate",fmt,"rotation")));
+   refused(()=>followupRecord(first,"archived",complete("escalate",fmt==="single"?"initial":"single")));
+   refused(()=>followupRecord(first,"archived",reviewRecord(row,"full",fmt,"escalate","Incomplet",[original.evidence_id])));
+   refused(()=>followupRecord(complete("request"),"archived",complete()));
+   refused(()=>followupRecord(escalation,"archived",complete()));
+   refused(()=>validateFollowup({...unanswered,archived_measurement:reply}));
+   refused(()=>validateFollowup({...retrieved,outcome:"live"}));
+   refused(()=>validateFollowup({...retrieved,action_authorized:true}));
+   refused(()=>validateFollowup({...retrieved,archived_measurement:{...reply,value:reply.value+1}}));
+   refused(()=>validateFollowup({...retrieved,reassessment:{...retrieved.reassessment,production_authorized:true}}));
+   refused(()=>validateFollowup({...retrieved,request:{...first,model_verdicts:[]}}));
+  }
+ }
+ return result;
+}
+
+async function checkSanExample(page,width){
+ const loc=id=>page.locator("#"+id);
+ if(width===1440){
+  fs.mkdirSync("Studio/revue",{recursive:true});
+  async function capture(name){
+   await page.mouse.move(20,20);
+   await loc("reviewDialog").evaluate(d=>{d.scrollTop=0;document.activeElement.blur()});
+   const bytes=await page.screenshot({animations:"disabled",caret:"hide"});
+   const file="revue/"+name+".png";
+   const hash=require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+   fs.writeFileSync("Studio/"+file,bytes);
+   fs.appendFileSync("Studio/SHA256SUMS",hash+"  "+file+"\n");
+  }
+  await loc("archivePicker").selectOption("SAN_CAPACITY");
+  await loc("trialOpen").click();
+  await loc('auditModes [data-mode="partial"]').click();
+  await loc("openReview").click();
+  await loc("reviewRefs input").check();
+  await loc("requestOption input").check();
+  await loc("reviewReason").fill("Le volume indique zéro octet libre. Je demande la valeur de référence pour mesurer la baisse et vérifier si elle est récente.");
+  await capture("demande");
+  await loc("withReading").click();
+  await loc("reviewRefs input").first().check();
+  await loc("manualReview").check();
+  await loc("reviewReason").fill("L’espace libre passe de 2 Gio à zéro en 30 secondes. Je propose de vérifier les allocations et les instantanés avant d’attribuer une cause.");
+  await capture("mesure");
+  await loc("backToRequest").click();
+  await loc("noReply").click();
+  await loc('reviewForm input[value="escalate"]').check();
+  await loc("reviewReason").fill("Sans référence, la variation reste inconnue. Je sollicite l’équipe stockage pour contrôler l’historique du volume.");
+  await capture("attente");
+  await loc("closeReview").click();
+  await loc("closeAudit").click();
+ }
+ await loc("sanExample summary").click();
+ await page.waitForFunction(()=>[...document.querySelectorAll("#sanSteps img")].every(i=>i.naturalWidth===1440&&i.naturalHeight===900));
+ assert.equal(await loc("sanSteps img").count(),3);
+ await loc("startSAN").click();
+ assert.match(await loc("reviewScope").textContent(),/SAN_CAPACITY.*Mesure retirée.*Champ unique/);
+ assert.equal(await loc("reviewReason").inputValue(),"");
+ assert.equal(await loc("reviewForm input:checked").count(),0);
+ await loc("closeReview").click();
+ await loc("closeAudit").click();
+ console.log("STUDIO_SAN_EXAMPLE_PASS",width);
+}
 async function checkReviewUI(page,width,height){
  const loc=id=>page.locator("#"+id);
  const choice=value=>page.locator('#reviewForm input[value="'+value+'"]');
@@ -77,6 +176,8 @@ async function checkReviewUI(page,width,height){
  }
  const counts=await page.evaluate(checkReviewRecords);
  assert.deepEqual(counts,{total:430,partial:129,manual:295});
+ const paths=await page.evaluate(checkFollowupRecords);
+ assert.deepEqual(paths,{archived:129,unanswered:129,manual:126});
  await loc("openReview").click();
  assert.ok(await loc("reviewDialog").evaluate(d=>d.scrollWidth<=d.clientWidth&&d.scrollHeight<=d.clientHeight+1));
  assert.ok(await loc("manualReview").isDisabled());
@@ -86,6 +187,7 @@ async function checkReviewUI(page,width,height){
  await refs.first().check();
  await loc("reviewReason").fill("   ");
  assert.ok(await submit.isDisabled());
+ assert.ok(await loc("withReading").isDisabled());
  await loc("reviewReason").fill(why);
  const one=await download();
  assert.equal(one.human_review.requested_phase,"baseline");
@@ -130,8 +232,68 @@ async function checkReviewUI(page,width,height){
  assert.ok(await choice("request").isChecked());
  assert.equal(await loc("reviewReason").inputValue(),why);
  assert.deepEqual(await download(),one);
+ async function printable(replay){
+  const pending=page.waitForEvent("download");
+  await loc("printFollowup").click();
+  const html=fs.readFileSync(await (await pending).path(),"utf8");
+  const report=await page.context().newPage();
+  await report.setContent(html);
+  assert.equal(await report.locator("script,test,img,iframe").count(),0);
+  const body=await report.locator("body").innerText();
+  assert.ok(body.includes("GLPI")&&body.includes("Mattermost")&&body.includes("Production DENY"));
+  assert.ok(body.includes(why)&&body.includes(replay.reassessment.human_review.justification));
+  assert.equal(body.includes("EVD-570954E695D4943C"),replay.outcome==="archived");
+  assert.equal(body.includes("08c12e907c0cacd1c5c4b1b89bf0c527ddb2263764812d1d57ebcac196578d41"),replay.outcome==="archived");
+  assert.ok((await report.pdf({preferCSSPageSize:true})).length>10000);
+  await report.close();
+ }
+ await loc("noReply").click();
+ assert.ok(await loc("manualReview").isDisabled());
+ assert.ok(!await choice("request").isVisible());
+ assert.equal(await refs.count(),1);
+ assert.ok(await refs.first().isChecked());
+ assert.equal(await loc("reviewReason").inputValue(),"");
+ await choice("escalate").check();
+ await loc("reviewReason").fill("La référence manque, demander une seconde lecture.");
+ const pending=await download();
+ assert.deepEqual(pending.request,one);
+ assert.equal(pending.outcome,"unanswered");
+ await printable(pending);
+ await loc("backToRequest").click();
+ assert.equal(await loc("reviewReason").inputValue(),why);
+ await loc("withReading").click();
+ assert.equal(await refs.count(),2);
+ assert.ok(!await refs.first().isChecked());
+ assert.ok(await refs.last().isChecked());
+ assert.ok(await refs.last().isDisabled());
+ assert.match(await loc("reviewModels").innerText(),/→/);
+ await choice("manual").check();
+ await loc("reviewReason").fill("L’espace libre passe de 2 Gio à zéro. <test> Vérification du pool proposée.");
+ assert.ok(await submit.isDisabled());
+ await refs.first().check();
+ const complete=await download();
+ assert.deepEqual(complete.request,one);
+ assert.equal(complete.archived_measurement.value,2147483648);
+ assert.equal(complete.reassessment.human_review.choice,"manual");
+ await loc("handoff summary").click();
+ assert.equal(await loc("handoffContents section").count(),2);
+ assert.equal(await loc("handoffContents test").count(),0);
+ assert.ok(await loc("reviewDialog").evaluate(d=>d.scrollWidth<=d.clientWidth));
+ await printable(complete);
+ for(const record of [pending,complete]){
+  await loc("closeReview").click();
+  await loc("closeAudit").click();
+  await loadReview(record);
+  await loc("reviewDialog").waitFor();
+  assert.deepEqual(await download(),record);
+ }
+ console.log("STUDIO_CMDB_FOLLOWUP_PASS",width,height,paths);
  await loc("closeReview").click();
  await loc("closeAudit").click();
+ await loadReview({...pending,archived_measurement:complete.archived_measurement});
+ await page.waitForFunction(()=>document.querySelector("#lookupError").textContent.includes("refusée"));
+ assert.ok(!await loc("reviewDialog").isVisible());
+ await checkSanExample(page,width);
  await loadReview(both);
  await loc("reviewDialog").waitFor();
  assert.equal(await loc("reviewDialog test").count(),0);

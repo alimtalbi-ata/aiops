@@ -164,6 +164,13 @@ button:disabled{opacity:.55;cursor:default}
 #reviewQueue[hidden]{display:none}
 #reviewQueue label{color:#8ce4d5}
 #reviewTools input{display:none}
+#sanExample{background:#102e41;border:1px solid #29616c;border-radius:10px;padding:12px 16px}
+#sanExample summary{cursor:pointer;font-weight:650;color:#9cefe0}
+#sanExample p{margin:10px 0}
+#sanExample button{background:#85efd9;color:#09273a;font-weight:700}
+#sanSteps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+#sanSteps a{padding:7px;font-size:13px}
+#sanSteps img{width:100%;aspect-ratio:16/10;display:block;margin-bottom:7px;border-radius:6px}
 #openReview,#saveReview{background:#83e5d0;color:#09273a;font-weight:700}
 #reviewDialog{width:min(1080px,94vw);max-height:94vh;padding:24px}
 #reviewDialog p,#reviewDialog label{font-size:14px}
@@ -180,10 +187,26 @@ button:disabled{opacity:.55;cursor:default}
 #reviewReason{display:block;width:100%;margin:8px 0 12px;padding:12px;color:#eef6ff;font:inherit;background:#07192d;border:1px solid #47728c;border-radius:9px;resize:vertical}
 #reviewStatus{max-width:275px;color:#ffca91;font-size:14px}
 #reviewDialog footer{padding-bottom:0}
+#reviewDialog [hidden]{display:none}
+#reviewDialog button{font-size:14px;padding:8px 12px}
+#replyPaths,#priorRequest,#handoff{border-top:1px solid #33516d;margin-top:12px;padding-top:12px}
+#priorRequest{display:flex;align-items:center;gap:14px}
+#priorRequest div{flex:1;min-width:0}
+#priorRequest p{margin:4px 0;max-height:70px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#replyPaths nav{justify-content:flex-start;gap:8px;margin-top:6px}
+#withReading{background:#154c50;border-color:#509d9d}
+#reviewModels strong,#reviewRefs .received{color:#8ce4d5}
+#reviewModels p{margin:5px 0 10px}
+#handoff summary{cursor:pointer;color:#8ce4d5;font-weight:650}
+#handoffContents{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px}
+#handoffContents section{background:#07192d;overflow-wrap:anywhere;min-width:0}
+#handoffContents h2{color:#99ceff;font-size:16px;margin:0 0 14px}
+#handoffContents h3{margin:12px 0 4px;font-size:14px;color:#8ce4d5}
+#handoffContents p{white-space:pre-wrap}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
-<p>Choisissez une vidéo du guide S3. Pour enquêter vous-même, ouvrez les tickets S3. Le catalogue CMDB présente séparément les dépendances du Twin.</p>
+<p>Choisissez une vidéo du guide S3 ou ouvrez un ticket pour enquêter. Pour rejouer une demande de mesure sur les archives CMDB, utilisez « Rechercher un dossier ».</p>
 <nav id="list"></nav>
 <section id="noc" aria-label="NOC des lectures S3">
 <div><small>NOC　/　INCIDENT S3</small><div id="summary"><div id="dial"><b id="affected"></b></div><div><h2 id="signal"></h2><p id="errors"></p></div></div></div>
@@ -237,34 +260,48 @@ button:disabled{opacity:.55;cursor:default}
 <p>Les liens ouvrent les preuves du dossier complet. Données synthétiques du LAB · Cause inconnue · Production DENY</p>
 </dialog>
 <dialog id="reviewDialog" aria-labelledby="reviewTitle">
-<nav><h2 id="reviewTitle">Revue humaine · CMDB</h2><button id="closeReview">Retour aux avis ×</button></nav>
+<nav><h2 id="reviewTitle" tabindex="-1">Revue humaine · CMDB</h2><button id="closeReview">Retour aux avis ×</button></nav>
 <small id="reviewScope"></small>
+<div id="priorRequest" hidden><div><small>01　/　DEMANDE INITIALE</small><p id="priorReason"></p></div><button id="backToRequest">Revoir la demande</button></div>
 <form id="reviewForm" autocomplete="off">
 <div id="reviewGrid">
 <div id="reviewContext">
 <h2 id="reviewAsset"></h2><p id="reviewIds"></p>
 <fieldset><legend>Mesures citées dans votre avis</legend><div id="reviewRefs"></div></fieldset>
-<small>AVIS IA ARCHIVÉS</small><div id="reviewModels"></div>
+<small id="modelHeading">AVIS IA ARCHIVÉS</small><div id="reviewModels"></div>
 <small>CONTRÔLE DE RÉFÉRENCE SRE</small><p id="reviewGuide"></p>
 </div>
 <div>
-<fieldset><legend>Quelle suite proposez-vous ?</legend>
-<label><input type="radio" name="reviewChoice" value="request"><span id="requestLabel"></span></label>
+<fieldset><legend id="reviewPrompt">Quelle suite proposez-vous ?</legend>
+<label id="requestOption"><input type="radio" name="reviewChoice" value="request"><span id="requestLabel"></span></label>
 <label><input type="radio" name="reviewChoice" value="escalate">Transmettre le dossier à un spécialiste</label>
 <label><input id="manualReview" type="radio" name="reviewChoice" value="manual">Proposer une vérification manuelle du contrôle SRE</label>
 </fieldset>
 <p id="reviewGuard"></p>
-<label for="reviewReason">Justification de votre choix</label>
+<label for="reviewReason" id="reasonLabel">Justification de votre choix</label>
 <textarea id="reviewReason" rows="4" maxlength="1500" placeholder="Indiquez le signal observé, les incertitudes et la prochaine vérification. N’inscrivez aucun secret."></textarea>
-<nav><button id="saveReview" disabled>Exporter en JSON</button><span id="reviewStatus" role="status"></span></nav>
+<nav><button id="saveReview" disabled>Exporter en JSON</button><button type="button" id="printFollowup" hidden>Rapport imprimable</button><span id="reviewStatus" role="status"></span></nav>
+<div id="replyPaths" hidden>
+<small>02　/　REJOUER LA SUITE DE LA DEMANDE</small>
+<nav><button type="button" id="withReading">Retrouver la mesure archivée</button><button type="button" id="noReply">Simuler une absence de réponse</button></nav>
+</div>
 </div>
 </div>
 </form>
+<details id="handoff" hidden><summary>Brouillons GLPI et Mattermost · simulation locale</summary><div id="handoffContents"></div></details>
 <footer>Simulation locale sans authentification. Exportez votre avis avant de fermer. Aucun envoi, aucune action sur l’infrastructure. Cause inconnue · L4 HOLD · Production DENY</footer>
 </dialog>
 <dialog id="library" aria-labelledby="archiveHeading">
 <nav><h2 id="archiveHeading">3 incidents S3 et 43 dossiers CMDB</h2><button id="closeLibrary">Fermer ×</button></nav>
 <p>Choisissez un scénario ou saisissez un identifiant complet de scénario, de run, d’incident ou de preuve. Les deux collections sont indépendantes.</p>
+<details id="sanExample"><summary>Exemple guidé · Demander la mesure manquante sur le volume SAN</summary>
+<p>Le volume indique zéro octet libre. Citez la mesure d’incident, demandez la référence et justifiez votre choix. Rejouez ensuite l’une des deux suites. Cliquez sur les captures pour les agrandir.</p>
+<div id="sanSteps">
+<a href="revue/demande.png" target="_blank" rel="noopener"><img alt="">01　Demande de référence ↗</a>
+<a href="revue/mesure.png" target="_blank" rel="noopener"><img alt="">02 A　Mesure retrouvée ↗</a>
+<a href="revue/attente.png" target="_blank" rel="noopener"><img alt="">02 B　Sans réponse ↗</a>
+</div>
+<button id="startSAN">Démarrer l’exercice SAN</button></details>
 <nav id="reviewTools" aria-label="Revue CMDB"><small>CRITIC · CHAMP UNIQUE</small><button id="overreach"></button><button id="sensitivity"></button><button id="resumeReview">Reprendre une revue CMDB</button><input id="reviewFile" type="file" accept=".json,application/json"></nav>
 <div id="reviewQueue" hidden><label for="reviewPicker">À examiner</label><select id="reviewPicker"></select><button id="inspectReview">Voir les avis</button><button id="resetQueue">Masquer ×</button></div>
 <details id="scores"><summary>Qualité des avis IA · 43 dossiers CMDB</summary>
@@ -492,24 +529,138 @@ function reviewRecord(row,mode,fmt,choice,why,refs){
    manual_check:choice==="manual"?row.focus.audit.expected:null,
    evidence:selected.map(({phase,evidence_id,payload_hash,value,occurred_at})=>({phase,evidence_id,payload_hash,value,occurred_at}))}};
 }
+function matchesReview(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&matchesReview(a[k],b[k]));
+}
 function validateReview(record){
  const row=archiveCatalog.find(r=>r.ids[1]===record?.run_id);
  const {mode,format,human_review:human}=record;
  const expected=reviewRecord(row,mode,format,human.choice,human.justification,human.evidence.map(p=>p.evidence_id));
- function matches(a,b){
-  if(a===b)return true;
-  if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
-  const keys=Object.keys(a);
-  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&matches(a[k],b[k]));
- }
- if(!matches(expected,record))throw Error("binding");
+ if(!matchesReview(expected,record))throw Error("binding");
  return row;
 }
-function openReview(row,mode,fmt,restored=null){
+function replyContext(request,outcome){
+ const row=validateReview(request);
+ if(request.mode!=="partial"||request.human_review.choice!=="request"||
+    !request.human_review.requested_phase||!["archived","unanswered"].includes(outcome))throw Error("request");
+ return {row,mode:outcome==="archived"?"full":"partial",fmt:request.format};
+}
+function followupRecord(request,outcome,reassessment){
+ const {row,mode,fmt}=replyContext(request,outcome);
+ if(validateReview(reassessment)!==row||reassessment.mode!==mode||reassessment.format!==fmt)throw Error("context");
+ const {choice,evidence}=reassessment.human_review;
+ if(choice==="request"||evidence.length!==(mode==="full"?2:1))throw Error("incomplete reassessment");
+ const reading=evidence.find(p=>p.phase===request.missing_phase)??null;
+ if((outcome==="archived")!==!!reading)throw Error("response");
+ return {schema:"GAMMA_CMDB_FOLLOWUP_V1",environment:"LAB",authenticated:false,
+  operational_decision:"DENY",l4:"HOLD",production_authorized:false,action_authorized:false,root_cause:"UNKNOWN",
+  request,outcome,archived_measurement:reading,reassessment};
+}
+function validateFollowup(record){
+ const expected=followupRecord(record.request,record.outcome,record.reassessment);
+ if(!matchesReview(expected,record))throw Error("followup binding");
+ return expected;
+}
+function renderHandoff(parent,record){
+ const {request:before,reassessment:after,archived_measurement:found}=record;
+ const human=after.human_review;
+ const phase=before.missing_phase==="baseline"?"la mesure de référence":"la mesure d’incident";
+ const next=human.choice==="manual"?"Vérification manuelle proposée":"Escalade proposée";
+ const reading=p=>auditLabels[p.phase]+" · "+formatReading(p.value,after.unit)+" · "+p.occurred_at+" · "+p.evidence_id;
+ const present=reading(before.human_review.evidence[0]);
+ const reply=found?"Archive du LAB · "+reading(found):"Sans réponse dans cet exercice. La mesure demandée reste indisponible.";
+ const decision=next+" · "+human.justification;
+ function entry(section,title,text){
+  add(section,"h3",title);
+  add(section,"p",text);
+ }
+ function models(section,test,title){
+  for(const item of test.model_verdicts){
+   const refs=item.citations.map(p=>auditLabels[p]||"Référence inconnue");
+   entry(section,title+" · "+(item.role==="ANALYST"?"Analyst":"Critic"),
+    verdicts[item.verdict]+". "+auditReason(item,test.missing_phase)+"\n"+
+    (refs.length?"Citations · "+refs.join(" / "):"Aucune citation."));
+  }
+ }
+ const ticket=add(parent,"section","");
+ add(ticket,"h2","GLPI · Projet de suivi");
+ entry(ticket,before.scenario+" · "+before.asset,before.metric+" · "+present);
+ models(ticket,before,"Dossier incomplet");
+ entry(ticket,"Demande de complément","Obtenir "+phase+". "+before.human_review.justification);
+ entry(ticket,"Résultat de la simulation",reply);
+ if(found)models(ticket,after,"Dossier complet");
+ entry(ticket,"Avis de l’opérateur",decision);
+ if(human.manual_check)entry(ticket,"Contrôle SRE à vérifier",human.manual_check);
+ entry(ticket,"État du dossier","Cause inconnue. Aucune intervention exécutée. Santé après intervention et résolution non vérifiées.");
+ const thread=add(parent,"section","");
+ add(thread,"h2","Mattermost · Messages proposés");
+ entry(thread,"Opérateur · Demande",before.scenario+" · "+before.incident_id+"\n"+
+  "Pouvez-vous confirmer "+phase+" pour "+before.asset+" ("+before.metric+") ?\n"+present+"\n"+before.human_review.justification);
+ entry(thread,"Relecture LAB · "+(found?"Mesure retrouvée":"Demande en attente"),reply);
+ entry(thread,"Opérateur · Point de situation",found?
+   "Les deux mesures sont disponibles. Les avis proviennent de deux épreuves archivées. Aucun modèle n’a été relancé.":
+   "Il manque toujours "+phase+". Le contrôle reste bloqué.");
+ entry(thread,"Opérateur · Suite proposée",decision+(human.manual_check?"\n"+human.manual_check:"")+
+  "\nCause à confirmer. Aucune action autorisée.");
+}
+function followupHTML(record){
+ const {request,reassessment}=validateFollowup(record);
+ const doc=document.implementation.createHTMLDocument("GAMMA · Suivi CMDB · "+request.scenario);
+ doc.documentElement.lang="fr";
+ const charset=doc.createElement("meta");
+ charset.setAttribute("charset","utf-8");
+ doc.head.prepend(charset);
+ add(doc.head,"style",`
+ @page{size:A4;margin:16mm}
+ body{color:#132d43;font:11pt/1.45 system-ui;max-width:920px;margin:32px auto;padding:0 20px;overflow-wrap:anywhere}
+ header{border-top:5px solid #08786d;padding-top:12px}
+ small,h3{font-weight:bold;color:#086960}
+ h1{font-size:21pt;margin:6px 0}
+ h2{color:#174c74;border-bottom:1px solid #b1c8d6;padding-bottom:8px;margin:20px 0}
+ h3{margin:14px 0 3px;font-size:11pt;break-after:avoid}
+ p{white-space:pre-wrap;margin:4px 0}
+ footer{border-top:1px solid #b1c8d6;margin-top:18px;padding-top:10px;font-size:9pt}
+ @media print{body{margin:0;padding:0;font-size:10pt}section+section{break-before:page}}
+ `);
+ const header=add(doc.body,"header","");
+ add(header,"small","GAMMA　/　LAB　·　BROUILLONS NON ENVOYÉS");
+ add(header,"h1","Revue CMDB · "+request.scenario);
+ add(header,"p",request.run_id+" · "+request.incident_id);
+ add(header,"p",auditFormats[request.format]+" · "+(record.archived_measurement?"Mesure retrouvée":"Sans réponse"));
+ add(header,"p","Annotations humaines déclaratives. Les avis IA sont archivés. Aucune création de ticket ni publication.");
+ renderHandoff(doc.body,record);
+ const foot=add(doc.body,"footer","");
+ add(foot,"p","Révision des avis · "+request.source_revision);
+ for(const p of reassessment.human_review.evidence)add(foot,"p",p.evidence_id+" · SHA-256 du contenu · "+p.payload_hash);
+ add(foot,"p","Simulation locale · Auteur non authentifié · Cause UNKNOWN · L4 HOLD · Production DENY");
+ return "<!doctype html>"+doc.documentElement.outerHTML;
+}
+function openReply(request,outcome,restored=null){
+ const {row,mode,fmt}=replyContext(request,outcome);
+ openReview(row,mode,fmt,restored,{request,outcome});
+}
+function openReview(row,mode,fmt,restored=null,follow=null){
  const dialog=el("reviewDialog"),form=el("reviewForm"),reason=el("reviewReason");
  const {missing,measurements,available,manual}=reviewScope(row,mode,fmt);
  const request=missing==="baseline"?"la mesure de référence":missing==="incident"?"la mesure d’incident":"un complément d’information";
  form.reset();
+ const received=follow?.outcome==="archived";
+ const first=follow?.request;
+ const prior=first?.human_review;
+ el("reviewTitle").textContent=follow?(received?"02　/　Mesure retrouvée dans l’archive":"02　/　Absence de réponse simulée"):"Revue humaine · CMDB";
+ el("priorRequest").hidden=!follow;
+ el("priorReason").textContent=prior?auditLabels[first.missing_phase]+" · "+prior.justification:"";
+ el("backToRequest").onclick=follow?()=>openReview(row,"partial",fmt,prior):null;
+ el("requestOption").hidden=!!follow;
+ form.querySelector('input[value="request"]').disabled=!!follow;
+ el("reviewPrompt").textContent=follow?"Quelle suite donner à la demande ?":"Quelle suite proposez-vous ?";
+ el("reasonLabel").textContent=follow?"Expliquez ce que la réponse ou son absence change":"Justification de votre choix";
+ el("handoff").open=false;
+ el("saveReview").textContent=follow?"Exporter le suivi JSON":"Exporter en JSON";
+ el("printFollowup").hidden=!follow;
  el("reviewScope").textContent=[row.ids[0],auditModes[mode],auditFormats[fmt]].join("  ·  ");
  el("reviewAsset").textContent=row.asset+" · "+row.metric;
  el("reviewIds").textContent=row.ids[1]+" · "+row.ids[2];
@@ -519,11 +670,20 @@ function openReview(row,mode,fmt,restored=null){
   const label=add(refs,"label","");
   const box=add(label,"input","");
   box.type="checkbox";box.value=p.evidence_id;
-  box.checked=!!restored?.evidence.some(e=>e.evidence_id===p.evidence_id);
+  box.checked=!!(restored||prior)?.evidence.some(e=>e.evidence_id===p.evidence_id);
+  box.disabled=!!follow&&p.phase!==first.missing_phase;
   add(label,"b",auditLabels[p.phase]+" · "+formatReading(p.value,row.focus.audit.unit));
+  if(received&&p.phase===first.missing_phase)add(label,"span","　·　Retrouvée").className="received";
   add(label,"code",p.evidence_id+"  ·  "+p.occurred_at.slice(11,19)+" UTC");
  }
- archivedOpinions(row,mode,fmt).forEach(({verdict},i)=>add(models,"p",(i?"Critic":"Analyst")+" · "+verdicts[verdict]));
+ el("modelHeading").textContent=received?"AVIS ARCHIVÉS · ÉPREUVE INCOMPLÈTE → COMPLÈTE":follow?"AVIS ARCHIVÉS · ÉPREUVE INCHANGÉE":"AVIS IA ARCHIVÉS";
+ archivedOpinions(row,mode,fmt).forEach(({verdict},i)=>{
+  const line=add(models,"p",(i?"Critic":"Analyst")+" · ");
+  if(received)add(line,"span",verdicts[first.model_verdicts[i].verdict]+" → ");
+  const status=add(line,"strong",verdicts[verdict]);
+  if(verdict!==(missing?"EXPECTED_ABSTENTION":"ALIGNED"))status.style.color="#ffc596";
+ });
+ if(received)add(models,"p","Deux épreuves archivées du même dossier. Aucun nouvel appel aux modèles.");
  el("requestLabel").textContent="Demander "+request;
  el("reviewGuide").textContent=missing?"Masqué pour cette épreuve.":row.focus.audit.expected;
  el("manualReview").disabled=!manual;
@@ -531,6 +691,8 @@ function openReview(row,mode,fmt,restored=null){
   !available?"Le guide de référence est absent des cinq choix. Un spécialiste doit examiner le dossier.":
   "Une vérification manuelle exige les deux mesures. Elle ne vaut pas validation des avis IA.";
  el("reviewGuard").className=manual?"":"alertText";
+ if(follow&&!received)el("reviewGuard").textContent="La demande reste sans réponse. Seule l’escalade peut être proposée. La mesure retirée reste masquée.";
+ if(received)el("reviewGuard").textContent="Cochez la mesure retrouvée après lecture. "+el("reviewGuard").textContent;
  if(restored){
   form.elements.reviewChoice.value=restored.choice;
   reason.value=restored.justification;
@@ -540,23 +702,47 @@ function openReview(row,mode,fmt,restored=null){
   const choice=form.elements.reviewChoice.value;
   const why=reason.value.trim();
   const message=!choice?"Choisissez une suite.":!selected.length?"Citez au moins une mesure.":
+   received&&selected.length!==2?"Citez la mesure retrouvée.":
    choice==="manual"&&(!manual||selected.length!==2)?"Deux mesures et un guide disponible sont nécessaires.":
    !why?"Justifiez votre choix.":"";
   el("reviewStatus").textContent=message;
   el("saveReview").disabled=!!message;
-  return message?null:reviewRecord(row,mode,fmt,choice,why,selected);
+  const canReply=!follow&&!!missing&&choice==="request";
+  el("replyPaths").hidden=!canReply;
+  el("withReading").disabled=el("noReply").disabled=!canReply||!!message;
+  el("printFollowup").disabled=!!message;
+  el("handoff").hidden=!follow||!!message;
+  el("handoffContents").replaceChildren();
+  if(message)return null;
+  const review=reviewRecord(row,mode,fmt,choice,why,selected);
+  if(!follow)return review;
+  const record=followupRecord(first,follow.outcome,review);
+  renderHandoff(el("handoffContents"),record);
+  return record;
  }
+ for(const [id,outcome] of [["withReading","archived"],["noReply","unanswered"]]){
+  el(id).onclick=()=>{
+   const record=refresh();
+   if(record&&!follow&&record.human_review.requested_phase)openReply(record,outcome);
+  };
+ }
+ el("printFollowup").onclick=()=>{
+  const record=refresh();
+  if(follow&&record)downloadHTML("suivi-"+row.ids[0]+"-"+fmt+"-"+follow.outcome+".html",followupHTML(record));
+ };
  form.oninput=refresh;
  form.onsubmit=e=>{
   e.preventDefault();
   const record=refresh();
   if(!record)return;
-  exportJSON("revue-"+row.ids[0]+"-"+mode+"-"+fmt+".json",record);
+  const prefix=follow?"suivi-"+follow.outcome:"revue";
+  exportJSON(prefix+"-"+row.ids[0]+"-"+mode+"-"+fmt+".json",record);
   el("reviewStatus").textContent="Export demandé. Aucun envoi.";
  };
  refresh();
- if(restored)el("reviewStatus").textContent="Avis importé, auteur non vérifié.";
- dialog.showModal();
+ if(restored)el("reviewStatus").textContent="Avis repris, auteur non vérifié.";
+ if(!dialog.open)dialog.showModal();
+ else el("reviewTitle").focus();
  dialog.scrollTop=0;
 }
 el("closeReview").onclick=()=>el("reviewDialog").close();
@@ -564,6 +750,8 @@ el("reviewDialog").onclose=()=>{
  if(el("reviewDialog").open)return;
  el("reviewForm").reset();
  el("reviewForm").oninput=el("reviewForm").onsubmit=null;
+ for(const id of ["withReading","noReply","printFollowup","backToRequest"])el(id).onclick=null;
+ for(const id of ["handoffContents","priorReason"])el(id).replaceChildren();
 };
 function showAssessment(row,selected){
  const body=el("referenceResult");
@@ -659,6 +847,18 @@ function reviewFilter(id,title,mode,test){
 reviewFilter("overreach","Mesure manquante ignorée","partial",s=>s.partial[1].verdict==="UNSUPPORTED_SELECTION");
 reviewFilter("sensitivity","Changement de guide","rotation",s=>s.full[1].guide!==s.rotation[1].guide);
 el("resetQueue").onclick=()=>{el("reviewQueue").hidden=true};
+el("sanExample").ontoggle=()=>{
+ if(el("sanExample").open)for(const img of el("sanSteps").querySelectorAll("img"))img.src=img.parentElement.href;
+};
+el("startSAN").onclick=()=>{
+ const row=archiveCatalog.find(item=>item.ids[0]==="SAN_CAPACITY");
+ el("sanExample").open=false;
+ el("scores").open=false;
+ el("lookupInput").value="";
+ displayReference(row,0);
+ openAudit(row,"partial","single");
+ openReview(row,"partial","single");
+};
 let reviewLoad=0;
 el("resumeReview").onclick=()=>el("reviewFile").click();
 el("library").addEventListener("close",()=>{reviewLoad++});
@@ -670,13 +870,16 @@ el("reviewFile").onchange=async e=>{
  try{
   if(file.size>32768)throw Error("size");
   const record=JSON.parse(await file.text());
-  const row=validateReview(record);
+  const follow=record?.schema==="GAMMA_CMDB_FOLLOWUP_V1"?validateFollowup(record):null;
+  const initial=follow?follow.request:record;
+  const row=validateReview(initial);
   if(token!==reviewLoad||!el("library").open||el("auditDialog").open)return;
   el("lookupInput").value="";
   el("scores").open=false;
   displayReference(row,0);
-  openAudit(row,record.mode,record.format);
-  openReview(row,record.mode,record.format,record.human_review);
+  openAudit(row,initial.mode,initial.format);
+  if(follow)openReply(initial,follow.outcome,follow.reassessment.human_review);
+  else openReview(row,initial.mode,initial.format,initial.human_review);
  }catch{
   if(token===reviewLoad)el("lookupError").textContent="Revue refusée. Utilisez un export CMDB lié à ces archives (32 Kio maximum).";
  }
@@ -697,6 +900,7 @@ el("archiveForm").onsubmit=e=>{
  else el("lookupError").textContent="Référence absente ou ambiguë. La sélection est conservée.";
 };
 el("openLibrary").onclick=()=>{
+ el("sanExample").open=false;
  el("scores").open=false;
  film.pause();
  el("lookupInput").value="";
@@ -851,11 +1055,14 @@ function reportHTML(v,exerciseData){
  }
  return "<!doctype html>"+doc.documentElement.outerHTML;
 }
-function printExercise(v,data){
- const url=URL.createObjectURL(new Blob([reportHTML(v,data)],{type:"text/html;charset=utf-8"}));
+function downloadHTML(name,html){
+ const url=URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"}));
  const link=document.createElement("a");
- link.href=url;link.download="rapport-exercice-"+v.folder+".html";link.click();
+ link.href=url;link.download=name;link.click();
  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function printExercise(v,data){
+ downloadHTML("rapport-exercice-"+v.folder+".html",reportHTML(v,data));
 }
 function exportJSON(name,data){
    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
