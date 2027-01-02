@@ -29,7 +29,7 @@ def observe(source, probe):
                              value=100 * used / quota, production_authorized=False)])
 
 
-def submit(root, state, sample):
+def submit(root, state, sample, *, resource=RESOURCE, metric="capacity_used"):
     script = HERE / "gamma_watch_stream.cjs"
     if not script.is_file():
         script = HERE / "suivre.cjs"
@@ -44,7 +44,7 @@ def submit(root, state, sample):
             result["production_authorized"] is False and result["action_authorized"] is False and
             result["worker_submissions"] == 0 and result["root_cause"] == "UNKNOWN", "unsafe reply")
     row, = result["rows"]
-    require(row["resource"] == RESOURCE and row["metric"] == "capacity_used" and
+    require(row["resource"] == resource and row["metric"] == metric and
             row["unit"] == "percent" and row["values"] == [sample["values"][0]["value"]], "wrong series")
     return result
 

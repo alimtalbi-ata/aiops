@@ -35,6 +35,8 @@ jobs:
         run: npx --yes --package=node@24 -c 'node v3-spike/qa/test_gamma_watch_stream.cjs "$INPUT"'
       - name: Capture automatic quota observations before the alert
         run: npx --yes --package=node@24 -c 'python3 -B v3-spike/qa/test_gamma_watch_capacity.py "$INPUT"'
+      - name: Measure CPU and local object counters
+        run: npx --yes --package=node@24 -c 'python3 -B v3-spike/qa/test_gamma_watch_rates.py "$INPUT"'
       - name: Check offline Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.58.2

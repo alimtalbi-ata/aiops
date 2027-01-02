@@ -103,6 +103,34 @@ const dir=require("node:path").resolve(process.argv[2]);
     await page.screenshot({path:dir+"/capacity-"+width+".png",fullPage:true});
   }
   console.log("CAPACITY_CHROMIUM_PASS 40 views");
+  await page.goto(require("node:url").pathToFileURL(dir+"/GAMMA-Mesures-P064.html").href);
+  const rates=JSON.parse(fs.readFileSync(dir+"/rates.json"));
+  a.ok(rates.measured.cpu&&rates.measured.cpu.total>0);
+  a.equal(await page.locator("#object").innerText(),"0 % → 20 %");
+  const expected=rates.trials.map((t,i)=>{
+    const c=input.campaigns[i%3];
+    return c.frames.flatMap(watch.monitor(input.rules,c.history)).filter(r=>r.state==="MISSING_BEFORE"&&
+      r.rule.resource===t.asset&&r.rule.metric===t.metric).length;
+  });
+  a.deepEqual(expected,[6,8,4,5,10,3]);
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:900});
+    for(const [j,count] of expected.entries()){
+      await page.selectOption("#run",String(j));
+      a.equal(await page.locator("#steps button").count(),count);
+      for(let i=0;i<count;i++){
+        await page.locator("#steps button").nth(i).click();
+        await page.uncheck("#early");
+        a.equal(await page.locator("#title").innerText(),"Conseil suspendu");
+        await page.check("#early");
+        a.equal(await page.locator("#advice").innerText(),rates.trials[j].rows[i+1].guide);
+        a.ok((await page.locator("#source").innerText()).endsWith("t1 et t"+(i+2)));
+        a.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+    }
+    await page.screenshot({path:dir+"/rates-"+width+".png",fullPage:true});
+  }
+  console.log("RATES_CHROMIUM_PASS 144 views");
   a.deepEqual(errors,[]);console.log("WATCH_CHROMIUM_PASS 360 frames 9 exports");
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GAMMA · Mesures CPU et objet</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f9;color:#122d43;font:16px/1.5 system-ui,sans-serif}
+header{background:#102a40;color:white}header div,main{max-width:1090px;margin:auto;padding:17px 4%}
+header div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header b{letter-spacing:2px}header span{font-size:13px;color:#a6e7d8}
+p,h1,h2{margin:0}h1{font-size:clamp(26px,4vw,39px);line-height:1.16;letter-spacing:-.04em;margin:8px 0 12px}
+h2{font-size:20px;line-height:1.3}small,.sub{color:#476377}.sub{max-width:850px}small{font-size:13px}
+.eyebrow{font-weight:700;letter-spacing:1.5px;color:#006e61;font-size:12px;margin-top:12px}
+label,summary,button,select{cursor:pointer}label,select,button{padding:9px 13px;border-radius:8px;border:1px solid #b7c9d6;background:white;font:600 14px system-ui;color:#183852}
+input{accent-color:#006c5f}button[aria-pressed=true]{background:#126358;color:white;border-color:#126358}
+section,details{background:white;border:1px solid #d6e2ea;border-radius:14px;padding:22px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin:20px 0}
+.grid div{background:#f1f6fa;padding:14px;border-radius:10px}.grid b{display:block;font-size:28px}
+progress{width:100%;height:13px;accent-color:#167e71}#now{accent-color:#c3660a}
+.note{background:#fff5e3;border-left:4px solid #b56e02;padding:14px}.good{background:#e5f7f1;border-color:#138173}
+.note p{margin-top:5px}.note b{font-size:18px}section>small{display:block;margin-top:12px}
+summary{font-weight:650}details p{margin-top:12px}code{overflow-wrap:anywhere}footer{color:#496478;font-size:13px;padding:20px 0}
+#steps{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}#steps button{font-size:13px}
+@media(max-width:640px){.grid{grid-template-columns:1fr;gap:8px}.grid div{padding:10px}.grid b{font-size:21px}section,details{padding:14px}header span{font-size:11px}}
+</style></head>
+<body><header><div><b>GAMMA</b><span>AIOps V3 · LAB · P0.64</span></div></header>
+<main><p class="eyebrow">COLLECTE AUTOMATIQUE &nbsp; / &nbsp; LINUX ET STOCKAGE OBJET</p>
+<h1>Comment GAMMA calcule les deux taux</h1>
+<p class="sub">Les mesures ci-dessous proviennent du poste Linux de test et d’un lecteur de fichiers local. Les essais de seuils se consultent séparément.</p>
+<div class="grid"><div><small>Processeur Linux · activité mesurée</small><b id="cpu"></b><p id="ticks"></p><small>Mesure du poste, sans mise en charge</small></div>
+<div><small>Fichiers locaux · taux d’échec</small><b id="object"></b><p id="calls"></p><small>Échecs provoqués avec des fichiers absents</small></div></div>
+<section><div class="row"><h2>Essais de seuils</h2><label><input id="early" type="checkbox" checked> Avec référence</label></div>
+<p class="sub">Six séries de compteurs contrôlés reproduisent les longueurs des alertes historiques.</p>
+<div class="row" style="margin-top:14px"><select id="run" aria-label="Série à examiner"></select><span id="limit"></span></div>
+<div id="steps"></div>
+<div id="note" class="note" aria-live="polite"><b id="title"></b><p id="calc"></p><p id="advice"></p></div>
+<small id="source"></small></section>
+<details><summary>Que peut-on conclure ?</summary>
+<p>Le taux CPU divise les variations de temps utilisateur, nice, système et interruptions par la variation totale des huit premiers compteurs Linux. L’attente d’entrées-sorties et le temps volé sont exclus du numérateur.</p>
+<p>Le taux d’erreur divise les échecs par les requêtes de la même fenêtre. Sans requête, le lecteur s’abstient. Le test de fichiers locaux ne certifie aucune connexion à un fournisseur S3.</p>
+<p>Les 36 relevés contrôlés donnent 36 propositions avec référence et aucune à froid. Ils ne changent pas les 551 alertes historiques sans référence. Le guide indique une vérification à effectuer. La cause reste à établir.</p>
+<p id="rev"></p></details><footer>Lecture hors ligne · Résultats enregistrés dans le LAB · Aucune intervention sur les services</footer></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id),d=JSON.parse(el("data").textContent),cpu=d.measured.cpu,[a,b]=d.measured.object;
+const pct=n=>n.toLocaleString("fr-FR",{maximumFractionDigits:2})+" %";
+el("cpu").textContent=cpu?pct(cpu.percent):"Indisponible";
+el("ticks").textContent=cpu?cpu.busy+" unités actives sur "+cpu.total:"Compteurs Linux absents";
+el("object").textContent=pct(a.percent)+" → "+pct(b.percent);
+el("calls").textContent=a.errors+" puis "+b.errors+" échecs sur "+b.requests+" lectures par fenêtre";
+let pos=1;
+function render(){
+ const t=d.trials[Number(el("run").value)],r=t.rows[pos],early=el("early").checked,isCPU=t.metric==="cpu_utilization";
+ el("limit").textContent="Seuil ≥ "+pct(isCPU?90:10);
+ el("steps").replaceChildren();
+ t.rows.slice(1).forEach((item,i)=>{
+   const button=document.createElement("button");button.textContent="N° "+(i+1)+" · "+pct(item.numerator);
+   button.setAttribute("aria-pressed",String(i+1===pos));
+   button.onclick=()=>{pos=i+1;render();el("steps").children[i].focus();};el("steps").append(button);
+ });
+ const ok=(early?r.state:r.cold)==="GUIDE";
+ el("note").className=ok?"note good":"note";
+ el("title").textContent=ok?"Contrôle proposé":"Conseil suspendu";
+ el("calc").textContent=r.numerator+(isCPU?" unités actives sur ":" échecs sur ")+r.denominator+(isCPU?" unités CPU":" requêtes")+
+   (early?" · Référence "+pct(t.rows[0].numerator):" · Référence absente");
+ el("advice").textContent=ok?r.guide:"Le seuil est atteint, mais aucune mesure antérieure hors alerte ne permet de conclure.";
+ el("source").textContent=t.asset+" · "+t.metric+(ok?" · Mesures "+r.citations.join(" et "):"");
+}
+d.trials.forEach((t,i)=>el("run").add(new Option((i<3?"CPU Linux":"Stockage objet")+" · Série "+(i%3+1),i)));
+el("run").onchange=()=>{pos=1;render();};el("early").onchange=render;
+el("rev").textContent="Révision du LAB · "+d.revision;render();
+</script></body></html>
