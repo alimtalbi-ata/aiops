@@ -485,6 +485,35 @@ async function checkReviewUI(page,width,height){
         assert.equal(notes.includes("ACT-"),k===0);
        }
       }
+      await page.locator("#askNoc").click();
+      assert.ok((await page.locator("#botRun").textContent()).includes(current.run));
+      await page.locator("#askText").fill("Pourquoi cette décision ?");
+      await page.locator("#askText").press("Enter");
+      const reply=page.locator("#answers article").last();
+      for(const token of [current.review,current.analyst.verdict,current.critic.verdict,...current.critic.evidence_ids])
+       assert.ok((await reply.textContent()).includes(token));
+      if(width===1920&&p===1&&k===1&&current.family==="DISK_CAPACITY"){
+       await page.evaluate(()=>window.scrollTo(0,0));
+       const pic=await page.screenshot();
+       fs.writeFileSync("Studio/capacity/exemple-assistant.png",pic);
+       fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  capacity/exemple-assistant.png\n");
+      }
+      await page.locator("#askText").fill("<test>zzz</test>");
+      await page.locator("#askText").press("Enter");
+      assert.equal(await page.locator("#answers test").count(),0);
+      assert.match(await reply.textContent(),/Aucun thème reconnu/);
+      await page.locator("#answers article").nth(1).locator("button").first().click();
+      assert.ok(await page.locator("#report").isVisible());
+      assert.ok(await page.locator("#ticket > div:focus").count());
+      for(const id of ["ticket","thread"]){
+       await page.locator("#"+id+" .askSource").click();
+       assert.equal(await page.locator("#answers article").count(),1);
+       assert.equal(await page.locator("#answers section").count(),id==="ticket"?3:4);
+       await page.keyboard.press("Escape");
+       await page.locator("#bot").waitFor({state:"hidden"});
+       assert.ok(await page.locator("#report").isVisible());
+      }
+      await page.locator("#return").click();
       await page.locator("#openReport").click();
       const report=page.locator("#report");
       assert.ok(await report.isVisible());
@@ -610,6 +639,11 @@ async function checkReviewUI(page,width,height){
    assert.ok(await page.locator("#dashboard").isVisible());
    await loadOpinion(savedExchange);
    await page.locator("#annotation").waitFor();
+   await page.locator("#thread .askSource").click();
+   await page.locator("#prompts").getByText("HITL",{exact:true}).click();
+   assert.ok((await page.locator("#answers .localExchange").textContent()).includes(savedExchange.answer));
+   await page.locator("#dismissBot").click();
+   console.log("STUDIO_CAPACITY_ASSISTANT_PASS",width,height,packets.size);
    assert.ok((await page.locator("#thread .localExchange").innerText()).includes(savedExchange.answer));
    await page.locator("#return").click();
    await page.locator("#openReport").click();

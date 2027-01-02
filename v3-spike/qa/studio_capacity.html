@@ -100,12 +100,29 @@ button:disabled{opacity:.55;cursor:default}
  #context{font-size:13px;color:#98cbe8;margin-top:8px}
 }
 @media print{#walk,#focusNotes,#context{display:none}#trace{display:block!important}}
+#bot{width:565px;margin:auto 22px auto auto;padding:20px;max-height:94vh;background:#0b1c31;border:1px solid #488598;border-radius:16px;color:inherit;box-shadow:0 12px 64px #01081199}
+#bot::backdrop{background:#020a1477}
+#bot p{font-size:14px;margin:6px 0}
+#bot button,.askSource{font-size:13px;padding:6px 10px}
+#bot nav{gap:6px;margin:14px 0}
+#answers{max-height:49vh;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+#answers article>strong{display:block;color:#9be8da;margin-bottom:8px}
+#answers article{padding-bottom:18px}
+#answers section{margin-bottom:8px;padding:12px}
+#answers small{display:block;margin-bottom:6px;font-size:11px}
+#answers code{display:block;font-size:12px;color:#99bcd7;margin:6px 0}
+#askForm{display:flex;gap:8px;margin-top:12px}
+#askText{flex:1;background:#061425;color:inherit;border:1px solid #427594;border-radius:8px;font:inherit;padding:10px}
+#askForm button,#askNoc,.askSource{background:#83e5d0;color:#092238;font-weight:650}
+.askSource{float:right}
+#report section>div:focus{outline:2px solid #83e5d0;outline-offset:3px}
+@media print{#bot{display:none}}
 </style>
 <main id="dashboard"><header><div><small>GAMMA　/　NOC　·　ARCHIVES DU LAB</small><h1>Capacité et rétablissement</h1></div>
 <nav><button id="loadReview">Reprendre une revue</button><input id="opinionFile" type="file" accept=".json" hidden><span id="passes"></span><button id="print">Imprimer</button><a href="../index.html">Retour au Studio</a></nav></header>
 <p>Durée entre la dernière détection du défaut et la mesure après intervention. Les barres comparent les trois rétablissements du passage sélectionné.</p>
 <p class="sampleLinks">Exemple disque · <a href="exemple-suivi.pdf" download>Rapport annoté PDF</a> <a href="exemple-suivi.json" download>JSON à reprendre</a></p>
-<div id="loadStatus" role="status"></div><div id="families"></div><nav><nav id="outcomes"></nav><button id="practice">Revue humaine</button><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
+<div id="loadStatus" role="status"></div><div id="families"></div><nav><nav id="outcomes"></nav><button id="askNoc" aria-haspopup="dialog">Assistant du replay</button><button id="practice">Revue humaine</button><button id="openReport">Suivi GLPI et Mattermost →</button></nav>
 <div class="columns"><section><small id="scope"></small><h2 id="title"></h2><nav id="walk" aria-label="Étapes du dossier"></nav><div id="series"></div>
 <div id="focusNotes" aria-live="polite"></div><button id="fullTrace" aria-expanded="false" aria-controls="trace">Chronologie complète</button><div id="trace" hidden></div>
 <details id="proof"><summary>Preuves citées, identifiants et provenance</summary><div id="ids"></div></details></section>
@@ -160,6 +177,14 @@ button:disabled{opacity:.55;cursor:default}
 <div id="annotation" hidden></div><div class="columns"><section id="ticket"></section><section id="thread"></section></div>
 <section id="gallery"></section><footer>Relecture LAB · Cause inconnue · Identité du Worker non attestée · L4 HOLD · Production DENY</footer>
 </main>
+<dialog id="bot" aria-labelledby="botTitle">
+<header><h2 id="botTitle">Assistant du replay</h2><button id="dismissBot">Fermer ×</button></header>
+<small id="botRun"></small>
+<p>Recherche locale dans le dossier complet · Aucun envoi ni action. Ne saisissez aucun secret.</p>
+<nav id="prompts"></nav>
+<div id="answers" role="log" aria-label="Réponses du dossier"></div>
+<form id="askForm" autocomplete="off"><input id="askText" aria-label="Question sur le dossier" maxlength="240" placeholder="Pourquoi cette décision ?" required><button>Demander</button></form>
+</dialog>
 <script>
 const data=/*CAPACITY*/;
 const pictures=/*PICTURES*/;
@@ -235,7 +260,83 @@ function show(index=0,step){
  el("zoom").href=el("picture").src=shot.file;
  syncStep(row,step??({incident:0,recurrence:0,fresh:2,after:3})[shot.phase]);
 }
+// Extraits du dossier courant. Aucun appel réseau, aucune modification du replay.
+const bot=el("bot");
+function openBot(row,topic){
+ const answers=el("answers"),input=el("askText");
+ answers.replaceChildren();input.value="";
+ el("botRun").textContent=labels[row.family]+" · "+row.run+" · "+states[row.status];
+ const sources={
+  "Signal":[["ticket",0],["thread",0]],
+  "Avis IA":[["ticket",2],["ticket",3],["thread",1]],
+  "Investigation":[["ticket",1],["thread",2]],
+  "Bilan":[["ticket",4],["ticket",5],["thread",3]],
+  "GLPI":[["ticket",0],["ticket",4],["ticket",5]],
+  "Mattermost":[["thread",0],["thread",1],["thread",2],["thread",3]],
+  "HITL":[["thread",2]]
+ };
+ const routes=[
+  [/hitl|humain|reponse|approb|demande/,"HITL"],
+  [/cli\b|script|investig|cause|rca|recontrole/,"Investigation"],
+  [/pourquoi|avis|critic|analyst|decision|refus|409|preuve|\bia\b/,"Avis IA"],
+  [/sante|bilan|execution|retabli|resol|action|rapport/,"Bilan"],
+  [/mattermost|message|fil\b/,"Mattermost"],[/glpi|ticket/,"GLPI"],
+  [/signal|mesure|alerte|defaut|detect/,"Signal"]
+ ];
+ function answer(question,key){
+  const turn=add(answers,"article","");
+  add(turn,"strong",question);
+  if(!key)add(turn,"p","Aucun thème reconnu. Choisissez une rubrique du dossier.");
+  else{
+   for(const [id,index] of sources[key]){
+    const source=el(id).querySelectorAll(":scope > div:not(.localExchange)")[index];
+    const block=add(turn,"section","");
+    add(block,"small",(id==="ticket"?"GLPI":"Mattermost")+" · BROUILLON");
+    block.append(source.cloneNode(true));
+    const jump=add(block,"button","Voir dans le dossier ↗");
+    jump.onclick=()=>{
+     bot.close();
+     if(el("report").hidden)el("openReport").click();
+     source.tabIndex=-1;source.focus({preventScroll:true});source.scrollIntoView({block:"center"});
+    };
+   }
+   if(key==="HITL"){
+    const exercise=el("thread").querySelector(".localExchange");
+    if(exercise){
+     const block=add(turn,"section","");
+     add(block,"small","EXERCICE LOCAL · NON AUTHENTIFIÉ");
+     block.append(exercise.cloneNode(true));
+    }else if(!el("annotation").hidden){
+     add(turn,"p","Avis local non authentifié · "+el("annotation").querySelector("p").textContent);
+    }else if(!el("dashboard").hidden){
+     const review=add(turn,"button","Ouvrir la revue humaine");
+     review.onclick=()=>{bot.close();el("practice").click()};
+    }
+   }
+   add(turn,"code",row.incident+" · "+row.review);
+  }
+  if(answers.children.length>8)answers.firstElementChild.remove();
+  answers.scrollTop+=turn.getBoundingClientRect().top-answers.getBoundingClientRect().top;
+ }
+ el("prompts").replaceChildren();
+ for(const key of Object.keys(sources))add(el("prompts"),"button",key).onclick=()=>answer(key,key);
+ el("askForm").onsubmit=e=>{
+  e.preventDefault();
+  const question=input.value.trim();input.value="";
+  const q=question.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  if(question)answer(question,routes.find(([re])=>re.test(q))?.[1]);
+  input.focus();
+ };
+ bot.showModal();answer(topic,topic);input.focus();
+}
+el("dismissBot").onclick=()=>bot.close();
+bot.addEventListener("close",()=>{
+ if(bot.open)return;
+ el("answers").replaceChildren();el("prompts").replaceChildren();
+ el("askText").value="";el("askForm").onsubmit=null;el("botRun").textContent="";
+});
 function syncStep(row,step){
+ el("askNoc").onclick=()=>openBot(row,["Signal","Avis IA","Investigation","Bilan"][step]);
  const last=row.shots.length-1;
  const stages=[
   ["Signal",0,[0],[0],["baseline","fault"]],
@@ -292,6 +393,11 @@ function handoff(batch,row,selected){
   const block=add(parent,"div","");
   add(block,"strong",title);add(block,"p",body);
   if(ref)add(block,"code",ref);
+ }
+ for(const [parent,key] of [[ticket,"GLPI"],[thread,"Mattermost"]]){
+  const launch=add(parent,"button","Assistant "+key);
+  launch.className="askSource";launch.setAttribute("aria-haspopup","dialog");
+  launch.onclick=()=>openBot(row,key);
  }
  add(ticket,"h2","GLPI · Projet de suivi");
  note(ticket,"01　Réception · "+baseline[1].slice(0,10),observation,"Deux fenêtres normales puis deux fenêtres en défaut.");
@@ -677,7 +783,7 @@ el("openReport").onclick=()=>{
  el("dashboard").hidden=true;el("report").hidden=false;
  window.scrollTo(0,0);el("return").focus();
 };
-document.addEventListener("keydown",event=>{if(event.key==="Escape"&&el("dashboard").hidden)closeReport()});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!bot.open&&el("dashboard").hidden)closeReport()});
 el("print").onclick=()=>window.print();
 show();
 </script></html>

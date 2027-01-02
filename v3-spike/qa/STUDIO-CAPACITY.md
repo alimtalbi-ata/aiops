@@ -29,3 +29,9 @@ Sur le tableau de bord, **Rapport annoté PDF** ouvre un exemple disque avec esc
 Choisir un passage, une famille et une issue. Les quatre boutons **Signal**, **Avis IA**, **Investigation** et **Bilan** permettent de parcourir le dossier. Le cadre turquoise identifie les mesures associées et les paragraphes correspondants dans **Suivi GLPI et Mattermost**. L’avis s’appuie sur les relevés initiaux. Le recontrôle et la mesure de santé restent séparés. Le parcours est une lecture thématique du dossier complet, sans simulation d’horodatage des messages.
 
 Les captures proviennent de GAMMA. Quand aucune vue propre à une étape n’existe, la légende indique la réutilisation de la capture de contexte. Les textes GLPI et Mattermost sont des brouillons locaux. La récidive consultative ne dispose ni de recontrôle ni de preuve de retour à la normale.
+
+## Interroger le dossier
+
+Depuis le NOC, **Assistant du replay** ouvre les extraits de l’étape sélectionnée. Dans le suivi, **Assistant GLPI** et **Assistant Mattermost** ouvrent respectivement les notes et les messages proposés. Choisir un thème ou saisir une question comme « Pourquoi cette décision ? ». **Voir dans le dossier** positionne le lecteur sur le paragraphe source.
+
+La recherche par mots-clés couvre le dossier complet, y compris le bilan. Elle ne sollicite aucun modèle et ne transmet aucune donnée. La rubrique HITL sépare la réponse simulée des observations archivées. Fermer le dialogue efface la conversation. La première pression sur Échap ferme uniquement l’assistant. Aucune action sur les applications natives.
