@@ -65,3 +65,9 @@ Les valeurs de contrôle proviennent uniquement du suivi de santé du parcours s
 Dans **Vue NOC → Avis IA et HITL**, choisir le parcours. La vue rapproche les verdicts Analyst et Critic, la politique, la réponse humaine et le bilan du même enregistrement. Les deux avis portent sur une preuve commune. Leur accord ne confirme pas la cause et ne donne aucun droit d’action. Les justifications sont reconstituées et les échanges sont simulés. En l’absence de réponse, la vue affiche l’attente sans inventer de décision.
 
 Les boutons ouvrent les repères du ticket ou de Mattermost. Basculer entre **Mesures et santé** et **Avis IA et HITL** conserve le parcours même lorsque deux variantes ont le même Run et la même preuve. Le rapport GLPI donne la suite à vérifier.
+
+### Captures du parcours depuis les avis
+
+Dans **Vue NOC → Avis IA et HITL**, choisir **Captures** sous un avis. La visionneuse s’ouvre sur le repère du rôle sélectionné, ou sur la question pour le bloc humain. Le menu présente les images disponibles du parcours complet avec leurs horaires vidéo. Les entrées « Fil » correspondent aux échanges Mattermost simulés. Les images CLI et Décision sont sélectionnées par leur libellé exact dans la vidéo, indépendamment de l’heure de rédaction du suivi. Le parcours sans réponse ne comporte aucune image de décision humaine.
+
+Échap ou **Retour au NOC** conserve le filtre, le parcours et la position du lecteur. **Voir dans le replay** ouvre la vidéo du parcours affiché au repère de la capture. L’affichage ne produit ni approbation ni intervention.

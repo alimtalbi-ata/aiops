@@ -274,6 +274,16 @@ button:disabled{opacity:.55;cursor:default}
 .decisionResult{display:grid;grid-template-columns:1fr auto;align-items:center;background:#132d47;border-radius:8px;padding:9px 14px}
 .decisionResult button{grid-column:2;grid-row:1/3}
 .decisionResult p{grid-column:1}
+#evidenceViewer{max-width:1670px;padding:18px 22px;background:#0a1a2e}
+#evidenceViewer header{margin-bottom:8px}
+#evidenceViewer button,#verdicts .screens{font-size:13px;padding:6px 10px}
+#evidenceBody{display:grid;grid-template-columns:235px minmax(0,1fr);gap:20px}
+#evidenceList button{width:100%;margin-bottom:6px;text-align:left}
+#evidenceList span{float:right;font-variant-numeric:tabular-nums;opacity:.85}
+#evidencePhoto{display:block;width:100%;height:56vh;object-fit:contain;background:#050e1b;margin:10px 0;border-radius:10px}
+#evidenceText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;max-height:12vh;overflow:auto}
+#verdicts .screens,#evidenceSeek{background:#80e3ce;color:#0b2536;font-weight:650}
+#verdicts .screens{font-size:12px;padding:4px 8px}
 </style>
 <main><header><div><small>GAMMA　/　LAB HORS LIGNE</small><h1>Studio des incidents</h1></div>
 <nav><button id="openLibrary">Rechercher un dossier</button><a href="capacity/index.html">Capacité LAB</a><button id="openOverview">Vue NOC</button><button id="present" disabled>Présenter</button><button id="openPaths">Comparer les parcours</button><a href="GAMMA-Preuves-S3.html">Ouvrir les 3 tickets S3 ↗</a><a href="twin/GAMMA-43-incidents.html">Explorer les 43 dossiers CMDB ↗</a></nav></header>
@@ -395,6 +405,15 @@ button:disabled{opacity:.55;cursor:default}
 <div role="status" id="lookupError"></div><section id="referenceResult"></section>
 <footer><a href="twin/GAMMA-1212.html" target="_blank" rel="noopener">Catalogue Twin avec historique ↗</a>
 <a href="twin/GAMMA-1211.html" target="_blank" rel="noopener">P0.56 · 59 guides ↗</a><a href="twin/GAMMA-1219.html" target="_blank" rel="noopener">P0.57 · 5 guides ↗</a><a href="twin/formats.html" target="_blank" rel="noopener">Formats ↗</a></footer>
+</dialog>
+<dialog id="evidenceViewer" aria-labelledby="evidenceTitle">
+<header><div><small id="evidenceRef"></small><h2 id="evidenceTitle"></h2></div>
+<button id="evidenceClose">Retour au NOC ×</button></header>
+<div id="evidenceBody"><div id="evidenceList" aria-label="Captures du parcours"></div>
+<div><nav><strong id="evidenceCaption"></strong><button id="evidenceSeek">Voir dans le replay ↗</button></nav>
+<img id="evidencePhoto" alt="">
+<p id="evidenceText" aria-live="polite"></p>
+<small>Archives LAB · Justifications reconstituées · Fil Mattermost simulé</small></div></div>
 </dialog>
 <dialog id="overview" aria-labelledby="overviewTitle">
 <nav><h2 id="overviewTitle">NOC · Scénarios S3</h2><button id="healthMode" aria-pressed="false">Mesures et santé</button><button id="decisionMode" aria-pressed="false">Avis IA et HITL</button><button id="allRoutes">Tous les parcours</button><button id="exitOverview">Fermer ×</button></nav>
@@ -1285,11 +1304,66 @@ function goToStep(v,index){
   film.scrollIntoView({block:"center"});
  },{once:true});
 }
+function decisionScreens(v){
+ const entries=[];
+ function append(label,shot,detail){
+  if(shot)entries.push({label,shot,detail});
+ }
+ function event(label,id){
+  const e=id==="report"?v.outcome:v.events[id];
+  append(label,v.shots.find(s=>s.index===v.links.indexOf(id)),e.title+"\n"+e.why);
+ }
+ function named(label,title,detail){
+  const match=v.shots.filter(s=>s.label==="Démo GLPI nº "+v.ticket+" · "+title);
+  if(match.length===1)append(label,match[0],detail);
+ }
+ append("Grafana",grafanaShot(v),"Signal initial · Les contrôles historiques visibles dans Grafana ne confirment pas le résultat de ce parcours.");
+ event("Analyst",0);event("Critic",1);event("Politique",2);
+ named("Collecte CLI","Collecte CLI","Commande de lecture du scénario LAB. Aucune commande exécutée par le Studio.");
+ const cli=v.steps.find(s=>s.index===v.metrics.cli);
+ if(cli)named("Résultats CLI","Résultats CLI",cli.detail);
+ event("Demande HITL",3);
+ event("Fil · Analyst",5);event("Fil · Critic",6);event("Fil · Question",7);event("Fil · Attente",8);
+ const decision=v.steps.find(s=>s.title.startsWith("Décision · "));
+ if(decision)named("Décision","Décision",decision.detail);
+ event("Rapport","report");
+ return entries.sort((a,b)=>a.shot.index-b.shot.index);
+}
+function openDecisionScreens(v,entries,initial){
+ const dialog=el("evidenceViewer"),list=el("evidenceList");
+ list.replaceChildren();
+ el("evidenceTitle").textContent="GLPI nº "+v.ticket+"　/　"+v.name;
+ el("evidenceRef").textContent=v.run+" · "+v.proof;
+ function choose(item){
+  const {shot,detail}=item;
+  for(const [i,b] of [...list.children].entries())b.setAttribute("aria-pressed",String(entries[i]===item));
+  el("evidencePhoto").src=v.folder+"/"+shot.file;
+  el("evidencePhoto").alt=caption(shot);
+  el("evidenceCaption").textContent=caption(shot);
+  el("evidenceText").textContent=detail;
+  el("evidenceSeek").onclick=()=>{dialog.close();goToStep(v,shot.index)};
+ }
+ for(const item of entries){
+  const b=add(list,"button",item.label);
+  add(b,"span",(item.shot.ms/1000).toFixed(3).replace(".",",")+" s");
+  b.onclick=()=>choose(item);
+ }
+ choose(initial);
+ dialog.showModal();
+}
+el("evidenceClose").onclick=()=>el("evidenceViewer").close();
+el("evidenceViewer").onclose=()=>{
+ if(el("evidenceViewer").open)return;
+ el("evidencePhoto").removeAttribute("src");
+ el("evidenceList").replaceChildren();
+ el("evidenceSeek").onclick=null;
+};
 function decisionBoard(v,chart){
+ const entries=decisionScreens(v);
  const board=add(chart,"div","");board.id="verdicts";
  const header=add(board,"div","");header.className="decisionHead";
  add(header,"small","GLPI Nº "+v.ticket+"　·　"+v.run+"　·　"+v.proof);
- add(header,"p","Même preuve pour les deux avis · Justifications reconstituées et messages simulés. Les boutons ouvrent le replay.");
+ add(header,"p","Même preuve pour les deux avis · Justifications reconstituées et messages simulés. Captures conserve la position de la vidéo. Les flèches ouvrent le replay.");
  function jump(parent,text,index){
   if(index<0)return;
   const b=add(parent,"button",text+" ↗");
@@ -1307,6 +1381,12 @@ function decisionBoard(v,chart){
    if(decision)add(card,"p",decision.detail);
   }else add(card,"p",event.why);
   const links=add(card,"nav","");
+  const origin=entries.find(item=>item.shot.index===v.links.indexOf(id));
+  if(origin){
+   const b=add(links,"button","Captures");
+   b.className="screens";b.setAttribute("aria-haspopup","dialog");
+   b.onclick=()=>openDecisionScreens(v,entries,origin);
+  }
   jump(links,id===3?"Demande HITL":"Avis GLPI",v.links.indexOf(id));
   if(message!==null)jump(links,"Mattermost",v.links.indexOf(message));
   if(id===2)jump(links,"Collecte CLI",v.metrics.cli);

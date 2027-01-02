@@ -890,12 +890,57 @@ async function checkReviewUI(page,width,height){
     assert.ok((await verdicts.innerText()).includes(view.proof));
     assert.equal(await panel.locator(".healthPair").count(),0);
     assert.ok(await overview.evaluate(d=>d.scrollWidth<=d.clientWidth));
+    const viewerNoc=page.locator("#evidenceViewer");
+    const startTime=await page.locator("#film").evaluate(f=>f.currentTime);
+    for(const [n,expected] of ["Avis Analyst","Avis Critic","Politique","Question HITL"].entries()){
+     await cards.nth(n).locator(".screens").click();
+     assert.ok((await viewerNoc.locator("#evidenceCaption").textContent()).endsWith(expected));
+     await page.keyboard.press("Escape");
+     await viewerNoc.waitFor({state:"hidden"});
+    }
+    await cards.nth(1).locator(".screens").click();
+    const images=viewerNoc.locator("#evidenceList button");
+    assert.equal(await images.count(),j===3?12:13);
+    const indices=new Set();
+    for(const b of await images.all()){
+     await b.click();
+     const img=viewerNoc.locator("img");
+     await img.evaluate(n=>n.decode());
+     const src=await img.getAttribute("src");
+     const shot=view.shots.find(s=>view.folder+"/"+s.file===src);
+     assert.ok(shot);
+     assert.ok(!indices.has(shot.index));
+     indices.add(shot.index);
+     assert.equal(await b.getAttribute("aria-pressed"),"true");
+     assert.ok((await viewerNoc.locator("#evidenceCaption").textContent()).includes((shot.ms/1000).toFixed(3).replace(".",",")));
+     if(shot.label.endsWith("Mattermost · Critic")){
+      assert.ok((await viewerNoc.locator("#evidenceText").textContent()).includes(view.events[6].why));
+      if(j===2&&width===1920){
+       const pic=await page.screenshot();
+       fs.writeFileSync("Studio/noc-captures.png",pic);
+       fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  noc-captures.png\n");
+      }
+     }
+    }
+    for(const id of [0,1,2,3,5,6,7,8,"report"])assert.ok(indices.has(view.links.indexOf(id)));
+    assert.ok(await viewerNoc.evaluate(d=>d.scrollWidth<=d.clientWidth));
+    await viewerNoc.locator("#evidenceClose").click();
+    assert.equal(await page.locator("#film").evaluate(f=>f.currentTime),startTime);
+    assert.equal(await choices.nth(j).getAttribute("aria-pressed"),"true");
     if(j===1&&width===1920){
      const pic=await page.screenshot();
      fs.writeFileSync("Studio/noc-avis.png",pic);
      fs.appendFileSync("Studio/SHA256SUMS",require("node:crypto").createHash("sha256").update(pic).digest("hex")+"  noc-avis.png\n");
     }
    }
+   await verdicts.locator(".screens").first().click();
+   await page.locator("#evidenceList button").filter({hasText:"Résultats CLI"}).click();
+   await page.locator("#evidenceSeek").click();
+   await page.waitForFunction(()=>!film.seeking&&document.querySelector("#marks button[aria-pressed=true]")?.textContent.includes("Résultats CLI"));
+   assert.equal(await page.locator("#list button").nth(4).getAttribute("aria-pressed"),"true");
+   await page.locator("#openOverview").click();
+   await page.locator("#decisionMode").click();
+   console.log("STUDIO_NOC_SCREENS_PASS",width,height);
    await verdicts.locator("section").nth(1).getByText("Mattermost ↗",{exact:true}).click();
    await page.waitForFunction(()=>!film.seeking&&document.querySelector("#marks button[aria-pressed=true]")?.textContent.includes("Mattermost · Critic"));
    assert.equal(await page.locator("#list button").nth(4).getAttribute("aria-pressed"),"true");
